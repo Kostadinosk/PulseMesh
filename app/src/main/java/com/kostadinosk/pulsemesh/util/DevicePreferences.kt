@@ -318,6 +318,25 @@ class DevicePreferences(context: Context) {
         }
     }
 
+    /**
+     * Automatically updates a peer's EC P-256 public key in the background without flagging a manual warning.
+     * Returns `true` if a previously stored valid key rotated to a different valid key (so Double Ratchet can re-sync).
+     */
+    fun trustAndUpdatePeerPublicKey(nodeId: String, incomingPubKeyBase64: String): Boolean {
+        val cleanKey = incomingPubKeyBase64.trim()
+        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(cleanKey)) return false
+        val norm = normalizePeerKeyId(nodeId)
+        val existing = prefs.getString("peer_pubkey_$norm", null)
+            ?.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+        val rotated = existing != null && existing != cleanKey
+        prefs.edit()
+            .putString("peer_pubkey_$norm", cleanKey)
+            .putBoolean("peer_key_changed_$norm", false)
+            .remove("peer_pending_pubkey_$norm")
+            .apply()
+        return rotated
+    }
+
     fun acceptChangedPeerPublicKey(nodeId: String): String? {
         val norm = normalizePeerKeyId(nodeId)
         val pending = getPendingChangedPeerPublicKey(nodeId)
@@ -758,7 +777,7 @@ class DevicePreferences(context: Context) {
         }
         prefs.edit().putString("known_username_claims_json", arr.toString()).apply()
         if (record.publicKeyBase64.isNotBlank()) {
-            verifyOrTrustPeerPublicKey(record.nodeId, record.publicKeyBase64)
+            trustAndUpdatePeerPublicKey(record.nodeId, record.publicKeyBase64)
         }
     }
 

@@ -86,7 +86,8 @@ object CompactMeshProtocol {
         "WEBRTC_SIGNAL" to 0x1A,
         "CHAT_READ" to 0x1B,
         "KEY_REQ" to 0x1C,
-        "GROUP_CALL_INVITE" to 0x1D
+        "GROUP_CALL_INVITE" to 0x1D,
+        "NODE_REPLACED" to 0x1E
     )
 
     private val CODE_TO_TYPE = TYPE_TO_CODE.entries.associate { (k, v) -> v to k }

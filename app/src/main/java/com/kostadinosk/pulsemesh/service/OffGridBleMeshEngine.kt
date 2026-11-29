@@ -1773,19 +1773,28 @@ class OffGridBleMeshEngine(
         val fullBytes = ("\n" + cleanJson + "\n").toByteArray(Charsets.UTF_8)
         if (fullBytes.isEmpty()) return
 
-        val isVoiceFrame = cleanJson.startsWith(CompactMeshProtocol.LINE_PREFIX) ||
+        val compactDecodedType = if (CompactMeshProtocol.isCompactLine(cleanJson)) {
+            CompactMeshProtocol.decodeLineAuto(cleanJson, "BLE GATT")?.type.orEmpty()
+        } else {
+            ""
+        }
+        val isVoiceFrame = compactDecodedType == "VOICE" ||
+            compactDecodedType == "VOICE_STREAM" ||
+            compactDecodedType == "VOICE_PTT" ||
+            compactDecodedType == "CALL_AUDIO" ||
             cleanJson.contains("\"type\":\"VOICE\"") ||
             cleanJson.contains("\"type\":\"VOICE_STREAM\"") ||
             cleanJson.contains("\"type\":\"VOICE_PTT\"") ||
             cleanJson.contains("\"t\":\"VOICE\"")
 
-        val serverNotifyPaceMs = if (isVoiceFrame) 8L else 24L
+        val serverNotifyPaceMs = if (isVoiceFrame) 10L else 24L
         val primaryWriteType = if (isVoiceFrame) {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         }
         val fallbackWriteType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        val chunkAckTimeoutMs = if (isVoiceFrame) 65L else 120L
 
         gattSendMutex.withLock {
             val clientAckedAddresses = HashSet<String>()
@@ -1839,13 +1848,11 @@ class OffGridBleMeshEngine(
 
                     if (wrote) {
                         _telemetry.update { it.copy(gattAckedChunksCount = it.gattAckedChunksCount + 1) }
-                        if (isVoiceFrame) {
-                            // Fast non-blocking pace for WRITE_TYPE_NO_RESPONSE voice streaming
-                            clientCharWriteAckMap.remove(addr)
-                            delay(8L)
-                        } else {
-                            val ackOk = withTimeoutOrNull(100L) { writeAck.await() } == true
-                            if (!ackOk) allChunksAckedForClient = false
+                        // Always await onCharacteristicWrite so BluetoothGatt clears mDeviceBusy before chunk N+1
+                        val ackOk = withTimeoutOrNull(chunkAckTimeoutMs) { writeAck.await() } == true
+                        clientCharWriteAckMap.remove(addr)
+                        if (!ackOk && !isVoiceFrame) {
+                            allChunksAckedForClient = false
                         }
                     } else {
                         allChunksAckedForClient = false

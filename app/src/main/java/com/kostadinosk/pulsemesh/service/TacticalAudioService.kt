@@ -766,6 +766,9 @@ class TacticalAudioService(
     var speakerphoneEnabled: Boolean = true
 
     @Volatile
+    var isCallModeActive: Boolean = false
+
+    @Volatile
     var activeAudioRoute: com.kostadinosk.pulsemesh.voice.AudioRoute = com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER
 
     @Volatile
@@ -775,7 +778,13 @@ class TacticalAudioService(
     private var trackConfiguredForRoute: com.kostadinosk.pulsemesh.voice.AudioRoute? = null
 
     @Volatile
+    private var trackConfiguredForCallMode: Boolean? = null
+
+    @Volatile
     private var lastAppliedAudioRoute: com.kostadinosk.pulsemesh.voice.AudioRoute? = null
+
+    @Volatile
+    private var lastAppliedCallMode: Boolean? = null
 
     @Volatile
     private var audioFocusGranted: Boolean = false
@@ -905,7 +914,9 @@ class TacticalAudioService(
         }
         persistentAudioTrack = null
         trackConfiguredForRoute = null
+        trackConfiguredForCallMode = null
         lastAppliedAudioRoute = null
+        lastAppliedCallMode = null
         isPlayoutBurstActive = false
         lastPlayedSampleVal = 0
     }
@@ -970,15 +981,29 @@ class TacticalAudioService(
         return null
     }
 
+    private fun effectivePlaybackRoute(): com.kostadinosk.pulsemesh.voice.AudioRoute {
+        return if (!isCallModeActive && activeAudioRoute == com.kostadinosk.pulsemesh.voice.AudioRoute.EARPIECE) {
+            com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER
+        } else {
+            activeAudioRoute
+        }
+    }
+
     @Synchronized
     private fun ensureAudioTrackReady(useSpeaker: Boolean): AudioTrack? {
-        val route = activeAudioRoute
+        val route = effectivePlaybackRoute()
+        val callMode = isCallModeActive
         val existing = persistentAudioTrack
         if (existing != null &&
             existing.state == AudioTrack.STATE_INITIALIZED &&
-            trackConfiguredForRoute == route
+            trackConfiguredForRoute == route &&
+            trackConfiguredForCallMode == callMode
         ) {
-            val targetDev = preferredOutputDevice ?: resolveDeviceForRoute(route)
+            val targetDev = if (route == activeAudioRoute) {
+                preferredOutputDevice ?: resolveDeviceForRoute(route)
+            } else {
+                resolveDeviceForRoute(route)
+            }
             runCatching { existing.setPreferredDevice(targetDev) }
             return existing
         }
@@ -991,7 +1016,12 @@ class TacticalAudioService(
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(1280)
             val bufSize = maxOf(minBuf * 2, 4800)
-            val usage = AudioAttributes.USAGE_VOICE_COMMUNICATION
+            val useMediaSpeakerForPtt = !callMode && route == com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER
+            val usage = if (useMediaSpeakerForPtt) {
+                AudioAttributes.USAGE_MEDIA
+            } else {
+                AudioAttributes.USAGE_VOICE_COMMUNICATION
+            }
             val builder = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -1015,7 +1045,11 @@ class TacticalAudioService(
 
             if (track.state == AudioTrack.STATE_INITIALIZED) {
                 runCatching {
-                    val targetDev = preferredOutputDevice ?: resolveDeviceForRoute(route)
+                    val targetDev = if (route == activeAudioRoute) {
+                        preferredOutputDevice ?: resolveDeviceForRoute(route)
+                    } else {
+                        resolveDeviceForRoute(route)
+                    }
                     if (targetDev != null) {
                         track.setPreferredDevice(targetDev)
                     }
@@ -1023,6 +1057,7 @@ class TacticalAudioService(
                 }
                 persistentAudioTrack = track
                 trackConfiguredForRoute = route
+                trackConfiguredForCallMode = callMode
                 track
             } else {
                 runCatching { track.release() }
@@ -1145,14 +1180,42 @@ class TacticalAudioService(
                 }
             }
 
-            val route = activeAudioRoute
-            if (lastAppliedAudioRoute == route) {
+            val route = effectivePlaybackRoute()
+            val callMode = isCallModeActive
+            if (lastAppliedAudioRoute == route && lastAppliedCallMode == callMode) {
                 return@runCatching
             }
             lastAppliedAudioRoute = route
+            lastAppliedCallMode = callMode
+
+            val useMediaSpeakerForPtt = !callMode && route == com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER
+            if (useMediaSpeakerForPtt) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching { mgr.clearCommunicationDevice() }
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (mgr.isBluetoothScoOn) {
+                        runCatching { mgr.stopBluetoothSco() }
+                        mgr.isBluetoothScoOn = false
+                    }
+                    @Suppress("DEPRECATION")
+                    mgr.isSpeakerphoneOn = true
+                }
+                mgr.mode = AudioManager.MODE_NORMAL
+                val maxMusicVol = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val curMusicVol = mgr.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (maxMusicVol > 0 && curMusicVol < maxMusicVol / 2) {
+                    mgr.setStreamVolume(AudioManager.STREAM_MUSIC, (maxMusicVol * 0.85).toInt().coerceAtLeast(1), 0)
+                }
+                return@runCatching
+            }
 
             mgr.mode = AudioManager.MODE_IN_COMMUNICATION
-            val dev = preferredOutputDevice ?: resolveDeviceForRoute(route)
+            val dev = if (route == activeAudioRoute) {
+                preferredOutputDevice ?: resolveDeviceForRoute(route)
+            } else {
+                resolveDeviceForRoute(route)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val commDevs = runCatching { mgr.availableCommunicationDevices }.getOrDefault(emptyList())
                 val matchingComm = if (dev != null) commDevs.firstOrNull { it.id == dev.id || it.type == dev.type } else null
@@ -1188,15 +1251,10 @@ class TacticalAudioService(
                     }
                 }
             }
-            val streamType = if (route == com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER && !_isRecording.value) {
-                AudioManager.STREAM_MUSIC
-            } else {
-                AudioManager.STREAM_VOICE_CALL
-            }
-            val maxVoiceVol = mgr.getStreamMaxVolume(streamType)
-            val curVoiceVol = mgr.getStreamVolume(streamType)
+            val maxVoiceVol = mgr.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+            val curVoiceVol = mgr.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
             if (maxVoiceVol > 0 && curVoiceVol < maxVoiceVol / 2) {
-                mgr.setStreamVolume(streamType, (maxVoiceVol * 0.85).toInt().coerceAtLeast(1), 0)
+                mgr.setStreamVolume(AudioManager.STREAM_VOICE_CALL, (maxVoiceVol * 0.85).toInt().coerceAtLeast(1), 0)
             }
         }
     }
@@ -1302,6 +1360,7 @@ class TacticalAudioService(
     }
 
     private fun cacheRxFrameForReplay(pcm8k: ShortArray, isCallAudio: Boolean = false) {
+        isCallModeActive = isCallAudio
         if (pcm8k.isEmpty()) return
         if (isCallAudio) {
             synchronized(recentCallRxRingBuffer) {

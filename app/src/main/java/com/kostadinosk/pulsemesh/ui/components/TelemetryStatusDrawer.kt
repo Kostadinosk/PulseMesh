@@ -177,13 +177,19 @@ fun TelemetryDrawerContent(
                 onClick = onToggleWifiDirect,
                 modifier = Modifier.weight(1f).testTag("drawer_toggle_wifi_direct")
             )
+            val wifiAwareSupported = state.hardwareReport?.wifiAwareSupported
+                ?: (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
             QuickControlTile(
                 title = AppStrings.tr(lang, "Wi-Fi Aware", "Wi-Fi Aware"),
-                subtitle = if (state.wifiAwareEnabled) AppStrings.tr(lang, "NAN Zero-Popup ON", "NAN Ενεργό") else AppStrings.tr(lang, "Tap to Enable NAN", "Ενεργοποίηση NAN"),
+                subtitle = when {
+                    !wifiAwareSupported -> AppStrings.tr(lang, "Not Supported", "Μη υποστηριζόμενο")
+                    state.wifiAwareEnabled -> AppStrings.tr(lang, "NAN Zero-Popup ON", "NAN Ενεργό")
+                    else -> AppStrings.tr(lang, "Tap to Enable NAN", "Ενεργοποίηση NAN")
+                },
                 icon = Icons.Default.Router,
-                active = state.wifiAwareEnabled,
+                active = wifiAwareSupported && state.wifiAwareEnabled,
                 accent = tokens.accentSecondary,
-                onClick = onToggleWifiAware,
+                onClick = { if (wifiAwareSupported) onToggleWifiAware() },
                 modifier = Modifier.weight(1f).testTag("drawer_toggle_wifi_aware")
             )
         }

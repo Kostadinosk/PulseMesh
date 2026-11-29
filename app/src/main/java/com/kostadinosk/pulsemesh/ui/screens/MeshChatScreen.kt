@@ -1230,15 +1230,7 @@ private fun ConversationItemCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (conversation.isKeyChangedWarning) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = "Key Changed Warning",
-                                tint = p.red,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        } else if (conversation.isEncrypted) {
+                        if (conversation.isEncrypted) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.Default.Lock,
@@ -1312,23 +1304,6 @@ private fun ConversationItemCard(
                                     fontSize = 9.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = p.cyan
-                                ),
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else if (conversation.isKeyChangedWarning) {
-                        Surface(
-                            color = p.redDim,
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.padding(start = 6.dp)
-                        ) {
-                            Text(
-                                text = "KEY CHANGED",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = p.red
                                 ),
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                             )
@@ -1790,55 +1765,6 @@ private fun ConversationThreadView(
                     }
                 }
             )
-        }
-
-        if (isDm && currentConvo?.isKeyChangedWarning == true) {
-            Surface(
-                color = p.redDim,
-                border = androidx.compose.foundation.BorderStroke(1.dp, p.red),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = "Key Changed Warning",
-                            tint = p.red,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Key changed, verify safety number (${currentConvo.safetyFingerprint})", "Αλλαγή κλειδιού, επαλήθευση (${currentConvo.safetyFingerprint})"),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = p.red,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                    TextButton(
-                        onClick = { onVerifyFingerprint(currentConvo.peerNodeId) }
-                    ) {
-                        Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Trust", "Εμπιστοσύνη"),
-                            color = p.amber,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
         }
 
         if (pinnedPacket != null) {
@@ -2639,15 +2565,19 @@ private fun MessageBubble(
         }
     }
 
-    val transportBadge = remember(packet.transportUsed, packet.transport) {
-        val raw = packet.transportUsed.ifBlank { packet.transport }
-        when {
-            raw.contains("WIFI", ignoreCase = true) || raw.contains("UDP", ignoreCase = true) -> "WIFI"
-            raw.contains("WEB", ignoreCase = true) -> "WEB"
-            raw.contains("L2CAP", ignoreCase = true) -> "L2CAP"
-            raw.contains("HYBRID", ignoreCase = true) || raw.contains("NTFY", ignoreCase = true) -> "INTERNET"
-            raw.contains("GATT", ignoreCase = true) -> "BLE"
-            else -> raw.take(10).uppercase()
+    val transportBadge = remember(packet.transportUsed, packet.transport, isOutgoing) {
+        if (isOutgoing) {
+            ""
+        } else {
+            val raw = packet.transportUsed.ifBlank { packet.transport }.uppercase()
+            when {
+                raw.contains("HYBRID") || raw.contains("INTERNET") || raw.contains("NTFY") || raw.contains("INBOX") -> "Internet"
+                raw.contains("WEB") -> "Web Portal"
+                raw.contains("HOTSPOT") || raw.contains("WIFI") || raw.contains("WI-FI") || raw.contains("NAN") || raw.contains("TCP") || raw.contains("UDP") || raw.contains("MDNS") -> "Local Wi-Fi"
+                raw.contains("LORA") -> "LoRa"
+                raw.contains("BLE") || raw.contains("GATT") || raw.contains("L2CAP") -> "Bluetooth"
+                else -> ""
+            }
         }
     }
 
@@ -3132,35 +3062,37 @@ private fun MessageBubble(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        val badgeColor = when (transportBadge) {
-                            "WIFI", "L2CAP" -> p.cyan
-                            "HYBRID" -> p.amber
-                            else -> p.emerald
+                        if (!isOutgoing && transportBadge.isNotBlank()) {
+                            val badgeColor = when (transportBadge) {
+                                "Local Wi-Fi", "Web Portal" -> p.cyan
+                                "Internet" -> p.amber
+                                else -> p.emerald
+                            }
+                            Surface(
+                                color = p.surfaceVariant,
+                                shape = RoundedCornerShape(4.dp),
+                                border = androidx.compose.foundation.BorderStroke(0.8.dp, badgeColor.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = transportBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = badgeColor
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
                         }
-                        Surface(
-                            color = p.surfaceVariant,
-                            shape = RoundedCornerShape(4.dp),
-                            border = androidx.compose.foundation.BorderStroke(0.8.dp, badgeColor.copy(alpha = 0.55f))
-                        ) {
-                            Text(
-                                text = transportBadge,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = badgeColor
-                                ),
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        }
-                        if (!isOutgoing && packet.hops > 0) {
+                        if (!isOutgoing && packet.hops > 1) {
                             Surface(
                                 color = p.surfaceVariant,
                                 shape = RoundedCornerShape(4.dp),
                                 border = androidx.compose.foundation.BorderStroke(0.8.dp, p.border)
                             ) {
                                 Text(
-                                    text = if (packet.hops == 1) com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "1 HOP", "1 ΑΛΜΑ") else com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "${packet.hops} HOPS", "${packet.hops} ΑΛΜΑΤΑ"),
+                                    text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "${packet.hops} HOPS", "${packet.hops} ΑΛΜΑΤΑ"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 8.sp,
                                         fontWeight = FontWeight.Bold,
@@ -3474,13 +3406,15 @@ private fun MessageBubble(
                             )
                         )
                     }
-                    Text(
-                        text = "${com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Transport", "Μεταφορά")}: $transportBadge",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = p.emerald,
-                            fontFamily = FontFamily.Monospace
+                    if (transportBadge.isNotBlank()) {
+                        Text(
+                            text = "${com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Transport", "Μεταφορά")}: $transportBadge",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = p.emerald,
+                                fontFamily = FontFamily.Monospace
+                            )
                         )
-                    )
+                    }
                 }
             },
             confirmButton = {

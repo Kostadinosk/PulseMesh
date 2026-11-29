@@ -642,6 +642,7 @@ class TacticalCallService(
 
         peerSpeakingClearJob?.cancel()
         peerSpeakingClearJob = null
+        audioService?.isCallModeActive = false
         audioService?.setSpeakerRouting(true)
         _callState.value = DuplexCallState()
         stopAudioCapture()
@@ -725,6 +726,26 @@ class TacticalCallService(
 
     private fun startIncomingRingtoneAndVibration() {
         isIncomingRingtoneActive = true
+        // Ensure AudioManager is in MODE_NORMAL with communication device cleared while ringing
+        // so the incoming call ringtone plays out loud through the main speaker instead of the earpiece.
+        runCatching {
+            audioManager?.let { mgr ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching { mgr.clearCommunicationDevice() }
+                } else {
+                    @Suppress("DEPRECATION")
+                    mgr.isSpeakerphoneOn = true
+                }
+                mgr.mode = AudioManager.MODE_NORMAL
+                if (mgr.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+                    val maxRing = mgr.getStreamMaxVolume(AudioManager.STREAM_RING)
+                    val curRing = mgr.getStreamVolume(AudioManager.STREAM_RING)
+                    if (maxRing > 0 && curRing == 0) {
+                        mgr.setStreamVolume(AudioManager.STREAM_RING, (maxRing * 0.7).toInt().coerceAtLeast(1), 0)
+                    }
+                }
+            }
+        }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 1000, 800), 1))
@@ -740,6 +761,7 @@ class TacticalCallService(
             var fallbackToneGen: ToneGenerator? = null
             try {
                 val uri = runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) }.getOrNull()
+                    ?: runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) }.getOrNull()
                 ringtone = if (uri != null) {
                     runCatching { RingtoneManager.getRingtone(context, uri) }.getOrNull()
                 } else null
@@ -747,6 +769,10 @@ class TacticalCallService(
 
                 val playedDefaultRingtone = runCatching {
                     if (ringtone != null) {
+                        ringtone.audioAttributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             ringtone.isLooping = true
                         }
@@ -756,7 +782,8 @@ class TacticalCallService(
                 }.getOrDefault(false)
 
                 if (!playedDefaultRingtone) {
-                    fallbackToneGen = runCatching { ToneGenerator(AudioManager.STREAM_RING, 85) }.getOrNull()
+                    fallbackToneGen = runCatching { ToneGenerator(AudioManager.STREAM_RING, 90) }.getOrNull()
+                        ?: runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull()
                     activeToneGenerator = fallbackToneGen
                 }
 

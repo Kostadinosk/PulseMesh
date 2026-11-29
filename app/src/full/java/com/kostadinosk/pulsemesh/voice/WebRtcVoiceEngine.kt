@@ -79,6 +79,8 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
     @Volatile
     private var activeSignalCallback: ((String) -> Unit)? = null
 
+    private val pendingRemoteSignals = mutableListOf<String>()
+
     companion object {
         @Volatile
         private var globalWebRtcInitialized: Boolean = false
@@ -284,12 +286,26 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
                 override fun onCreateFailure(error: String?) = Unit
                 override fun onSetFailure(error: String?) = Unit
             }, sdpConstraints)
+        } else if (pendingRemoteSignals.isNotEmpty()) {
+            val queued = pendingRemoteSignals.toList()
+            pendingRemoteSignals.clear()
+            queued.forEach { applyRemoteSignalToPc(pc, it) }
         }
     }
 
     @Synchronized
     override fun onRemoteSignal(signalJson: String) {
-        val pc = peerConnection ?: return
+        val pc = peerConnection
+        if (pc == null) {
+            if (pendingRemoteSignals.size < 32) {
+                pendingRemoteSignals.add(signalJson)
+            }
+            return
+        }
+        applyRemoteSignalToPc(pc, signalJson)
+    }
+
+    private fun applyRemoteSignalToPc(pc: PeerConnection, signalJson: String) {
         runCatching {
             val obj = JSONObject(signalJson)
             when (obj.optString("kind")) {
@@ -368,6 +384,7 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
         peerConnection = null
         activeSignalCallback = null
         activeCallId = ""
+        pendingRemoteSignals.clear()
         jitterBuffer.reset()
         _stats.value = _stats.value.copy(iceState = "STANDBY", packetLossPct = 0f, jitterMs = 0)
     }

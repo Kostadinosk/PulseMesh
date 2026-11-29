@@ -519,7 +519,14 @@ fun RadiosSettingsScreen(
             SettingsToggleRow("Hotspot Web Portal & APK Beaming", state.webPortalStatus.portalUrl.ifBlank { "Serve iPhone PWA & Android APK over LAN" }, state.webPortalStatus.isRunning, onToggleWebPortal)
             SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
             SettingsToggleRow("BLE 5 Coded PHY (Long Range)", "Extended Bluetooth range on supported chipsets", state.bleCodedPhyEnabled, onToggleBleCodedPhy)
-            SettingsToggleRow("Wi-Fi Aware (NAN) P2P", "Zero-AP peer discovery on Android 10+", state.wifiAwareEnabled, onToggleWifiAware)
+            val wifiAwareSupported = state.hardwareReport?.wifiAwareSupported
+                ?: (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
+            SettingsToggleRow(
+                "Wi-Fi Aware (NAN) P2P",
+                if (!wifiAwareSupported) "Not Supported" else "Zero-AP peer discovery on Android 10+",
+                wifiAwareSupported && state.wifiAwareEnabled,
+                { if (wifiAwareSupported) onToggleWifiAware() }
+            )
             SettingsToggleRow("Background Mesh Relay Service", "Keep store-and-forward DTN relay alive", state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)
             SettingsToggleRow("ATAK / WinTAK CoT UDP Bridge", "Multicast 239.2.3.1:6969 interoperability", state.isCotBridgeEnabled) { onToggleCotBridge(!state.isCotBridgeEnabled) }
         }

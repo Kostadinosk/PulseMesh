@@ -554,6 +554,16 @@ async function boot() {
       return;
     }
 
+    if (pkt.type === "NODE_REPLACED") {
+      const oldId = normId(String(pkt.payload || "").trim());
+      if (oldId && oldId !== normId(state.nodeId) && oldId !== normId(srcId)) {
+        state.peers.delete(oldId);
+        renderPeersAndThreads();
+        mapCtrl.render();
+      }
+      return;
+    }
+
     if (pkt.type === "CHAT_ACK") {
       const targetId = String(pkt.payload || "").trim();
       let changed = false;
@@ -1272,11 +1282,57 @@ async function boot() {
     accountDialog.showModal();
   }
 
+  // Sync aria-invalid & aria-describedby with :user-invalid (with WeakMap fallback for older engines)
+  const linkFieldError = (el, shown) => {
+    const errId = el?.dataset?.error;
+    if (!errId) return;
+    const ids = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== errId);
+    if (shown) ids.push(errId);
+    if (ids.length) el.setAttribute("aria-describedby", ids.join(" "));
+    else el.removeAttribute("aria-describedby");
+  };
+  const supportsUserInvalid = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("selector(:user-invalid)");
+  const dirtyControls = new WeakMap();
+  const syncFieldValidity = (el) => {
+    if (!el || !el.matches?.("input, select, textarea")) return;
+    const invalid = supportsUserInvalid ? el.matches(":user-invalid") : !el.validity.valid;
+    if (!supportsUserInvalid) {
+      el.classList.toggle("user-invalid-fallback", invalid);
+    }
+    el.setAttribute("aria-invalid", invalid ? "true" : "false");
+    linkFieldError(el, invalid);
+  };
+  accountAuthForm?.addEventListener("blur", (ev) => {
+    const tEl = ev.target;
+    if (!supportsUserInvalid) {
+      const st = dirtyControls.get(tEl) || { dirty: false, blurred: false };
+      st.blurred = true;
+      dirtyControls.set(tEl, st);
+      if (!st.dirty) return;
+    }
+    syncFieldValidity(tEl);
+  }, true);
+  accountAuthForm?.addEventListener("input", (ev) => {
+    const tEl = ev.target;
+    if (!supportsUserInvalid) {
+      const st = dirtyControls.get(tEl) || { dirty: false, blurred: false };
+      st.dirty = true;
+      dirtyControls.set(tEl, st);
+      if (!st.blurred) return;
+    }
+    syncFieldValidity(tEl);
+  });
+  accountAuthForm?.addEventListener("invalid", (ev) => {
+    dirtyControls.set(ev.target, { dirty: true, blurred: true });
+    syncFieldValidity(ev.target);
+  }, true);
+
   if (toggleAccountSecretBtn) {
     toggleAccountSecretBtn.addEventListener("click", () => {
       const showing = accountSecretInput.type === "text";
       accountSecretInput.type = showing ? "password" : "text";
       toggleAccountSecretBtn.textContent = showing ? "Show" : "Hide";
+      toggleAccountSecretBtn.setAttribute("aria-pressed", showing ? "false" : "true");
       toggleAccountSecretBtn.setAttribute("aria-label", showing ? "Show password" : "Hide password");
     });
   }
@@ -1296,6 +1352,7 @@ async function boot() {
     accountStatusBox.textContent = accountRecoverMode ? `Unlocking @${uname}...` : `Reserving @${uname}...`;
     try {
       if (accountRecoverMode) {
+        const previousNodeId = state.nodeId;
         const { username, vault } = await recoverUsernameAccount({ username: uname, secret });
         state.claimedUsername = username;
         state.nodeId = vault.nid;
@@ -1303,6 +1360,12 @@ async function boot() {
         state.authToken = vault.tok || "";
         state.privKeyB64 = vault.priv;
         state.pubKeyB64 = vault.pub;
+        if (previousNodeId && normId(previousNodeId) !== normId(state.nodeId)) {
+          state.peers.delete(normId(previousNodeId));
+          const replacePkt = { dstNodeId: "ALL", type: "NODE_REPLACED", payload: previousNodeId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+          sendLocalHostPacket(replacePkt);
+          cfRealtime.send(replacePkt);
+        }
         saveConfig({
           claimedUsername: state.claimedUsername,
           nodeId: state.nodeId,

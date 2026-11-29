@@ -5,10 +5,15 @@ package com.kostadinosk.pulsemesh
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.SafetyNumberUtil
@@ -855,5 +860,184 @@ class V200UiAndFeaturesTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("update_flavor_full").assertExists().performClick()
         assertEquals("full", chosenFlavor)
+    }
+
+    @Test
+    fun `v213 calls mic routing, seamless key sync, accurate badges, wifi aware not supported, single host, and 1-char setup gate`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = MeshViewModel(app)
+
+        // 1. Calls & Walkie-Talkie: WebRTC never starves TacticalCallService mic before ICE CONNECTED,
+        // incoming CALL_RING triggers ringing, and PTT defaults EARPIECE -> SPEAKER
+        vm.toggleInternetEnabled(true)
+        assertFalse(
+            "WebRTC must not preempt TacticalCallService mic when ICE is not CONNECTED",
+            vm.tacticalCallService.isExternalWebRtcMicActive()
+        )
+        vm.selectAudioRoute(com.kostadinosk.pulsemesh.voice.AudioRoute.EARPIECE)
+        vm.startPtt()
+        assertEquals(com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER, vm.uiState.value.activeAudioRoute)
+        assertFalse(vm.audioService.isCallModeActive)
+        vm.stopPtt()
+
+        val ringPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "ring_v213_1",
+            srcNodeId = "0x5511",
+            srcCallsign = "EchoCaller",
+            dstNodeId = vm.uiState.value.localNodeId,
+            type = "CALL_RING",
+            payload = "RING"
+        )
+        vm.handleIncomingMeshPacket(ringPkt)
+        assertEquals(
+            com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING,
+            vm.uiState.value.callState
+        )
+        assertTrue(vm.tacticalCallService.isIncomingRingtoneActive)
+        vm.declineDuplexCall()
+
+        // 2. Automatic seamless E2EE key rotation: zero warnings & unbroken Double Ratchet receipt
+        val peerKp1 = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        val peerKp2 = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        vm.registerOrUpdatePeerInstant(peerNodeId = "0x9911", callsign = "PeerRot", sourceTransport = "BLE GATT")
+        vm.processIncomingPeerPublicKey("0x9911", peerKp1.publicKeyBase64)
+        assertFalse(vm.uiState.value.nodes.first { it.id == "0x9911" }.isKeyChangedWarning)
+
+        // Peer rotates keypair (e.g. reinstall) and sends a fresh Double Ratchet DM
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.removeSession("PEER_SENDER_9911")
+        val shared2 = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.computeEcdhSharedSecret(
+            peerKp2.privateKeyBase64,
+            vm.prefs.x25519PublicKey
+        )
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.initSessionAsInitiator(
+            "PEER_SENDER_9911",
+            shared2,
+            vm.prefs.x25519PublicKey
+        )
+        val rotatedCiphertext = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.encrypt(
+            "PEER_SENDER_9911",
+            "Seamless after key change".toByteArray(Charsets.UTF_8)
+        )!!
+        vm.handleIncomingMeshPacket(
+            com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                packetId = "dm_rot_v213",
+                srcNodeId = "0x9911",
+                srcCallsign = "PeerRot",
+                dstNodeId = vm.uiState.value.localNodeId,
+                type = "E2EE_DM",
+                payload = rotatedCiphertext,
+                senderPubKey = peerKp2.publicKeyBase64,
+                sourceTransport = "BLE GATT (PMB2)"
+            )
+        )
+        assertFalse(
+            "Peer key rotation must never trigger manual warning state",
+            vm.uiState.value.nodes.first { it.id == "0x9911" }.isKeyChangedWarning
+        )
+        val dmSaved = vm.persistentChatManager.getPacketsForThread("dm_0x9911").first { it.id == "dm_rot_v213" }
+        assertEquals("Seamless after key change", dmSaved.content)
+        // 3. Verify BLE GATT (PMB2) was NOT misclassified as WIFI or L2CAP
+        assertEquals("BLE GATT", dmSaved.transport)
+
+        // 4. NODE_REPLACED single-host retirement (eliminates double hosts on account sign-in)
+        val repWire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "nrep_test_1",
+            srcNodeId = "0x9C2B",
+            srcCallsign = "@kostas",
+            dstNodeId = "ALL",
+            type = "NODE_REPLACED",
+            payload = "0x4A1F",
+            ttl = 5
+        )
+        val decodedRep = com.kostadinosk.pulsemesh.service.CompactMeshProtocol.decodeCompact(
+            com.kostadinosk.pulsemesh.service.CompactMeshProtocol.encodeCompact(repWire)
+        )
+        assertNotNull(decodedRep)
+        assertEquals("NODE_REPLACED", decodedRep!!.type)
+        assertEquals("0x4A1F", decodedRep.payload)
+
+        vm.registerOrUpdatePeerInstant(
+            peerNodeId = "0x4A1F",
+            callsign = "DefaultHost",
+            ipAddress = "192.168.49.1",
+            isHotspotHost = true,
+            sourceTransport = "HOTSPOT WIFI"
+        )
+        vm.autoHotspotNegotiator.peerIsHotspotHost["4A1F"] = true
+        assertTrue(vm.uiState.value.nodes.any { it.id == "0x4A1F" })
+
+        vm.handleIncomingMeshPacket(repWire)
+        assertFalse("Old pre-login default host must be removed immediately", vm.uiState.value.nodes.any { it.id == "0x4A1F" })
+        assertFalse(vm.autoHotspotNegotiator.peerIsHotspotHost.containsKey("4A1F"))
+        assertTrue("Signed-in replacement host must remain active", vm.uiState.value.nodes.any { it.id == "0x9C2B" })
+        vm.meshNetworkService.stop()
+
+        // 5 & 6. Wi-Fi Aware "Not Supported" in Radio Drawer + Setup 1-char @username Continue button gate
+        val unsupportedHw = HardwareCapabilityDetector.detect(app).copy(wifiAwareSupported = false)
+        val showSetup = androidx.compose.runtime.mutableStateOf(false)
+        composeTestRule.setContent {
+            PulseMeshTheme(themePreset = ThemePreset.LIQUID_GLASS, themeBrightness = ThemeBrightness.DARK) {
+                if (!showSetup.value) {
+                    TelemetryDrawerContent(
+                        state = MeshUiState(
+                            hardwareReport = unsupportedHw,
+                            wifiAwareEnabled = false
+                        ),
+                        onDismiss = {},
+                        onToggleInternetMode = {},
+                        onToggleHotspot = {},
+                        onOpenRadioLab = {},
+                        onOpenConnectHub = {},
+                        onToggleWifiDirect = {},
+                        onToggleWifiAware = {}
+                    )
+                } else {
+                    PulseOnboardingScreen(
+                        state = MeshUiState(claimedUsername = "", hasAccountPin = false),
+                        onUpdateCallsign = {},
+                        onReserveUsername = { _, _ -> },
+                        onRequestPermissions = {},
+                        onDownloadMapRegion = { _, _, _, _ -> },
+                        onSaveIceInfo = {},
+                        onOpenQrScanner = {},
+                        onFinish = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.onNodeWithText("Not Supported").assertIsDisplayed()
+        composeTestRule.onNodeWithText("NAN Zero-Popup ON").assertDoesNotExist()
+
+        showSetup.value = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_track_fast").performClick()
+        composeTestRule.waitForIdle()
+
+        // Empty @username -> Continue enabled
+        composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsEnabled()
+
+        // Typing even 1 character -> Continue immediately greyed out / disabled & secret input appears
+        composeTestRule.onNodeWithTag("onboarding_username_input").performTextInput("k")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("onboarding_username_secret_input").assertExists()
+
+        // Completing 3+ char username without password/PIN -> Continue still disabled
+        composeTestRule.onNodeWithTag("onboarding_username_input").performTextInput("ostas")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsNotEnabled()
+
+        // Entering valid 4-digit PIN -> Continue enabled
+        composeTestRule.onNodeWithTag("onboarding_username_secret_input").performTextInput("4829")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsEnabled()
+
+        // Clearing password/PIN disables again, and clearing @username back to empty re-enables off-grid Continue
+        composeTestRule.onNodeWithTag("onboarding_username_secret_input").performTextClearance()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("onboarding_username_input").performTextClearance()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsEnabled()
     }
 }

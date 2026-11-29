@@ -258,9 +258,16 @@ fun PulseOnboardingScreen(
                             label = { Text(AppStrings.tr(lang, "@username (Optional)", "@username (Προαιρετικό)")) },
                             prefix = { Text("@") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_username_input")
                         )
-                        if (usernameInput.length >= 3) {
+                        val cleanTypedUser = usernameInput.trim()
+                        val isUnchangedClaimedAccount = state.claimedUsername.isNotBlank() &&
+                            cleanTypedUser.equals(state.claimedUsername, ignoreCase = true) &&
+                            state.hasAccountPin &&
+                            passphraseInput.isEmpty()
+                        if (cleanTypedUser.isNotEmpty() && !isUnchangedClaimedAccount) {
                             OutlinedTextField(
                                 value = passphraseInput,
                                 onValueChange = { passphraseInput = it.take(64) },
@@ -270,9 +277,19 @@ fun PulseOnboardingScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("onboarding_username_secret_input")
                             )
                             val secretValid = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput)
-                            if (!secretValid) {
+                            if (cleanTypedUser.length < 3) {
                                 Text(
-                                    text = AppStrings.tr(lang, "A password (6+ chars) or 4-8 digit PIN is required to reserve or sign in to @$usernameInput (or clear @username to continue off-grid).", "Απαιτείται κωδικός (6+ χαρ.) ή PIN 4-8 ψηφίων για το @$usernameInput."),
+                                    text = AppStrings.tr(
+                                        lang,
+                                        "Username must be at least 3 characters AND protected with a password (6+ chars) or 4-8 digit PIN (or clear @username to continue off-grid).",
+                                        "Το @username πρέπει να έχει τουλάχιστον 3 χαρακτήρες και κωδικό (6+ χαρ.) ή PIN 4-8 ψηφίων (ή διαγράψτε το @username)."
+                                    ),
+                                    color = tokens.statusWarning,
+                                    fontSize = 11.sp
+                                )
+                            } else if (!secretValid) {
+                                Text(
+                                    text = AppStrings.tr(lang, "A password (6+ chars) or 4-8 digit PIN is required to reserve or sign in to @$cleanTypedUser (or clear @username to continue off-grid).", "Απαιτείται κωδικός (6+ χαρ.) ή PIN 4-8 ψηφίων για το @$cleanTypedUser."),
                                     color = tokens.statusWarning,
                                     fontSize = 11.sp
                                 )
@@ -477,8 +494,16 @@ fun PulseOnboardingScreen(
                     ) {
                         Text(AppStrings.tr(lang, "Back", "Πίσω"))
                     }
-                    val step1CanAdvance = stepIndex != 1 || usernameInput.length < 3 ||
-                        com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput)
+                    val cleanStep1Username = usernameInput.trim()
+                    val unchangedExistingUser = state.claimedUsername.isNotBlank() &&
+                        cleanStep1Username.equals(state.claimedUsername, ignoreCase = true) &&
+                        state.hasAccountPin &&
+                        passphraseInput.isEmpty()
+                    val step1CanAdvance = stepIndex != 1 ||
+                        cleanStep1Username.isEmpty() ||
+                        unchangedExistingUser ||
+                        (cleanStep1Username.length >= 3 &&
+                            com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput))
                     Button(
                         enabled = step1CanAdvance,
                         onClick = {
