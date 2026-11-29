@@ -11,8 +11,8 @@
       if (p) document.documentElement.dataset.preset = p;
     } catch (e) {}
   </script>
-  <title>PulseMesh v2.0.3 - Liquid Glass Off-Grid &amp; iPhone PWA</title>
-  <meta name="description" content="Official PulseMesh v2.0.3 Web &amp; iPhone PWA client with Liquid Glass UI, Signal Double Ratchet E2EE, 60-Digit Safety Numbers, Encrypted .pmbackup, Browser QR Scanner, Voice Notes, WebRTC Opus, Acoustic 2.0, VAPID Web Push, and Tactical Map 2.0." />
+  <title>PulseMesh v2.1.2 - Liquid Glass Off-Grid &amp; iPhone PWA</title>
+  <meta name="description" content="Official PulseMesh v2.1.2 Web &amp; iPhone PWA client with Liquid Glass UI, Self-Healing Signal Double Ratchet E2EE, 60-Digit Safety Numbers, Encrypted .pmbackup, Browser QR Scanner, Voice Notes, WebRTC Opus Audio Routing, VAPID Web Push, and Tactical Map 2.0." />
   <meta name="theme-color" content="#070b14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -29,7 +29,7 @@
         <img id="brandLogoImg" class="brand-logo" src="../assets/pulsemesh-logo.png" width="34" height="34" alt="PulseMesh logo" />
         <div>
           <h1 class="brand-title" data-i18n="appName">PulseMesh</h1>
-          <p class="brand-sub" id="topNodeIdentity" data-i18n="subtitleOffGrid">v2.0.0 Practical PWA • Double Ratchet • Acoustic 2.0</p>
+          <p class="brand-sub" id="topNodeIdentity" data-i18n="subtitleOffGrid">v2.1.2 Practical PWA • Self-Healing Double Ratchet • WebRTC Opus</p>
         </div>
       </div>
       <div class="top-actions">
@@ -51,7 +51,7 @@
               <input type="search" id="globalChatSearchInput" placeholder="Search threads, peers, or messages..." />
               <div class="row-wrap">
                 <input type="text" id="newDmTargetInput" data-i18n-placeholder="newDmPlaceholder" placeholder="DM @username or 0xNodeId..." style="flex:1;" />
-                <button type="button" class="btn btn-primary" id="startDmBtn">+</button>
+                <button type="button" class="btn btn-primary" id="startDmBtn" aria-label="Start new direct message">+</button>
               </div>
               <div class="thread-list scroller" id="threadListContainer"></div>
               <h3 data-i18n="peersOnlineTitle">Live Mesh Peers</h3>
@@ -63,15 +63,16 @@
                 <h2 id="activeThreadTitle">#Primary Tactical Mesh (PM2 AES-256-GCM)</h2>
                 <div class="row-wrap">
                   <button type="button" class="btn" id="openSafetyNumberBtn" title="Verify 60-digit Safety Number">Verify Key</button>
+                  <button type="button" class="btn btn-danger" id="deleteActiveThreadBtn" aria-label="Delete or clear active conversation">Delete Chat</button>
                   <span class="pill emerald" id="activeThreadCryptoBadge">PM2 / PMDR2 E2EE</span>
                 </div>
               </div>
               <input type="search" id="inChatSearchInput" placeholder="Filter messages in this conversation..." />
               <div class="message-log scroller" id="messageLogContainer"></div>
               <form id="chatSendForm" class="row-wrap">
-                <label class="btn" for="chatMediaFileInput" title="Share compressed photo or file">📎</label>
+                <label class="btn" for="chatMediaFileInput" aria-label="Share compressed photo or file" title="Share compressed photo or file"><span aria-hidden="true">📎</span></label>
                 <input type="file" id="chatMediaFileInput" accept="image/*,.gpx,.kml,.txt,.json,.pmbackup" hidden />
-                <button type="button" class="btn" id="chatVoiceNoteBtn" title="Record voice note">🎙</button>
+                <button type="button" class="btn" id="chatVoiceNoteBtn" aria-label="Record voice note" title="Record voice note"><span aria-hidden="true">🎙</span></button>
                 <input type="text" id="chatMessageInput" data-i18n-placeholder="chatInputPlaceholder" placeholder="Type E2EE message..." style="flex:1;" maxlength="500" />
                 <button type="submit" class="btn btn-emerald" data-i18n="sendBtn">Send</button>
               </form>
@@ -98,12 +99,15 @@
           </div>
         </section>
 
-        <!-- TAB 3: VOICE HUB, WEBRTC CALLS, PTT & ACOUSTIC MODEM 2.0 -->
-        <section class="tab-pane scroller" id="pane-voice" aria-label="Voice Hub and Acoustic Modem">
+        <!-- TAB 3: VOICE HUB, WEBRTC CALLS, AUDIO OUTPUT ROUTING & PTT -->
+        <section class="tab-pane scroller" id="pane-voice" aria-label="Voice Hub and Walkie-Talkie">
           <div class="card">
             <h2 data-i18n="voiceHubTitle">Voice Hub &amp; Walkie-Talkie Deck</h2>
             <div class="row-wrap">
               <select id="voicePeerSelect" aria-label="Select peer for WebRTC voice call" style="flex:1;"></select>
+              <select id="audioOutputSelect" aria-label="Select call audio output device" style="flex:1;">
+                <option value="default">Audio Route: Headset / Default</option>
+              </select>
               <button type="button" class="btn btn-emerald" id="startWebRtcCallBtn" data-i18n="callPeerBtn">WebRTC Call</button>
               <button type="button" class="btn btn-primary" id="pttHoldBtn" data-i18n="pttHoldBtn">HOLD TO TALK (PTT)</button>
               <label class="btn" for="httpMicFileInput" data-i18n="pttSpeakClipBtn">Speak Clip (HTTP Mic fallback)</label>
@@ -111,17 +115,6 @@
             </div>
             <p class="status-note" id="voiceStatusBox">WebRTC P2P Opus + Cloudflare Calls TURN ready.</p>
             <audio id="remoteCallAudio" autoplay></audio>
-          </div>
-
-          <div class="card">
-            <h2 data-i18n="acousticTitle">Bell 202 Acoustic 2.0 (RS-FEC + AES-256-GCM)</h2>
-            <div class="row-wrap">
-              <input type="text" id="bell202MsgInput" maxlength="72" data-i18n-placeholder="acousticPlaceholder" placeholder="Short air-gap message (max 72 chars)..." style="flex:1;" />
-              <button type="button" class="btn btn-primary" id="bell202TxBtn" data-i18n="acousticTxBtn">Chirp V2 Encrypted</button>
-              <button type="button" class="btn btn-danger" id="bell202SosBtn" data-i18n="acousticSosBtn">Acoustic SOS</button>
-              <button type="button" class="btn" id="bell202RxToggleBtn" data-i18n="acousticRxOff">Acoustic RX: OFF</button>
-            </div>
-            <p class="status-note" id="bell202StatusBox">Reed-Solomon GF(2^8) (8 parity bytes, repairs up to 4 corrupted bytes) + AES-256-GCM.</p>
           </div>
         </section>
 
@@ -233,7 +226,7 @@
 
   <!-- NATIVE MODAL DIALOG: QR CAMERA SCANNER & INVITE LINK CONNECT HUB -->
   <dialog id="qrConnectDialog" closedby="any" aria-labelledby="qrConnectTitle">
-    <h2 id="qrConnectTitle">Connect &amp; Share (QR / Invite URI)</h2>
+    <h1 id="qrConnectTitle" style="font-size:1.15rem;margin:0;">Connect &amp; Share (QR / Invite URI)</h1>
     <p class="status-note" id="qrScannerStatus">Scan a PulseMesh QR code with your camera or paste a pulsemesh:// invite URI.</p>
     <video id="qrCameraVideo" class="qr-video" playsinline muted hidden></video>
     <div class="row-wrap">
@@ -251,7 +244,7 @@
 
   <!-- NATIVE MODAL DIALOG: OFFLINE EMERGENCY KIT & SOS -->
   <dialog id="sosDialog" closedby="any" aria-labelledby="sosDialogTitle">
-    <h2 id="sosDialogTitle">Offline Emergency Kit &amp; SOS</h2>
+    <h1 id="sosDialogTitle" style="font-size:1.15rem;margin:0;">Offline Emergency Kit &amp; SOS</h1>
     <p class="status-note">Broadcast high-priority SOS over mesh/relay, trigger rescue siren, or send an "I'm Safe" check-in.</p>
     <button type="button" class="btn btn-danger" id="sosBroadcastBtn">BROADCAST SOS BEACON</button>
     <button type="button" class="btn" id="sosSirenBtn">Toggle Rescue Siren (Web Audio)</button>
@@ -263,7 +256,7 @@
 
   <!-- NATIVE MODAL DIALOG: 60-DIGIT SAFETY NUMBER VERIFICATION -->
   <dialog id="safetyNumberDialog" closedby="any" aria-labelledby="safetyNumberTitle">
-    <h2 id="safetyNumberTitle">Verify 60-Digit Safety Number</h2>
+    <h1 id="safetyNumberTitle" style="font-size:1.15rem;margin:0;">Verify 60-Digit Safety Number</h1>
     <p class="status-note" id="safetyPeerSubtitle">Compare these 12 five-digit blocks with your peer to verify end-to-end encryption.</p>
     <div class="safety-grid" id="safetyNumberGrid"></div>
     <form method="dialog" style="margin:0;">
@@ -273,7 +266,7 @@
 
   <!-- NATIVE MODAL DIALOG: OPTIONAL (RECOMMENDED) @USERNAME ACCOUNT & QUICK SETUP -->
   <dialog id="accountDialog" closedby="any" aria-labelledby="accountDialogTitle">
-    <h2 id="accountDialogTitle" data-i18n="usernameOptionalTitle">Optional (Recommended): Reserve or Sign In @username</h2>
+    <h1 id="accountDialogTitle" style="font-size:1.15rem;margin:0;" data-i18n="usernameOptionalTitle">Optional (Recommended): Reserve or Sign In @username</h1>
     <p class="status-note" data-i18n="usernameOptionalNote">You can use PulseMesh completely anonymously offline. Claiming an optional @username adds cross-device recovery, Cloudflare Realtime WebSockets, and iOS Web Push.</p>
     <div class="row-wrap">
       <button type="button" class="btn btn-emerald" id="modeReserveBtn" style="flex:1;" data-i18n="modeReserveBtn">Reserve New @username (Default)</button>
@@ -299,11 +292,23 @@
     </form>
   </dialog>
 
+  <!-- NATIVE MODAL DIALOG: DESTRUCTIVE CONFIRMATION (DELETE CHAT / DELETE OR UNSEND MESSAGE) -->
+  <dialog id="confirmActionDialog" closedby="any" aria-labelledby="confirmActionTitle">
+    <h1 id="confirmActionTitle" style="font-size:1.15rem;margin:0;">Confirm Action</h1>
+    <p class="status-note" id="confirmActionBody">Remove this item?</p>
+    <form method="dialog" class="row-wrap" style="margin:0;">
+      <button type="submit" value="cancel" class="btn" style="flex:1;" autofocus>Cancel</button>
+      <button type="submit" value="delete_local" class="btn btn-danger" id="confirmLocalBtn" style="flex:1;">Delete for me</button>
+      <button type="submit" value="unsend_all" class="btn btn-danger" id="confirmUnsendBtn" style="flex:1;" hidden>Unsend for everyone</button>
+    </form>
+  </dialog>
+
   <!-- NATIVE MODAL DIALOG: ACTIVE VOICE CALL -->
   <dialog id="callDialog" closedby="closerequest" aria-labelledby="callDialogTitle">
-    <h2 id="callDialogTitle">VOICE CALL</h2>
+    <h1 id="callDialogTitle" style="font-size:1.15rem;margin:0;">VOICE CALL</h1>
     <p id="callPeerLabel" style="font-size:18px;font-weight:800;">Peer</p>
     <p id="callTimerLabel" style="font-family:var(--font-mono);font-size:22px;color:var(--cyan);">00:00</p>
+    <select id="callActiveRouteSelect" aria-label="Switch call audio route"></select>
     <div class="row-wrap">
       <button type="button" class="btn" id="callMuteBtn" style="flex:1;">Mute</button>
       <button type="button" class="btn btn-danger" id="callHangupBtn" style="flex:1;">End Call</button>

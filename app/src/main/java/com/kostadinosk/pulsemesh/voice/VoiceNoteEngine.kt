@@ -7,9 +7,14 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaPlayer
@@ -45,7 +50,8 @@ data class VoiceNotePlaybackState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val speed: Float = 1.0f
+    val speed: Float = 1.0f,
+    val isNearEarEarpiece: Boolean = false
 )
 
 data class RecordedVoiceNote(
@@ -157,6 +163,74 @@ class VoiceNoteEngine(
 
     private val appContext = context.applicationContext
     private val cacheDir = File(appContext.cacheDir, "pulsemesh_voice_notes").apply { mkdirs() }
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val proximitySensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+    @Volatile
+    private var defaultPreferredOutputDevice: AudioDeviceInfo? = null
+
+    private val proximityListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            val ev = event ?: return
+            val sensor = proximitySensor ?: return
+            val dist = ev.values.firstOrNull() ?: return
+            val nearEar = dist < sensor.maximumRange && dist < 5.0f
+            applyProximityRouting(nearEar)
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    @SuppressLint("NewApi")
+    internal fun applyProximityRouting(nearEar: Boolean) {
+        val cur = _playbackState.value
+        if (!cur.isPlaying || cur.isNearEarEarpiece == nearEar) return
+        _playbackState.value = cur.copy(isNearEarEarpiece = nearEar)
+        val mgr = audioManager ?: return
+        runCatching {
+            val outDevs = mgr.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+            val targetDev = if (nearEar) {
+                mgr.mode = AudioManager.MODE_IN_COMMUNICATION
+                val ear = outDevs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ear != null) {
+                    val commEar = mgr.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+                    if (commEar != null) mgr.setCommunicationDevice(commEar)
+                }
+                ear
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    mgr.clearCommunicationDevice()
+                }
+                mgr.mode = AudioManager.MODE_NORMAL
+                defaultPreferredOutputDevice
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                mediaPlayer?.setPreferredDevice(targetDev)
+            }
+            pcmTrack?.setPreferredDevice(targetDev)
+        }
+    }
+
+    private fun startProximityMonitoring(preferredDevice: AudioDeviceInfo?) {
+        defaultPreferredOutputDevice = preferredDevice
+        if (proximitySensor != null) {
+            runCatching {
+                sensorManager?.registerListener(proximityListener, proximitySensor, SensorManager.SENSOR_DELAY_NORMAL)
+            }
+        }
+    }
+
+    private fun stopProximityMonitoring() {
+        runCatching { sensorManager?.unregisterListener(proximityListener) }
+        val mgr = audioManager
+        if (_playbackState.value.isNearEarEarpiece && mgr != null) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    mgr.clearCommunicationDevice()
+                }
+                mgr.mode = AudioManager.MODE_NORMAL
+            }
+        }
+    }
 
     private val _recordingState = MutableStateFlow(VoiceNoteRecordingState())
     val recordingState: StateFlow<VoiceNoteRecordingState> = _recordingState.asStateFlow()
@@ -471,6 +545,7 @@ class VoiceNoteEngine(
                     }
                 }
                 mediaPlayer = mp
+                startProximityMonitoring(preferredOutputDevice)
                 val dur = mp.duration.toLong().takeIf { it > 0L } ?: parsed.durationMs
                 applyMediaPlayerSpeed(mp, speed)
                 mp.start()
@@ -544,6 +619,7 @@ class VoiceNoteEngine(
                     runCatching { track.setPreferredDevice(preferredOutputDevice) }
                 }
                 pcmTrack = track
+                startProximityMonitoring(preferredOutputDevice)
                 val totalDurMs = ((pcm8k.size.toLong() * 1000L) / effectiveRate).coerceAtLeast(parsed.durationMs)
                 _playbackState.value = VoiceNotePlaybackState(
                     activePacketId = packetId,
@@ -573,6 +649,7 @@ class VoiceNoteEngine(
     }
 
     fun stopPlayback() {
+        stopProximityMonitoring()
         playbackJob?.cancel()
         playbackJob = null
         runCatching { mediaPlayer?.stop() }

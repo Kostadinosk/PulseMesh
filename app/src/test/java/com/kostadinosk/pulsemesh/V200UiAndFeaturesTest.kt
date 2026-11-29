@@ -6,8 +6,10 @@ package com.kostadinosk.pulsemesh
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.SafetyNumberUtil
 import com.kostadinosk.pulsemesh.service.EmergencyToolkitState
@@ -676,8 +678,182 @@ class V200UiAndFeaturesTest {
                 )
             }
         }
-        composeTestRule.onNodeWithTag("delete_chat_dm_0x7777").assertExists().performClick()
+        composeTestRule.onNodeWithTag("conversation_card_dm_0x7777").assertExists().performTouchInput { longClick() }
         composeTestRule.onNodeWithTag("confirm_delete_chat_button").assertExists().performClick()
         assertEquals("dm_0x7777", deletedThreadId)
+    }
+
+    @Test
+    fun `v212 e2ee self-healing, call audio dropdown, ble phy gearshift, voice relay, and lite-full updater`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = MeshViewModel(app)
+
+        // 1. Double Ratchet dual-initiator glare & reinstall responder self-healing (Zero Plaintext Downgrade)
+        val aliceKp = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        val bobKp = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        val sharedAlice = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveEcdhAesKey(aliceKp.privateKeyHex, bobKp.publicKeyHex).encoded
+        val sharedBob = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveEcdhAesKey(bobKp.privateKeyHex, aliceKp.publicKeyHex).encoded
+
+        // Simulate dual-initiator glare where both Alice and Bob initialized initiator sessions simultaneously
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.initSessionAsInitiator("0xB0B1", sharedAlice, bobKp.publicKeyHex)
+        val ctFromAlice = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.encrypt("0xB0B1", "Hello after reinstall!".toByteArray(Charsets.UTF_8))
+        assertNotNull("Alice initiator encrypt must succeed", ctFromAlice)
+
+        // Now initialize Bob ALSO as initiator for 0xA11C so standard decrypt fails on glare
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.initSessionAsInitiator("0xA11C", sharedBob, aliceKp.publicKeyHex)
+        assertNull("Unhealed dual-initiator glare returns null before self-heal", com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.decrypt("0xA11C", ctFromAlice!!))
+
+        val healedBytes = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.tryHealResponderAndDecrypt(
+            peerId = "0xA11C",
+            payload = ctFromAlice,
+            rootSharedSecret = sharedBob,
+            localDhPrivateKeyBase64 = bobKp.privateKeyHex,
+            localDhPublicKeyBase64 = bobKp.publicKeyHex
+        )
+        assertNotNull("Authenticated responder self-healing must recover glare message", healedBytes)
+        assertEquals("Hello after reinstall!", String(healedBytes!!, Charsets.UTF_8))
+
+        // Forged/wrong key must fail closed
+        val eveKp = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        val wrongShared = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveEcdhAesKey(eveKp.privateKeyHex, aliceKp.publicKeyHex).encoded
+        assertNull(
+            "Tampered or wrong-key envelope must fail closed",
+            com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.tryHealResponderAndDecrypt(
+                peerId = "0xEVEE",
+                payload = ctFromAlice,
+                rootSharedSecret = wrongShared,
+                localDhPrivateKeyBase64 = eveKp.privateKeyHex,
+                localDhPublicKeyBase64 = eveKp.publicKeyHex
+            )
+        )
+
+        // 2. RSSI-Adaptive BLE PHY gearshift & 2-Hop targeted voice relay (broadcast VOICE_STREAM stays non-relayed)
+        val (_, optWeak) = vm.offGridBleEngine.selectPreferredBlePhyForRssi(-88, codedSupported = true, phy2mSupported = true)
+        assertEquals(android.bluetooth.BluetoothDevice.PHY_OPTION_S8, optWeak)
+        val (maskMid, _) = vm.offGridBleEngine.selectPreferredBlePhyForRssi(-76, codedSupported = true, phy2mSupported = true)
+        assertEquals(android.bluetooth.BluetoothDevice.PHY_LE_1M_MASK, maskMid)
+        val (maskStrong, _) = vm.offGridBleEngine.selectPreferredBlePhyForRssi(-62, codedSupported = true, phy2mSupported = true)
+        assertEquals(android.bluetooth.BluetoothDevice.PHY_LE_2M_MASK, maskStrong)
+
+        val targetedVoice = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "v212_voice_1",
+            srcNodeId = "0x1111",
+            srcCallsign = "Alpha",
+            dstNodeId = "0x2222",
+            type = "VOICE",
+            payload = "BASE64_OPUS_FRAME",
+            ttl = 2,
+            hops = 0
+        )
+        val relayedVoice = vm.buildTwoHopVoiceRelayPacketIfEligible(targetedVoice)
+        assertNotNull("Targeted 1-to-1 VOICE packet at hop 0 must relay once", relayedVoice)
+        assertEquals(1, relayedVoice!!.hops)
+        assertEquals(1, relayedVoice.ttl)
+        assertNull("Hop-1 voice packet must not relay a third hop", vm.buildTwoHopVoiceRelayPacketIfEligible(relayedVoice))
+
+        val broadcastVoice = targetedVoice.copy(packetId = "v212_voice_bcast", dstNodeId = "ALL", type = "VOICE_STREAM")
+        assertNull("Broadcast VOICE_STREAM must not flood relay", vm.buildTwoHopVoiceRelayPacketIfEligible(broadcastVoice))
+
+        // 3. Single-message deleteForMe & Group Leave + Delete
+        vm.prefs.verifyOrTrustPeerPublicKey("0x8888", bobKp.publicKeyHex)
+        vm.registerOrUpdatePeerInstant(peerNodeId = "0x8888", callsign = "Bravo", sourceTransport = "BLE")
+        vm.sendMessageInThread("dm_0x8888", "Keep me")
+        vm.sendMessageInThread("dm_0x8888", "Delete only locally")
+        val pktsBefore = vm.persistentChatManager.getPacketsForThread("dm_0x8888")
+        val targetMsg = pktsBefore.first { it.content.contains("Delete only locally") }
+        vm.deleteMessageForMe(targetMsg.id)
+        assertFalse(
+            "deleteMessageForMe must delete the single message locally",
+            vm.persistentChatManager.getPacketsForThread("dm_0x8888").any { it.id == targetMsg.id }
+        )
+
+        vm.createMeshGroup("Ops Team", listOf("0x8888"))
+        val opsGrp = vm.uiState.value.meshGroups.first { it.groupName == "Ops Team" }
+        vm.leaveAndDeleteGroup(opsGrp.groupId)
+        assertFalse("Leaving group must remove it locally", vm.uiState.value.meshGroups.any { it.groupId == opsGrp.groupId })
+
+        // 4. AppUpdateChecker parses both Lite & Full assets + Variant Selector UI
+        val releaseJson = """
+            {
+              "tag_name": "v2.9.9",
+              "name": "PulseMesh v2.9.9",
+              "html_url": "https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.9.9",
+              "body": "# Notes\n- Faster E2EE",
+              "assets": [
+                {"name": "app-lite-release.apk", "size": 3670016, "browser_download_url": "https://example.com/app-lite-release.apk"},
+                {"name": "app-lite-release.apk.sha256", "size": 96, "browser_download_url": "https://example.com/app-lite-release.apk.sha256"},
+                {"name": "app-full-release.apk", "size": 115343360, "browser_download_url": "https://example.com/app-full-release.apk"},
+                {"name": "app-full-release.apk.sha256", "size": 96, "browser_download_url": "https://example.com/app-full-release.apk.sha256"}
+              ]
+            }
+        """.trimIndent()
+        val parsedUpd = com.kostadinosk.pulsemesh.service.AppUpdateChecker.parseReleaseJson(releaseJson, "2.1.2", "lite")
+        assertNotNull(parsedUpd)
+        assertNotNull(parsedUpd!!.liteAsset)
+        assertNotNull(parsedUpd.fullAsset)
+        assertEquals("https://example.com/app-full-release.apk", parsedUpd.forFlavor("full").apkDownloadUrl)
+        assertEquals("https://example.com/app-lite-release.apk", parsedUpd.forFlavor("lite").apkDownloadUrl)
+        vm.meshNetworkService.stop()
+
+        // 5. Call Audio Route Dropdown & Updater Lite/Full Selector UI
+        var chosenRoute: com.kostadinosk.pulsemesh.voice.AudioRoute? = null
+        var chosenFlavor = "lite"
+        val showUpdaterScreen = androidx.compose.runtime.mutableStateOf(false)
+        composeTestRule.setContent {
+            PulseMeshTheme(themePreset = ThemePreset.LIQUID_GLASS, themeBrightness = ThemeBrightness.DARK) {
+                if (!showUpdaterScreen.value) {
+                    PulseVoiceHubScreen(
+                        state = MeshUiState(
+                            availableAudioRoutes = listOf(
+                                com.kostadinosk.pulsemesh.voice.AudioRoute.EARPIECE,
+                                com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER,
+                                com.kostadinosk.pulsemesh.voice.AudioRoute.WIRED_HEADSET
+                            ),
+                            activeAudioRoute = com.kostadinosk.pulsemesh.voice.AudioRoute.WIRED_HEADSET,
+                            activeAudioDeviceName = "Wired Headphones"
+                        ),
+                        duplexCallState = com.kostadinosk.pulsemesh.service.DuplexCallState(
+                            isInCall = true,
+                            peerNodeId = "0x8888",
+                            peerCallsign = "Bravo",
+                            signalingState = com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
+                        ),
+                        onStartCall = {},
+                        onStartGroupCall = {},
+                        onEndCall = {},
+                        onToggleMute = {},
+                        onToggleSpeaker = {},
+                        onStartPtt = {},
+                        onStopPtt = {},
+                        onAcceptCall = {},
+                        onDeclineCall = {},
+                        onReplayLastRx = {},
+                        onSelectAudioRoute = { chosenRoute = it },
+                        onJoinPttChannel = {},
+                        onToggleCourtesyBeep = {},
+                        onToggleConferenceMute = {},
+                        onKickConferencePeer = {}
+                    )
+                } else {
+                    UpdatesDataSettingsScreen(
+                        state = MeshUiState(availableUpdate = parsedUpd, selectedUpdateFlavor = "lite"),
+                        backupStatusMessage = "",
+                        onCheckUpdates = {},
+                        onInstallVerifiedUpdate = {},
+                        onSelectUpdateFlavor = { chosenFlavor = it },
+                        onExportEncryptedBackup = {},
+                        onImportEncryptedBackup = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("phone_call_speaker_btn").assertExists().performClick()
+        composeTestRule.onNodeWithTag("dropdown_route_speaker").assertExists().performClick()
+        assertEquals(com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER, chosenRoute)
+
+        showUpdaterScreen.value = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("update_flavor_full").assertExists().performClick()
+        assertEquals("full", chosenFlavor)
     }
 }

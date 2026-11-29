@@ -1,5 +1,5 @@
-/* Copyright (c) 2026 Konstantinos Kourtis — SPDX-License-Identifier: GPL-3.0-only */
-/* PulseMesh v2.0.0 Modern Responsive & Multi-Preset Design System */
+/* Copyright (c) 2026 Konstantinos Kourtis - SPDX-License-Identifier: GPL-3.0-only */
+/* PulseMesh v2.1.2 Modern Responsive & Multi-Preset Design System */
 
 :root {
   /* Base color-scheme: MUST stay light dark so CSS follows OS & <meta> override */
@@ -333,9 +333,6 @@ img, video {
   font-family: var(--font-label);
   font-weight: 800;
   line-height: 1.15;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .brand-sub {

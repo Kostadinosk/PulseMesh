@@ -280,6 +280,41 @@ class AudioRouteManager(context: Context) {
         return null
     }
 
+    @SuppressLint("NewApi")
+    fun resolveDefaultCallRoute(): AudioRoute {
+        val mgr = audioManager ?: return AudioRoute.SPEAKER
+        val commDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { mgr.availableCommunicationDevices }.getOrDefault(emptyList())
+        } else emptyList()
+        val outDevices = runCatching { mgr.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+        val allTypes = (commDevices.map { it.type } + outDevices.map { it.type }).toSet()
+
+        return when {
+            AudioDeviceInfo.TYPE_BLE_HEADSET in allTypes || AudioDeviceInfo.TYPE_BLE_SPEAKER in allTypes ->
+                AudioRoute.BLE_AUDIO
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO in allTypes || AudioDeviceInfo.TYPE_BLUETOOTH_A2DP in allTypes ->
+                AudioRoute.BLUETOOTH_SCO
+            AudioDeviceInfo.TYPE_USB_HEADSET in allTypes ||
+                AudioDeviceInfo.TYPE_WIRED_HEADSET in allTypes ||
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES in allTypes ->
+                AudioRoute.WIRED_HEADSET
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in allTypes ->
+                AudioRoute.EARPIECE
+            else -> AudioRoute.SPEAKER
+        }
+    }
+
+    fun applyCallStartDefaultRoute(): AudioRoute {
+        refreshRoutes()
+        val current = _activeRoute.value
+        val target = if (current == AudioRoute.BLUETOOTH_SCO || current == AudioRoute.BLE_AUDIO || current == AudioRoute.WIRED_HEADSET) {
+            if (current in _availableRoutes.value) current else resolveDefaultCallRoute()
+        } else {
+            resolveDefaultCallRoute()
+        }
+        return selectRoute(target, selectedBluetoothDeviceId)
+    }
+
     @Suppress("DEPRECATION")
     @SuppressLint("NewApi")
     fun selectRoute(route: AudioRoute, preferredDeviceId: Int? = null): AudioRoute {
@@ -303,63 +338,35 @@ class AudioRouteManager(context: Context) {
 
         runCatching {
             mgr.mode = AudioManager.MODE_IN_COMMUNICATION
-            when (route) {
-                AudioRoute.SPEAKER -> {
-                    if (mgr.isBluetoothScoOn) {
-                        runCatching { mgr.stopBluetoothSco() }
-                        mgr.isBluetoothScoOn = false
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Android 12+ (API 31+): strictly use setCommunicationDevice / clearCommunicationDevice.
+                // Never call deprecated mgr.isSpeakerphoneOn here because it overrides setCommunicationDevice on One UI / HyperOS / Pixel.
+                when (route) {
+                    AudioRoute.SPEAKER -> {
                         val spk = mgr.availableCommunicationDevices.firstOrNull {
                             it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
                         }
-                        if (spk != null) {
-                            mgr.setCommunicationDevice(spk)
-                        } else {
-                            mgr.clearCommunicationDevice()
-                        }
+                        if (spk != null) mgr.setCommunicationDevice(spk) else mgr.clearCommunicationDevice()
                     }
-                    mgr.isSpeakerphoneOn = true
-                }
-                AudioRoute.EARPIECE -> {
-                    if (mgr.isBluetoothScoOn) {
-                        runCatching { mgr.stopBluetoothSco() }
-                        mgr.isBluetoothScoOn = false
-                    }
-                    mgr.isSpeakerphoneOn = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    AudioRoute.EARPIECE -> {
                         val ear = mgr.availableCommunicationDevices.firstOrNull {
                             it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
                         }
-                        if (ear != null) {
-                            mgr.setCommunicationDevice(ear)
-                        } else {
-                            mgr.clearCommunicationDevice()
-                        }
+                        if (ear != null) mgr.setCommunicationDevice(ear) else mgr.clearCommunicationDevice()
                     }
-                }
-                AudioRoute.WIRED_HEADSET -> {
-                    if (mgr.isBluetoothScoOn) {
-                        runCatching { mgr.stopBluetoothSco() }
-                        mgr.isBluetoothScoOn = false
-                    }
-                    mgr.isSpeakerphoneOn = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    AudioRoute.WIRED_HEADSET -> {
                         val wired = mgr.availableCommunicationDevices.firstOrNull {
                             it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
                                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
                         }
-                        if (wired != null) {
-                            mgr.setCommunicationDevice(wired)
-                        }
+                        // For 3-pole TYPE_WIRED_HEADPHONES (not in availableCommunicationDevices), clearCommunicationDevice()
+                        // releases speaker lock so AudioTrack.setPreferredDevice(resolvedDevice) routes directly to headphones.
+                        if (wired != null) mgr.setCommunicationDevice(wired) else mgr.clearCommunicationDevice()
                     }
-                }
-                AudioRoute.BLUETOOTH_SCO, AudioRoute.BLE_AUDIO -> {
-                    mgr.isSpeakerphoneOn = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    AudioRoute.BLUETOOTH_SCO, AudioRoute.BLE_AUDIO -> {
                         val targetTypes = if (route == AudioRoute.BLE_AUDIO) {
-                            listOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+                            listOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
                         } else {
                             listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET)
                         }
@@ -369,10 +376,30 @@ class AudioRouteManager(context: Context) {
                         if (btDev != null) {
                             mgr.setCommunicationDevice(btDev)
                         } else {
+                            mgr.clearCommunicationDevice()
                             runCatching { mgr.startBluetoothSco() }
                             mgr.isBluetoothScoOn = true
                         }
-                    } else {
+                    }
+                }
+            } else {
+                when (route) {
+                    AudioRoute.SPEAKER -> {
+                        if (mgr.isBluetoothScoOn) {
+                            runCatching { mgr.stopBluetoothSco() }
+                            mgr.isBluetoothScoOn = false
+                        }
+                        mgr.isSpeakerphoneOn = true
+                    }
+                    AudioRoute.EARPIECE, AudioRoute.WIRED_HEADSET -> {
+                        if (mgr.isBluetoothScoOn) {
+                            runCatching { mgr.stopBluetoothSco() }
+                            mgr.isBluetoothScoOn = false
+                        }
+                        mgr.isSpeakerphoneOn = false
+                    }
+                    AudioRoute.BLUETOOTH_SCO, AudioRoute.BLE_AUDIO -> {
+                        mgr.isSpeakerphoneOn = false
                         runCatching { mgr.startBluetoothSco() }
                         mgr.isBluetoothScoOn = true
                     }

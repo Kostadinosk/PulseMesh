@@ -73,6 +73,12 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
     @Volatile
     private var muted: Boolean = false
 
+    @Volatile
+    private var activeCallId: String = ""
+
+    @Volatile
+    private var activeSignalCallback: ((String) -> Unit)? = null
+
     companion object {
         @Volatile
         private var globalWebRtcInitialized: Boolean = false
@@ -166,6 +172,8 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
         onSignalMessage: (String) -> Unit
     ) {
         stopCall()
+        activeCallId = callId
+        activeSignalCallback = onSignalMessage
         jitterBuffer.reset()
         initWebRtcFactoryIfSupported()
 
@@ -296,6 +304,13 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
                             val a = ans ?: return
                             val tuned = SessionDescription(a.type, tuneOpusFmtp(a.description))
                             pc.setLocalDescription(NoopSdpObserver, tuned)
+                            val ansCallId = obj.optString("callId").ifBlank { activeCallId }
+                            val json = JSONObject().apply {
+                                put("kind", "answer")
+                                put("callId", ansCallId)
+                                put("sdp", tuned.description)
+                            }.toString()
+                            activeSignalCallback?.invoke(json)
                         }
                         override fun onSetSuccess() = Unit
                         override fun onCreateFailure(error: String?) = Unit
@@ -351,6 +366,8 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
             peerConnection?.dispose()
         }
         peerConnection = null
+        activeSignalCallback = null
+        activeCallId = ""
         jitterBuffer.reset()
         _stats.value = _stats.value.copy(iceState = "STANDBY", packetLossPct = 0f, jitterMs = 0)
     }

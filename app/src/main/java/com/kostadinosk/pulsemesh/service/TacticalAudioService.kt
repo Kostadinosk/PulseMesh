@@ -991,11 +991,7 @@ class TacticalAudioService(
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(1280)
             val bufSize = maxOf(minBuf * 2, 4800)
-            val usage = if (route == com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER && !_isRecording.value) {
-                AudioAttributes.USAGE_MEDIA
-            } else {
-                AudioAttributes.USAGE_VOICE_COMMUNICATION
-            }
+            val usage = AudioAttributes.USAGE_VOICE_COMMUNICATION
             val builder = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -1129,7 +1125,7 @@ class TacticalAudioService(
             val mgr = audioManager ?: return@runCatching
             if (!audioFocusGranted) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                         .setAudioAttributes(
                             AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -1144,7 +1140,7 @@ class TacticalAudioService(
                     audioFocusGranted = mgr.requestAudioFocus(
                         null,
                         AudioManager.STREAM_VOICE_CALL,
-                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
                     ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                 }
             }
@@ -1158,11 +1154,14 @@ class TacticalAudioService(
             mgr.mode = AudioManager.MODE_IN_COMMUNICATION
             val dev = preferredOutputDevice ?: resolveDeviceForRoute(route)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (dev != null && dev in mgr.availableCommunicationDevices) {
-                    runCatching { mgr.setCommunicationDevice(dev) }
+                val commDevs = runCatching { mgr.availableCommunicationDevices }.getOrDefault(emptyList())
+                val matchingComm = if (dev != null) commDevs.firstOrNull { it.id == dev.id || it.type == dev.type } else null
+                if (matchingComm != null) {
+                    runCatching { mgr.setCommunicationDevice(matchingComm) }
+                } else {
+                    // Release speakerphone lock so AudioTrack.setPreferredDevice(dev) routes to 3-pole / A2DP headsets cleanly
+                    runCatching { mgr.clearCommunicationDevice() }
                 }
-                @Suppress("DEPRECATION")
-                mgr.isSpeakerphoneOn = (route == com.kostadinosk.pulsemesh.voice.AudioRoute.SPEAKER)
             } else {
                 @Suppress("DEPRECATION")
                 when (route) {

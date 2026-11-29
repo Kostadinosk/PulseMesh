@@ -863,7 +863,7 @@ class OffGridBleMeshEngine(
                     if (gattServicesReadyPeers[addr] != true) {
                         runCatching {
                             existingClient.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-                            val req = existingClient.requestMtu(256)
+                            val req = existingClient.requestMtu(517)
                             if (!req) existingClient.discoverServices()
                         }
                     }
@@ -1160,10 +1160,52 @@ class OffGridBleMeshEngine(
      * If `gattSendMutex.isLocked` is true when a new `VOICE` frame is ready, it replaces only the single
      * pending outgoing `VOICE` frame so voice stays real-time with zero queue lag!
      */
+    private var lastVoiceRssiPollMs: Long = 0L
+
+    fun getPeerRssiDbm(peerNodeId: String): Int {
+        val norm = normalizeId(peerNodeId)
+        return peerLastRssi[norm]
+            ?: peerLastRssi[peerNodeId]
+            ?: _telemetry.value.lastRssiDbm.takeIf { it != 0 }
+            ?: -70
+    }
+
+    fun selectPreferredBlePhyForRssi(
+        rssiDbm: Int,
+        codedSupported: Boolean,
+        phy2mSupported: Boolean
+    ): Pair<Int, Int> {
+        return when {
+            rssiDbm < -82 && codedSupported ->
+                BluetoothDevice.PHY_LE_CODED_MASK to BluetoothDevice.PHY_OPTION_S8
+            rssiDbm > -72 && phy2mSupported ->
+                BluetoothDevice.PHY_LE_2M_MASK to BluetoothDevice.PHY_OPTION_NO_PREFERRED
+            else ->
+                BluetoothDevice.PHY_LE_1M_MASK to BluetoothDevice.PHY_OPTION_NO_PREFERRED
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     fun sendVoiceFrameIfBleIdle(packet: WireMeshPacket) {
-        val jsonStr = packetToJson(packet)
+        val leanPacket = packet.copy(
+            lat = null,
+            lng = null,
+            altitude = null,
+            accuracy = null,
+            battery = null,
+            timestamp = 0L
+        )
+        val compactLine = CompactMeshProtocol.encodeCompactLine(leanPacket)
         startGattTxChannelConsumer()
-        bleVoiceTxChannel.trySend(jsonStr)
+        bleVoiceTxChannel.trySend(compactLine)
+
+        val now = System.currentTimeMillis()
+        if (now - lastVoiceRssiPollMs >= 2500L) {
+            lastVoiceRssiPollMs = now
+            for ((_, gatt) in connectedGattClients) {
+                runCatching { gatt.readRemoteRssi() }
+            }
+        }
     }
 
     /**
@@ -1537,32 +1579,31 @@ class OffGridBleMeshEngine(
                             gattClientLastActivityMs[addr] = System.currentTimeMillis()
                             clientNegotiatedMtuMap.putIfAbsent(addr, 23)
                             refreshGattConnectionTelemetry()
+                            val initialRssi = peerLastRssiByMac[addr] ?: -75
                             runCatching {
                                 gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                                    bluetoothAdapter?.isLe2MPhySupported == true
-                                ) {
-                                    gatt.setPreferredPhy(
-                                        BluetoothDevice.PHY_LE_2M_MASK,
-                                        BluetoothDevice.PHY_LE_2M_MASK,
-                                        BluetoothDevice.PHY_OPTION_NO_PREFERRED
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    val (phyMask, phyOpt) = selectPreferredBlePhyForRssi(
+                                        rssiDbm = initialRssi,
+                                        codedSupported = bluetoothAdapter?.isLeCodedPhySupported == true,
+                                        phy2mSupported = bluetoothAdapter?.isLe2MPhySupported == true
                                     )
+                                    gatt.setPreferredPhy(phyMask, phyMask, phyOpt)
                                 }
                             }
                             scope.launch(Dispatchers.IO) {
                                 delay(200L)
                                 runCatching {
                                     gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                                        bluetoothAdapter?.isLe2MPhySupported == true
-                                    ) {
-                                        gatt.setPreferredPhy(
-                                            BluetoothDevice.PHY_LE_2M_MASK,
-                                            BluetoothDevice.PHY_LE_2M_MASK,
-                                            BluetoothDevice.PHY_OPTION_NO_PREFERRED
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        val (phyMask, phyOpt) = selectPreferredBlePhyForRssi(
+                                            rssiDbm = peerLastRssiByMac[addr] ?: initialRssi,
+                                            codedSupported = bluetoothAdapter?.isLeCodedPhySupported == true,
+                                            phy2mSupported = bluetoothAdapter?.isLe2MPhySupported == true
                                         )
+                                        gatt.setPreferredPhy(phyMask, phyMask, phyOpt)
                                     }
-                                    val mtuRequested = gatt.requestMtu(256)
+                                    val mtuRequested = gatt.requestMtu(517)
                                     if (!mtuRequested) {
                                         gatt.discoverServices()
                                     }
@@ -1695,22 +1736,15 @@ class OffGridBleMeshEngine(
                                     "BLE GATT"
                                 )
                             }
-                            // Adaptive BLE PHY switching: use LE Coded S=8 at weak signal (< -86 dBm) and LE 2M at strong signal
+                            // Adaptive BLE PHY gearshift: Coded S=8 (< -82 dBm, +12 dB link budget), 1M (-82..-72 dBm), 2M (> -72 dBm)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 runCatching {
-                                    if (rssi < -86 && bluetoothAdapter?.isLeCodedPhySupported == true) {
-                                        gatt.setPreferredPhy(
-                                            BluetoothDevice.PHY_LE_CODED_MASK,
-                                            BluetoothDevice.PHY_LE_CODED_MASK,
-                                            BluetoothDevice.PHY_OPTION_S8
-                                        )
-                                    } else if (rssi > -78 && bluetoothAdapter?.isLe2MPhySupported == true) {
-                                        gatt.setPreferredPhy(
-                                            BluetoothDevice.PHY_LE_2M_MASK,
-                                            BluetoothDevice.PHY_LE_2M_MASK,
-                                            BluetoothDevice.PHY_OPTION_NO_PREFERRED
-                                        )
-                                    }
+                                    val (phyMask, phyOpt) = selectPreferredBlePhyForRssi(
+                                        rssiDbm = rssi,
+                                        codedSupported = bluetoothAdapter?.isLeCodedPhySupported == true,
+                                        phy2mSupported = bluetoothAdapter?.isLe2MPhySupported == true
+                                    )
+                                    gatt.setPreferredPhy(phyMask, phyMask, phyOpt)
                                 }
                             }
                             _telemetry.update { it.copy(lastRssiDbm = rssi) }
@@ -1739,7 +1773,8 @@ class OffGridBleMeshEngine(
         val fullBytes = ("\n" + cleanJson + "\n").toByteArray(Charsets.UTF_8)
         if (fullBytes.isEmpty()) return
 
-        val isVoiceFrame = cleanJson.contains("\"type\":\"VOICE\"") ||
+        val isVoiceFrame = cleanJson.startsWith(CompactMeshProtocol.LINE_PREFIX) ||
+            cleanJson.contains("\"type\":\"VOICE\"") ||
             cleanJson.contains("\"type\":\"VOICE_STREAM\"") ||
             cleanJson.contains("\"type\":\"VOICE_PTT\"") ||
             cleanJson.contains("\"t\":\"VOICE\"")
@@ -1758,7 +1793,7 @@ class OffGridBleMeshEngine(
                 val service = runCatching { gatt.getService(MESH_SERVICE_UUID) }.getOrNull() ?: continue
                 val charCAFF = service.getCharacteristic(VOICE_CHAR_UUID) ?: continue
                 val negotiatedMtu = clientNegotiatedMtuMap[addr] ?: 23
-                val maxChunkSize = if (negotiatedMtu < 185) 20 else 160
+                val maxChunkSize = if (negotiatedMtu < 64) 20 else (negotiatedMtu - 3).coerceIn(20, 509)
 
                 var offset = 0
                 var allChunksAckedForClient = true
@@ -1834,7 +1869,7 @@ class OffGridBleMeshEngine(
                 for (device in serverTargets) {
                     val addr = device.address ?: continue
                     val negotiatedMtu = clientNegotiatedMtuMap[addr] ?: 23
-                    val maxChunkSize = if (negotiatedMtu < 185) 20 else 160
+                    val maxChunkSize = if (negotiatedMtu < 64) 20 else (negotiatedMtu - 3).coerceIn(20, 509)
                     var offset = 0
                     while (offset < fullBytes.size) {
                         val end = minOf(offset + maxChunkSize, fullBytes.size)

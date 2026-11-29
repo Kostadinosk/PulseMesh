@@ -263,6 +263,7 @@ fun RadiosSettingsScreen(
     onSetBatteryPowerProfile: (BatteryPowerProfile) -> Unit,
     onToggleInternetMode: () -> Unit,
     onToggleWebPortal: () -> Unit,
+    onToggleWifiDirect: () -> Unit = {},
     onToggleBleCodedPhy: () -> Unit,
     onToggleWifiAware: () -> Unit,
     onToggleBackgroundRelay: () -> Unit,
@@ -509,8 +510,14 @@ fun RadiosSettingsScreen(
                 Icon(Icons.Default.WifiTethering, contentDescription = null, tint = tokens.accentSecondary)
                 Text("Transport & Radio Stack", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
+            val wifiDirectActive = state.hotspotState.isActive ||
+                state.hotspotButtonText.contains("HOST", ignoreCase = true) ||
+                state.hotspotButtonText.contains("LINKED", ignoreCase = true) ||
+                state.hotspotButtonText.contains("CONNECTED", ignoreCase = true) ||
+                state.hotspotButtonText.contains("STARTING", ignoreCase = true)
             SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", "Extends local mesh globally when online", state.isInternetEnabled, onToggleInternetMode)
             SettingsToggleRow("Hotspot Web Portal & APK Beaming", state.webPortalStatus.portalUrl.ifBlank { "Serve iPhone PWA & Android APK over LAN" }, state.webPortalStatus.isRunning, onToggleWebPortal)
+            SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
             SettingsToggleRow("BLE 5 Coded PHY (Long Range)", "Extended Bluetooth range on supported chipsets", state.bleCodedPhyEnabled, onToggleBleCodedPhy)
             SettingsToggleRow("Wi-Fi Aware (NAN) P2P", "Zero-AP peer discovery on Android 10+", state.wifiAwareEnabled, onToggleWifiAware)
             SettingsToggleRow("Background Mesh Relay Service", "Keep store-and-forward DTN relay alive", state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)

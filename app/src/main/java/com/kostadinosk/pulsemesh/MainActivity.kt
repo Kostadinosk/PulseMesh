@@ -81,7 +81,7 @@ class MainActivity : FragmentActivity() {
     private val keyguardLockedFlow = MutableStateFlow(false)
     private val hardwarePttController by lazy {
         com.kostadinosk.pulsemesh.voice.HardwarePttController(
-            isHardwarePttEnabled = { viewModel.uiState.value.isVolumeButtonPttEnabled },
+            isHardwarePttEnabled = { BuildConfig.IS_FULL_FLAVOR && viewModel.uiState.value.isVolumeButtonPttEnabled },
             isKeyguardLocked = { isKeyguardCurrentlyLocked() },
             isCurrentlyTransmitting = { viewModel.uiState.value.isPttPressed },
             onStartPtt = { viewModel.startPtt() },
@@ -282,7 +282,7 @@ class MainActivity : FragmentActivity() {
                 // Strict Lock Screen Isolation:
                 // When the device is locked, ONLY calls are accessible — never expose Map, Chats, Settings, or Wizard.
                 if (isDeviceKeyguardLocked) {
-                    if (effectiveCallSignaling != CallSignalingState.IDLE) {
+                    if (BuildConfig.IS_FULL_FLAVOR && effectiveCallSignaling != CallSignalingState.IDLE) {
                         LockScreenCallCoverOverlay(
                             state = state,
                             duplexCallState = state.duplexCallState,
@@ -337,14 +337,16 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                // Clean 4-Tab practical order: Chats (default start), Map, Voice, Settings
+                // Practical tab order: Full has 4 tabs (Chats, Map, Voice, Settings); Lite omits Calls & Walkie-Talkie (3 tabs: Chats, Map, Settings)
                 val tabs = remember(state.appLanguage) {
-                    listOf(
-                        1 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_chats), Icons.AutoMirrored.Filled.Chat),
-                        0 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_map), Icons.Default.Map),
-                        2 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_voice), Icons.Default.Radio),
-                        3 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_settings), Icons.Default.Settings),
-                    )
+                    buildList {
+                        add(1 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_chats), Icons.AutoMirrored.Filled.Chat))
+                        add(0 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_map), Icons.Default.Map))
+                        if (BuildConfig.IS_FULL_FLAVOR) {
+                            add(2 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_voice), Icons.Default.Radio))
+                        }
+                        add(3 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_settings), Icons.Default.Settings))
+                    }
                 }
 
                 val density = LocalDensity.current
@@ -411,7 +413,34 @@ class MainActivity : FragmentActivity() {
                                                 )
                                             }
                                         }
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        val selectedBannerFlavor = state.selectedUpdateFlavor.lowercase()
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            listOf("lite" to "Lite", "full" to "Full").forEach { (flv, label) ->
+                                                val isChosen = selectedBannerFlavor == flv
+                                                Surface(
+                                                    color = if (isChosen) p.emerald.copy(alpha = 0.28f) else p.surfaceVariant,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    border = BorderStroke(1.dp, if (isChosen) p.emerald else p.border),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clickable { viewModel.selectUpdateFlavor(flv) }
+                                                        .testTag("banner_update_flavor_$flv")
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        color = if (isChosen) p.emerald else p.textSecondary,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Button(
                                             onClick = { viewModel.downloadAndInstallVerifiedUpdate() },
                                             colors = ButtonDefaults.buttonColors(
@@ -422,8 +451,8 @@ class MainActivity : FragmentActivity() {
                                             modifier = Modifier.height(30.dp)
                                         ) {
                                             Text(
-                                                text = AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.update_banner_button),
-                                                fontSize = 11.sp,
+                                                text = AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.update_banner_button) + " (${selectedBannerFlavor.uppercase()})",
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -436,15 +465,17 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
                             }
-                            PersistentMiniCallBar(
-                                state = state,
-                                duplexCallState = state.duplexCallState,
-                                onReturnToCallScreen = { viewModel.setTab(2) },
-                                onToggleMute = { viewModel.toggleCallMute() },
-                                onAcceptCall = { viewModel.acceptDuplexCall() },
-                                onDeclineCall = { viewModel.declineDuplexCall() },
-                                onEndCall = { viewModel.endDuplexCall() },
-                            )
+                            if (BuildConfig.IS_FULL_FLAVOR) {
+                                PersistentMiniCallBar(
+                                    state = state,
+                                    duplexCallState = state.duplexCallState,
+                                    onReturnToCallScreen = { viewModel.setTab(2) },
+                                    onToggleMute = { viewModel.toggleCallMute() },
+                                    onAcceptCall = { viewModel.acceptDuplexCall() },
+                                    onDeclineCall = { viewModel.declineDuplexCall() },
+                                    onEndCall = { viewModel.endDuplexCall() },
+                                )
+                            }
                         }
                     },
                     bottomBar = {
@@ -857,30 +888,36 @@ class MainActivity : FragmentActivity() {
                                     onSeekVoiceNote = { pid, frac -> viewModel.seekVoiceNote(pid, frac) },
                                     onSetVoiceNoteSpeed = { spd -> viewModel.setVoiceNoteSpeed(spd) },
                                     onDeleteThread = { tid -> viewModel.deleteChatThread(tid) },
+                                    onLeaveAndDeleteGroup = { gid -> viewModel.leaveAndDeleteGroup(gid) },
+                                    onDeleteMessageForMe = { pid -> viewModel.deleteMessageForMe(pid) },
                                 )
                             }
-                            2 -> com.kostadinosk.pulsemesh.ui.screens.voice.PulseVoiceHubScreen(
-                                state = state,
-                                duplexCallState = state.duplexCallState,
-                                onStartCall = { viewModel.startDuplexCall(it) },
-                                onStartGroupCall = { viewModel.startGroupMeshCall() },
-                                onEndCall = { viewModel.endDuplexCall() },
-                                onToggleMute = { viewModel.toggleCallMute() },
-                                onToggleSpeaker = { viewModel.toggleCallSpeaker() },
-                                onStartPtt = { viewModel.startPtt() },
-                                onStopPtt = { viewModel.stopPtt() },
-                                onAcceptCall = { viewModel.acceptDuplexCall() },
-                                onDeclineCall = { viewModel.declineDuplexCall() },
-                                onReplayLastRx = { viewModel.replayLastRxVoice(isCallMode = false) },
-                                onSelectAudioRoute = { route -> viewModel.selectAudioRoute(route) },
-                                onJoinPttChannel = { cid -> viewModel.joinPttChannel(cid) },
-                                onToggleCourtesyBeep = { enabled -> viewModel.setPttCourtesyBeepEnabled(enabled) },
-                                onToggleConferenceMute = { nid -> viewModel.toggleConferencePeerMute(nid) },
-                                onKickConferencePeer = { nid -> viewModel.kickConferencePeer(nid) },
-                                onStartSelectiveGroupCall = { chosen -> viewModel.startSelectiveGroupCall(chosen) },
-                                onSelectBluetoothDevice = { route, devId -> viewModel.selectAudioRoute(route, devId) },
-                                onSearchBluetoothAudio = { viewModel.searchBluetoothAudioDevices() }
-                            )
+                            2 -> if (BuildConfig.IS_FULL_FLAVOR) {
+                                com.kostadinosk.pulsemesh.ui.screens.voice.PulseVoiceHubScreen(
+                                    state = state,
+                                    duplexCallState = state.duplexCallState,
+                                    onStartCall = { viewModel.startDuplexCall(it) },
+                                    onStartGroupCall = { viewModel.startGroupMeshCall() },
+                                    onEndCall = { viewModel.endDuplexCall() },
+                                    onToggleMute = { viewModel.toggleCallMute() },
+                                    onToggleSpeaker = { viewModel.toggleCallSpeaker() },
+                                    onStartPtt = { viewModel.startPtt() },
+                                    onStopPtt = { viewModel.stopPtt() },
+                                    onAcceptCall = { viewModel.acceptDuplexCall() },
+                                    onDeclineCall = { viewModel.declineDuplexCall() },
+                                    onReplayLastRx = { viewModel.replayLastRxVoice(isCallMode = false) },
+                                    onSelectAudioRoute = { route -> viewModel.selectAudioRoute(route) },
+                                    onJoinPttChannel = { cid -> viewModel.joinPttChannel(cid) },
+                                    onToggleCourtesyBeep = { enabled -> viewModel.setPttCourtesyBeepEnabled(enabled) },
+                                    onToggleConferenceMute = { nid -> viewModel.toggleConferencePeerMute(nid) },
+                                    onKickConferencePeer = { nid -> viewModel.kickConferencePeer(nid) },
+                                    onStartSelectiveGroupCall = { chosen -> viewModel.startSelectiveGroupCall(chosen) },
+                                    onSelectBluetoothDevice = { route, devId -> viewModel.selectAudioRoute(route, devId) },
+                                    onSearchBluetoothAudio = { viewModel.searchBluetoothAudioDevices() }
+                                )
+                            } else {
+                                LaunchedEffect(Unit) { viewModel.setTab(1) }
+                            }
                             else -> {
                                 com.kostadinosk.pulsemesh.ui.screens.settings.ModularSettingsHub(
                                     state = state,
@@ -916,6 +953,7 @@ class MainActivity : FragmentActivity() {
                                                     backupStatusMessage = state.backupStatusMessage,
                                                     onCheckUpdates = { viewModel.checkForAppUpdateNow(userInitiated = true) },
                                                     onInstallVerifiedUpdate = { viewModel.downloadAndInstallVerifiedUpdate() },
+                                                    onSelectUpdateFlavor = { viewModel.selectUpdateFlavor(it) },
                                                     onExportEncryptedBackup = { pass ->
                                                         pendingBackupPassphrase = pass
                                                         backupExportLauncher.launch("pulsemesh_${state.operatorCallsign}.pmbackup")
@@ -942,6 +980,7 @@ class MainActivity : FragmentActivity() {
                                                     onSetBatteryPowerProfile = { viewModel.setBatteryPowerProfile(it) },
                                                     onToggleInternetMode = { viewModel.toggleInternetEnabled() },
                                                     onToggleWebPortal = { viewModel.toggleWebPortal() },
+                                                    onToggleWifiDirect = { viewModel.toggleOrConnectHotspot() },
                                                     onToggleBleCodedPhy = { viewModel.toggleBleCodedPhy() },
                                                     onToggleWifiAware = { viewModel.toggleWifiAware() },
                                                     onToggleBackgroundRelay = { viewModel.toggleBackgroundRelayService() },
@@ -1411,7 +1450,7 @@ class MainActivity : FragmentActivity() {
                 // Hardware mismatch popups removed in v1.4.3 (Android hardware is auto-detected)
 
                 // Manual / Pocket Call Cover Overlay (when device is unlocked and user tapped LOCK COVER)
-                if ((effectiveCallSignaling != CallSignalingState.IDLE) && manualLockCoverRequested) {
+                if (BuildConfig.IS_FULL_FLAVOR && (effectiveCallSignaling != CallSignalingState.IDLE) && manualLockCoverRequested) {
                     LockScreenCallCoverOverlay(
                         state = state,
                         duplexCallState = state.duplexCallState,

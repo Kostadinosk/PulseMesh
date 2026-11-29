@@ -254,6 +254,8 @@ class TacticalCallService(
         synchronized(voicemailBuffer) { voicemailBuffer.reset() }
         delayedMicStartJob?.cancel()
         stopAudioCapture()
+        val prevSpk = _callState.value.isSpeakerphoneOn
+        val prevRouteLabel = _callState.value.activeAudioRouteLabel
         _callState.value = DuplexCallState(
             signalingState = CallSignalingState.RINGING_OUTGOING,
             callPhase = WhatsAppCallPhase.CALLING,
@@ -261,7 +263,9 @@ class TacticalCallService(
             isIncoming = false,
             peerNodeId = peerId,
             peerCallsign = peerCallsign,
-            selectedParticipants = participants
+            selectedParticipants = participants,
+            isSpeakerphoneOn = prevSpk,
+            activeAudioRouteLabel = prevRouteLabel
         )
         startOutgoingRingbackTone()
 
@@ -298,12 +302,16 @@ class TacticalCallService(
         stopAllRinging()
         voicemailCaptureJob?.cancel()
         voicemailCaptureJob = null
+        val prevSpk = _callState.value.isSpeakerphoneOn
+        val prevRouteLabel = _callState.value.activeAudioRouteLabel
         _callState.value = DuplexCallState(
             signalingState = CallSignalingState.RINGING_INCOMING,
             isRinging = true,
             isIncoming = true,
             peerNodeId = callerId,
-            peerCallsign = callerCallsign
+            peerCallsign = callerCallsign,
+            isSpeakerphoneOn = prevSpk,
+            activeAudioRouteLabel = prevRouteLabel
         )
 
         if (announceCallerId) {
@@ -1014,7 +1022,6 @@ class TacticalCallService(
     private fun initPersistentAudioTrack() {
         if (audioService != null) return
         runCatching {
-            configureAudioForSpeakerphone()
             val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelOut, encoding).coerceAtLeast(1280)
             val bufferSize = maxOf(minBuf, 2560)
 

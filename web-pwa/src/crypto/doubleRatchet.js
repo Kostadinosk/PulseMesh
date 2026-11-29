@@ -435,3 +435,30 @@ export async function doubleRatchetDecrypt(session, payload, extraAad = null) {
     return null;
   }
 }
+
+/**
+ * Cryptographically authenticated Double Ratchet responder self-healing (parity with Android v2.1.2).
+ * Recovers from dual-initiator glare or peer reinstall ONLY when 128-bit AES-GCM + header AAD verifies.
+ */
+export async function tryHealResponderAndDecrypt(
+  peerId,
+  payload,
+  localIdentityPrivB64,
+  localIdentityPubB64,
+  peerIdentityPubB64,
+  extraAad = null
+) {
+  if (!localIdentityPrivB64 || !localIdentityPubB64 || !peerIdentityPubB64) return null;
+  try {
+    const root = await ecdhSharedBits(localIdentityPrivB64, peerIdentityPubB64);
+    const freshResponder = await initDoubleRatchetResponder(
+      peerId,
+      root,
+      localIdentityPrivB64,
+      localIdentityPubB64
+    );
+    return await doubleRatchetDecrypt(freshResponder, payload, extraAad);
+  } catch {
+    return null;
+  }
+}

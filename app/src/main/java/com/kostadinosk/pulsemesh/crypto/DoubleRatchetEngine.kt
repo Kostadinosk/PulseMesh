@@ -107,7 +107,8 @@ object DoubleRatchetEngine {
 
     var onSessionUpdated: ((peerId: String, stateJson: String) -> Unit)? = null
 
-    private fun normPeer(peerId: String): String = peerId.trim().uppercase().removePrefix("0X")
+    private fun normPeer(peerId: String): String =
+        peerId.trim().uppercase().removePrefix("0X").removePrefix("NODE-").removePrefix("PEER-")
 
     // =========================================================================
     // RFC 5869 HKDF-SHA256
@@ -395,6 +396,73 @@ object DoubleRatchetEngine {
         )
         sessions[norm] = updated
         onSessionUpdated?.invoke(norm, updated.toJsonString())
+        return plain
+    }
+
+    /**
+     * Cryptographically authenticated Double Ratchet responder self-healing:
+     * Resolves dual-initiator glare (both peers sent a first message simultaneously) or peer app reinstall
+     * without ever downgrading to plaintext or corrupting existing sessions on forged packets.
+     * Constructs a fresh responder candidate from `rootSharedSecret` + `localDh*` and commits it ONLY
+     * if 128-bit AES-GCM authentication (`decryptAead` with header AAD) succeeds.
+     */
+    @Synchronized
+    fun tryHealResponderAndDecrypt(
+        peerId: String,
+        payload: String,
+        rootSharedSecret: ByteArray,
+        localDhPrivateKeyBase64: String,
+        localDhPublicKeyBase64: String,
+        aad: ByteArray = ByteArray(0)
+    ): ByteArray? {
+        val trimmed = payload.trim()
+        if (!trimmed.startsWith(ENVELOPE_PREFIX)) return null
+        val norm = normPeer(peerId)
+
+        val envJson = runCatching {
+            val raw = Base64.decode(trimmed.removePrefix(ENVELOPE_PREFIX), Base64.DEFAULT)
+            JSONObject(String(raw, Charsets.UTF_8))
+        }.getOrNull() ?: return null
+
+        val headerDh = envJson.optString("dh", "").trim()
+        val n = envJson.optInt("n", -1)
+        val pn = envJson.optInt("pn", 0)
+        val ctB64 = envJson.optString("ct", "")
+        if (headerDh.isBlank() || n < 0 || ctB64.isBlank()) return null
+        val headerAad = buildHeaderAad(headerDh, n, pn, aad)
+
+        val initialRk = hkdfDeriveKey(rootSharedSecret, info = "PM_DR_INIT_RK".toByteArray(Charsets.UTF_8), length = 32)
+        val preservedSkipped = sessions[norm]?.skippedKeys?.let { LinkedHashMap(it) } ?: LinkedHashMap()
+        var candidate = RatchetSessionState(
+            peerId = norm,
+            rootKeyB64 = Base64.encodeToString(initialRk, Base64.NO_WRAP),
+            sendChainKeyB64 = "",
+            recvChainKeyB64 = "",
+            dhLocalPrivB64 = localDhPrivateKeyBase64.trim(),
+            dhLocalPubB64 = localDhPublicKeyBase64.trim(),
+            dhRemotePubB64 = "",
+            sendN = 0,
+            recvN = 0,
+            prevSendN = 0,
+            skippedKeys = preservedSkipped
+        )
+
+        candidate = skipMessageKeys(candidate, pn, preservedSkipped) ?: return null
+        candidate = dhRatchetStep(candidate, headerDh) ?: return null
+        candidate = skipMessageKeys(candidate, n, preservedSkipped) ?: return null
+        if (candidate.recvChainKeyB64.isBlank()) return null
+
+        val ckr = Base64.decode(candidate.recvChainKeyB64, Base64.DEFAULT)
+        val (nextCkr, msgKey) = kdfChainKey(ckr)
+        val plain = decryptAead(ctB64, msgKey, headerAad) ?: return null
+
+        val healed = candidate.copy(
+            recvChainKeyB64 = Base64.encodeToString(nextCkr, Base64.NO_WRAP),
+            recvN = candidate.recvN + 1,
+            skippedKeys = preservedSkipped
+        )
+        sessions[norm] = healed
+        onSessionUpdated?.invoke(norm, healed.toJsonString())
         return plain
     }
 

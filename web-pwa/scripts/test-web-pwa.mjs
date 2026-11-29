@@ -27,7 +27,8 @@ import {
   encryptDmEcdh,
   generateIdentityKeyPair,
   initDoubleRatchetInitiator,
-  initDoubleRatchetResponder
+  initDoubleRatchetResponder,
+  tryHealResponderAndDecrypt
 } from "../src/crypto/doubleRatchet.js";
 import { isValidUniversalAccountSecret } from "../src/net/cloudflareRealtime.js";
 import {
@@ -162,6 +163,21 @@ async function testDoubleRatchetAndZeroTrustDm() {
   assert.ok(d2);
   sAlice = d2.session;
   assert.equal(d2.plaintext, "Reply from Bob");
+
+  // v2.1.2 Dual-initiator glare & reinstall responder self-healing verification
+  const glareAlice = await initDoubleRatchetInitiator("BOB", rootAlice, bob.pubKeyB64);
+  const glareBob = await initDoubleRatchetInitiator("ALICE", rootBob, alice.pubKeyB64);
+  const glareOut = await doubleRatchetEncrypt(glareAlice, "Glare message after reinstall");
+  assert.equal(await doubleRatchetDecrypt(glareBob, glareOut.payload), null);
+  const healed = await tryHealResponderAndDecrypt(
+    "ALICE",
+    glareOut.payload,
+    bob.privKeyB64,
+    bob.pubKeyB64,
+    alice.pubKeyB64
+  );
+  assert.ok(healed, "Responder self-healing must recover authentically");
+  assert.equal(healed.plaintext, "Glare message after reinstall");
   console.log("PASS testDoubleRatchetAndZeroTrustDm");
 }
 

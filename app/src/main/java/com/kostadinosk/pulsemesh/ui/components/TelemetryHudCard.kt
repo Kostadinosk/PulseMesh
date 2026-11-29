@@ -235,17 +235,19 @@ fun TelemetryHudCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = onCall,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.Call, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("1-TAP CALL", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
+                        Button(
+                            onClick = onCall,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Icon(Icons.Default.Call, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("1-TAP CALL", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
                     }
 
                     Button(

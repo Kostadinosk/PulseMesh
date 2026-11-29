@@ -388,6 +388,19 @@ class PersistentChatManager(context: Context) {
     }
 
     @Synchronized
+    fun deletePacketById(packetId: String): Boolean {
+        if (packetId.isBlank()) return false
+        var removedMem = false
+        for ((_, list) in memoryCache) {
+            if (list.removeAll { it.id == packetId }) {
+                removedMem = true
+            }
+        }
+        val removedDb = messageDao.deleteByPacketId(packetId) > 0
+        return removedMem || removedDb
+    }
+
+    @Synchronized
     fun deleteAllDataMatchingAccount(username: String, nodeId: String): Int {
         val normUser = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(username)
         val normNode = nodeId.trim().uppercase().removePrefix("0X")

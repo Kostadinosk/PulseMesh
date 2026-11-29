@@ -116,31 +116,37 @@ class RealGpsLocationService(private val context: Context) {
         }
 
         try {
-            val hasGps = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
-            val hasNetwork = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+            val hasGps = runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+            val hasNetwork = runCatching { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+            val hasPassive = runCatching { locationManager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER) }.getOrDefault(false)
 
-            if (!hasGps && !hasNetwork) {
+            if (!hasGps && !hasNetwork && !hasPassive) {
                 _gpsState.value = _gpsState.value.copy(
                     statusMessage = "No Location Provider Available. Set pin manually on map."
                 )
                 return
             }
 
-            // Prefer GPS_PROVIDER last known location over coarse NETWORK_PROVIDER
-            val gpsLast = if (hasGps) locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) else null
-            val netLast = if (hasNetwork) locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) else null
+            // Seed instant coordinates on launch from GPS, NETWORK, or PASSIVE last-known location
+            val gpsLast = if (hasGps) runCatching { locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull() else null
+            val netLast = if (hasNetwork) runCatching { locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull() else null
+            val passiveLast = if (hasPassive) runCatching { locationManager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull() else null
 
+            val candidates = listOfNotNull(gpsLast, netLast, passiveLast)
+                .filter { it.latitude != 0.0 || it.longitude != 0.0 }
+            val nowMs = System.currentTimeMillis()
             val bestLastKnown: Location? = when {
-                gpsLast != null && netLast != null -> {
-                    if (gpsLast.accuracy <= 40f || netLast.accuracy > 50f) gpsLast else netLast
+                gpsLast != null && (gpsLast.accuracy <= 45f || (nowMs - gpsLast.time) <= 10 * 60_000L) -> gpsLast
+                candidates.isNotEmpty() -> candidates.maxByOrNull { loc ->
+                    val agePenalty = ((nowMs - loc.time).coerceAtLeast(0L) / 60_000L).toFloat() * 8f
+                    -(loc.accuracy.coerceAtLeast(1f) + agePenalty)
                 }
-                gpsLast != null -> gpsLast
-                else -> netLast
+                else -> null
             }
 
             bestLastKnown?.let { loc ->
                 if (loc.provider == LocationManager.GPS_PROVIDER) {
-                    lastGpsFixTimeMs = System.currentTimeMillis()
+                    lastGpsFixTimeMs = nowMs
                 }
                 _gpsState.value = GpsLockState(
                     latitude = loc.latitude,
@@ -149,8 +155,34 @@ class RealGpsLocationService(private val context: Context) {
                     accuracy = loc.accuracy,
                     isLocked = true,
                     isManualPin = false,
-                    statusMessage = "GPS Locked: %.6f, %.6f (±%.0fm)".format(loc.latitude, loc.longitude, loc.accuracy)
+                    statusMessage = "GPS Locked (${loc.provider?.uppercase() ?: "CACHED"}): %.6f, %.6f (±%.0fm)".format(
+                        loc.latitude,
+                        loc.longitude,
+                        loc.accuracy
+                    )
                 )
+            }
+
+            // Trigger immediate active one-shot fix on Android 11+ so cold launches lock without waiting for movement
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val fastProvider = when {
+                    hasGps -> LocationManager.GPS_PROVIDER
+                    hasNetwork -> LocationManager.NETWORK_PROVIDER
+                    else -> null
+                }
+                if (fastProvider != null) {
+                    runCatching {
+                        locationManager.getCurrentLocation(
+                            fastProvider,
+                            null,
+                            androidx.core.content.ContextCompat.getMainExecutor(context)
+                        ) { loc ->
+                            if (loc != null) {
+                                locationListener.onLocationChanged(loc)
+                            }
+                        }
+                    }
+                }
             }
 
             if (hasGps) {
@@ -170,6 +202,17 @@ class RealGpsLocationService(private val context: Context) {
                     locationListener,
                     Looper.getMainLooper()
                 )
+            }
+            if (hasPassive) {
+                runCatching {
+                    locationManager.requestLocationUpdates(
+                        LocationManager.PASSIVE_PROVIDER,
+                        2000L,
+                        1.0f,
+                        locationListener,
+                        Looper.getMainLooper()
+                    )
+                }
             }
             isListening = true
         } catch (e: SecurityException) {

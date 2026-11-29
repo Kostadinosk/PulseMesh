@@ -14,13 +14,9 @@ import {
   encryptDmEcdh,
   generateIdentityKeyPair,
   initDoubleRatchetInitiator,
-  initDoubleRatchetResponder
+  initDoubleRatchetResponder,
+  tryHealResponderAndDecrypt
 } from "./crypto/doubleRatchet.js";
-import {
-  TYPE_CHAT,
-  TYPE_SOS,
-  createBell202Controller
-} from "./acoustic/bell202v2.js";
 import {
   DEFAULT_CLOUDFLARE_RELAY,
   claimUsernameAccount,
@@ -257,6 +253,81 @@ async function boot() {
   const activeThreadTitleEl = document.getElementById("activeThreadTitle");
   const voicePeerSelect = document.getElementById("voicePeerSelect");
 
+  // Destructive Confirmation Modal (<dialog id="confirmActionDialog">, per modern-web-guidance dialog guide)
+  const confirmDialog = document.getElementById("confirmActionDialog");
+  const confirmTitleEl = document.getElementById("confirmActionTitle");
+  const confirmBodyEl = document.getElementById("confirmActionBody");
+  const confirmLocalBtn = document.getElementById("confirmLocalBtn");
+  const confirmUnsendBtn = document.getElementById("confirmUnsendBtn");
+  let pendingConfirmHandler = null;
+
+  confirmDialog?.addEventListener("close", () => {
+    const choice = confirmDialog.returnValue;
+    confirmDialog.returnValue = "";
+    const fn = pendingConfirmHandler;
+    pendingConfirmHandler = null;
+    if (fn && choice && choice !== "cancel") {
+      fn(choice);
+    }
+  });
+
+  function openConfirmModal({ title, body, localLabel, showUnsend = false, onConfirm }) {
+    if (!confirmDialog) return;
+    if (confirmTitleEl) confirmTitleEl.textContent = title;
+    if (confirmBodyEl) confirmBodyEl.textContent = body;
+    if (confirmLocalBtn) confirmLocalBtn.textContent = localLabel;
+    if (confirmUnsendBtn) confirmUnsendBtn.hidden = !showUnsend;
+    pendingConfirmHandler = onConfirm;
+    confirmDialog.showModal();
+  }
+
+  function promptDeleteThread(threadId, label) {
+    const isPrimary = threadId === "channel_primary";
+    openConfirmModal({
+      title: isPrimary ? "Clear Channel Messages?" : "Delete Chat?",
+      body: isPrimary
+        ? `Clear all local messages in ${label}?`
+        : `Delete conversation with ${label} from this device?`,
+      localLabel: isPrimary ? "Clear Messages" : "Delete Chat",
+      showUnsend: false,
+      onConfirm: () => {
+        state.messages = state.messages.filter((m) => m.threadId !== threadId);
+        if (!isPrimary && threadId.startsWith("dm_")) {
+          const peerKey = normId(threadId.slice(3));
+          state.peers.delete(peerKey);
+          state.ratchetSessions.delete(peerKey);
+          state.activeThreadId = "channel_primary";
+          activeThreadTitleEl.textContent = "#Primary Tactical Mesh";
+        }
+        renderPeersAndThreads();
+        renderMessages();
+      }
+    });
+  }
+
+  document.getElementById("deleteActiveThreadBtn")?.addEventListener("click", () => {
+    promptDeleteThread(state.activeThreadId, activeThreadTitleEl?.textContent || state.activeThreadId);
+  });
+
+  function sendReadReceiptsForActiveDm() {
+    if (!state.activeThreadId.startsWith("dm_")) return;
+    const peerId = state.activeThreadId.slice(3);
+    for (const m of state.messages) {
+      if (m.threadId === state.activeThreadId && !m.isSelf && m.packetId && !m.readAckSent) {
+        m.readAckSent = true;
+        const readPkt = {
+          dstNodeId: peerId,
+          type: "CHAT_READ",
+          payload: m.packetId,
+          srcNodeId: state.nodeId,
+          srcCallsign: state.callsign
+        };
+        sendLocalHostPacket(readPkt);
+        cfRealtime.send(readPkt);
+      }
+    }
+  }
+
   function renderPeersAndThreads() {
     threadListEl.textContent = "";
     peerListEl.textContent = "";
@@ -289,12 +360,31 @@ async function boot() {
       btn.type = "button";
       btn.className = `btn thread-btn${state.activeThreadId === th.id ? " active" : ""}`;
       btn.textContent = th.label;
+      btn.title = "Tap to open, long-press or right-click to delete";
       btn.addEventListener("click", () => {
         state.activeThreadId = th.id;
         activeThreadTitleEl.textContent = th.label;
+        sendReadReceiptsForActiveDm();
         renderPeersAndThreads();
         renderMessages();
       });
+      btn.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        promptDeleteThread(th.id, th.label);
+      });
+      let pressTimer = null;
+      btn.addEventListener("pointerdown", () => {
+        pressTimer = setTimeout(() => promptDeleteThread(th.id, th.label), 550);
+      });
+      const clearPress = () => {
+        if (pressTimer) {
+          clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      };
+      btn.addEventListener("pointerup", clearPress);
+      btn.addEventListener("pointercancel", clearPress);
+      btn.addEventListener("pointerleave", clearPress);
       threadListEl.appendChild(btn);
     }
   }
@@ -305,22 +395,78 @@ async function boot() {
     for (const m of filtered) {
       const bubble = document.createElement("div");
       bubble.className = `msg-bubble${m.isSelf ? " self" : ""}`;
+      const metaRow = document.createElement("div");
+      metaRow.className = "row-wrap";
+      metaRow.style.justifyContent = "space-between";
+      metaRow.style.gap = "6px";
+
       const meta = document.createElement("div");
       meta.className = "msg-meta";
-      meta.textContent = `${m.sender} • ${m.transport} • ${new Date(m.ts).toLocaleTimeString([], { hour12: false })}`;
+      const receiptPart = m.isSelf && m.deliveryStatus ? ` • ${m.deliveryStatus}` : "";
+      meta.textContent = `${m.sender} • ${m.transport} • ${new Date(m.ts).toLocaleTimeString([], { hour12: false })}${receiptPart}`;
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn";
+      delBtn.style.padding = "2px 6px";
+      delBtn.style.fontSize = "0.72rem";
+      delBtn.setAttribute("aria-label", "Delete or unsend message");
+      const trashIcon = document.createElement("span");
+      trashIcon.setAttribute("aria-hidden", "true");
+      trashIcon.textContent = "🗑";
+      delBtn.appendChild(trashIcon);
+      delBtn.addEventListener("click", () => {
+        openConfirmModal({
+          title: "Delete Message?",
+          body: m.isSelf
+            ? "Remove this message just on your device, or unsend it for everyone?"
+            : "Remove this message from your device?",
+          localLabel: "Delete for me",
+          showUnsend: Boolean(m.isSelf && m.packetId),
+          onConfirm: (choice) => {
+            state.messages = state.messages.filter((x) => x !== m);
+            if (choice === "unsend_all" && m.packetId) {
+              const dst = m.threadId.startsWith("dm_") ? m.threadId.slice(3) : "ALL";
+              const delPkt = {
+                dstNodeId: dst,
+                type: "CHAT_DELETE",
+                payload: m.packetId,
+                srcNodeId: state.nodeId,
+                srcCallsign: state.callsign
+              };
+              sendLocalHostPacket(delPkt);
+              cfRealtime.send(delPkt);
+            }
+            renderMessages();
+          }
+        });
+      });
+
+      metaRow.appendChild(meta);
+      metaRow.appendChild(delBtn);
       const body = document.createElement("div");
       body.textContent = m.text;
-      bubble.appendChild(meta);
+      bubble.appendChild(metaRow);
       bubble.appendChild(body);
       messageLogEl.appendChild(bubble);
     }
     messageLogEl.scrollTop = messageLogEl.scrollHeight;
   }
 
-  function appendMessage({ threadId = "channel_primary", sender, text, transport = "MESH", isSelf = false }) {
-    state.messages.push({ threadId, sender, text, transport, isSelf, ts: Date.now() });
+  function appendMessage({
+    packetId = `web_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+    threadId = "channel_primary",
+    sender,
+    text,
+    transport = "MESH",
+    isSelf = false,
+    deliveryStatus = isSelf ? "SENT" : ""
+  }) {
+    const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
+    state.messages.push(msg);
     if (state.messages.length > 400) state.messages.shift();
     renderMessages();
+    return msg;
   }
 
   // Local Android Hotspot Transport (/api/info, /api/register, /api/send, /ws, /api/apk/info)
@@ -366,11 +512,15 @@ async function boot() {
 
     if (srcId && srcId !== "0x0000") {
       const prev = state.peers.get(normId(srcId)) || { nodeId: srcId };
+      const incomingPub = pkt.publicKeyBase64 || pkt.senderPubKey || pkt.pk || "";
+      if (incomingPub && prev.publicKeyBase64 && incomingPub !== prev.publicKeyBase64) {
+        state.ratchetSessions.delete(normId(srcId));
+      }
       state.peers.set(normId(srcId), {
         ...prev,
         nodeId: srcId,
         callsign: pkt.srcCallsign || prev.callsign || srcId,
-        publicKeyBase64: pkt.publicKeyBase64 || pkt.pk || prev.publicKeyBase64 || "",
+        publicKeyBase64: incomingPub || prev.publicKeyBase64 || "",
         lat: typeof pkt.lat === "number" ? pkt.lat : prev.lat,
         lon: typeof pkt.lng === "number" ? pkt.lng : prev.lon
       });
@@ -378,19 +528,89 @@ async function boot() {
       mapCtrl.render();
     }
 
+    if (pkt.type === "KEY_REQ" && state.pubKeyB64) {
+      const ann = {
+        dstNodeId: srcId,
+        type: "KEY_ANNOUNCE",
+        payload: state.pubKeyB64,
+        senderPubKey: state.pubKeyB64,
+        srcNodeId: state.nodeId,
+        srcCallsign: state.callsign
+      };
+      sendLocalHostPacket(ann);
+      cfRealtime.send(ann);
+      return;
+    }
+
+    if (pkt.type === "KEY_ANNOUNCE") {
+      const annKey = String(pkt.payload || pkt.senderPubKey || pkt.pk || "").trim();
+      if (annKey && srcId !== "0x0000") {
+        const curPeer = state.peers.get(normId(srcId)) || { nodeId: srcId };
+        if (curPeer.publicKeyBase64 && curPeer.publicKeyBase64 !== annKey) {
+          state.ratchetSessions.delete(normId(srcId));
+        }
+        state.peers.set(normId(srcId), { ...curPeer, publicKeyBase64: annKey });
+      }
+      return;
+    }
+
+    if (pkt.type === "CHAT_ACK") {
+      const targetId = String(pkt.payload || "").trim();
+      let changed = false;
+      for (const m of state.messages) {
+        if (m.packetId === targetId && m.deliveryStatus !== "READ") {
+          m.deliveryStatus = "RECEIVED";
+          changed = true;
+        }
+      }
+      if (changed) renderMessages();
+      return;
+    }
+
+    if (pkt.type === "CHAT_READ") {
+      const targetId = String(pkt.payload || "").trim();
+      let changed = false;
+      for (const m of state.messages) {
+        if (m.packetId === targetId) {
+          m.deliveryStatus = "READ";
+          changed = true;
+        }
+      }
+      if (changed) renderMessages();
+      return;
+    }
+
+    if (pkt.type === "CHAT_DELETE") {
+      const targetId = String(pkt.payload || "").trim();
+      const before = state.messages.length;
+      state.messages = state.messages.filter((m) => m.packetId !== targetId);
+      if (state.messages.length !== before) renderMessages();
+      return;
+    }
+
     let text = String(pkt.payload || "");
     let threadId = "channel_primary";
     if (pkt.type === "E2EE_DM") {
       threadId = `dm_${srcId}`;
       const peer = state.peers.get(normId(srcId));
-      const peerPub = pkt.pk || peer?.publicKeyBase64 || "";
+      const peerPub = pkt.senderPubKey || pkt.pk || peer?.publicKeyBase64 || "";
       if (text.startsWith(DR_PREFIX) && peerPub && state.privKeyB64) {
         let sess = state.ratchetSessions.get(normId(srcId));
         if (!sess) {
           const root = await ecdhSharedBits(state.privKeyB64, peerPub);
           sess = await initDoubleRatchetResponder(normId(srcId), root, state.privKeyB64, state.pubKeyB64);
         }
-        const dec = await doubleRatchetDecrypt(sess, text);
+        let dec = await doubleRatchetDecrypt(sess, text);
+        if (!dec) {
+          // Authenticated responder self-healing on dual-initiator glare or peer reinstall
+          dec = await tryHealResponderAndDecrypt(
+            normId(srcId),
+            text,
+            state.privKeyB64,
+            state.pubKeyB64,
+            peerPub
+          );
+        }
         if (dec) {
           state.ratchetSessions.set(normId(srcId), dec.session);
           text = dec.plaintext;
@@ -408,13 +628,25 @@ async function boot() {
     }
 
     if (pkt.type === "CHAT" || pkt.type === "E2EE_DM" || pkt.type === "SOS") {
+      const inPktId = pkt.packetId || `rx_${Date.now()}`;
       appendMessage({
+        packetId: inPktId,
         threadId,
         sender: pkt.srcCallsign || srcId,
         text,
         transport: transportHint,
         isSelf: false
       });
+      if (pkt.type === "E2EE_DM" && pkt.packetId) {
+        const ackPkt = { dstNodeId: srcId, type: "CHAT_ACK", payload: pkt.packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+        sendLocalHostPacket(ackPkt);
+        cfRealtime.send(ackPkt);
+        if (state.activeThreadId === threadId) {
+          const readPkt = { dstNodeId: srcId, type: "CHAT_READ", payload: pkt.packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+          sendLocalHostPacket(readPkt);
+          cfRealtime.send(readPkt);
+        }
+      }
     }
   }
 
@@ -530,40 +762,48 @@ async function boot() {
   });
   document.getElementById("callHangupBtn").addEventListener("click", () => voiceHub.endCall(true));
 
-  // Bell 202 Acoustic Modem 2.0 (RS-FEC + AES-256-GCM)
-  const bell202StatusBox = document.getElementById("bell202StatusBox");
-  const bell202RxBtn = document.getElementById("bell202RxToggleBtn");
-  const bell202Ctrl = createBell202Controller({
-    getNodeId: () => state.nodeId,
-    getPassphrase: () => state.passphrase,
-    onStatus: (s) => {
-      bell202StatusBox.textContent = s;
-    },
-    onDecoded: (frame) => {
-      const badge = frame.isEncrypted ? `ACOUSTIC 2.0 E2EE (RS:${frame.fecCorrectedBytes}B)` : "ACOUSTIC V1";
-      appendMessage({
-        threadId: "channel_primary",
-        sender: frame.srcNodeIdHex,
-        text: frame.text,
-        transport: badge,
-        isSelf: false
-      });
-      bell202StatusBox.textContent = `RX ${badge} from ${frame.srcNodeIdHex}: ${frame.text}`;
-    }
-  });
+  // v2.1.2 Audio Output Routing Selector (Headset / Bluetooth / Speaker via setSinkId where supported)
+  const audioOutputSelect = document.getElementById("audioOutputSelect");
+  const callActiveRouteSelect = document.getElementById("callActiveRouteSelect");
 
-  document.getElementById("bell202TxBtn").addEventListener("click", async () => {
-    const input = document.getElementById("bell202MsgInput");
-    const msg = input.value.trim() || `Ping from ${state.callsign}`;
-    await bell202Ctrl.transmit(TYPE_CHAT, msg);
-  });
-  document.getElementById("bell202SosBtn").addEventListener("click", async () => {
-    await bell202Ctrl.transmit(TYPE_SOS, `SOS from ${state.callsign} (${state.nodeId})`);
-  });
-  bell202RxBtn.addEventListener("click", async () => {
-    const on = await bell202Ctrl.toggleRx();
-    bell202RxBtn.textContent = on ? t("acousticRxOn") : t("acousticRxOff");
-  });
+  async function applySelectedAudioSink(deviceId) {
+    if (audioOutputSelect && audioOutputSelect.value !== deviceId) audioOutputSelect.value = deviceId;
+    if (callActiveRouteSelect && callActiveRouteSelect.value !== deviceId) callActiveRouteSelect.value = deviceId;
+    if (remoteAudioEl && typeof remoteAudioEl.setSinkId === "function") {
+      try {
+        await remoteAudioEl.setSinkId(deviceId === "default" ? "" : deviceId);
+      } catch {}
+    }
+  }
+
+  async function refreshAudioOutputDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const outputs = devices.filter((d) => d.kind === "audiooutput");
+      for (const sel of [audioOutputSelect, callActiveRouteSelect]) {
+        if (!sel) continue;
+        const prev = sel.value || "default";
+        sel.textContent = "";
+        const defOpt = document.createElement("option");
+        defOpt.value = "default";
+        defOpt.textContent = "Headset / System Default";
+        sel.appendChild(defOpt);
+        for (const out of outputs) {
+          if (!out.deviceId || out.deviceId === "default") continue;
+          const opt = document.createElement("option");
+          opt.value = out.deviceId;
+          opt.textContent = out.label || `Audio Output (${out.deviceId.slice(0, 6)})`;
+          sel.appendChild(opt);
+        }
+        if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+      }
+    } catch {}
+  }
+  refreshAudioOutputDevices();
+  navigator.mediaDevices?.addEventListener?.("devicechange", refreshAudioOutputDevices);
+  audioOutputSelect?.addEventListener("change", (e) => applySelectedAudioSink(e.target.value));
+  callActiveRouteSelect?.addEventListener("change", (e) => applySelectedAudioSink(e.target.value));
 
   // Chat send form (Zero-trust PM2 / PMDR2 / E2EE_ECDH_V2)
   document.getElementById("chatSendForm").addEventListener("submit", async (e) => {
@@ -582,10 +822,13 @@ async function boot() {
       wireType = "E2EE_DM";
       const peer = state.peers.get(normId(dstNodeId));
       if (!peer || !peer.publicKeyBase64 || !state.privKeyB64) {
+        const keyReq = { dstNodeId, type: "KEY_REQ", payload: state.pubKeyB64 || "", senderPubKey: state.pubKeyB64 || "", srcNodeId: state.nodeId, srcCallsign: state.callsign };
+        sendLocalHostPacket(keyReq);
+        cfRealtime.send(keyReq);
         appendMessage({
           threadId: state.activeThreadId,
           sender: "System",
-          text: "Zero-trust E2EE requires peer public key before sending a DM.",
+          text: "Requested peer public key (KEY_REQ). Retry once key exchange completes.",
           transport: "ZERO-TRUST",
           isSelf: false
         });
@@ -596,7 +839,12 @@ async function boot() {
         const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
         sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
       }
-      const enc = await doubleRatchetEncrypt(sess, text);
+      let enc = await doubleRatchetEncrypt(sess, text);
+      if (!enc) {
+        const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
+        sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
+        enc = await doubleRatchetEncrypt(sess, text);
+      }
       if (enc) {
         state.ratchetSessions.set(normId(dstNodeId), enc.session);
         wirePayload = enc.payload;
@@ -608,16 +856,33 @@ async function boot() {
       wirePayload = await encryptChannelPayload(text, state.passphrase);
     }
 
-    appendMessage({
+    const packetId = `web_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
+    const appended = appendMessage({
+      packetId,
       threadId: state.activeThreadId,
       sender: state.callsign,
       text,
       transport: wireType === "E2EE_DM" ? "PMDR2 E2EE" : "PM2 E2EE",
-      isSelf: true
+      isSelf: true,
+      deliveryStatus: "SENT"
     });
-    const sentLocal = await sendLocalHostPacket({ dstNodeId, type: wireType, payload: wirePayload });
+    const outPkt = {
+      packetId,
+      dstNodeId,
+      type: wireType,
+      payload: wirePayload,
+      senderPubKey: state.pubKeyB64 || "",
+      srcNodeId: state.nodeId,
+      srcCallsign: state.callsign
+    };
+    const sentLocal = await sendLocalHostPacket(outPkt);
+    let sentCf = false;
     if (!sentLocal) {
-      cfRealtime.send({ dstNodeId, type: wireType, payload: wirePayload, srcNodeId: state.nodeId, srcCallsign: state.callsign });
+      sentCf = Boolean(cfRealtime.send(outPkt));
+    }
+    if (!sentLocal && !sentCf && appended) {
+      appended.deliveryStatus = "NOT SENT";
+      renderMessages();
     }
   });
 

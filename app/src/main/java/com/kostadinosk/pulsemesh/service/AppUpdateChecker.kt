@@ -9,6 +9,22 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class ApkVariantAsset(
+    val flavor: String,
+    val fileName: String,
+    val downloadUrl: String,
+    val sizeBytes: Long = 0L,
+    val sha256Url: String = "",
+    val expectedSha256Hex: String = ""
+) {
+    fun sizeLabel(defaultApprox: String): String {
+        if (sizeBytes <= 0L) return defaultApprox
+        val mb = sizeBytes.toDouble() / (1024.0 * 1024.0)
+        return if (mb >= 10.0) String.format(java.util.Locale.US, "%.0f MB", mb)
+        else String.format(java.util.Locale.US, "%.1f MB", mb)
+    }
+}
+
 data class AppUpdateInfo(
     val currentVersion: String,
     val latestVersion: String,
@@ -19,8 +35,26 @@ data class AppUpdateInfo(
     val apkFileName: String = "",
     val sha256Url: String = "",
     val expectedSha256Hex: String = "",
-    val flavorMatched: String = ""
-)
+    val flavorMatched: String = "",
+    val liteAsset: ApkVariantAsset? = null,
+    val fullAsset: ApkVariantAsset? = null
+) {
+    fun forFlavor(preferredFlavor: String): AppUpdateInfo {
+        val norm = preferredFlavor.trim().lowercase()
+        val chosen = when (norm) {
+            "full" -> fullAsset ?: liteAsset
+            "lite" -> liteAsset ?: fullAsset
+            else -> null
+        } ?: return this
+        return copy(
+            apkDownloadUrl = chosen.downloadUrl,
+            apkFileName = chosen.fileName,
+            sha256Url = chosen.sha256Url,
+            expectedSha256Hex = chosen.expectedSha256Hex,
+            flavorMatched = chosen.flavor
+        )
+    }
+}
 
 /**
  * Lightweight, privacy-respecting GitHub Releases startup update checker for PulseMesh.
@@ -107,6 +141,8 @@ object AppUpdateChecker {
         var bestApkRank = Int.MAX_VALUE
 
         val shaCandidates = mutableListOf<Pair<String, String>>() // lowerName -> url
+        data class RawApkEntry(val origName: String, val lowerName: String, val dl: String, val sizeBytes: Long)
+        val rawApkEntries = mutableListOf<RawApkEntry>()
         val assets = obj.optJSONArray("assets")
         if (assets != null) {
             for (i in 0 until assets.length()) {
@@ -114,9 +150,11 @@ object AppUpdateChecker {
                 val origName = a.optString("name").trim()
                 val lowerName = origName.lowercase()
                 val dl = a.optString("browser_download_url").trim()
+                val sizeBytes = a.optLong("size", 0L)
                 if (dl.isBlank()) continue
 
                 if (lowerName.endsWith(".apk") && !lowerName.contains("debug")) {
+                    rawApkEntries.add(RawApkEntry(origName, lowerName, dl, sizeBytes))
                     val rank = when {
                         lowerName.contains(flavorNorm) -> 0
                         lowerName == "app-release.apk" -> 1
@@ -138,30 +176,58 @@ object AppUpdateChecker {
             }
         }
 
-        val apkLower = apkFileName.lowercase()
-        val sha256Url = shaCandidates.firstOrNull { (n, _) ->
-            apkLower.isNotBlank() && n == "$apkLower.sha256"
-        }?.second
-            ?: shaCandidates.firstOrNull { (n, _) ->
-                n.endsWith(".sha256") && n.contains(flavorNorm)
+        fun resolveShaUrlFor(targetFileName: String, targetFlavor: String): String {
+            val targetLower = targetFileName.lowercase()
+            return shaCandidates.firstOrNull { (n, _) ->
+                targetLower.isNotBlank() && n == "$targetLower.sha256"
             }?.second
-            ?: shaCandidates.firstOrNull { (n, _) ->
-                n == "sha256sums.txt" || n == "checksums.txt" || n == "sha256sums"
-            }?.second
-            ?: shaCandidates.firstOrNull { (n, _) ->
-                n.endsWith(".sha256") && !n.contains("debug")
-            }?.second
-            ?: ""
+                ?: shaCandidates.firstOrNull { (n, _) ->
+                    targetFlavor.isNotBlank() && n.endsWith(".sha256") && n.contains(targetFlavor)
+                }?.second
+                ?: shaCandidates.firstOrNull { (n, _) ->
+                    n == "sha256sums.txt" || n == "checksums.txt" || n == "sha256sums"
+                }?.second
+                ?: shaCandidates.firstOrNull { (n, _) ->
+                    n.endsWith(".sha256") && !n.contains("debug")
+                }?.second
+                ?: ""
+        }
 
-        val inlineSha = if (apkFileName.isNotBlank()) {
-            VerifiedApkUpdater.parseExpectedSha256ForAsset(
+        fun resolveInlineShaFor(targetFileName: String): String {
+            if (targetFileName.isBlank()) return ""
+            return VerifiedApkUpdater.parseExpectedSha256ForAsset(
                 checksumText = rawNotes,
-                assetFileName = apkFileName,
+                assetFileName = targetFileName,
                 requireFilenameMatch = true
             ).orEmpty()
-        } else {
-            ""
         }
+
+        val liteRaw = rawApkEntries.firstOrNull { it.lowerName.contains("lite") }
+        val fullRaw = rawApkEntries.firstOrNull { it.lowerName.contains("full") }
+
+        val liteVariant = liteRaw?.let {
+            ApkVariantAsset(
+                flavor = "lite",
+                fileName = it.origName,
+                downloadUrl = it.dl,
+                sizeBytes = it.sizeBytes,
+                sha256Url = resolveShaUrlFor(it.origName, "lite"),
+                expectedSha256Hex = resolveInlineShaFor(it.origName)
+            )
+        }
+        val fullVariant = fullRaw?.let {
+            ApkVariantAsset(
+                flavor = "full",
+                fileName = it.origName,
+                downloadUrl = it.dl,
+                sizeBytes = it.sizeBytes,
+                sha256Url = resolveShaUrlFor(it.origName, "full"),
+                expectedSha256Hex = resolveInlineShaFor(it.origName)
+            )
+        }
+
+        val sha256Url = resolveShaUrlFor(apkFileName, flavorNorm)
+        val inlineSha = resolveInlineShaFor(apkFileName)
 
         return AppUpdateInfo(
             currentVersion = currentVersion,
@@ -173,7 +239,9 @@ object AppUpdateChecker {
             apkFileName = apkFileName,
             sha256Url = sha256Url,
             expectedSha256Hex = inlineSha,
-            flavorMatched = if (bestApkRank == 0) flavorNorm else ""
+            flavorMatched = if (bestApkRank == 0) flavorNorm else "",
+            liteAsset = liteVariant,
+            fullAsset = fullVariant
         )
     }
 }

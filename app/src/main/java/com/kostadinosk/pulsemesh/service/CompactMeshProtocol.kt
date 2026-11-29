@@ -79,7 +79,14 @@ object CompactMeshProtocol {
         "VOICE_STREAM" to 0x13,
         "HOTSPOT_INFO" to 0x14,
         "HOTSPOT_AUTO_JOIN" to 0x15,
-        "CALL_ACCEPT_ACK" to 0x16
+        "CALL_ACCEPT_ACK" to 0x16,
+        "VOICE" to 0x17,
+        "CALL_RINGING" to 0x18,
+        "CALL_BUSY" to 0x19,
+        "WEBRTC_SIGNAL" to 0x1A,
+        "CHAT_READ" to 0x1B,
+        "KEY_REQ" to 0x1C,
+        "GROUP_CALL_INVITE" to 0x1D
     )
 
     private val CODE_TO_TYPE = TYPE_TO_CODE.entries.associate { (k, v) -> v to k }
@@ -308,7 +315,7 @@ object CompactMeshProtocol {
                 groupId = obj.optString("groupId", ""),
                 groupName = obj.optString("groupName", ""),
                 memberIdsCsv = obj.optString("memberIds", ""),
-                senderPubKey = obj.optString("pk", ""),
+                senderPubKey = obj.optString("pk", "").ifBlank { obj.optString("senderPubKey", "") },
                 encryptedKeysJson = obj.optString("ekeys", ""),
                 srcUsername = obj.optString("su", ""),
                 dstUsername = obj.optString("du", ""),

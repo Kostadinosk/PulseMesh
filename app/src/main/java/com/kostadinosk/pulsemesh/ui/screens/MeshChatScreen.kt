@@ -9,10 +9,12 @@ import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -108,6 +110,8 @@ fun MeshChatScreen(
     onSetVoiceNoteSpeed: (Float) -> Unit = {},
     onOpenSafetyNumber: (String, String) -> Unit = { _, _ -> },
     onDeleteThread: (String) -> Unit = {},
+    onLeaveAndDeleteGroup: (String) -> Unit = {},
+    onDeleteMessageForMe: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (state.selectedThreadId == null) {
@@ -122,6 +126,7 @@ fun MeshChatScreen(
             onToggleQuickStatusVoice = onToggleQuickStatusVoice,
             onOpenWebPortal = onOpenWebPortal,
             onDeleteThread = onDeleteThread,
+            onLeaveAndDeleteGroup = onLeaveAndDeleteGroup,
             modifier = modifier
         )
     } else {
@@ -167,6 +172,8 @@ fun MeshChatScreen(
             onSetVoiceNoteSpeed = onSetVoiceNoteSpeed,
             onOpenSafetyNumber = onOpenSafetyNumber,
             onDeleteThread = onDeleteThread,
+            onLeaveAndDeleteGroup = onLeaveAndDeleteGroup,
+            onDeleteMessageForMe = onDeleteMessageForMe,
             modifier = modifier
         )
     }
@@ -185,6 +192,7 @@ private fun ConversationListView(
     onToggleQuickStatusVoice: () -> Unit = {},
     onOpenWebPortal: () -> Unit = {},
     onDeleteThread: (String) -> Unit = {},
+    onLeaveAndDeleteGroup: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val p = LocalPulsePalette.current
@@ -994,16 +1002,18 @@ private fun ConversationListView(
 
     pendingDeleteConversation?.let { target ->
         val isBuiltInChannel = target.isChannel
+        val isGroupTarget = target.isGroup
         AlertDialog(
             onDismissRequest = { pendingDeleteConversation = null },
             containerColor = p.card,
             shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.testTag("chat_long_press_dialog"),
             title = {
                 Text(
-                    text = if (isBuiltInChannel) {
-                        com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear channel messages?", "Εκκαθάριση μηνυμάτων καναλιού;")
-                    } else {
-                        com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat?", "Διαγραφή συνομιλίας;")
+                    text = when {
+                        isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear channel messages?", "Εκκαθάριση μηνυμάτων καναλιού;")
+                        isGroupTarget -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & delete group?", "Αποχώρηση & διαγραφή ομάδας;")
+                        else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat?", "Διαγραφή συνομιλίας;")
                     },
                     color = p.textPrimary,
                     fontWeight = FontWeight.Bold
@@ -1011,14 +1021,18 @@ private fun ConversationListView(
             },
             text = {
                 Text(
-                    text = if (isBuiltInChannel) {
-                        com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                    text = when {
+                        isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
                             state.appLanguage,
                             "All messages in \"${target.title}\" will be deleted from this device.",
                             "Όλα τα μηνύματα στο \"${target.title}\" θα διαγραφούν από αυτή τη συσκευή."
                         )
-                    } else {
-                        com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                        isGroupTarget -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                            state.appLanguage,
+                            "Leave \"${target.title}\" and delete all its messages from this device?",
+                            "Αποχώρηση από την ομάδα \"${target.title}\" και διαγραφή όλων των μηνυμάτων;"
+                        )
+                        else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
                             state.appLanguage,
                             "Remove \"${target.title}\" and delete all its messages from this device?",
                             "Αφαίρεση της συνομιλίας \"${target.title}\" και διαγραφή όλων των μηνυμάτων από αυτή τη συσκευή;"
@@ -1031,7 +1045,11 @@ private fun ConversationListView(
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeleteThread(target.threadId)
+                        if (isGroupTarget) {
+                            onLeaveAndDeleteGroup(target.groupId ?: target.threadId)
+                        } else {
+                            onDeleteThread(target.threadId)
+                        }
                         pendingDeleteConversation = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White),
@@ -1039,10 +1057,10 @@ private fun ConversationListView(
                     modifier = Modifier.testTag("confirm_delete_chat_button")
                 ) {
                     Text(
-                        text = if (isBuiltInChannel) {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear", "Εκκαθάριση")
-                        } else {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete", "Διαγραφή")
+                        text = when {
+                            isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear", "Εκκαθάριση")
+                            isGroupTarget -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & Delete", "Αποχώρηση & Διαγραφή")
+                            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete", "Διαγραφή")
                         },
                         fontWeight = FontWeight.Bold
                     )
@@ -1057,6 +1075,7 @@ private fun ConversationListView(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationItemCard(
     conversation: ChatConversation,
@@ -1085,7 +1104,10 @@ private fun ConversationItemCard(
         modifier = Modifier
             .fillMaxWidth()
             .aeroGlassPanel(p, cornerRadius = 22.dp)
-            .clickable { onClick() }
+            .combinedClickable(
+                onClick = { onClick() },
+                onLongClick = { onDeleteClick?.invoke() }
+            )
             .testTag("conversation_card_${conversation.threadId}")
     ) {
         Row(
@@ -1362,23 +1384,6 @@ private fun ConversationItemCard(
                     }
                 }
             }
-
-            if (onDeleteClick != null) {
-                IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .size(32.dp)
-                        .testTag("delete_chat_${conversation.threadId}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = if (conversation.isChannel) "Clear ${conversation.title}" else "Delete ${conversation.title}",
-                        tint = p.textMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
         }
     }
 }
@@ -1426,6 +1431,8 @@ private fun ConversationThreadView(
     onSetVoiceNoteSpeed: (Float) -> Unit = {},
     onOpenSafetyNumber: (String, String) -> Unit = { _, _ -> },
     onDeleteThread: (String) -> Unit = {},
+    onLeaveAndDeleteGroup: (String) -> Unit = {},
+    onDeleteMessageForMe: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // Intercept back button to return to conversation list
@@ -1588,9 +1595,9 @@ private fun ConversationThreadView(
                     )
                 }
 
-                // Direct Call button for 1-to-1 DMs
+                // Direct Call button for 1-to-1 DMs (Full flavor only; Lite omits Calls & Walkie-Talkie)
                 val dmPeerId = currentConvo?.peerNodeId.orEmpty()
-                if (isDm && dmPeerId.isNotBlank()) {
+                if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR && isDm && dmPeerId.isNotBlank()) {
                     val peerNode = state.nodes.find { it.id == dmPeerId }
                         ?: com.kostadinosk.pulsemesh.model.MeshNode(id = dmPeerId, callsign = currentConvo.title)
 
@@ -1693,10 +1700,10 @@ private fun ConversationThreadView(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = if (isBuiltInChannel) {
-                                        com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear messages", "Εκκαθάριση μηνυμάτων")
-                                    } else {
-                                        com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat", "Διαγραφή συνομιλίας")
+                                    text = when {
+                                        isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear messages", "Εκκαθάριση μηνυμάτων")
+                                        isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & delete group", "Αποχώρηση & διαγραφή ομάδας")
+                                        else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat", "Διαγραφή συνομιλίας")
                                     },
                                     color = p.red
                                 )
@@ -1721,10 +1728,10 @@ private fun ConversationThreadView(
                 shape = RoundedCornerShape(16.dp),
                 title = {
                     Text(
-                        text = if (isBuiltInChannel) {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear channel messages?", "Εκκαθάριση μηνυμάτων καναλιού;")
-                        } else {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat?", "Διαγραφή συνομιλίας;")
+                        text = when {
+                            isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear channel messages?", "Εκκαθάριση μηνυμάτων καναλιού;")
+                            isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & delete group?", "Αποχώρηση & διαγραφή ομάδας;")
+                            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat?", "Διαγραφή συνομιλίας;")
                         },
                         color = p.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -1732,14 +1739,18 @@ private fun ConversationThreadView(
                 },
                 text = {
                     Text(
-                        text = if (isBuiltInChannel) {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                        text = when {
+                            isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
                                 state.appLanguage,
                                 "All messages in \"$threadTitle\" will be deleted from this device.",
                                 "Όλα τα μηνύματα στο \"$threadTitle\" θα διαγραφούν από αυτή τη συσκευή."
                             )
-                        } else {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                            isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                state.appLanguage,
+                                "Leave \"$threadTitle\" and delete all its messages from this device?",
+                                "Αποχώρηση από την ομάδα \"$threadTitle\" και διαγραφή όλων των μηνυμάτων;"
+                            )
+                            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
                                 state.appLanguage,
                                 "Remove \"$threadTitle\" and delete all its messages from this device?",
                                 "Αφαίρεση της συνομιλίας \"$threadTitle\" και διαγραφή όλων των μηνυμάτων από αυτή τη συσκευή;"
@@ -1753,17 +1764,21 @@ private fun ConversationThreadView(
                     Button(
                         onClick = {
                             showDeleteThreadDialog = false
-                            onDeleteThread(threadId)
+                            if (isGroup) {
+                                onLeaveAndDeleteGroup(currentConvo?.groupId ?: threadId)
+                            } else {
+                                onDeleteThread(threadId)
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White),
                         shape = btnShape,
                         modifier = Modifier.testTag("confirm_delete_thread_button")
                     ) {
                         Text(
-                            text = if (isBuiltInChannel) {
-                                com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear", "Εκκαθάριση")
-                            } else {
-                                com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete", "Διαγραφή")
+                            text = when {
+                                isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear", "Εκκαθάριση")
+                                isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & Delete", "Αποχώρηση & Διαγραφή")
+                                else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete", "Διαγραφή")
                             },
                             fontWeight = FontWeight.Bold
                         )
@@ -1963,7 +1978,8 @@ private fun ConversationThreadView(
                         onTogglePin = { onTogglePinMessage(threadId, packet.id) },
                         onStartReply = onStartReply,
                         onStartEdit = onStartEdit,
-                        onUnsendMessage = onUnsendMessage
+                        onUnsendMessage = onUnsendMessage,
+                        onDeleteMessageForMe = onDeleteMessageForMe
                     )
                 }
             }
@@ -2595,7 +2611,8 @@ private fun MessageBubble(
     onTogglePin: () -> Unit = {},
     onStartReply: (MeshPacket) -> Unit = {},
     onStartEdit: (MeshPacket) -> Unit = {},
-    onUnsendMessage: (String) -> Unit = {}
+    onUnsendMessage: (String) -> Unit = {},
+    onDeleteMessageForMe: (String) -> Unit = {}
 ) {
     val p = LocalPulsePalette.current
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
@@ -2824,16 +2841,18 @@ private fun MessageBubble(
                                         )
                                     }
                                 }
-                                TextButton(
-                                    onClick = { onCallBackPeer(peerIdForCallback, peerNameForCallback) },
-                                    modifier = Modifier.testTag("chat_call_back_btn")
-                                ) {
-                                    Text(
-                                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Call", "Κλήση"),
-                                        color = p.emerald,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
+                                if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
+                                    TextButton(
+                                        onClick = { onCallBackPeer(peerIdForCallback, peerNameForCallback) },
+                                        modifier = Modifier.testTag("chat_call_back_btn")
+                                    ) {
+                                        Text(
+                                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Call", "Κλήση"),
+                                            color = p.emerald,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3283,15 +3302,41 @@ private fun MessageBubble(
                                     .padding(horizontal = 3.dp)
                                     .testTag("bubble_edit_btn_${packet.id}")
                             )
+                        }
+                        var showDeleteMsgMenu by remember { mutableStateOf(false) }
+                        Box {
                             Text(
                                 text = "🗑",
                                 fontSize = 10.sp,
                                 color = p.red,
                                 modifier = Modifier
-                                    .clickable { onUnsendMessage(packet.id) }
+                                    .clickable { showDeleteMsgMenu = true }
                                     .padding(horizontal = 3.dp)
                                     .testTag("bubble_unsend_btn_${packet.id}")
                             )
+                            DropdownMenu(
+                                expanded = showDeleteMsgMenu,
+                                onDismissRequest = { showDeleteMsgMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Delete for me", "Διαγραφή για εμένα")) },
+                                    modifier = Modifier.testTag("bubble_delete_for_me_${packet.id}"),
+                                    onClick = {
+                                        showDeleteMsgMenu = false
+                                        onDeleteMessageForMe(packet.id)
+                                    }
+                                )
+                                if (isOutgoing) {
+                                    DropdownMenuItem(
+                                        text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Unsend for everyone", "Αναίρεση για όλους"), color = p.red) },
+                                        modifier = Modifier.testTag("bubble_unsend_all_${packet.id}"),
+                                        onClick = {
+                                            showDeleteMsgMenu = false
+                                            onUnsendMessage(packet.id)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                     for (quickEmoji in listOf("👍", "✅", "⚠️")) {

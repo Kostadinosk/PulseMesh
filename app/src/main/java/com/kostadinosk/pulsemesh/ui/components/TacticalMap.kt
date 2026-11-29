@@ -109,12 +109,14 @@ fun TacticalMap(
     var centerLat by remember { mutableDoubleStateOf(userLat ?: 37.7749) }
     var centerLon by remember { mutableDoubleStateOf(userLon ?: -122.4194) }
     var zoomLevel by remember { mutableFloatStateOf(14.0f) }
+    var hasCenteredOnInitialGps by remember { mutableStateOf(userLat != null && userLon != null && (userLat != 0.0 || userLon != 0.0)) }
 
-    // Follow live GPS lock on initial fix
+    // Center automatically on initial GPS lock without yanking map pan on subsequent 2s GPS ticks
     LaunchedEffect(userLat, userLon) {
-        if (userLat != null && userLon != null) {
+        if (!hasCenteredOnInitialGps && userLat != null && userLon != null && (userLat != 0.0 || userLon != 0.0)) {
             centerLat = userLat
             centerLon = userLon
+            hasCenteredOnInitialGps = true
         }
     }
 
@@ -218,6 +220,15 @@ fun TacticalMap(
                 typeface = Typeface.MONOSPACE
                 isAntiAlias = true
             }
+        }
+        val dashFenceEffect = remember {
+            androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
+        }
+        val dashSingleHopEffect = remember {
+            androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+        }
+        val dashMultiHopEffect = remember {
+            androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 10f))
         }
         val tileRedrawGateMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
         val tileRedrawQueued = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
@@ -410,7 +421,7 @@ fun TacticalMap(
                     center = Offset(gfPx, gfPy),
                     style = Stroke(
                         width = 2.dp.toPx(),
-                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
+                        pathEffect = dashFenceEffect
                     )
                 )
             }
@@ -436,9 +447,7 @@ fun TacticalMap(
                             start = Offset(selfPx, selfPy),
                             end = Offset(pPx, pPy),
                             strokeWidth = if (peer.isGateway) 2.5.dp.toPx() else 1.8.dp.toPx(),
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                                if (peer.hopCount <= 1) floatArrayOf(12f, 8f) else floatArrayOf(6f, 10f)
-                            )
+                            pathEffect = if (peer.hopCount <= 1) dashSingleHopEffect else dashMultiHopEffect
                         )
                     }
                 }

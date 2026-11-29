@@ -275,7 +275,7 @@ class DtnCourierEngine(context: Context) {
                 groupId = obj.optString("groupId", ""),
                 groupName = obj.optString("groupName", ""),
                 memberIdsCsv = obj.optString("memberIdsCsv", ""),
-                senderPubKey = obj.optString("senderPubKey", ""),
+                senderPubKey = obj.optString("senderPubKey", "").ifBlank { obj.optString("pk", "") },
                 encryptedKeysJson = obj.optString("encryptedKeysJson", ""),
                 srcUsername = obj.optString("srcUsername", ""),
                 dstUsername = obj.optString("dstUsername", ""),

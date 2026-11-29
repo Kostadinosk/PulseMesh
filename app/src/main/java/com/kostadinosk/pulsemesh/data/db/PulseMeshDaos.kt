@@ -47,6 +47,9 @@ interface MessageDao {
     @Query("DELETE FROM messages WHERE threadId = :threadId")
     fun deleteThread(threadId: String): Int
 
+    @Query("DELETE FROM messages WHERE id = :packetId")
+    fun deleteByPacketId(packetId: String): Int
+
     @Query("DELETE FROM messages")
     fun deleteAll(): Int
 }

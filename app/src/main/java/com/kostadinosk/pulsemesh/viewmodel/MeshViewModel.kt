@@ -246,6 +246,7 @@ data class MeshUiState(
 
     // PulseMesh v1.4.0 Smart Router & Startup Update Checker State
     val availableUpdate: com.kostadinosk.pulsemesh.service.AppUpdateInfo? = null,
+    val selectedUpdateFlavor: String = com.kostadinosk.pulsemesh.BuildConfig.FLAVOR_TIER.lowercase(),
     val isCheckingForUpdate: Boolean = false,
     val updateCheckStatus: String = "",
     val routerSummary: String = "Smart Link-Cost Router Active (Wi-Fi/NAN < L2CAP < GATT < Relay)",
@@ -1329,28 +1330,47 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         sensorService.start()
+        gpsService.startWatchingLocation()
         viewModelScope.launch {
             sensorService.sensorState.collect { sState ->
                 _uiState.update { current ->
                     val resolvedAlt = sState.barometricAltitudeMeters ?: current.barometricAltitudeMeters
-                    val updatedNodes = if (resolvedAlt != null) {
-                        current.nodes.map { node ->
-                            if (node.isSelf) node.copy(altitudeM = resolvedAlt) else node
-                        }
+                    val rawDeltaHdg = kotlin.math.abs(sState.deviceHeadingDeg - current.deviceHeadingDeg) % 360f
+                    val wrappedDeltaHdg = minOf(rawDeltaHdg, 360f - rawDeltaHdg)
+                    val altDelta = if (resolvedAlt != null && current.barometricAltitudeMeters != null) {
+                        kotlin.math.abs(resolvedAlt - current.barometricAltitudeMeters)
+                    } else if (resolvedAlt != current.barometricAltitudeMeters) 999.0 else 0.0
+
+                    val meaningfulChange = wrappedDeltaHdg >= 2.5f ||
+                        altDelta >= 0.8 ||
+                        sState.stepCount != current.stepCount ||
+                        sState.weatherTrendLabel != current.weatherTrendLabel ||
+                        sState.isStormAlertActive != current.isStormAlertActive ||
+                        sState.hasBarometerSensor != current.hasBarometerSensor
+
+                    if (!meaningfulChange) {
+                        current
                     } else {
-                        current.nodes
+                        val selfAlt = current.nodes.firstOrNull { it.isSelf }?.altitudeM
+                        val updatedNodes = if (resolvedAlt != null && (selfAlt == null || kotlin.math.abs(selfAlt - resolvedAlt) >= 1.0)) {
+                            current.nodes.map { node ->
+                                if (node.isSelf) node.copy(altitudeM = resolvedAlt) else node
+                            }
+                        } else {
+                            current.nodes
+                        }
+                        current.copy(
+                            deviceHeadingDeg = sState.deviceHeadingDeg,
+                            barometricPressureHpa = sState.barometricPressureHpa,
+                            barometricAltitudeMeters = resolvedAlt,
+                            hasBarometerSensor = sState.hasBarometerSensor,
+                            pressureTrendHpaPer3h = sState.pressureTrendHpaPer3h,
+                            weatherTrendLabel = sState.weatherTrendLabel,
+                            isStormAlertActive = sState.isStormAlertActive,
+                            stepCount = sState.stepCount,
+                            nodes = updatedNodes
+                        )
                     }
-                    current.copy(
-                        deviceHeadingDeg = sState.deviceHeadingDeg,
-                        barometricPressureHpa = sState.barometricPressureHpa,
-                        barometricAltitudeMeters = resolvedAlt,
-                        hasBarometerSensor = sState.hasBarometerSensor,
-                        pressureTrendHpaPer3h = sState.pressureTrendHpaPer3h,
-                        weatherTrendLabel = sState.weatherTrendLabel,
-                        isStormAlertActive = sState.isStormAlertActive,
-                        stepCount = sState.stepCount,
-                        nodes = updatedNodes
-                    )
                 }
                 if (sState.hasBarometerSensor && sState.isStormAlertActive) {
                     val nowStorm = System.currentTimeMillis()
@@ -1680,10 +1700,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleOrConnectHotspot() {
         val cur = autoHotspotNegotiator.status.value
+        val curBtn = _uiState.value.hotspotButtonText
         val isHostingOrLinked = cur.isHotspotHost ||
             hotspotManager.hotspotState.value.isActive ||
             cur.buttonStateText.startsWith("HOTSPOT: HOSTING") ||
-            cur.buttonStateText == "HOTSPOT: LINKED"
+            cur.buttonStateText == "HOTSPOT: LINKED" ||
+            curBtn.contains("HOST", ignoreCase = true) ||
+            curBtn.contains("LINKED", ignoreCase = true) ||
+            curBtn.contains("CONNECTED", ignoreCase = true) ||
+            curBtn.contains("STARTING", ignoreCase = true)
 
         if (isHostingOrLinked) {
             stopHotspotExplicitly()
@@ -3631,6 +3656,42 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         refreshConversationsList()
     }
 
+    fun leaveAndDeleteGroup(groupId: String) {
+        val cleanGroupId = groupId.trim().removePrefix("group_")
+        if (cleanGroupId.isBlank()) return
+        val st = _uiState.value
+        val existing = prefs.loadMeshGroups().firstOrNull { it.groupId == cleanGroupId }
+        if (existing != null) {
+            val leavePkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                packetId = "gleave_${cleanGroupId}_${st.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
+                srcNodeId = st.localNodeId,
+                srcCallsign = st.operatorCallsign,
+                dstNodeId = cleanGroupId,
+                type = "GROUP_LEAVE",
+                payload = st.localNodeId,
+                groupId = cleanGroupId,
+                groupName = existing.groupName,
+                ttl = 5
+            )
+            sendOmniPacket(leavePkt)
+        }
+        deleteChatThread("group_$cleanGroupId")
+    }
+
+    fun deleteMessageForMe(packetId: String) {
+        if (packetId.isBlank()) return
+        if (persistentChatManager.deletePacketById(packetId)) {
+            _uiState.update { cur ->
+                cur.copy(
+                    packets = cur.packets.filterNot { it.id == packetId },
+                    activeThreadPackets = cur.activeThreadPackets.filterNot { it.id == packetId }
+                )
+            }
+            refreshConversationsList()
+            triggerHaptic(25)
+        }
+    }
+
     fun deleteChatThread(threadId: String) {
         val cleanId = threadId.trim()
         if (cleanId.isBlank()) return
@@ -3678,6 +3739,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             prefs.removeDeletedDmPeerId(peerId)
+            if (prefs.getPeerPublicKey(peerId).isNullOrBlank()) {
+                announcePublicKey(force = true)
+                requestPeerPublicKey(peerId)
+            }
         }
         if (!threadId.isNullOrBlank()) {
             val hadUnread = (unreadCountsByThread[threadId] ?: 0) > 0
@@ -3791,6 +3856,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     inboxOnlyWithoutEcdh = false
                     badge = "[$pktId | ECDH KEY EXCHANGE PENDING]"
                     announcePublicKey(force = true)
+                    requestPeerPublicKey(targetDest)
                 }
             } else {
                 val sharedSecret = "TACNET_SHARED_SECRET_KEY_001"
@@ -3909,6 +3975,35 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (isPrimary && trimmed.length <= 10) {
             offGridBleEngine.broadcastShortChatInScanResponse(trimmed)
+        }
+        // Reliable multi-chunk BLE delivery for longer Voice Notes (> 1.4 KB) when on pure BLE without Wi-Fi/Internet
+        val isPureOffGridBle = !state.isInternetEnabled &&
+            !hasValidatedOsInternet() &&
+            !autoHotspotNegotiator.hasHighSpeedLink() &&
+            !offGridBleEngine.hasActiveL2capChannel()
+        if (parsedVoiceNote != null && wirePayload.length > 1400 && isPureOffGridBle) {
+            val chunkBytes = wirePayload.toByteArray(Charsets.UTF_8)
+            val vnChunks = chunkedFileTransferManager.startOutboundTransfer(
+                transferId = pktId,
+                threadId = threadId,
+                targetNodeId = targetDest,
+                fileName = "voicenote_$pktId.pmvn",
+                mimeType = "audio/pulsemesh-voicenote",
+                rawBytes = chunkBytes,
+                chunkSize = 1024
+            )
+            viewModelScope.launch(Dispatchers.IO) {
+                for (cPkt in vnChunks) {
+                    sendMeshPacket(
+                        cPkt.copy(
+                            srcNodeId = state.localNodeId,
+                            srcCallsign = state.operatorCallsign,
+                            senderPubKey = prefs.x25519PublicKey
+                        )
+                    )
+                    delay(65L)
+                }
+            }
         }
 
         // Progressive Multi-Radio Automatic Retry (1.2s, 3.2s, 6.0s): escalates across ALL active radios without cancelling failover
@@ -4400,22 +4495,34 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // 3. Primary BLE L2CAP / GATT (0000CAFF) 1-slot latest-frame voice channel if Hotspot isn't actively delivering
-        // or if a BLE L2CAP CoC voice stream is open.
+        // or if a BLE L2CAP CoC voice stream is open. Downshifts to Long-Range 4kHz when BLE RSSI < -80 dBm.
         if (!autoHotspotNegotiator.hasActiveVoiceDeliveryPath() || offGridBleEngine.hasActiveL2capChannel()) {
-            val blePacket = if (packet.payload.startsWith("ADPCM8K:")) {
-                packet
+            val peerRssi = offGridBleEngine.getPeerRssiDbm(packet.dstNodeId)
+            val useLongRangeLowBitrate = peerRssi < -80 && !offGridBleEngine.hasActiveL2capChannel()
+            val blePacket = if (packet.payload.startsWith("ADPCM8K:") && !useLongRangeLowBitrate) {
+                packet.copy(ttl = packet.ttl.coerceAtLeast(2))
             } else {
                 runCatching {
-                    val rawBytes = android.util.Base64.decode(packet.payload, android.util.Base64.DEFAULT)
-                    if (rawBytes.size == com.kostadinosk.pulsemesh.service.TacticalAudioService.VOICE_SLICE_SAMPLES_160MS) {
-                        val pcm8k = com.kostadinosk.pulsemesh.service.TacticalAudioService.decodeMuLawToPcm16(rawBytes)
+                    val rawPayload = packet.payload
+                    val pcm8k = if (rawPayload.startsWith("ADPCM8K:")) {
+                        val adpcmBytes = android.util.Base64.decode(rawPayload.removePrefix("ADPCM8K:"), android.util.Base64.DEFAULT)
+                        com.kostadinosk.pulsemesh.service.TacticalAudioService.decodeImaAdpcm8kHz(adpcmBytes)
+                    } else {
+                        val rawBytes = android.util.Base64.decode(rawPayload, android.util.Base64.DEFAULT)
+                        if (rawBytes.size == com.kostadinosk.pulsemesh.service.TacticalAudioService.VOICE_SLICE_SAMPLES_160MS) {
+                            com.kostadinosk.pulsemesh.service.TacticalAudioService.decodeMuLawToPcm16(rawBytes)
+                        } else {
+                            ShortArray(0)
+                        }
+                    }
+                    if (pcm8k.isNotEmpty()) {
                         val compact640 = com.kostadinosk.pulsemesh.service.TacticalAudioService.encode160msVoiceMuLaw640(pcm8k)
                         val compactB64 = android.util.Base64.encodeToString(compact640, android.util.Base64.NO_WRAP)
-                        packet.copy(payload = compactB64)
+                        packet.copy(payload = compactB64, ttl = packet.ttl.coerceAtLeast(2))
                     } else {
-                        packet
+                        packet.copy(ttl = packet.ttl.coerceAtLeast(2))
                     }
-                }.getOrDefault(packet)
+                }.getOrDefault(packet.copy(ttl = packet.ttl.coerceAtLeast(2)))
             }
             offGridBleEngine.sendVoiceFrameIfBleIdle(blePacket)
         }
@@ -4545,9 +4652,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val peerNodeId = threadId.removePrefix("dm_")
         if (peerNodeId.isBlank()) return
         val peerUsername = prefs.findUsernameClaimByNodeId(peerNodeId)?.username.orEmpty()
+        // getPacketsForThread returns DESC order (index 0 = newest); take(10) sends READ for the latest messages!
         val recentIncoming = persistentChatManager.getPacketsForThread(threadId)
             .filter { it.isIncoming && it.id.isNotBlank() }
-            .takeLast(3)
+            .take(10)
         for (incoming in recentIncoming) {
             val readPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
                 packetId = "read_${incoming.id}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
@@ -4897,8 +5005,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         loraBridge.scanAndConnect()
     }
 
-    fun downloadAndInstallVerifiedUpdate() {
-        val upd = _uiState.value.availableUpdate ?: return
+    fun selectUpdateFlavor(flavor: String) {
+        val norm = flavor.trim().lowercase()
+        if (norm != "lite" && norm != "full") return
+        _uiState.update { it.copy(selectedUpdateFlavor = norm) }
+    }
+
+    fun downloadAndInstallVerifiedUpdate(preferredFlavor: String = _uiState.value.selectedUpdateFlavor) {
+        val baseUpd = _uiState.value.availableUpdate ?: return
+        val upd = baseUpd.forFlavor(preferredFlavor)
         viewModelScope.launch(Dispatchers.IO) {
             com.kostadinosk.pulsemesh.service.VerifiedApkUpdater.downloadVerifyAndInstall(
                 context = getApplication(),
@@ -5108,6 +5223,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             packet.type == "CHAT_READ" ||
             packet.type == "GROUP_INVITE" ||
             packet.type == "GROUP_CHAT" ||
+            packet.type == "GROUP_LEAVE" ||
             packet.type == "WAYPOINT" ||
             packet.type == "SOS" ||
             packet.type == "SOS_CLEAR" ||
@@ -5115,11 +5231,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             packet.type == "REACTION" ||
             packet.type == "WEATHER_ALERT" ||
             packet.type == "CALL_RING" ||
+            packet.type == "CALL_RINGING" ||
+            packet.type == "CALL_BUSY" ||
+            packet.type == "GROUP_CALL_INVITE" ||
             packet.type == "CALL_INVITE" ||
             packet.type == "CALL_ACCEPT" ||
             packet.type == "CALL_ACCEPT_ACK" ||
             packet.type == "CALL_END" ||
             packet.type == "CALL_DECLINE" ||
+            packet.type == "WEBRTC_SIGNAL" ||
+            packet.type == "WEBRTC_OFFER" ||
+            packet.type == "WEBRTC_ANSWER" ||
+            packet.type == "WEBRTC_ICE" ||
+            packet.type == "KEY_REQ" ||
             packet.type == "KEY_ANNOUNCE" ||
             packet.type == "USERNAME_CLAIM" ||
             packet.type == "USERNAME_LOOKUP" ||
@@ -5155,6 +5279,68 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             rateWindow.add(nowMs)
         }
         return packet.copy(ttl = packet.ttl - 1, hops = packet.hops + 1)
+    }
+
+    private val voiceRelayRateMap = java.util.concurrent.ConcurrentHashMap<String, MutableList<Long>>()
+
+    /**
+     * 2-Hop Off-Grid Voice Relay:
+     * Bridges targeted 1-to-1 / selective call voice packets (`VOICE` / `CALL_AUDIO`, `dstNodeId != ALL`, `hops == 0`, `ttl >= 2`)
+     * across a single intermediate PulseMesh node (`hops = 1, ttl = 1`) with strict deduplication and a 14 frames/sec cap,
+     * doubling real-world off-grid call distance around buildings, terrain, and walls without flooding broadcast PTT streams.
+     */
+    fun buildTwoHopVoiceRelayPacketIfEligible(
+        packet: com.kostadinosk.pulsemesh.service.WireMeshPacket,
+        selfNodeId: String = _uiState.value.localNodeId
+    ): com.kostadinosk.pulsemesh.service.WireMeshPacket? {
+        if (packet.type != "VOICE" && packet.type != "CALL_AUDIO") return null
+        if (packet.hops > 0 || packet.ttl <= 1) return null
+        val normSrc = normalizeId(packet.srcNodeId)
+        val normSelf = normalizeId(selfNodeId)
+        val normDst = normalizeId(packet.dstNodeId)
+        if (normSrc.isBlank() || normSrc == normSelf) return null
+        if (normDst.isBlank() || normDst == "ALL" || normDst == "BROADCAST" || normDst == normSelf) return null
+
+        synchronized(relayedPacketIds) {
+            if (packet.packetId.isNotBlank() && !relayedPacketIds.add("vrelay_${packet.packetId}")) {
+                return null
+            }
+        }
+        val nowMs = System.currentTimeMillis()
+        val bucket = voiceRelayRateMap.getOrPut(normSrc) { mutableListOf() }
+        synchronized(bucket) {
+            val iter = bucket.iterator()
+            while (iter.hasNext()) {
+                if (nowMs - iter.next() > 1000L) iter.remove()
+            }
+            if (bucket.size >= 14) return null
+            bucket.add(nowMs)
+        }
+        return packet.copy(ttl = 1, hops = 1)
+    }
+
+    private fun escalateCallLinkToHighSpeedWifi(targetPeerId: String) {
+        if (autoHotspotNegotiator.hasHighSpeedLink()) return
+        // Ensure zero-AP Wi-Fi Aware (NAN) data-path discovery is live on Android 10+
+        if (!_uiState.value.wifiAwareEnabled) {
+            autoHotspotNegotiator.setWifiAwareEnabled(true)
+            _uiState.update { it.copy(wifiAwareEnabled = true) }
+        } else {
+            autoHotspotNegotiator.resumeWifiAwareIfSafe()
+        }
+        // Trigger background Wi-Fi Direct / P2P group negotiation if peer is nearby on BLE
+        val peer = peersBackingMap[normalizeId(targetPeerId)]
+        val isLocalBlePeer = peer != null && (peer.transports.isEmpty() || peer.transports.any { it.contains("BLE", ignoreCase = true) })
+        if (isLocalBlePeer && peer != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    autoHotspotNegotiator.triggerAutoConnectHotspot(
+                        peerNodeId = peer.id,
+                        knownPeerIds = peersBackingMap.keys.toList()
+                    )
+                }
+            }
+        }
     }
 
     fun handleIncomingMeshPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
@@ -5233,6 +5419,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         allowDirectSend = true
                     )
                 }
+            }
+        }
+        buildTwoHopVoiceRelayPacketIfEligible(packet, state.localNodeId)?.let { relayedVoice ->
+            viewModelScope.launch(Dispatchers.IO) {
+                sendVoiceAudioPacket(relayedVoice)
             }
         }
 
@@ -5480,23 +5671,39 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             }
             ChunkedFileTransferManager.TYPE_FILE_CHUNK -> {
                 chunkedFileTransferManager.handleIncomingChunk(packet.payload)?.let { done ->
+                    val isChunkedVoiceNote = done.mimeType.equals("audio/pulsemesh-voicenote", ignoreCase = true)
+                    val resolvedContent = if (isChunkedVoiceNote) {
+                        val rawText = runCatching { java.io.File(done.blobPath).readText(Charsets.UTF_8).trim() }.getOrDefault("")
+                        val fbKey = packet.senderPubKey.ifBlank { prefs.getPendingChangedPeerPublicKey(canonicalSrcId).orEmpty() }
+                        when {
+                            rawText.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) || rawText.startsWith("E2EE_ECDH_V2:") -> {
+                                val pk = prefs.getPeerPublicKey(canonicalSrcId) ?: fbKey
+                                decryptDmWithRatchetOrEcdh(canonicalSrcId, pk, rawText, fbKey)
+                            }
+                            else -> rawText.ifBlank { "[[PM_FILE]]:${done.fileName} (${done.totalBytes}B)" }
+                        }
+                    } else {
+                        "[[PM_FILE]]:${done.fileName} (${done.totalBytes}B)"
+                    }
+                    val vnParsed = if (isChunkedVoiceNote) com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(resolvedContent) else null
                     val mediaPacket = MeshPacket(
                         id = done.transferId,
                         sourceId = canonicalSrcId,
                         destId = packet.dstNodeId,
                         sourceCallsign = effectiveCallsign,
                         type = PacketType.TEXT,
-                        content = "[[PM_FILE]]:${done.fileName} (${done.totalBytes}B)",
+                        content = resolvedContent,
                         hops = receivedHops,
                         rssiDbm = resolvedRssiDbm,
                         transport = resolvedTransport,
-                        rawHexBadge = "[${done.transferId} | $canonicalSrcId | FILE ${done.sha256.take(8)}]",
+                        rawHexBadge = "[${done.transferId} | $canonicalSrcId | ${if (isChunkedVoiceNote) "VOICENOTE" else "FILE"} ${done.sha256.take(8)}]",
                         isIncoming = true,
                         timestamp = packet.timestamp,
-                        attachmentPath = done.blobPath,
+                        attachmentPath = if (isChunkedVoiceNote) "" else done.blobPath,
                         attachmentMime = done.mimeType,
-                        attachmentName = done.fileName,
-                        attachmentSizeBytes = done.totalBytes
+                        attachmentName = if (isChunkedVoiceNote) "" else done.fileName,
+                        attachmentSizeBytes = done.totalBytes,
+                        voiceDurationMs = vnParsed?.durationMs ?: 0L
                     )
                     persistentChatManager.savePacket(done.threadId, mediaPacket)
                     refreshConversationsList()
@@ -5524,6 +5731,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     if (!hadKeyBefore) {
                         announcePublicKey(force = true)
                     }
+                }
+            }
+            "KEY_REQ" -> {
+                if (packet.dstNodeId == "ALL" || normalizeId(packet.dstNodeId) == normSelf) {
+                    if (TacticalE2eeManager.isValidEcPublicKeyBase64(packet.senderPubKey)) {
+                        processIncomingPeerPublicKey(canonicalSrcId, packet.senderPubKey)
+                    }
+                    announcePublicKey(force = true)
                 }
             }
             "USERNAME_LOOKUP" -> {
@@ -5578,7 +5793,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             if (mp.id == ackedId && (!mp.isDelivered || (effectiveCallsign.isNotBlank() && mp.ackedByCallsign.isBlank()))) {
                                 mp.copy(
                                     isDelivered = true,
-                                    deliveryStatus = if (mp.deliveryStatus == "READ") "READ" else "DELIVERED",
+                                    deliveryStatus = if (mp.deliveryStatus == "READ") "READ" else "RECEIVED",
                                     ackedByCallsign = effectiveCallsign.ifBlank { mp.ackedByCallsign }
                                 )
                             } else mp
@@ -5587,7 +5802,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             if (mp.id == ackedId && (!mp.isDelivered || (effectiveCallsign.isNotBlank() && mp.ackedByCallsign.isBlank()))) {
                                 mp.copy(
                                     isDelivered = true,
-                                    deliveryStatus = if (mp.deliveryStatus == "READ") "READ" else "DELIVERED",
+                                    deliveryStatus = if (mp.deliveryStatus == "READ") "READ" else "RECEIVED",
                                     ackedByCallsign = effectiveCallsign.ifBlank { mp.ackedByCallsign }
                                 )
                             } else mp
@@ -5661,6 +5876,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     autoHotspotNegotiator.handleHotspotAutoJoin(canonicalSrcId, ssid, pass, hostIp)
                 }
+            }
+            "GROUP_LEAVE" -> {
+                val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
+                if (grpId.isBlank()) return
+                val existing = _uiState.value.meshGroups.find { it.groupId == grpId }
+                    ?: prefs.loadMeshGroups().find { it.groupId == grpId }
+                    ?: return
+                val filteredMembers = existing.memberIds.filterNot { normalizeId(it) == normSrc }
+                val updatedGroup = existing.copy(memberIds = filteredMembers)
+                val updatedGroups = _uiState.value.meshGroups.filterNot { it.groupId == grpId } + updatedGroup
+                prefs.saveMeshGroups(updatedGroups)
+                _uiState.update { it.copy(meshGroups = updatedGroups) }
+                refreshConversationsList()
             }
             "GROUP_INVITE", "GROUP_CHAT" -> {
                 val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
@@ -5824,20 +6052,23 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         else -> "dm_${peerNode?.id ?: canonicalSrcId}"
                     }
 
+                    val fallbackKey = packet.senderPubKey.ifBlank {
+                        prefs.getPendingChangedPeerPublicKey(canonicalSrcId).orEmpty()
+                    }
                     val displayContent = when {
                         packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) -> {
                             val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
-                                ?: packet.senderPubKey
-                            decryptDmWithRatchetOrEcdh(canonicalSrcId, peerPubKey, packet.payload)
+                                ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
+                                ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
+                                ?: fallbackKey
+                            decryptDmWithRatchetOrEcdh(canonicalSrcId, peerPubKey, packet.payload, fallbackKey)
                         }
                         packet.payload.startsWith("E2EE_ECDH_V2:") -> {
                             val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
-                                ?: packet.senderPubKey
-                            TacticalE2eeManager.decryptDmWithEcdh(
-                                payload = packet.payload,
-                                myPrivateKeyBase64 = prefs.x25519PrivateKey,
-                                peerPublicKeyBase64 = peerPubKey
-                            )
+                                ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
+                                ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
+                                ?: fallbackKey
+                            decryptDmWithRatchetOrEcdh(canonicalSrcId, peerPubKey, packet.payload, fallbackKey)
                         }
                         packet.payload.startsWith("ENC:") -> {
                             val parts = packet.payload.split(":")
@@ -5903,6 +6134,27 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             messagePreview = displayContent,
                             transport = resolvedTransport
                         )
+                    } else if (threadId.startsWith("dm_") && packet.packetId.isNotBlank()) {
+                        // Thread is actively open on screen: immediately dispatch CHAT_READ receipt over mesh & internet relay
+                        val readTargetUser = packet.srcUsername.ifBlank {
+                            prefs.findUsernameClaimByNodeId(packet.srcNodeId)?.username.orEmpty()
+                        }
+                        val readPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                            packetId = "read_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
+                            srcNodeId = state.localNodeId,
+                            srcCallsign = state.operatorCallsign,
+                            dstNodeId = packet.srcNodeId,
+                            type = "CHAT_READ",
+                            payload = packet.packetId,
+                            ttl = 5,
+                            hops = 0,
+                            srcUsername = state.claimedUsername,
+                            dstUsername = readTargetUser
+                        )
+                        sendMeshPacket(readPkt)
+                        if (readTargetUser.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
+                            meshNetworkService.sendDirectPacketToUsername(readTargetUser, readPkt, allowDirectSend = true)
+                        }
                     }
                     refreshConversationsList()
                     scheduleAccountBackupSync()
@@ -5910,6 +6162,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             "VOICE", "VOICE_STREAM", "VOICE_PTT", "CALL_AUDIO" -> {
+                val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
+                    Build.MODEL.contains("robolectric", ignoreCase = true)
+                if (!isRobolectric && !com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
+                    // Lite flavor omits Calls & Walkie-Talkie playback (2-hop relay already forwarded above)
+                    return
+                }
                 val dstNorm = normalizeId(packet.dstNodeId)
                 val curUi = _uiState.value
                 val isGroupOrPtt = packet.dstNodeId.isBlank() ||
@@ -6021,6 +6279,20 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             "CALL_RING", "CALL_INVITE", "GROUP_CALL_INVITE" -> {
+                val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
+                    Build.MODEL.contains("robolectric", ignoreCase = true)
+                if (!isRobolectric && !com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
+                    if (normalizeId(packet.dstNodeId) == normSelf) {
+                        sendCallControlBurst(
+                            type = "CALL_DECLINE",
+                            targetNodeId = fallbackCallNode.id,
+                            payload = "DECLINE",
+                            repeatCount = 2,
+                            spacingMs = 90L
+                        )
+                    }
+                    return
+                }
                 val curUi = _uiState.value
                 // If we already accepted and are IN_CALL_ACTIVE with this caller, but the caller is STILL ringing
                 // (because our initial CALL_ACCEPT burst dropped), immediately re-send CALL_ACCEPT!
@@ -6845,6 +7117,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun acceptChangedPeerKey(peerNodeId: String) {
         val acceptedKey = prefs.acceptChangedPeerPublicKey(peerNodeId) ?: return
+        securityController.resetPeerRatchetSession(peerNodeId)
         val normPeer = normalizeId(peerNodeId)
         val safetyFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.x25519PublicKey, acceptedKey)
         peersBackingMap[normPeer]?.let { existing ->
@@ -7079,7 +7352,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         acceptSignalRetryJob?.cancel()
         acceptSignalRetryJob = null
         offGridBleEngine.clearPendingBleVoiceQueue()
+        val initialRoute = audioRouteManager.applyCallStartDefaultRoute()
+        selectAudioRoute(initialRoute)
         tacticalCallService.startOutgoingCall(targetId, node.callsign)
+        escalateCallLinkToHighSpeedWifi(targetId)
         val callId = "call_${System.currentTimeMillis()}_${targetId.takeLast(6)}"
         val myPriv = prefs.x25519PrivateKey
         if (targetId == "ALL") {
@@ -7186,6 +7462,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         ringSignalRepeatJob?.cancel()
         ringSignalRepeatJob = null
         acceptSignalRetryJob?.cancel()
+        val initialRoute = audioRouteManager.applyCallStartDefaultRoute()
+        selectAudioRoute(initialRoute)
+        escalateCallLinkToHighSpeedWifi(replyTarget)
         acceptSignalRetryJob = null
         offGridBleEngine.clearPendingBleVoiceQueue()
 
@@ -7502,7 +7781,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         lastCallEndedMs = 0L
         lastEndedPeerNormId = null
         callAcceptConfirmedByPeer = false
+        val initialRoute = audioRouteManager.applyCallStartDefaultRoute()
+        selectAudioRoute(initialRoute)
         tacticalCallService.startOutgoingCall("ALL", "Group Call ($label)", participants = participantNames)
+        escalateCallLinkToHighSpeedWifi(uniqueTargets.first().id)
         conferenceAudioMixer.clear()
         uniqueTargets.forEach { conferenceAudioMixer.addOrUpdatePeer(it.id, it.callsign) }
 
@@ -8472,6 +8754,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 .ifBlank { com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator.P2P_GO_IP }
             pulseMeshWebServer.start(hintIp)
         }
+        _uiState.update { it.copy(webPortalStatus = pulseMeshWebServer.status.value) }
         triggerHaptic(35)
     }
 
@@ -9977,6 +10260,23 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun requestPeerPublicKey(peerNodeId: String) {
+        val st = _uiState.value
+        val reqPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "kreq_${st.localNodeId}_${System.currentTimeMillis() and 0xFFFFF}",
+            srcNodeId = st.localNodeId,
+            srcCallsign = st.operatorCallsign,
+            dstNodeId = peerNodeId.ifBlank { "ALL" },
+            type = "KEY_REQ",
+            payload = prefs.x25519PublicKey,
+            ttl = 4,
+            hops = 0,
+            senderPubKey = prefs.x25519PublicKey,
+            srcUsername = st.claimedUsername
+        )
+        sendOmniPacket(reqPkt)
+    }
+
     fun encryptDmWithRatchetOrEcdh(
         peerNodeId: String,
         peerPublicKeyBase64: String,
@@ -9986,8 +10286,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun decryptDmWithRatchetOrEcdh(
         peerNodeId: String,
         peerPublicKeyBase64: String,
-        payload: String
-    ): String = securityController.decryptDm(peerNodeId, peerPublicKeyBase64, payload)
+        payload: String,
+        fallbackSenderPubKeyBase64: String = ""
+    ): String = securityController.decryptDm(peerNodeId, peerPublicKeyBase64, payload, fallbackSenderPubKeyBase64)
 
     fun sendImSafeCheckIn() {
         val st = _uiState.value

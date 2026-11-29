@@ -31,7 +31,9 @@ fun FlavorTacticalMapSurface(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val packCount = OfflineMapPackManager.listInstalledPacks(context).size
+    val packCount = androidx.compose.runtime.remember(context) {
+        OfflineMapPackManager.listInstalledPacks(context).size
+    }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val bgColor = when (layerStyle) {

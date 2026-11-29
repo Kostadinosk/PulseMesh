@@ -60,18 +60,32 @@ class SecurityController(
         }
     }
 
+    private fun normalizePeer(peerId: String): String =
+        peerId.trim().uppercase().removePrefix("0X").removePrefix("NODE-").removePrefix("PEER-")
+
+    fun resetPeerRatchetSession(peerId: String) {
+        val norm = normalizePeer(peerId)
+        DoubleRatchetEngine.removeSession(norm)
+        runCatching { ratchetDao.deleteSession(norm) }
+    }
+
     fun encryptDm(peerId: String, peerPubKeyBase64: String, plaintext: String): String? {
         if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.x25519PrivateKey) ||
             !TacticalE2eeManager.isValidEcPublicKeyBase64(peerPubKeyBase64)
         ) {
             return null
         }
-        val norm = peerId.trim().uppercase().removePrefix("0X")
+        val norm = normalizePeer(peerId)
         val dr = runCatching {
             if (!DoubleRatchetEngine.hasSession(norm)) {
                 val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.x25519PrivateKey, peerPubKeyBase64)
                 DoubleRatchetEngine.initSessionAsInitiator(norm, root, peerPubKeyBase64)
             }
+            DoubleRatchetEngine.encrypt(norm, plaintext.toByteArray(Charsets.UTF_8))
+        }.getOrNull() ?: runCatching {
+            // Self-heal stale initiator state if previous remote DH public key was blank/invalid
+            val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.x25519PrivateKey, peerPubKeyBase64)
+            DoubleRatchetEngine.initSessionAsInitiator(norm, root, peerPubKeyBase64)
             DoubleRatchetEngine.encrypt(norm, plaintext.toByteArray(Charsets.UTF_8))
         }.getOrNull()
         return dr ?: TacticalE2eeManager.encryptDmWithEcdh(
@@ -81,18 +95,30 @@ class SecurityController(
         )
     }
 
-    fun decryptDm(peerId: String, peerPubKeyBase64: String, payload: String): String {
+    fun decryptDm(
+        peerId: String,
+        peerPubKeyBase64: String,
+        payload: String,
+        fallbackSenderPubKeyBase64: String = ""
+    ): String {
         val trimmed = payload.trim()
+        val candidateKeys = listOf(peerPubKeyBase64.trim(), fallbackSenderPubKeyBase64.trim())
+            .filter { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+            .distinct()
+
         if (trimmed.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX)) {
             if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.x25519PrivateKey) ||
-                !TacticalE2eeManager.isValidEcPublicKeyBase64(peerPubKeyBase64)
+                candidateKeys.isEmpty()
             ) {
                 return "[Key Exchange Pending / Decryption Failed]"
             }
-            val norm = peerId.trim().uppercase().removePrefix("0X")
+            val norm = normalizePeer(peerId)
+            val primaryKey = candidateKeys.first()
+
+            // 1. Standard Double Ratchet session decrypt
             val plain = runCatching {
                 if (!DoubleRatchetEngine.hasSession(norm)) {
-                    val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.x25519PrivateKey, peerPubKeyBase64)
+                    val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.x25519PrivateKey, primaryKey)
                     DoubleRatchetEngine.initSessionAsResponder(
                         peerId = norm,
                         rootSharedSecret = root,
@@ -102,7 +128,34 @@ class SecurityController(
                 }
                 DoubleRatchetEngine.decrypt(norm, trimmed)
             }.getOrNull()
-            return if (plain != null) String(plain, Charsets.UTF_8) else "[Ratchet Key Desync / Decryption Failed]"
+            if (plain != null) return String(plain, Charsets.UTF_8)
+
+            // 2. Cryptographically authenticated responder self-healing (dual-initiator glare or peer reinstall)
+            for (candKey in candidateKeys) {
+                val healed = runCatching {
+                    val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.x25519PrivateKey, candKey)
+                    DoubleRatchetEngine.tryHealResponderAndDecrypt(
+                        peerId = norm,
+                        payload = trimmed,
+                        rootSharedSecret = root,
+                        localDhPrivateKeyBase64 = prefs.x25519PrivateKey,
+                        localDhPublicKeyBase64 = prefs.x25519PublicKey
+                    )
+                }.getOrNull()
+                if (healed != null) return String(healed, Charsets.UTF_8)
+            }
+            return "[Ratchet Key Desync / Decryption Failed]"
+        }
+
+        for (candKey in candidateKeys) {
+            val dec = TacticalE2eeManager.decryptDmWithEcdh(
+                payload = trimmed,
+                myPrivateKeyBase64 = prefs.x25519PrivateKey,
+                peerPublicKeyBase64 = candKey
+            )
+            if (!dec.startsWith("[") || !dec.contains("Failed", ignoreCase = true)) {
+                return dec
+            }
         }
         return TacticalE2eeManager.decryptDmWithEcdh(
             payload = trimmed,

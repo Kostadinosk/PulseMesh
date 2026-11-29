@@ -55,6 +55,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -433,19 +436,127 @@ fun PulseVoiceHubScreen(
                             onClick = onToggleMute,
                             tag = "phone_call_mute_btn"
                         )
-                        PhoneCircleActionButton(
-                            icon = iconForRoute(state.activeAudioRoute),
-                            label = if (state.activeAudioRoute == AudioRoute.SPEAKER) {
-                                AppStrings.tr(lang, "Speaker", "Ηχείο")
-                            } else {
-                                state.activeAudioDeviceName.take(10)
-                            },
-                            containerColor = if (state.activeAudioRoute == AudioRoute.SPEAKER) tokens.accentSecondary else p.surfaceVariant,
-                            contentColor = if (state.activeAudioRoute == AudioRoute.SPEAKER) Color.White else p.textPrimary,
-                            sizeDp = 56,
-                            onClick = onToggleSpeaker,
-                            tag = "phone_call_speaker_btn"
-                        )
+                        var showCallRouteMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                        Box {
+                            PhoneCircleActionButton(
+                                icon = iconForRoute(state.activeAudioRoute),
+                                label = when (state.activeAudioRoute) {
+                                    AudioRoute.SPEAKER -> AppStrings.tr(lang, "Speaker", "Ηχείο")
+                                    AudioRoute.EARPIECE -> AppStrings.tr(lang, "Earpiece", "Ακουστικό")
+                                    AudioRoute.WIRED_HEADSET -> AppStrings.tr(lang, "Headset", "Ακουστικά")
+                                    AudioRoute.BLUETOOTH_SCO, AudioRoute.BLE_AUDIO -> state.activeAudioDeviceName.take(10)
+                                },
+                                containerColor = if (state.activeAudioRoute == AudioRoute.SPEAKER || state.activeAudioRoute == AudioRoute.BLUETOOTH_SCO || state.activeAudioRoute == AudioRoute.BLE_AUDIO) tokens.accentSecondary else p.surfaceVariant,
+                                contentColor = if (state.activeAudioRoute == AudioRoute.SPEAKER || state.activeAudioRoute == AudioRoute.BLUETOOTH_SCO || state.activeAudioRoute == AudioRoute.BLE_AUDIO) Color.White else p.textPrimary,
+                                sizeDp = 56,
+                                onClick = {
+                                    onSearchBluetoothAudio()
+                                    showCallRouteMenu = true
+                                },
+                                tag = "phone_call_speaker_btn"
+                            )
+                            DropdownMenu(
+                                expanded = showCallRouteMenu,
+                                onDismissRequest = { showCallRouteMenu = false },
+                                modifier = Modifier.testTag("call_audio_route_dropdown")
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(AppStrings.tr(lang, "Earpiece", "Ακουστικό τηλεφώνου")) },
+                                    leadingIcon = { Icon(Icons.Default.Hearing, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (state.activeAudioRoute == AudioRoute.EARPIECE) {
+                                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("dropdown_route_earpiece"),
+                                    onClick = {
+                                        showCallRouteMenu = false
+                                        onSelectAudioRoute(AudioRoute.EARPIECE)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(AppStrings.tr(lang, "Speaker", "Ανοιχτή ακρόαση")) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (state.activeAudioRoute == AudioRoute.SPEAKER) {
+                                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("dropdown_route_speaker"),
+                                    onClick = {
+                                        showCallRouteMenu = false
+                                        onSelectAudioRoute(AudioRoute.SPEAKER)
+                                    }
+                                )
+                                if (AudioRoute.WIRED_HEADSET in state.availableAudioRoutes) {
+                                    DropdownMenuItem(
+                                        text = { Text(AppStrings.tr(lang, "Wired Headphones", "Ενσύρματα Ακουστικά")) },
+                                        leadingIcon = { Icon(Icons.Default.HeadsetMic, contentDescription = null) },
+                                        trailingIcon = {
+                                            if (state.activeAudioRoute == AudioRoute.WIRED_HEADSET) {
+                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("dropdown_route_wired"),
+                                        onClick = {
+                                            showCallRouteMenu = false
+                                            onSelectAudioRoute(AudioRoute.WIRED_HEADSET)
+                                        }
+                                    )
+                                }
+                                val btDevs = state.bluetoothAudioDevices
+                                if (btDevs.isNotEmpty()) {
+                                    HorizontalDivider()
+                                    btDevs.forEach { bt ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = bt.name + if (bt.isConnected) "" else " (${AppStrings.tr(lang, "Paired", "Συζευγμένο")})"
+                                                )
+                                            },
+                                            leadingIcon = { Icon(Icons.Default.BluetoothConnected, contentDescription = null) },
+                                            trailingIcon = {
+                                                if (bt.isActive) {
+                                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("dropdown_route_bt_${bt.deviceId}"),
+                                            onClick = {
+                                                showCallRouteMenu = false
+                                                onSelectBluetoothDevice(bt.route, bt.deviceId)
+                                            }
+                                        )
+                                    }
+                                } else if (AudioRoute.BLUETOOTH_SCO in state.availableAudioRoutes || AudioRoute.BLE_AUDIO in state.availableAudioRoutes) {
+                                    val btRoute = if (AudioRoute.BLE_AUDIO in state.availableAudioRoutes) AudioRoute.BLE_AUDIO else AudioRoute.BLUETOOTH_SCO
+                                    DropdownMenuItem(
+                                        text = { Text(AppStrings.tr(lang, "Bluetooth Headset", "Ακουστικό Bluetooth")) },
+                                        leadingIcon = { Icon(Icons.Default.BluetoothAudio, contentDescription = null) },
+                                        trailingIcon = {
+                                            if (state.activeAudioRoute == btRoute) {
+                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("dropdown_route_bluetooth"),
+                                        onClick = {
+                                            showCallRouteMenu = false
+                                            onSelectAudioRoute(btRoute)
+                                        }
+                                    )
+                                }
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text(AppStrings.tr(lang, "Scan Bluetooth Devices...", "Σάρωση συσκευών Bluetooth...")) },
+                                    leadingIcon = { Icon(Icons.Default.BluetoothSearching, contentDescription = null) },
+                                    modifier = Modifier.testTag("dropdown_scan_bluetooth"),
+                                    onClick = {
+                                        showCallRouteMenu = false
+                                        onSearchBluetoothAudio()
+                                        showAudioDevicePicker = true
+                                    }
+                                )
+                            }
+                        }
                         PhoneCircleActionButton(
                             icon = Icons.Default.BluetoothAudio,
                             label = AppStrings.tr(lang, "Audio / BT", "Ήχος / BT"),

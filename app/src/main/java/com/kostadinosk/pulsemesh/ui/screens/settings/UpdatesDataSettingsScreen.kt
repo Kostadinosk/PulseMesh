@@ -3,6 +3,8 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,11 +36,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +64,7 @@ fun UpdatesDataSettingsScreen(
     backupStatusMessage: String,
     onCheckUpdates: () -> Unit,
     onInstallVerifiedUpdate: () -> Unit,
+    onSelectUpdateFlavor: (String) -> Unit = {},
     onExportEncryptedBackup: (passphrase: String) -> Unit,
     onImportEncryptedBackup: (passphrase: String) -> Unit,
     modifier: Modifier = Modifier
@@ -111,6 +116,14 @@ fun UpdatesDataSettingsScreen(
                 color = p.textSecondary,
                 fontSize = 12.sp
             )
+            if (state.updateCheckStatus.isNotBlank()) {
+                Text(
+                    text = state.updateCheckStatus,
+                    color = if (state.availableUpdate != null) tokens.statusOnline else p.textSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                )
+            }
             if (state.apkUpdateInstallState.message.isNotBlank()) {
                 Text(
                     text = state.apkUpdateInstallState.message,
@@ -118,6 +131,59 @@ fun UpdatesDataSettingsScreen(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp
                 )
+            }
+            // APK Variant Selector (Lite vs Full)
+            val liteSizeText = state.availableUpdate?.liteAsset?.sizeLabel("~3.5 MB") ?: "~3.5 MB"
+            val fullSizeText = state.availableUpdate?.fullAsset?.sizeLabel("~110 MB") ?: "~110 MB"
+            val activeFlavor = state.selectedUpdateFlavor.lowercase().ifBlank { BuildConfig.FLAVOR_TIER.lowercase() }
+            Text(
+                text = AppStrings.tr(lang, "Update Variant (Lite vs Full)", "Έκδοση Ενημέρωσης (Lite ή Full)"),
+                color = p.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    Triple("lite", "Lite ($liteSizeText)", AppStrings.tr(lang, "Chats + Map (no Calls/PTT)", "Συνομιλίες + Χάρτης")),
+                    Triple("full", "Full ($fullSizeText)", AppStrings.tr(lang, "Calls + PTT + MapLibre + CameraX", "Κλήσεις + PTT + Χάρτες + Κάμερα"))
+                ).forEach { (flavorKey, titleLabel, subLabel) ->
+                    val selected = activeFlavor == flavorKey
+                    Surface(
+                        color = if (selected) tokens.accentPrimary.copy(alpha = 0.22f) else p.surfaceVariant,
+                        shape = tokens.buttonShape,
+                        border = BorderStroke(
+                            if (selected) 1.5.dp else 1.dp,
+                            if (selected) tokens.accentPrimary else p.border
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(tokens.buttonShape)
+                            .clickable { onSelectUpdateFlavor(flavorKey) }
+                            .testTag("update_flavor_$flavorKey")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = titleLabel,
+                                color = if (selected) tokens.accentPrimary else p.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = subLabel,
+                                color = p.textSecondary,
+                                fontSize = 10.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -138,11 +204,17 @@ fun UpdatesDataSettingsScreen(
                             containerColor = tokens.statusOnline,
                             contentColor = Color.Black
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("updates_install_btn")
                     ) {
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Install v${state.availableUpdate.latestVersion}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            text = "Install v${state.availableUpdate.latestVersion} (${activeFlavor.uppercase()})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
                     }
                 }
             }
