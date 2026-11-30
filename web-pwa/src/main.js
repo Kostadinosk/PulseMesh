@@ -554,6 +554,41 @@ async function boot() {
       return;
     }
 
+    if (pkt.type === "KEY_RESYNC") {
+      const peerKey = String(pkt.senderPubKey || pkt.pk || "").trim();
+      if (peerKey && srcId !== "0x0000") {
+        const curPeer = state.peers.get(normId(srcId)) || { nodeId: srcId };
+        state.peers.set(normId(srcId), { ...curPeer, publicKeyBase64: peerKey });
+      }
+      state.ratchetSessions.delete(normId(srcId));
+      const failedId = String(pkt.payload || "").trim();
+      const peerNow = state.peers.get(normId(srcId));
+      if (peerNow?.publicKeyBase64 && state.privKeyB64) {
+        const targetMsgs = state.messages.filter(
+          (m) => !m.incoming && m.threadId === `dm_${srcId}` && (failedId ? m.packetId === failedId : m.deliveryStatus !== "RECEIVED")
+        );
+        for (const orig of targetMsgs.slice(-3)) {
+          const root = await ecdhSharedBits(state.privKeyB64, peerNow.publicKeyBase64);
+          const freshSess = await initDoubleRatchetInitiator(normId(srcId), root, peerNow.publicKeyBase64);
+          const enc = await doubleRatchetEncrypt(freshSess, orig.text);
+          state.ratchetSessions.set(normId(srcId), enc.session);
+          const resendPkt = {
+            id: orig.packetId,
+            packetId: orig.packetId,
+            dstNodeId: srcId,
+            type: "E2EE_DM",
+            payload: enc.payload,
+            senderPubKey: state.pubKeyB64,
+            srcNodeId: state.nodeId,
+            srcCallsign: state.callsign
+          };
+          sendLocalHostPacket(resendPkt);
+          cfRealtime.send(resendPkt);
+        }
+      }
+      return;
+    }
+
     if (pkt.type === "NODE_REPLACED") {
       const oldId = normId(String(pkt.payload || "").trim());
       if (oldId && oldId !== normId(state.nodeId) && oldId !== normId(srcId)) {
@@ -625,12 +660,40 @@ async function boot() {
           state.ratchetSessions.set(normId(srcId), dec.session);
           text = dec.plaintext;
         } else {
-          text = "[Double Ratchet Decryption Failed]";
+          state.ratchetSessions.delete(normId(srcId));
+          if (pkt.id || pkt.packetId) {
+            state.seenPacketIds.delete(pkt.id || pkt.packetId);
+          }
+          const resync = {
+            dstNodeId: srcId,
+            type: "KEY_RESYNC",
+            payload: String(pkt.packetId || pkt.id || ""),
+            senderPubKey: state.pubKeyB64,
+            srcNodeId: state.nodeId,
+            srcCallsign: state.callsign
+          };
+          sendLocalHostPacket(resync);
+          cfRealtime.send(resync);
+          return;
         }
       } else if (text.startsWith(DM_PREFIX_ECDH)) {
         text = await decryptDmEcdh(text, state.privKeyB64, peerPub);
+        if (text.startsWith("[Key Exchange Pending") || text.startsWith("[Encrypted / Key Verification")) {
+          if (pkt.id || pkt.packetId) state.seenPacketIds.delete(pkt.id || pkt.packetId);
+          const resync = {
+            dstNodeId: srcId,
+            type: "KEY_RESYNC",
+            payload: String(pkt.packetId || pkt.id || ""),
+            senderPubKey: state.pubKeyB64,
+            srcNodeId: state.nodeId,
+            srcCallsign: state.callsign
+          };
+          sendLocalHostPacket(resync);
+          cfRealtime.send(resync);
+          return;
+        }
       } else {
-        text = "[Encrypted / Key Verification Failed]";
+        return;
       }
     } else if (text.startsWith("PM2:")) {
       const dec = await decryptChannelPayload(text, state.passphrase);
@@ -1249,13 +1312,14 @@ async function boot() {
     mapCtrl.render();
   });
 
-  // Optional (Recommended) @username Account Dialog — Defaults to Reserve / Claim New!
+  // Optional (Recommended) @username Account Dialog — Explicit Sign Up vs Log In radio selection
   const accountDialog = document.getElementById("accountDialog");
   const accountAuthForm = document.getElementById("accountAuthForm");
-  const modeReserveBtn = document.getElementById("modeReserveBtn");
-  const modeRecoverBtn = document.getElementById("modeRecoverBtn");
+  const modeReserveRadio = document.getElementById("modeReserveRadio");
+  const modeRecoverRadio = document.getElementById("modeRecoverRadio");
   const accountUsernameInput = document.getElementById("accountUsernameInput");
   const accountSecretInput = document.getElementById("accountSecretInput");
+  const accountSecretHint = document.getElementById("accountSecretHint");
   const toggleAccountSecretBtn = document.getElementById("toggleAccountSecretBtn");
   const closeAccountDialogBtn = document.getElementById("closeAccountDialogBtn");
   const accountSubmitBtn = document.getElementById("accountSubmitBtn");
@@ -1264,13 +1328,18 @@ async function boot() {
 
   function setAccountMode(recover) {
     accountRecoverMode = Boolean(recover);
-    modeReserveBtn.className = `btn${!accountRecoverMode ? " btn-emerald" : ""}`;
-    modeRecoverBtn.className = `btn${accountRecoverMode ? " btn-primary" : ""}`;
+    if (modeReserveRadio) modeReserveRadio.checked = !accountRecoverMode;
+    if (modeRecoverRadio) modeRecoverRadio.checked = accountRecoverMode;
     accountSecretInput.setAttribute("autocomplete", accountRecoverMode ? "current-password" : "new-password");
+    if (accountSecretHint) {
+      accountSecretHint.textContent = accountRecoverMode
+        ? "Enter your existing password, 4-8 digit PIN, or PMRK-... Recovery Key."
+        : "Create a 6+ character password or a 4-8 digit PIN.";
+    }
     accountSubmitBtn.textContent = accountRecoverMode ? t("signInSubmitBtn") : t("claimSubmitBtn");
     accountStatusBox.textContent = accountRecoverMode
-      ? "Mode: Sign In / Recover with Password, 4-8 Digit PIN, or PMRK-... Key"
-      : "Mode: Reserve New @username with Password (6+ chars) or 4-8 Digit PIN";
+      ? "Mode: Log In to an existing @username account"
+      : "Mode: Sign Up for a new @username account";
   }
 
   function openAccountDialog() {
@@ -1342,18 +1411,26 @@ async function boot() {
 
   document.getElementById("topSetupBtn").addEventListener("click", openAccountDialog);
   document.getElementById("openAccountDialogBtn").addEventListener("click", openAccountDialog);
-  modeReserveBtn.addEventListener("click", () => setAccountMode(false));
-  modeRecoverBtn.addEventListener("click", () => setAccountMode(true));
+  modeReserveRadio?.addEventListener("change", () => {
+    if (modeReserveRadio.checked) setAccountMode(false);
+  });
+  modeRecoverRadio?.addEventListener("change", () => {
+    if (modeRecoverRadio.checked) setAccountMode(true);
+  });
 
   accountAuthForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const uname = normalizeUsername(accountUsernameInput.value);
     const secret = accountSecretInput.value.trim();
-    accountStatusBox.textContent = accountRecoverMode ? `Unlocking @${uname}...` : `Reserving @${uname}...`;
+    accountSubmitBtn.disabled = true;
+    accountStatusBox.textContent = accountRecoverMode ? `Logging in as @${uname}...` : `Signing up @${uname}...`;
     try {
       if (accountRecoverMode) {
         const previousNodeId = state.nodeId;
         const { username, vault } = await recoverUsernameAccount({ username: uname, secret });
+        if (vault.priv !== state.privKeyB64 || vault.pub !== state.pubKeyB64) {
+          state.ratchetSessions.clear();
+        }
         state.claimedUsername = username;
         state.nodeId = vault.nid;
         state.callsign = vault.dn || `@${username}`;
@@ -1362,10 +1439,13 @@ async function boot() {
         state.pubKeyB64 = vault.pub;
         if (previousNodeId && normId(previousNodeId) !== normId(state.nodeId)) {
           state.peers.delete(normId(previousNodeId));
-          const replacePkt = { dstNodeId: "ALL", type: "NODE_REPLACED", payload: previousNodeId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+          const replacePkt = { dstNodeId: "ALL", type: "NODE_REPLACED", payload: previousNodeId, srcNodeId: state.nodeId, srcCallsign: state.callsign, senderPubKey: state.pubKeyB64 };
           sendLocalHostPacket(replacePkt);
           cfRealtime.send(replacePkt);
         }
+        const keyAnnPkt = { dstNodeId: "BROADCAST", type: "KEY_ANNOUNCE", payload: state.pubKeyB64, senderPubKey: state.pubKeyB64, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+        sendLocalHostPacket(keyAnnPkt);
+        cfRealtime.send(keyAnnPkt);
         saveConfig({
           claimedUsername: state.claimedUsername,
           nodeId: state.nodeId,
@@ -1374,7 +1454,7 @@ async function boot() {
           privKeyB64: state.privKeyB64,
           pubKeyB64: state.pubKeyB64
         });
-        accountStatusBox.textContent = `Signed in as @${username}!`;
+        accountStatusBox.textContent = `Logged in as @${username}!`;
       } else {
         const res = await claimUsernameAccount({
           username: uname,
@@ -1387,12 +1467,14 @@ async function boot() {
         state.claimedUsername = res.username;
         state.authToken = res.authToken;
         saveConfig({ claimedUsername: state.claimedUsername, authToken: state.authToken });
-        accountStatusBox.textContent = `Reserved @${res.username}! Save Recovery Key: ${res.recoveryKey}`;
+        accountStatusBox.textContent = `Signed up @${res.username}! Save Recovery Key: ${res.recoveryKey}`;
       }
       refreshHeaderIdentity();
       cfRealtime.connect();
     } catch (err) {
       accountStatusBox.textContent = `Error: ${err?.message || "Request failed"}`;
+    } finally {
+      accountSubmitBtn.disabled = false;
     }
   });
 

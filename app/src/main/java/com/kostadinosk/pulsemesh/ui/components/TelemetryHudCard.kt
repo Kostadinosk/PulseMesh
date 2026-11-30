@@ -161,15 +161,11 @@ fun TelemetryHudCard(
             if (!node.isSelf) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
-                    color = if (node.isKeyChangedWarning) RedSosAlert.copy(alpha = 0.18f) else TacticalBlack,
+                    color = TacticalBlack,
                     shape = RoundedCornerShape(6.dp),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
-                        when {
-                            node.isKeyChangedWarning -> RedSosAlert
-                            node.safetyFingerprint.isNotBlank() -> EmeraldMesh.copy(alpha = 0.5f)
-                            else -> TacticalBorder
-                        }
+                        if (node.safetyFingerprint.isNotBlank()) EmeraldMesh.copy(alpha = 0.5f) else TacticalBorder
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -185,48 +181,21 @@ fun TelemetryHudCard(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                imageVector = if (node.isKeyChangedWarning) Icons.Default.Warning else Icons.Default.VerifiedUser,
+                                imageVector = Icons.Default.VerifiedUser,
                                 contentDescription = "ECDH TOFU Fingerprint",
-                                tint = when {
-                                    node.isKeyChangedWarning -> RedSosAlert
-                                    node.safetyFingerprint.isNotBlank() -> EmeraldMesh
-                                    else -> TelemetryTextMuted
-                                },
+                                tint = if (node.safetyFingerprint.isNotBlank()) EmeraldMesh else TelemetryTextMuted,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = when {
-                                    node.isKeyChangedWarning -> "KEY CHANGED — VERIFY ${node.safetyFingerprint}"
-                                    node.safetyFingerprint.isNotBlank() -> "TOFU • ${node.safetyFingerprint}"
-                                    else -> "ECDH Key Exchange Pending"
-                                },
+                                text = if (node.safetyFingerprint.isNotBlank()) "E2EE • ${node.safetyFingerprint}" else "ECDH Key Exchange Pending",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = when {
-                                        node.isKeyChangedWarning -> RedSosAlert
-                                        node.safetyFingerprint.isNotBlank() -> EmeraldMesh
-                                        else -> TelemetryTextSecondary
-                                    },
+                                    color = if (node.safetyFingerprint.isNotBlank()) EmeraldMesh else TelemetryTextSecondary,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 )
                             )
-                        }
-                        if (node.isKeyChangedWarning) {
-                            TextButton(
-                                onClick = { onVerifyFingerprint(node.id) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.heightIn(min = 36.dp)
-                            ) {
-                                Text(
-                                    text = "TRUST NEW KEY",
-                                    color = AmberRootBoost,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
                         }
                     }
                 }

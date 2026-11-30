@@ -416,6 +416,52 @@ class OffGridBleMeshEngine(
     val knownPeerHotspotSsids = ConcurrentHashMap<String, String>()
     val peerMacByNodeId = ConcurrentHashMap<String, String>()
     val peerNodeIdByMac = ConcurrentHashMap<String, String>()
+    private val retiredPeerNormIds = ConcurrentHashMap<String, Long>()
+    var isIdentitySetupInProgress: () -> Boolean = { false }
+    var onPeerNodeReplacedByMac: ((oldNodeId: String, newNodeId: String) -> Unit)? = null
+
+    fun markPeerRetired(oldNodeId: String) {
+        val norm = normalizeId(oldNodeId)
+        if (norm.isBlank()) return
+        retiredPeerNormIds[norm] = System.currentTimeMillis()
+        val hex = "0x$norm"
+        peerIsHotspotHost.remove(norm)
+        peerIsHotspotHost.remove(hex)
+        peerIsHotspotHost.remove(oldNodeId)
+        knownPeerHotspotSsids.remove(norm)
+        knownPeerHotspotSsids.remove(hex)
+        knownPeerCallsigns.remove(norm)
+        knownPeerCallsigns.remove(hex)
+        peerLastRssi.remove(norm)
+        peerLastRssi.remove(hex)
+    }
+
+    fun isPeerRetired(nodeId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val norm = normalizeId(nodeId)
+        if (norm.isBlank()) return false
+        val retiredAt = retiredPeerNormIds[norm] ?: return false
+        if (nowMs - retiredAt > 600_000L) {
+            retiredPeerNormIds.remove(norm)
+            return false
+        }
+        return true
+    }
+
+    private fun recordMacForPeerNode(mac: String?, rawNodeId: String) {
+        val cleanMac = mac?.trim()?.takeIf { it.isNotBlank() } ?: return
+        val normNew = normalizeId(rawNodeId)
+        if (normNew.isBlank() || normNew == normalizeId(localNodeId())) return
+        retiredPeerNormIds.remove(normNew)
+        val prevNorm = peerNodeIdByMac.put(cleanMac, normNew)
+        peerMacByNodeId[normNew] = cleanMac
+        peerMacByNodeId["0x$normNew"] = cleanMac
+        if (!prevNorm.isNullOrBlank() && prevNorm != normNew) {
+            peerMacByNodeId.remove(prevNorm)
+            peerMacByNodeId.remove("0x$prevNorm")
+            markPeerRetired("0x$prevNorm")
+            onPeerNodeReplacedByMac?.invoke("0x$prevNorm", "0x$normNew")
+        }
+    }
 
     private val connectedGattPeers = ConcurrentHashMap<String, BluetoothGatt>()
     val connectedGattClients = ConcurrentHashMap<String, BluetoothGatt>()
@@ -604,6 +650,13 @@ class OffGridBleMeshEngine(
      */
     @SuppressLint("MissingPermission")
     suspend fun updateBleBroadcast(advBytes12: ByteArray, scanRespBytes12: ByteArray) {
+        if (isIdentitySetupInProgress()) {
+            advMutex.withLock {
+                runCatching { bleAdvertiser?.stopAdvertising(mainAdvCallback) }
+                isAdvertiserStarted = false
+            }
+            return
+        }
         if (!isBleHardwareReady()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             !checkBtPermission(android.Manifest.permission.BLUETOOTH_ADVERTISE)
@@ -1340,14 +1393,15 @@ class OffGridBleMeshEngine(
         }
 
         val normPeerId = normalizeId(decoded.nodeIdHex)
+        if (isPeerRetired(normPeerId)) {
+            return
+        }
         peerLastRssi[normPeerId] = rssi
         peerLastRssi[decoded.nodeIdHex] = rssi
         peerLastBlePhy[normPeerId] = blePhy
         peerLastBlePhy[decoded.nodeIdHex] = blePhy
         if (device != null && device.address != null) {
-            peerMacByNodeId[normPeerId] = device.address
-            peerMacByNodeId[decoded.nodeIdHex] = device.address
-            peerNodeIdByMac[device.address] = normPeerId
+            recordMacForPeerNode(device.address, decoded.nodeIdHex)
             peerLastRssiByMac[device.address] = rssi
         }
 
@@ -1954,19 +2008,20 @@ class OffGridBleMeshEngine(
                             ?: _telemetry.value.lastRssiDbm.takeIf { it != 0 }
                         if (srcId.isNotBlank() && normSrc != normalizeId(localNodeId())) {
                             if (device?.address != null) {
-                                peerNodeIdByMac[device.address] = normSrc
-                                peerMacByNodeId[normSrc] = device.address
+                                recordMacForPeerNode(device.address, srcId)
                             }
-                            onImmediatePeerRegistered?.invoke(
-                                srcId,
-                                srcName,
-                                if (obj.has("lat") && !obj.isNull("lat")) obj.getDouble("lat") else null,
-                                if (obj.has("lng") && !obj.isNull("lng")) obj.getDouble("lng") else null,
-                                if (obj.has("bat") && !obj.isNull("bat")) obj.getInt("bat") else null,
-                                realRssi ?: -55,
-                                false,
-                                if (decodedCompact != null) "BLE GATT (PMB2)" else "BLE GATT"
-                            )
+                            if (!isPeerRetired(normSrc)) {
+                                onImmediatePeerRegistered?.invoke(
+                                    srcId,
+                                    srcName,
+                                    if (obj.has("lat") && !obj.isNull("lat")) obj.getDouble("lat") else null,
+                                    if (obj.has("lng") && !obj.isNull("lng")) obj.getDouble("lng") else null,
+                                    if (obj.has("bat") && !obj.isNull("bat")) obj.getInt("bat") else null,
+                                    realRssi ?: -55,
+                                    false,
+                                    if (decodedCompact != null) "BLE GATT (PMB2)" else "BLE GATT"
+                                )
+                            }
                             val remotePsm = obj.optInt("l2psm", 0)
                             if (remotePsm > 0 && device != null) {
                                 l2capTransport.connectToPeerIfNeeded(device, remotePsm)
@@ -2006,19 +2061,20 @@ class OffGridBleMeshEngine(
             val label = if (decodedCompact != null) "BLE L2CAP (PMB2)" else "BLE L2CAP"
             if (srcId.isNotBlank() && normSrc != normalizeId(localNodeId())) {
                 if (device?.address != null) {
-                    peerNodeIdByMac[device.address] = normSrc
-                    peerMacByNodeId[normSrc] = device.address
+                    recordMacForPeerNode(device.address, srcId)
                 }
-                onImmediatePeerRegistered?.invoke(
-                    srcId,
-                    srcName,
-                    if (obj.has("lat") && !obj.isNull("lat")) obj.getDouble("lat") else null,
-                    if (obj.has("lng") && !obj.isNull("lng")) obj.getDouble("lng") else null,
-                    if (obj.has("bat") && !obj.isNull("bat")) obj.getInt("bat") else null,
-                    realRssi ?: -55,
-                    false,
-                    label
-                )
+                if (!isPeerRetired(normSrc)) {
+                    onImmediatePeerRegistered?.invoke(
+                        srcId,
+                        srcName,
+                        if (obj.has("lat") && !obj.isNull("lat")) obj.getDouble("lat") else null,
+                        if (obj.has("lng") && !obj.isNull("lng")) obj.getDouble("lng") else null,
+                        if (obj.has("bat") && !obj.isNull("bat")) obj.getInt("bat") else null,
+                        realRssi ?: -55,
+                        false,
+                        label
+                    )
+                }
             }
             onRawJsonPacketReceived?.invoke(line)
             parseAndEmitOffGridJson(line, realRssi, label)

@@ -53,7 +53,7 @@ class LinkCostRouter {
     companion object {
         private const val TIER_FRESHNESS_MS = 90_000L
         private val CRITICAL_FANOUT_TYPES = setOf(
-            "SOS", "SOS_CLEAR", "KEY_REQ", "KEY_ANNOUNCE",
+            "SOS", "SOS_CLEAR", "KEY_REQ", "KEY_ANNOUNCE", "KEY_RESYNC", "NODE_REPLACED",
             "CHAT_ACK", "CHAT_READ",
             "CALL_RING", "CALL_RINGING", "CALL_BUSY", "GROUP_CALL_INVITE",
             "CALL_INVITE", "CALL_ACCEPT", "CALL_ACCEPT_ACK", "CALL_DECLINE", "CALL_END",

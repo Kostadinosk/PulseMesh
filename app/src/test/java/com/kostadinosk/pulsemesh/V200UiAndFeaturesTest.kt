@@ -12,6 +12,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -1039,5 +1040,216 @@ class V200UiAndFeaturesTest {
         composeTestRule.onNodeWithTag("onboarding_username_input").performTextClearance()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsEnabled()
+    }
+
+    @Test
+    fun `v214 off-grid key resync self-healing, retired ghost host tombstone, and strict login vs signup`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = MeshViewModel(app)
+        vm.closeSetupWizard()
+        vm.toggleInternetEnabled(false)
+
+        // 1. Off-grid local rotateEncryptionKeys clears stale ratchet state & KEY_RESYNC heals peer-sends-first DMs
+        val peerKp = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        vm.registerOrUpdatePeerInstant(peerNodeId = "0xB214", callsign = "OffGridPeer", sourceTransport = "BLE GATT")
+        vm.processIncomingPeerPublicKey("0xB214", peerKp.publicKeyBase64)
+
+        val oldMyPub = vm.prefs.x25519PublicKey
+        // Establish initial Double Ratchet session before local key rotation
+        val firstCt = vm.encryptDmWithRatchetOrEcdh("0xB214", peerKp.publicKeyBase64, "Before rotate")
+        assertNotNull(firstCt)
+
+        // Rotate local keys while off-grid: must clear local ratchet session so next outgoing DM uses new root key
+        vm.rotateEncryptionKeys()
+        val newMyPub = vm.prefs.x25519PublicKey
+        assertFalse(oldMyPub == newMyPub)
+        val afterRotateOut = vm.encryptDmWithRatchetOrEcdh("0xB214", peerKp.publicKeyBase64, "After local rotate")
+        assertNotNull(afterRotateOut)
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.removeSession("PEER_DEC_CHECK")
+        val peerRootNew = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.computeEcdhSharedSecret(
+            peerKp.privateKeyBase64,
+            newMyPub
+        )
+        val healedAtPeer = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.tryHealResponderAndDecrypt(
+            peerId = "PEER_DEC_CHECK",
+            payload = afterRotateOut!!,
+            rootSharedSecret = peerRootNew,
+            localDhPrivateKeyBase64 = peerKp.privateKeyBase64,
+            localDhPublicKeyBase64 = peerKp.publicKeyBase64
+        )
+        assertNotNull("Peer must decrypt rotator's first DM cleanly with new public key", healedAtPeer)
+        assertEquals("After local rotate", String(healedAtPeer!!, Charsets.UTF_8))
+
+        // Case B: Peer had NOT received our new key yet and sends us a DM encrypted to our OLD public key!
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.removeSession("STALE_SENDER")
+        val staleRoot = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.computeEcdhSharedSecret(
+            peerKp.privateKeyBase64,
+            oldMyPub
+        )
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.initSessionAsInitiator("STALE_SENDER", staleRoot, oldMyPub)
+        val staleDmCt = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.encrypt(
+            "STALE_SENDER",
+            "Off-grid message before key sync".toByteArray(Charsets.UTF_8)
+        )!!
+        vm.handleIncomingMeshPacket(
+            com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                packetId = "dm_v214_resync_1",
+                srcNodeId = "0xB214",
+                srcCallsign = "OffGridPeer",
+                dstNodeId = vm.uiState.value.localNodeId,
+                type = "E2EE_DM",
+                payload = staleDmCt,
+                senderPubKey = peerKp.publicKeyBase64,
+                sourceTransport = "BLE GATT (PMB2)"
+            )
+        )
+        assertTrue(
+            "Undecryptable stale-key DM must NOT save broken decryption error bubble",
+            vm.persistentChatManager.getPacketsForThread("dm_0xB214").none { it.id == "dm_v214_resync_1" }
+        )
+
+        // Peer receives KEY_RESYNC (verified via PMB2 opcode round-trip) and re-sends SAME packetId encrypted to newMyPub
+        val resyncWire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "kresync_test",
+            srcNodeId = vm.uiState.value.localNodeId,
+            srcCallsign = vm.uiState.value.operatorCallsign,
+            dstNodeId = "0xB214",
+            type = "KEY_RESYNC",
+            payload = "dm_v214_resync_1",
+            senderPubKey = newMyPub
+        )
+        val decodedResync = com.kostadinosk.pulsemesh.service.CompactMeshProtocol.decodeCompact(
+            com.kostadinosk.pulsemesh.service.CompactMeshProtocol.encodeCompact(resyncWire)
+        )
+        assertNotNull(decodedResync)
+        assertEquals("KEY_RESYNC", decodedResync!!.type)
+        assertEquals("dm_v214_resync_1", decodedResync.payload)
+
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.initSessionAsInitiator("FRESH_SENDER", peerRootNew, newMyPub)
+        val freshDmCt = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.encrypt(
+            "FRESH_SENDER",
+            "Off-grid message before key sync".toByteArray(Charsets.UTF_8)
+        )!!
+        vm.handleIncomingMeshPacket(
+            com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                packetId = "dm_v214_resync_1",
+                srcNodeId = "0xB214",
+                srcCallsign = "OffGridPeer",
+                dstNodeId = vm.uiState.value.localNodeId,
+                type = "E2EE_DM",
+                payload = freshDmCt,
+                senderPubKey = peerKp.publicKeyBase64,
+                sourceTransport = "BLE GATT (PMB2)"
+            )
+        )
+        val healedSaved = vm.persistentChatManager.getPacketsForThread("dm_0xB214").firstOrNull { it.id == "dm_v214_resync_1" }
+        assertNotNull("Re-encrypted DM with same packetId must be accepted and saved cleanly", healedSaved)
+        assertEquals("Off-grid message before key sync", healedSaved!!.content)
+
+        // 2. Single-Host Account Login: retired node tombstone blocks OS scan cache resurrection & preserves peerIsHotspotHost
+        vm.registerOrUpdatePeerInstant(
+            peerNodeId = "0xDEF0",
+            callsign = "User-DEF0",
+            isHotspotHost = true,
+            sourceTransport = "BLE 1M"
+        )
+        vm.autoHotspotNegotiator.onPeerDiscovered("0xDEF0", peerIsHost = true, authoritativeHostFlag = true)
+        assertTrue(vm.autoHotspotNegotiator.peerIsHotspotHost["DEF0"] == true)
+
+        vm.evictReplacedPeerNode("0xDEF0", "0xACC7")
+        vm.registerOrUpdatePeerInstant(
+            peerNodeId = "0xACC7",
+            callsign = "@field_op",
+            isHotspotHost = true,
+            sourceTransport = "BLE 1M"
+        )
+        // Non-beacon packet (peerIsHost = false, authoritativeHostFlag = false) must NOT wipe peerIsHotspotHost!
+        vm.autoHotspotNegotiator.onPeerDiscovered("0xACC7", peerIsHost = false, authoritativeHostFlag = false)
+        assertTrue(
+            "Non-beacon packet must preserve peerIsHotspotHost so a second competing host is never elected",
+            vm.autoHotspotNegotiator.peerIsHotspotHost["ACC7"] == true
+        )
+        // Simulate delayed OS scan cache replaying retired 0xDEF0 -> must NOT resurrect ghost host!
+        vm.registerOrUpdatePeerInstant(
+            peerNodeId = "0xDEF0",
+            callsign = "User-DEF0",
+            isHotspotHost = true,
+            sourceTransport = "WIFI DIRECT"
+        )
+        assertFalse(
+            "Retired pre-login node ID must never be resurrected by delayed OS scan caches",
+            vm.uiState.value.nodes.any { it.id == "0xDEF0" }
+        )
+
+        // 3. Strict Sign Up vs Log In separation (backend + Onboarding UI)
+        var loginNonExistentOk = true
+        var loginNonExistentMsg = ""
+        vm.claimOrRecoverUsername("never_created_u", pin = "secret123", isRecoveryMode = true) { ok, msg ->
+            loginNonExistentOk = ok
+            loginNonExistentMsg = msg
+        }
+        assertFalse("Log In mode must reject non-existent account", loginNonExistentOk)
+        assertTrue(loginNonExistentMsg.contains("Sign Up", ignoreCase = true))
+
+        var signUpOk = false
+        vm.claimOrRecoverUsername("strict_acct", pin = "pass7890", isRecoveryMode = false) { ok, _ ->
+            signUpOk = ok
+        }
+        assertTrue("Sign Up mode must create a new account offline on hold", signUpOk)
+
+        // Simulate a second device (different localNodeId) attempting Sign Up on already-reserved @strict_acct even with matching password
+        vm.regenerateNodeId()
+        vm.prefs.isUsernameOnHold = false
+        vm.prefs.pendingUsernameHold = ""
+        var dupSignUpOk = true
+        var dupSignUpMsg = ""
+        vm.claimOrRecoverUsername("strict_acct", pin = "pass7890", isRecoveryMode = false) { ok, msg ->
+            dupSignUpOk = ok
+            dupSignUpMsg = msg
+        }
+        assertFalse("Sign Up mode must strictly reject already-reserved username instead of logging in", dupSignUpOk)
+        assertTrue(dupSignUpMsg.contains("already reserved", ignoreCase = true))
+        assertTrue(dupSignUpMsg.contains("Log In", ignoreCase = true))
+
+        var properLoginOk = false
+        vm.claimOrRecoverUsername("strict_acct", pin = "pass7890", isRecoveryMode = true) { ok, _ ->
+            properLoginOk = ok
+        }
+        assertTrue("Log In mode must unlock existing account with valid password", properLoginOk)
+        vm.meshNetworkService.stop()
+
+        var capturedIsLoginMode: Boolean? = null
+        composeTestRule.setContent {
+            PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
+                PulseOnboardingScreen(
+                    state = MeshUiState(claimedUsername = "", hasAccountPin = false),
+                    onUpdateCallsign = {},
+                    onReserveUsername = { _, _ -> },
+                    onAuthenticateUsername = { _, _, isLogin, cb ->
+                        capturedIsLoginMode = isLogin
+                        cb(false, "Invalid password, PIN, or Recovery Key for @strict_acct.")
+                    },
+                    onRequestPermissions = {},
+                    onDownloadMapRegion = { _, _, _, _ -> },
+                    onSaveIceInfo = {},
+                    onOpenQrScanner = {},
+                    onFinish = {}
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("onboarding_track_fast").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_mode_signup").assertExists()
+        composeTestRule.onNodeWithTag("onboarding_mode_login").assertExists().performClick()
+        composeTestRule.waitForIdle()
+        // In Log In mode with empty username, Log In button must be disabled
+        composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("onboarding_username_input").performTextInput("strict_acct")
+        composeTestRule.onNodeWithTag("onboarding_username_secret_input").performTextInput("wrong123")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_next_btn").performScrollTo().assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, capturedIsLoginMode)
+        composeTestRule.onNodeWithTag("onboarding_auth_error").assertExists()
     }
 }

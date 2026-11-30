@@ -137,9 +137,9 @@ fun SafetyNumberSheetContent(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(
-                    imageVector = if (isKeyChangedWarning) Icons.Default.Warning else Icons.Default.VerifiedUser,
+                    imageVector = Icons.Default.VerifiedUser,
                     contentDescription = null,
-                    tint = if (isKeyChangedWarning) tokens.statusDanger else tokens.statusOnline
+                    tint = tokens.statusOnline
                 )
                 Column {
                     Text(
@@ -157,29 +157,6 @@ fun SafetyNumberSheetContent(
             }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Default.Close, contentDescription = "Close", tint = p.textSecondary)
-            }
-        }
-
-        if (isKeyChangedWarning) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(tokens.buttonShape)
-                    .background(tokens.statusDanger.copy(alpha = 0.16f))
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = tokens.statusDanger, modifier = Modifier.size(18.dp))
-                Text(
-                    text = AppStrings.tr(
-                        appLanguage,
-                        "Peer identity key changed. Compare the 60-digit code below in person or by voice before trusting.",
-                        "Το κλειδί ταυτότητας άλλαξε. Επαληθεύστε τον 60-ψήφιο κωδικό πριν εμπιστευτείτε."
-                    ),
-                    color = tokens.statusDanger,
-                    fontSize = 11.sp
-                )
             }
         }
 

@@ -11,8 +11,8 @@
       if (p) document.documentElement.dataset.preset = p;
     } catch (e) {}
   </script>
-  <title>PulseMesh v2.1.3 - Liquid Glass Off-Grid &amp; iPhone PWA</title>
-  <meta name="description" content="Official PulseMesh v2.1.3 Web &amp; iPhone PWA client with Liquid Glass UI, Self-Healing Signal Double Ratchet E2EE, 60-Digit Safety Numbers, Encrypted .pmbackup, Browser QR Scanner, Voice Notes, WebRTC Opus Audio Routing, VAPID Web Push, and Tactical Map 2.0." />
+  <title>PulseMesh v2.1.4 - Liquid Glass Off-Grid &amp; iPhone PWA</title>
+  <meta name="description" content="Official PulseMesh v2.1.4 Web &amp; iPhone PWA client with Liquid Glass UI, Self-Healing Signal Double Ratchet E2EE, 60-Digit Safety Numbers, Encrypted .pmbackup, Browser QR Scanner, Voice Notes, WebRTC Opus Audio Routing, VAPID Web Push, and Tactical Map 2.0." />
   <meta name="theme-color" content="#070b14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -29,7 +29,7 @@
         <img id="brandLogoImg" class="brand-logo" src="../assets/pulsemesh-logo.png" width="34" height="34" alt="PulseMesh logo" />
         <div>
           <h1 class="brand-title" data-i18n="appName">PulseMesh</h1>
-          <p class="brand-sub" id="topNodeIdentity" data-i18n="subtitleOffGrid">v2.1.3 Practical PWA • Self-Healing Double Ratchet • WebRTC Opus</p>
+          <p class="brand-sub" id="topNodeIdentity" data-i18n="subtitleOffGrid">v2.1.4 Practical PWA • Self-Healing Double Ratchet • WebRTC Opus</p>
         </div>
       </div>
       <div class="top-actions">
@@ -266,18 +266,27 @@
 
   <!-- NATIVE MODAL DIALOG: OPTIONAL (RECOMMENDED) @USERNAME ACCOUNT & QUICK SETUP -->
   <dialog id="accountDialog" closedby="any" aria-labelledby="accountDialogTitle">
-    <h1 id="accountDialogTitle" style="font-size:1.15rem;margin:0;" data-i18n="usernameOptionalTitle">Optional (Recommended): Reserve or Sign In @username</h1>
-    <p class="status-note" data-i18n="usernameOptionalNote">You can use PulseMesh completely anonymously offline. Claiming an optional @username adds cross-device recovery, Cloudflare Realtime WebSockets, and iOS Web Push.</p>
-    <div class="row-wrap">
-      <button type="button" class="btn btn-emerald" id="modeReserveBtn" style="flex:1;" data-i18n="modeReserveBtn">Reserve New @username (Default)</button>
-      <button type="button" class="btn" id="modeRecoverBtn" style="flex:1;" data-i18n="modeRecoverBtn">Recover / Sign In</button>
-    </div>
-    <form id="accountAuthForm" method="post" action="#account">
+    <h1 id="accountDialogTitle" style="font-size:1.15rem;margin:0;" data-i18n="usernameOptionalTitle">Optional (Recommended): Sign Up or Log In (@username)</h1>
+    <p class="status-note" data-i18n="usernameOptionalNote">You can use PulseMesh completely anonymously offline. Choose Sign Up to create a new @username or Log In to unlock an existing account.</p>
+    <form id="accountAuthForm" method="post" action="#account" aria-labelledby="accountDialogTitle">
+      <fieldset class="mode-radio-group">
+        <legend class="mode-radio-legend">Account Action</legend>
+        <div class="mode-radio-row">
+          <div class="mode-radio-option">
+            <input type="radio" id="modeReserveRadio" name="accountMode" value="signup" checked />
+            <label for="modeReserveRadio" data-i18n="modeReserveBtn">Sign Up</label>
+          </div>
+          <div class="mode-radio-option">
+            <input type="radio" id="modeRecoverRadio" name="accountMode" value="login" />
+            <label for="modeRecoverRadio" data-i18n="modeRecoverBtn">Log In</label>
+          </div>
+        </div>
+      </fieldset>
       <div class="field">
         <label for="accountUsernameInput" data-i18n="usernameInputLabel">@username (3-24 chars)</label>
-        <span id="accountUsernameHint" class="status-note" style="display:block;font-size:0.8rem;margin-bottom:4px;">3 to 24 letters, digits, or underscores.</span>
-        <input type="text" id="accountUsernameInput" name="username" placeholder="@kostas" minlength="3" maxlength="25" pattern="^@?[A-Za-z0-9_]{3,24}$" autocomplete="username" spellcheck="false" autocorrect="off" autocapitalize="none" enterkeyhint="next" aria-describedby="accountUsernameHint" data-error="accountUsernameError" aria-invalid="false" required autofocus />
-        <div id="accountUsernameError" class="field-error-msg"><span role="img" aria-label="Error">!</span> Enter a 3 to 24 character @username using letters, numbers, or underscores.</div>
+        <span id="accountUsernameHint" class="status-note" style="display:block;font-size:0.8rem;margin-bottom:4px;">3 to 24 letters, digits, hyphens, or underscores.</span>
+        <input type="text" id="accountUsernameInput" name="username" placeholder="@kostas" minlength="3" maxlength="25" pattern="^@?[A-Za-z0-9_\-]{3,24}$" autocomplete="username" spellcheck="false" autocorrect="off" autocapitalize="none" enterkeyhint="next" aria-describedby="accountUsernameHint" data-error="accountUsernameError" aria-invalid="false" required autofocus />
+        <div id="accountUsernameError" class="field-error-msg"><span role="img" aria-label="Error">!</span> Enter a 3 to 24 character @username using letters, numbers, hyphens, or underscores.</div>
       </div>
       <div class="field">
         <label for="accountSecretInput" data-i18n="pinInputLabel">Password (6+ chars), 4-8 Digit PIN, or PMRK-... Key</label>
@@ -288,9 +297,9 @@
         </div>
         <div id="accountSecretError" class="field-error-msg"><span role="img" aria-label="Error">!</span> Enter a password (6+ characters) or a 4 to 8 digit PIN.</div>
       </div>
-      <p class="status-note" id="accountStatusBox">Mode: Reserve / Claim New @username</p>
+      <p class="status-note" id="accountStatusBox" role="status" aria-live="polite">Mode: Sign Up for a new @username</p>
       <div class="row-wrap">
-        <button type="submit" class="btn btn-emerald" id="accountSubmitBtn" style="flex:1;" data-i18n="claimSubmitBtn">Claim New @username</button>
+        <button type="submit" class="btn btn-emerald" id="accountSubmitBtn" style="flex:1;" data-i18n="claimSubmitBtn">Sign Up</button>
         <button type="button" class="btn" id="closeAccountDialogBtn" data-i18n="skipSetupBtn">Continue Without Setup</button>
       </div>
     </form>

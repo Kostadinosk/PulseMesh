@@ -1,7 +1,7 @@
 {
-  "name": "PulseMesh v2.1.3 - Practical Off-Grid & Hybrid Mesh Node",
+  "name": "PulseMesh v2.1.4 - Practical Off-Grid & Hybrid Mesh Node",
   "short_name": "PulseMesh",
-  "description": "PulseMesh v2.1.3 off-grid tactical mesh chat, self-healing Signal Double Ratchet E2EE, 60-digit Safety Numbers, encrypted .pmbackup, browser QR scanner, WebRTC Voice Hub, and offline Tactical Map 2.0 for iPhone, iPad, Android, and desktop.",
+  "description": "PulseMesh v2.1.4 off-grid tactical mesh chat, self-healing Signal Double Ratchet E2EE, 60-digit Safety Numbers, encrypted .pmbackup, browser QR scanner, WebRTC Voice Hub, and offline Tactical Map 2.0 for iPhone, iPad, Android, and desktop.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

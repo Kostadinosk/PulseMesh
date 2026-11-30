@@ -1273,6 +1273,16 @@ class MainActivity : FragmentActivity() {
                         onReserveUsername = { user, pass ->
                             viewModel.claimOrRecoverUsername(user, pass, "", false) { _, _ -> }
                         },
+                        onAuthenticateUsername = { user, secret, isLoginMode, onResult ->
+                            val isRk = isLoginMode && secret.startsWith("PMRK-", ignoreCase = true)
+                            viewModel.claimOrRecoverUsername(
+                                rawUsername = user,
+                                pin = if (isRk) "" else secret,
+                                recoveryKeyInput = if (isRk) secret else "",
+                                isRecoveryMode = isLoginMode,
+                                onResult = onResult
+                            )
+                        },
                         onRequestPermissions = { permissionLauncher.launch(permissionsToRequest) },
                         onDownloadMapRegion = { lat, lon, _, _ ->
                             viewModel.broadcastOfflineMapTilesToPeers(lat, lon)

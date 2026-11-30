@@ -86,7 +86,8 @@ fun PulseOnboardingScreen(
     onDownloadMapRegion: (lat: Double, lon: Double, radiusKm: Double, label: String) -> Unit,
     onSaveIceInfo: (String) -> Unit,
     onOpenQrScanner: () -> Unit,
-    onFinish: () -> Unit
+    onFinish: () -> Unit,
+    onAuthenticateUsername: ((username: String, secret: String, isLoginMode: Boolean, onResult: (Boolean, String) -> Unit) -> Unit)? = null
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
@@ -98,6 +99,8 @@ fun PulseOnboardingScreen(
     var callsignInput by remember(state.operatorCallsign) { mutableStateOf(state.operatorCallsign) }
     var usernameInput by remember(state.claimedUsername) { mutableStateOf(state.claimedUsername) }
     var passphraseInput by remember { mutableStateOf("") }
+    var isLoginMode by remember { mutableStateOf(false) }
+    var authErrorMsg by remember { mutableStateOf("") }
     var iceInput by remember(state.iceMedicalInfo) { mutableStateOf(state.iceMedicalInfo) }
     var showMapSelector by remember { mutableStateOf(false) }
 
@@ -125,7 +128,7 @@ fun PulseOnboardingScreen(
             ) {
                 Column {
                     Text(
-                        text = "PulseMesh v2.0",
+                        text = "PulseMesh v2.1.4",
                         color = tokens.accentPrimary,
                         fontFamily = tokens.labelFontFamily,
                         fontWeight = FontWeight.ExtraBold,
@@ -243,19 +246,74 @@ fun PulseOnboardingScreen(
                                 .fillMaxWidth()
                                 .testTag("onboarding_callsign_input")
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                false to AppStrings.tr(lang, "Sign Up", "Εγγραφή"),
+                                true to AppStrings.tr(lang, "Log In", "Σύνδεση")
+                            ).forEach { (loginOpt, label) ->
+                                val selected = isLoginMode == loginOpt
+                                Surface(
+                                    color = if (selected) tokens.accentPrimary.copy(alpha = 0.2f) else p.surfaceVariant,
+                                    shape = tokens.pillShape,
+                                    border = BorderStroke(1.dp, if (selected) tokens.accentPrimary else p.border),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(tokens.pillShape)
+                                        .clickable {
+                                            isLoginMode = loginOpt
+                                            authErrorMsg = ""
+                                        }
+                                        .testTag(if (loginOpt) "onboarding_mode_login" else "onboarding_mode_signup")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (selected) tokens.accentPrimary else p.textSecondary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Text(
-                            text = AppStrings.tr(
-                                lang,
-                                "Optional (Recommended): Reserve a permanent @username so friends can find you over Internet Hybrid Relay too.",
-                                "Προαιρετικό (Προτείνεται): Κρατήστε ένα μόνιμο @username ώστε να σας βρίσκουν φίλοι και μέσω υβριδικού δικτύου."
-                            ),
+                            text = if (isLoginMode) {
+                                AppStrings.tr(
+                                    lang,
+                                    "Log in to your existing @username account to restore your node ID, contacts, and E2EE keys.",
+                                    "Συνδεθείτε στον υπάρχοντα λογαριασμό @username για επαναφορά ταυτότητας και κλειδιών E2EE."
+                                )
+                            } else {
+                                AppStrings.tr(
+                                    lang,
+                                    "Optional: Sign up for a new @username account, or leave blank to continue off-grid.",
+                                    "Προαιρετικό: Εγγραφείτε για νέο @username ή αφήστε το κενό για συνέχεια εκτός δικτύου."
+                                )
+                            },
                             color = p.textSecondary,
                             fontSize = 12.sp
                         )
                         OutlinedTextField(
                             value = usernameInput,
-                            onValueChange = { usernameInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }.take(24) },
-                            label = { Text(AppStrings.tr(lang, "@username (Optional)", "@username (Προαιρετικό)")) },
+                            onValueChange = {
+                                usernameInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '-' }.take(24)
+                                authErrorMsg = ""
+                            },
+                            label = {
+                                Text(
+                                    if (isLoginMode) {
+                                        AppStrings.tr(lang, "@username", "@username")
+                                    } else {
+                                        AppStrings.tr(lang, "@username (Optional)", "@username (Προαιρετικό)")
+                                    }
+                                )
+                            },
                             prefix = { Text("@") },
                             singleLine = true,
                             modifier = Modifier
@@ -263,37 +321,78 @@ fun PulseOnboardingScreen(
                                 .testTag("onboarding_username_input")
                         )
                         val cleanTypedUser = usernameInput.trim()
-                        val isUnchangedClaimedAccount = state.claimedUsername.isNotBlank() &&
+                        val isUnchangedClaimedAccount = !isLoginMode &&
+                            state.claimedUsername.isNotBlank() &&
                             cleanTypedUser.equals(state.claimedUsername, ignoreCase = true) &&
                             state.hasAccountPin &&
                             passphraseInput.isEmpty()
-                        if (cleanTypedUser.isNotEmpty() && !isUnchangedClaimedAccount) {
+                        if ((cleanTypedUser.isNotEmpty() || isLoginMode) && !isUnchangedClaimedAccount) {
                             OutlinedTextField(
                                 value = passphraseInput,
-                                onValueChange = { passphraseInput = it.take(64) },
-                                label = { Text(AppStrings.tr(lang, "Required: Password (6+ chars) or 4-8 Digit PIN", "Απαιτείται: Κωδικός (6+ χαρ.) ή PIN 4-8 ψηφίων")) },
+                                onValueChange = {
+                                    passphraseInput = it.take(64)
+                                    authErrorMsg = ""
+                                },
+                                label = {
+                                    Text(
+                                        if (isLoginMode) {
+                                            AppStrings.tr(
+                                                lang,
+                                                "Password, 4-8 Digit PIN, or PMRK-... Key",
+                                                "Κωδικός, PIN 4-8 ψηφίων ή κλειδί PMRK-..."
+                                            )
+                                        } else {
+                                            AppStrings.tr(
+                                                lang,
+                                                "Required: Password (6+ chars) or 4-8 Digit PIN",
+                                                "Απαιτείται: Κωδικός (6+ χαρ.) ή PIN 4-8 ψηφίων"
+                                            )
+                                        }
+                                    )
+                                },
                                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("onboarding_username_secret_input")
                             )
-                            val secretValid = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput)
-                            if (cleanTypedUser.length < 3) {
+                            val secretValid = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput) ||
+                                (isLoginMode && passphraseInput.trim().startsWith("PMRK-", ignoreCase = true))
+                            if (cleanTypedUser.isNotEmpty() && cleanTypedUser.length < 3) {
                                 Text(
                                     text = AppStrings.tr(
                                         lang,
-                                        "Username must be at least 3 characters AND protected with a password (6+ chars) or 4-8 digit PIN (or clear @username to continue off-grid).",
-                                        "Το @username πρέπει να έχει τουλάχιστον 3 χαρακτήρες και κωδικό (6+ χαρ.) ή PIN 4-8 ψηφίων (ή διαγράψτε το @username)."
+                                        "Username must be at least 3 characters AND protected with a password (6+ chars) or 4-8 digit PIN.",
+                                        "Το @username πρέπει να έχει τουλάχιστον 3 χαρακτήρες και κωδικό (6+ χαρ.) ή PIN 4-8 ψηφίων."
                                     ),
                                     color = tokens.statusWarning,
                                     fontSize = 11.sp
                                 )
-                            } else if (!secretValid) {
+                            } else if (cleanTypedUser.length >= 3 && !secretValid) {
                                 Text(
-                                    text = AppStrings.tr(lang, "A password (6+ chars) or 4-8 digit PIN is required to reserve or sign in to @$cleanTypedUser (or clear @username to continue off-grid).", "Απαιτείται κωδικός (6+ χαρ.) ή PIN 4-8 ψηφίων για το @$cleanTypedUser."),
+                                    text = if (isLoginMode) {
+                                        AppStrings.tr(
+                                            lang,
+                                            "Enter your password, 4-8 digit PIN, or PMRK-... Recovery Key to log in to @$cleanTypedUser.",
+                                            "Εισάγετε τον κωδικό, το PIN ή το κλειδί PMRK-... για σύνδεση στο @$cleanTypedUser."
+                                        )
+                                    } else {
+                                        AppStrings.tr(
+                                            lang,
+                                            "Create a password (6+ chars) or 4-8 digit PIN to sign up @$cleanTypedUser (or clear @username to continue off-grid).",
+                                            "Ορίστε κωδικό (6+ χαρ.) ή PIN 4-8 ψηφίων για εγγραφή του @$cleanTypedUser."
+                                        )
+                                    },
                                     color = tokens.statusWarning,
                                     fontSize = 11.sp
                                 )
                             }
+                        }
+                        if (authErrorMsg.isNotBlank()) {
+                            Text(
+                                text = authErrorMsg,
+                                color = tokens.statusDanger,
+                                fontSize = 11.sp,
+                                modifier = Modifier.testTag("onboarding_auth_error")
+                            )
                         }
                     }
                 }
@@ -495,22 +594,41 @@ fun PulseOnboardingScreen(
                         Text(AppStrings.tr(lang, "Back", "Πίσω"))
                     }
                     val cleanStep1Username = usernameInput.trim()
-                    val unchangedExistingUser = state.claimedUsername.isNotBlank() &&
+                    val unchangedExistingUser = !isLoginMode &&
+                        state.claimedUsername.isNotBlank() &&
                         cleanStep1Username.equals(state.claimedUsername, ignoreCase = true) &&
                         state.hasAccountPin &&
                         passphraseInput.isEmpty()
-                    val step1CanAdvance = stepIndex != 1 ||
-                        cleanStep1Username.isEmpty() ||
-                        unchangedExistingUser ||
-                        (cleanStep1Username.length >= 3 &&
-                            com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput))
+                    val step1SecretReady = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput) ||
+                        (isLoginMode && passphraseInput.trim().startsWith("PMRK-", ignoreCase = true))
+                    val step1NeedsAuth = stepIndex == 1 && !unchangedExistingUser && (isLoginMode || cleanStep1Username.isNotEmpty())
+                    val step1CanAdvance = if (stepIndex != 1) {
+                        true
+                    } else if (step1NeedsAuth) {
+                        !state.isReservingUsername && cleanStep1Username.length >= 3 && step1SecretReady
+                    } else {
+                        true
+                    }
                     Button(
                         enabled = step1CanAdvance,
                         onClick = {
                             if (stepIndex == 1) {
                                 if (callsignInput.isNotBlank()) onUpdateCallsign(callsignInput.trim())
-                                if (usernameInput.length >= 3 && com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput)) {
-                                    onReserveUsername(usernameInput.trim(), passphraseInput.trim())
+                                if (step1NeedsAuth) {
+                                    authErrorMsg = ""
+                                    if (onAuthenticateUsername != null) {
+                                        onAuthenticateUsername(cleanStep1Username, passphraseInput.trim(), isLoginMode) { ok, msg ->
+                                            if (ok) {
+                                                authErrorMsg = ""
+                                                if (stepIndex < totalSteps) stepIndex++ else onFinish()
+                                            } else {
+                                                authErrorMsg = msg
+                                            }
+                                        }
+                                        return@Button
+                                    } else {
+                                        onReserveUsername(cleanStep1Username, passphraseInput.trim())
+                                    }
                                 }
                             }
                             if (track == OnboardingTrack.CUSTOM_5_STEP && stepIndex == 4 && iceInput.isNotBlank()) {
@@ -532,10 +650,12 @@ fun PulseOnboardingScreen(
                             .testTag("onboarding_next_btn")
                     ) {
                         Text(
-                            text = if (stepIndex < totalSteps) {
-                                AppStrings.tr(lang, "Continue", "Συνέχεια")
-                            } else {
-                                AppStrings.tr(lang, "Enter Chats", "Είσοδος στα Chats")
+                            text = when {
+                                stepIndex == 1 && state.isReservingUsername -> AppStrings.tr(lang, "Working...", "Περιμένετε...")
+                                step1NeedsAuth && isLoginMode -> AppStrings.tr(lang, "Log In", "Σύνδεση")
+                                step1NeedsAuth && !isLoginMode -> AppStrings.tr(lang, "Sign Up", "Εγγραφή")
+                                stepIndex < totalSteps -> AppStrings.tr(lang, "Continue", "Συνέχεια")
+                                else -> AppStrings.tr(lang, "Enter Chats", "Είσοδος στα Chats")
                             },
                             fontWeight = FontWeight.Bold
                         )

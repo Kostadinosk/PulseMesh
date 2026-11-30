@@ -183,6 +183,21 @@ class AutoHotspotNegotiator(
     val peerIpByNodeId = ConcurrentHashMap<String, String>()
     val peerIsHotspotHost = ConcurrentHashMap<String, Boolean>()
     val peerHotspotCredentials = ConcurrentHashMap<String, Triple<String, String, String>>()
+    private val p2pNodeIdByDeviceMac = ConcurrentHashMap<String, String>()
+    private val retiredPeerNormIds = ConcurrentHashMap<String, Long>()
+    var isIdentitySetupInProgress: () -> Boolean = { false }
+    var onPeerNodeReplacedByP2pMac: ((oldNodeId: String, newNodeId: String) -> Unit)? = null
+
+    fun isPeerRetired(nodeId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val norm = OffGridBleMeshEngine.normalizeId(nodeId)
+        if (norm.isBlank()) return false
+        val retiredAt = retiredPeerNormIds[norm] ?: return false
+        if (nowMs - retiredAt > 600_000L) {
+            retiredPeerNormIds.remove(norm)
+            return false
+        }
+        return true
+    }
     private val lastUnicastReplyMs = ConcurrentHashMap<String, Long>()
     private val lastGatewayProbeMs = ConcurrentHashMap<String, Long>()
     private val hubRelayRateMap = ConcurrentHashMap<String, MutableList<Long>>()
@@ -514,16 +529,23 @@ class AutoHotspotNegotiator(
     fun onPeerDiscovered(
         peerId: String,
         peerIsHost: Boolean = false,
-        allKnownPeerIds: Collection<String> = emptyList()
+        allKnownPeerIds: Collection<String> = emptyList(),
+        authoritativeHostFlag: Boolean = false
     ) {
         val normPeer = OffGridBleMeshEngine.normalizeId(peerId)
         val normSelf = OffGridBleMeshEngine.normalizeId(localNodeId())
         if (normPeer.isBlank() || normSelf.isBlank() || normPeer == normSelf) return
-
-        peerIsHotspotHost[normPeer] = peerIsHost
+        if (isPeerRetired(normPeer)) return
 
         if (peerIsHost) {
+            peerIsHotspotHost[normPeer] = true
             // Another node is already hosting the swarm cluster: do not launch a competing group
+            return
+        } else if (authoritativeHostFlag && !peerHotspotCredentials.containsKey(normPeer)) {
+            peerIsHotspotHost[normPeer] = false
+        }
+
+        if (isIdentitySetupInProgress()) {
             return
         }
 
@@ -546,6 +568,9 @@ class AutoHotspotNegotiator(
     ) {
         startPassiveSubnetSockets()
         probePersonalHotspotGatewaysNow()
+        if (isIdentitySetupInProgress()) {
+            return
+        }
         startNsdMeshService()
 
         val combinedPeers = (knownPeerIds + listOfNotNull(peerNodeId)).filter { it.isNotBlank() }
@@ -663,8 +688,12 @@ class AutoHotspotNegotiator(
     @SuppressLint("MissingPermission")
     fun startHostP2pGroup(
         manualTrigger: Boolean = false,
-        onFallbackToLocalHotspot: () -> Unit = {}
+        onFallbackToLocalHotspot: () -> Unit = {},
+        forceRecreateGroup: Boolean = false
     ) {
+        if (!manualTrigger && isIdentitySetupInProgress()) {
+            return
+        }
         if (!manualTrigger && peerIsHotspotHost.values.any { it }) {
             return
         }
@@ -688,7 +717,7 @@ class AutoHotspotNegotiator(
             mgr.requestGroupInfo(ch) { existingGroup ->
                 runCatching {
                     val actualIp = getBestHotspotHostIpv4Address("P2P_GO").ifBlank { P2P_GO_IP }
-                    if (existingGroup != null && existingGroup.networkName.isNotBlank() && !existingGroup.passphrase.isNullOrBlank()) {
+                    if (!forceRecreateGroup && existingGroup != null && existingGroup.networkName.isNotBlank() && !existingGroup.passphrase.isNullOrBlank()) {
                         val ssid = existingGroup.networkName
                         val pass = existingGroup.passphrase.orEmpty()
                         onP2pGroupReady(ssid, pass, actualIp)
@@ -733,6 +762,7 @@ class AutoHotspotNegotiator(
                             }
                         }
                         if (existingGroup != null) {
+                            runCatching { mgr.clearLocalServices(ch, null) }
                             mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
                                 override fun onSuccess() { createNewGroup() }
                                 override fun onFailure(reason: Int) { createNewGroup() }
@@ -1248,13 +1278,15 @@ class AutoHotspotNegotiator(
                     wifiP2pChannel = it
                 } ?: return@runCatching
 
-                registerWifiP2pDnsSdService(
-                    ssid = _status.value.ssid,
-                    passphrase = _status.value.passphrase,
-                    hostIp = _status.value.hostIp
-                )
+                if (!isIdentitySetupInProgress()) {
+                    registerWifiP2pDnsSdService(
+                        ssid = _status.value.ssid,
+                        passphrase = _status.value.passphrase,
+                        hostIp = _status.value.hostIp
+                    )
+                }
 
-                val txtListener = WifiP2pManager.DnsSdTxtRecordListener { fullDomain, record, _ ->
+                val txtListener = WifiP2pManager.DnsSdTxtRecordListener { fullDomain, record, p2pDevice ->
                     if (!fullDomain.contains("_pulsemesh", ignoreCase = true)) return@DnsSdTxtRecordListener
                     val peerId = record["nodeId"].orEmpty()
                     val peerCs = record["cs"].orEmpty()
@@ -1266,7 +1298,17 @@ class AutoHotspotNegotiator(
                         return@DnsSdTxtRecordListener
                     }
 
-                    if (peerId.isNotBlank() && OffGridBleMeshEngine.normalizeId(peerId) != OffGridBleMeshEngine.normalizeId(localNodeId())) {
+                    val normPeer = OffGridBleMeshEngine.normalizeId(peerId)
+                    if (normPeer.isNotBlank() && normPeer != OffGridBleMeshEngine.normalizeId(localNodeId())) {
+                        if (isPeerRetired(normPeer)) return@DnsSdTxtRecordListener
+                        val devMac = p2pDevice?.deviceAddress?.trim().orEmpty()
+                        if (devMac.isNotBlank() && devMac != "02:00:00:00:00:00") {
+                            val prevNorm = p2pNodeIdByDeviceMac.put(devMac, normPeer)
+                            if (!prevNorm.isNullOrBlank() && prevNorm != normPeer) {
+                                removeReplacedPeer("0x$prevNorm", "0x$normPeer")
+                                onPeerNodeReplacedByP2pMac?.invoke("0x$prevNorm", "0x$normPeer")
+                            }
+                        }
                         onImmediatePeerRegistered?.invoke(
                             peerId,
                             peerCs,
@@ -1581,6 +1623,13 @@ class AutoHotspotNegotiator(
     fun removeReplacedPeer(oldNodeId: String, newNodeId: String = "") {
         val oldNorm = OffGridBleMeshEngine.normalizeId(oldNodeId)
         if (oldNorm.isBlank()) return
+        val newNormCheck = OffGridBleMeshEngine.normalizeId(newNodeId)
+        if (newNormCheck != oldNorm) {
+            retiredPeerNormIds[oldNorm] = System.currentTimeMillis()
+        }
+        if (newNormCheck.isNotBlank()) {
+            retiredPeerNormIds.remove(newNormCheck)
+        }
         val oldHex = "0x$oldNorm"
         val prevIp = peerIpByNodeId.remove(oldNorm) ?: peerIpByNodeId.remove(oldNodeId) ?: peerIpByNodeId.remove(oldHex)
         val wasHost = (peerIsHotspotHost.remove(oldNorm) == true) ||
@@ -1601,32 +1650,43 @@ class AutoHotspotNegotiator(
                     peerIsHotspotHost[newNorm] = true
                     peerIsHotspotHost["0x$newNorm"] = true
                 }
-                if (prevCreds != null) {
+                if (prevCreds != null && !prevCreds.first.equals("DIRECT-PM-$oldNorm", ignoreCase = true)) {
                     peerHotspotCredentials[newNorm] = prevCreds
                 }
             }
         }
         val curPrompt = _status.value.pendingHotspotPrompt
-        if (curPrompt != null && OffGridBleMeshEngine.normalizeId(curPrompt.hostNodeId) == oldNorm && newNodeId.isNotBlank()) {
-            _status.update { it.copy(pendingHotspotPrompt = curPrompt.copy(hostNodeId = newNodeId)) }
+        if (curPrompt != null && OffGridBleMeshEngine.normalizeId(curPrompt.hostNodeId) == oldNorm) {
+            _status.update {
+                it.copy(
+                    pendingHotspotPrompt = if (newNodeId.isNotBlank() && !curPrompt.ssid.equals("DIRECT-PM-$oldNorm", ignoreCase = true)) {
+                        curPrompt.copy(hostNodeId = newNodeId)
+                    } else {
+                        null
+                    }
+                )
+            }
         }
     }
 
     fun refreshLocalIdentityAndRetireNode(oldNodeId: String) {
+        val oldNorm = OffGridBleMeshEngine.normalizeId(oldNodeId)
+        val newNorm = OffGridBleMeshEngine.normalizeId(localNodeId())
         removeReplacedPeer(oldNodeId, localNodeId())
         val mgr = nsdManager
         nsdRegistrationListener?.let { oldReg ->
             runCatching { mgr?.unregisterService(oldReg) }
         }
         nsdRegistrationListener = null
-        startNsdMeshService()
+        if (!isIdentitySetupInProgress()) {
+            startNsdMeshService()
+        }
 
         val st = _status.value
         if (st.isHotspotHost && st.ssid.isNotBlank() && st.passphrase.isNotBlank()) {
             val hostIp = st.hostIp.ifBlank { P2P_GO_IP }
-            val oldNorm = OffGridBleMeshEngine.normalizeId(oldNodeId)
-            if (oldNorm.isNotBlank() && st.role == "P2P_GO" && st.ssid.equals("DIRECT-PM-$oldNorm", ignoreCase = true)) {
-                startHostP2pGroup(manualTrigger = true)
+            if (oldNorm.isNotBlank() && oldNorm != newNorm && (st.role == "P2P_GO" || st.ssid.startsWith("DIRECT-PM-", ignoreCase = true))) {
+                startHostP2pGroup(manualTrigger = true, forceRecreateGroup = true)
             } else {
                 registerWifiP2pDnsSdService(st.ssid, st.passphrase, hostIp)
                 startHotspotInfoBleBeacon(st.ssid, st.passphrase, hostIp)
@@ -1637,7 +1697,7 @@ class AutoHotspotNegotiator(
 
     private fun startNsdMeshService() {
         val mgr = nsdManager ?: return
-        if (nsdRegistrationListener == null) {
+        if (nsdRegistrationListener == null && !isIdentitySetupInProgress()) {
             runCatching {
                 val serviceInfo = NsdServiceInfo().apply {
                     serviceName = "PulseMesh_${OffGridBleMeshEngine.normalizeId(localNodeId())}"
@@ -1678,7 +1738,7 @@ class AutoHotspotNegotiator(
                                         val parsedNodeId = if (rawHex.length == 4 && rawHex.all { it.isDigit() || it in 'A'..'F' }) {
                                             "0x$rawHex"
                                         } else ""
-                                        if (parsedNodeId.isNotBlank()) {
+                                        if (parsedNodeId.isNotBlank() && !isPeerRetired(rawHex)) {
                                             onImmediatePeerRegistered?.invoke(
                                                 parsedNodeId,
                                                 "",
@@ -1688,8 +1748,8 @@ class AutoHotspotNegotiator(
                                                 null,
                                                 "mDNS/NSD"
                                             )
+                                            registerPeerIp(parsedNodeId, hostIp)
                                         }
-                                        registerPeerIp(parsedNodeId, hostIp)
                                         connectGatewayTcp(hostIp)
                                     }
                                 }

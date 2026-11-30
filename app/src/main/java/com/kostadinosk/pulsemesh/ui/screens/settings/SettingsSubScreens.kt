@@ -173,7 +173,10 @@ fun ProfileSettingsScreen(
                 fontSize = 12.sp
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(false to "Reserve New", true to "Sign In / Recover").forEach { (rec, label) ->
+                listOf(
+                    false to AppStrings.tr(lang, "Sign Up", "Εγγραφή"),
+                    true to AppStrings.tr(lang, "Log In", "Σύνδεση")
+                ).forEach { (rec, label) ->
                     val active = isRecoverMode == rec
                     Surface(
                         color = if (active) tokens.accentPrimary.copy(alpha = 0.2f) else p.surfaceVariant,
@@ -182,7 +185,11 @@ fun ProfileSettingsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(tokens.pillShape)
-                            .clickable { isRecoverMode = rec }
+                            .clickable {
+                                isRecoverMode = rec
+                                statusFeedback = ""
+                            }
+                            .testTag(if (rec) "account_mode_login" else "account_mode_signup")
                     ) {
                         Text(
                             text = label,
@@ -197,7 +204,10 @@ fun ProfileSettingsScreen(
             }
             OutlinedTextField(
                 value = usernameDraft,
-                onValueChange = { usernameDraft = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }.take(24) },
+                onValueChange = {
+                    usernameDraft = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '-' }.take(24)
+                    statusFeedback = ""
+                },
                 label = { Text("@username") },
                 prefix = { Text("@") },
                 singleLine = true,
@@ -205,7 +215,10 @@ fun ProfileSettingsScreen(
             )
             OutlinedTextField(
                 value = pinDraft,
-                onValueChange = { pinDraft = it.take(64) },
+                onValueChange = {
+                    pinDraft = it.take(64)
+                    statusFeedback = ""
+                },
                 label = { Text(if (isRecoverMode) "Password, PIN, or PMRK-... Key" else "Password (6+ chars) or 4-8 Digit PIN") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
@@ -219,11 +232,11 @@ fun ProfileSettingsScreen(
             if (statusFeedback.isNotBlank()) {
                 Text(statusFeedback, color = tokens.accentSecondary, fontSize = 11.sp)
             }
-            val secretReady = pinDraft.startsWith("PMRK-", ignoreCase = true) ||
+            val secretReady = (isRecoverMode && pinDraft.startsWith("PMRK-", ignoreCase = true)) ||
                 com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(pinDraft)
             Button(
                 onClick = {
-                    val isKey = pinDraft.startsWith("PMRK-", ignoreCase = true)
+                    val isKey = isRecoverMode && pinDraft.startsWith("PMRK-", ignoreCase = true)
                     onClaimOrRecoverUsername(
                         usernameDraft.trim(),
                         if (isKey) "" else pinDraft.trim(),
@@ -236,7 +249,11 @@ fun ProfileSettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = tokens.statusOnline, contentColor = Color.Black),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (isRecoverMode) "Sign In & Unlock Vault" else "Reserve @username", fontWeight = FontWeight.Bold)
+                Text(
+                    if (isRecoverMode) AppStrings.tr(lang, "Log In", "Σύνδεση")
+                    else AppStrings.tr(lang, "Sign Up", "Εγγραφή"),
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 

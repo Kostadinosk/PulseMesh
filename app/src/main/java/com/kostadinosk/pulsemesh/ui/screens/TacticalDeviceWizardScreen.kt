@@ -321,24 +321,41 @@ fun TacticalDeviceWizardScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            enabled = !isReservingUsername && usernameInput.length >= 3 && (TacticalE2eeManager.isValidUniversalAccountSecret(pinInput) || (isRecoveryMode && recoveryKeyInput.isNotBlank())),
-                                            onClick = {
-                                                onClaimOrRecoverUsername(usernameInput, pinInput, recoveryKeyInput, isRecoveryMode) { ok, msg ->
-                                                    accountFeedback = msg
-                                                    if (ok && callsign.equals("Operator", ignoreCase = true)) {
-                                                        callsign = usernameInput
-                                                    }
-                                                }
-                                            },
-                                            shape = btnShape
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { isRecoveryMode = false; accountFeedback = "" },
+                                            shape = btnShape,
+                                            border = BorderStroke(1.dp, if (!isRecoveryMode) p.cyan else p.border),
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            Text(if (isReservingUsername) "WORKING..." else if (isRecoveryMode) "RESTORE" else "CLAIM @USERNAME", fontSize = 11.sp)
+                                            Text("SIGN UP", color = if (!isRecoveryMode) p.cyan else p.textSecondary, fontSize = 11.sp)
                                         }
-                                        TextButton(onClick = { isRecoveryMode = !isRecoveryMode }) {
-                                            Text(if (isRecoveryMode) "New Account" else "Restore Existing", fontSize = 11.sp)
+                                        OutlinedButton(
+                                            onClick = { isRecoveryMode = true; accountFeedback = "" },
+                                            shape = btnShape,
+                                            border = BorderStroke(1.dp, if (isRecoveryMode) p.cyan else p.border),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("LOG IN", color = if (isRecoveryMode) p.cyan else p.textSecondary, fontSize = 11.sp)
                                         }
+                                    }
+                                    Button(
+                                        enabled = !isReservingUsername && usernameInput.length >= 3 && (TacticalE2eeManager.isValidUniversalAccountSecret(pinInput) || (isRecoveryMode && recoveryKeyInput.isNotBlank())),
+                                        onClick = {
+                                            onClaimOrRecoverUsername(usernameInput, pinInput, recoveryKeyInput, isRecoveryMode) { ok, msg ->
+                                                accountFeedback = msg
+                                                if (ok && callsign.equals("Operator", ignoreCase = true)) {
+                                                    callsign = usernameInput
+                                                }
+                                            }
+                                        },
+                                        shape = btnShape,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(if (isReservingUsername) "WORKING..." else if (isRecoveryMode) "LOG IN" else "SIGN UP", fontSize = 11.sp)
                                     }
                                     if (accountFeedback.isNotBlank()) {
                                         Text(accountFeedback, color = p.emerald, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
