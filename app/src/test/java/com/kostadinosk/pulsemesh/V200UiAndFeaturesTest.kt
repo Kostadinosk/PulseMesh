@@ -449,10 +449,16 @@ class V200UiAndFeaturesTest {
             payload = "PKT#1"
         )
         val readPacket = ackPacket.copy(packetId = "READ#1", type = "CHAT_READ")
-        val ackDecision = router.planRoute(ackPacket, hasLocalWifiOrNan = true, hasBleL2cap = true, hasBleGatt = true, isInternetEnabled = true)
-        val readDecision = router.planRoute(readPacket, hasLocalWifiOrNan = true, hasBleL2cap = true, hasBleGatt = true, isInternetEnabled = true)
-        assertTrue("CHAT_ACK should fan out on all active transports", ackDecision.fanOutAll)
-        assertTrue("CHAT_READ should fan out on all active transports", readDecision.fanOutAll)
+        val allTiers = setOf(
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_GATT,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.RELAY
+        )
+        val ackDecision = router.planRoute(ackPacket, availableTiers = allTiers)
+        val readDecision = router.planRoute(readPacket, availableTiers = allTiers)
+        assertTrue("CHAT_ACK must select best route with failover", ackDecision.orderedTiers.isNotEmpty() && !ackDecision.fanOutAll)
+        assertTrue("CHAT_READ must select best route with failover", readDecision.orderedTiers.isNotEmpty() && !readDecision.fanOutAll)
 
         // 2. Login / claim strictly requires a PIN or password (no blank secret bypass)
         val app = ApplicationProvider.getApplicationContext<Application>()

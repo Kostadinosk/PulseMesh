@@ -4954,12 +4954,30 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             baseFiltered
         }
 
+        val availableTiers = LinkedHashSet<com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>().apply {
+            if (autoHotspotNegotiator.isWifiAwareRuntimeAvailable && autoHotspotNegotiator.hasHighSpeedLink()) {
+                add(com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE)
+            }
+            if (autoHotspotNegotiator.hasHighSpeedLink()) {
+                add(com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_DIRECT_OR_HOTSPOT)
+            }
+            if (offGridBleEngine.hasActiveL2capChannel()) {
+                add(com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP)
+            }
+            add(com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_GATT)
+            if (state.loraBridgeState.isConnected) {
+                add(com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.LORA)
+            }
+            if (state.isInternetEnabled) {
+                add(com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.RELAY)
+            }
+            if (state.bell202ModemEnabled) {
+                add(com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.ACOUSTIC)
+            }
+        }
         val plan = linkCostRouter.planRoute(
             packet = filteredPacket,
-            hasLocalWifiOrNan = autoHotspotNegotiator.hasHighSpeedLink(),
-            hasBleL2cap = offGridBleEngine.hasActiveL2capChannel(),
-            hasBleGatt = true,
-            isInternetEnabled = state.isInternetEnabled
+            availableTiers = availableTiers
         )
 
         if (plan.useCompactBinary) {
@@ -5077,7 +5095,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         isInternetEnabled: Boolean
     ) {
         when (tier) {
-            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_NAN_USB -> {
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_DIRECT_OR_HOTSPOT,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.USB_ETH -> {
                 autoHotspotNegotiator.sendCompactPacket(packet, useCompactBinary = useCompactBinary)
             }
             com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP -> {
@@ -5088,7 +5108,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_GATT -> {
                 offGridBleEngine.sendOverGatt(packet, useCompactBinary = useCompactBinary)
             }
-            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.HYBRID_RELAY -> {
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.LORA -> {
+                loraBridge.sendTextFrame(packet.payload.take(200))
+            }
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.ACOUSTIC -> {
+                // Experimental 50-baud FSK air-gap pairing/SOS only
+            }
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.RELAY -> {
                 if (isInternetEnabled) {
                     meshNetworkService.broadcastPacket(packet)
                 }
@@ -5099,13 +5125,21 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     private fun mapTransportToTier(sourceTransport: String): com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier {
         val t = sourceTransport.uppercase()
         return when {
-            t.contains("WIFI") || t.contains("WI-FI") || t.contains("HOTSPOT") || t.contains("NAN") ||
-                t.contains("TCP") || t.contains("UDP") || t.contains("USB") || t.contains("LAN") || t.contains("MDNS") ->
-                com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_NAN_USB
+            t.contains("NAN") || t.contains("AWARE") ->
+                com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE
+            t.contains("USB") || t.contains("ETH") ->
+                com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.USB_ETH
+            t.contains("WIFI") || t.contains("WI-FI") || t.contains("HOTSPOT") ||
+                t.contains("TCP") || t.contains("UDP") || t.contains("LAN") || t.contains("MDNS") ->
+                com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_DIRECT_OR_HOTSPOT
             t.contains("L2CAP") ->
                 com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP
-            t.contains("HYBRID") || t.contains("CELL") || t.contains("NTFY") || t.contains("INTERNET") ->
-                com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.HYBRID_RELAY
+            t.contains("LORA") ->
+                com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.LORA
+            t.contains("ACOUSTIC") ->
+                com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.ACOUSTIC
+            t.contains("HYBRID") || t.contains("CELL") || t.contains("NTFY") || t.contains("INTERNET") || t.contains("RELAY") ->
+                com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.RELAY
             else ->
                 com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_GATT
         }

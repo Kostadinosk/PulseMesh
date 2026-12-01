@@ -190,7 +190,61 @@ class AutoHotspotNegotiator(
     var getLocalPairLinkSecret: () -> String = { com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generatePairLinkSecretBase64() }
     var getPeerLinkSecret: (peerNodeId: String) -> String? = { null }
     var onEncryptedHotspotCredentialsReady: ((ssid: String, passphrase: String, hostIp: String) -> Unit)? = null
+    var onWifiAwareAvailabilityChanged: ((available: Boolean, reason: String) -> Unit)? = null
     private val nanPeerNodeIds = ConcurrentHashMap<Int, String>()
+    private var wifiAwareStateReceiver: android.content.BroadcastReceiver? = null
+    @Volatile
+    var isWifiAwareRuntimeAvailable: Boolean = false
+        private set
+
+    fun isWifiAwareHardwareSupported(): Boolean {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE) }.getOrDefault(false)
+    }
+
+    private fun registerWifiAwareStateReceiverIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (!isWifiAwareHardwareSupported() || wifiAwareStateReceiver != null) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: android.content.Intent?) {
+                if (intent?.action != WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED) return
+                val availableNow = runCatching { wifiAwareManager?.isAvailable == true }.getOrDefault(false)
+                handleWifiAwareStateChanged(availableNow)
+            }
+        }
+        runCatching {
+            val filter = android.content.IntentFilter(WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.applicationContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                context.applicationContext.registerReceiver(receiver, filter)
+            }
+            wifiAwareStateReceiver = receiver
+        }
+    }
+
+    internal fun handleWifiAwareStateChanged(availableNow: Boolean) {
+        val previous = isWifiAwareRuntimeAvailable
+        isWifiAwareRuntimeAvailable = availableNow
+        if (!availableNow) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { wifiAwarePublishSession?.close() }
+                runCatching { wifiAwareSubscribeSession?.close() }
+                runCatching { wifiAwareSession?.close() }
+            }
+            wifiAwarePublishSession = null
+            wifiAwareSubscribeSession = null
+            wifiAwareSession = null
+            wifiAwarePeers.clear()
+            nanRequestedPeers.clear()
+            nanPeerNodeIds.clear()
+            onWifiAwareAvailabilityChanged?.invoke(false, "Wi-Fi Aware unavailable; falling back to Wi-Fi Direct / BLE")
+        } else if (!previous && isWifiAwareEnabled && !nanPausedForHotspot) {
+            onWifiAwareAvailabilityChanged?.invoke(true, "Wi-Fi Aware available")
+            startWifiAwareNanSession()
+        }
+    }
 
     internal fun generateSessionWifiDirectCredentials(
         groupSecretB64: String = getLocalPairLinkSecret(),
@@ -493,6 +547,11 @@ class AutoHotspotNegotiator(
             runCatching { wifiAwareSubscribeSession?.close() }
             runCatching { wifiAwareSession?.close() }
         }
+        wifiAwareStateReceiver?.let { r ->
+            runCatching { context.applicationContext.unregisterReceiver(r) }
+        }
+        wifiAwareStateReceiver = null
+        isWifiAwareRuntimeAvailable = false
         val cm = runCatching {
             context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         }.getOrNull()
@@ -1762,9 +1821,18 @@ class AutoHotspotNegotiator(
         if (!isWifiAwareEnabled) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
-            if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) return@runCatching
+            if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) {
+                isWifiAwareRuntimeAvailable = false
+                onWifiAwareAvailabilityChanged?.invoke(false, "Wi-Fi Aware unsupported on this device")
+                return@runCatching
+            }
+            registerWifiAwareStateReceiverIfNeeded()
             val mgr = wifiAwareManager ?: return@runCatching
-            if (!mgr.isAvailable) return@runCatching
+            isWifiAwareRuntimeAvailable = mgr.isAvailable
+            if (!mgr.isAvailable) {
+                onWifiAwareAvailabilityChanged?.invoke(false, "Wi-Fi Aware temporarily unavailable")
+                return@runCatching
+            }
 
             mgr.attach(object : AttachCallback() {
                 override fun onAttached(session: WifiAwareSession) {
@@ -2704,6 +2772,11 @@ class AutoHotspotNegotiator(
             runCatching { wifiAwareSubscribeSession?.close() }
             runCatching { wifiAwareSession?.close() }
         }
+        wifiAwareStateReceiver?.let { r ->
+            runCatching { context.applicationContext.unregisterReceiver(r) }
+        }
+        wifiAwareStateReceiver = null
+        isWifiAwareRuntimeAvailable = false
         wifiAwarePublishSession = null
         wifiAwareSubscribeSession = null
         wifiAwareSession = null

@@ -855,33 +855,27 @@ class FullFeatureVerificationTest {
             type = "E2EE_DM",
             payload = "hello"
         )
-        router.recordPeerObserved("0x2222", com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_NAN_USB, supportsPmb2 = true)
+        val allCaps = setOf(
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_GATT,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.RELAY
+        )
+        router.recordPeerObserved("0x2222", com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE, supportsPmb2 = true)
         router.recordPeerObserved("0x2222", com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP, supportsPmb2 = true)
 
-        val initialPlan = router.planRoute(
-            packet = dm,
-            hasLocalWifiOrNan = true,
-            hasBleL2cap = true,
-            hasBleGatt = true,
-            isInternetEnabled = true
-        )
+        val initialPlan = router.planRoute(packet = dm, availableTiers = allCaps)
         assertFalse("Directed DM must not fan out to all radios immediately", initialPlan.fanOutAll)
         assertTrue("PMB2-capable peer must auto-negotiate compact binary", initialPlan.useCompactBinary)
         assertEquals(
-            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_NAN_USB,
+            com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE,
             initialPlan.orderedTiers.first()
         )
 
-        // Simulate two timeouts on WIFI_NAN_USB -> router should automatically prefer BLE_L2CAP next
-        router.recordDeliveryTimeout("0x2222", com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_NAN_USB)
-        router.recordDeliveryTimeout("0x2222", com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_NAN_USB)
-        val failoverPlan = router.planRoute(
-            packet = dm,
-            hasLocalWifiOrNan = true,
-            hasBleL2cap = true,
-            hasBleGatt = true,
-            isInternetEnabled = true
-        )
+        // Simulate two timeouts on WIFI_AWARE -> router should automatically prefer BLE_L2CAP next
+        router.recordDeliveryTimeout("0x2222", com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE)
+        router.recordDeliveryTimeout("0x2222", com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE)
+        val failoverPlan = router.planRoute(packet = dm, availableTiers = allCaps)
         assertEquals(
             com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP,
             failoverPlan.orderedTiers.first()
@@ -890,13 +884,7 @@ class FullFeatureVerificationTest {
 
         // Critical SOS must ALWAYS fan out across all active radios
         val sos = dm.copy(packetId = "sos_140", dstNodeId = "ALL", type = "SOS", payload = "EMERGENCY")
-        val sosPlan = router.planRoute(
-            packet = sos,
-            hasLocalWifiOrNan = true,
-            hasBleL2cap = true,
-            hasBleGatt = true,
-            isInternetEnabled = true
-        )
+        val sosPlan = router.planRoute(packet = sos, availableTiers = allCaps)
         assertTrue("SOS must always fan out across all radios", sosPlan.fanOutAll)
         assertEquals(4, sosPlan.orderedTiers.size)
     }
@@ -1093,10 +1081,12 @@ class FullFeatureVerificationTest {
             )
             val plan = router.planRoute(
                 packet = pkt,
-                hasLocalWifiOrNan = true,
-                hasBleL2cap = true,
-                hasBleGatt = true,
-                isInternetEnabled = true
+                availableTiers = setOf(
+                    com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.WIFI_AWARE,
+                    com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP,
+                    com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_GATT,
+                    com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.RELAY
+                )
             )
             assertTrue("$sigType must always fan out immediately across all radios", plan.fanOutAll)
             assertEquals(4, plan.orderedTiers.size)
