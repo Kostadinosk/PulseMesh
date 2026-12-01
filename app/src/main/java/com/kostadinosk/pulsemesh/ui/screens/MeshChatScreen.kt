@@ -60,16 +60,8 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
-internal fun deriveAvatarInitials(displayName: String, fallbackNodeId: String?): String {
-    val clean = displayName.trim().removePrefix("@").trim()
-    val words = clean.split(Regex("[\\s_-]+")).filter { it.isNotBlank() }
-    return when {
-        words.size >= 2 -> "${words[0].first()}${words[1].first()}".uppercase()
-        clean.length >= 2 -> clean.take(2).uppercase()
-        clean.length == 1 -> clean.uppercase()
-        else -> fallbackNodeId?.takeLast(2)?.uppercase() ?: "DM"
-    }
-}
+internal fun deriveAvatarInitials(displayName: String, fallbackNodeId: String?): String =
+    com.kostadinosk.pulsemesh.ui.screens.chat.ChatAvatarHelper.deriveInitials(displayName, fallbackNodeId)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
