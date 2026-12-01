@@ -658,8 +658,8 @@ fun SecuritySettingsScreen(
                 Icon(Icons.Default.Key, contentDescription = null, tint = tokens.statusOnline)
                 Text("Zero-Trust E2EE Keys", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            Text("Signal Double Ratchet (PMDR2) + ECDH P-256 + AES-256-GCM", color = tokens.statusOnline, fontSize = 11.sp)
-            Text("Fingerprint: ${state.x25519Fingerprint}", color = p.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            Text("Signal Double Ratchet (PMDR3 Signed Prekeys) + ECDH P-256 + AES-256-GCM", color = tokens.statusOnline, fontSize = 11.sp)
+            Text("Fingerprint: ${state.ecFingerprint}", color = p.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRotateKeys, shape = tokens.buttonShape, modifier = Modifier.weight(1f)) {
                     Text("Rotate Keys", fontSize = 12.sp)

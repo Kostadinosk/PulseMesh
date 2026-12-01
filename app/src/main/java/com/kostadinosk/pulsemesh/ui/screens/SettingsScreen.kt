@@ -2602,7 +2602,7 @@ fun SettingsScreen(
                                 color = p.textMuted
                             )
                             Text(
-                                text = state.x25519Fingerprint,
+                                text = state.ecFingerprint,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     color = EmeraldMesh,
                                     fontFamily = FontFamily.Monospace,
@@ -3702,7 +3702,7 @@ fun SettingsScreen(
         } // end selectedLane == "IDENTITY" (part 2)
 
         if (showInstantJoinQrDialog) {
-            val joinPayload = remember(state.localNodeId, state.operatorCallsign, state.meshChannel, state.x25519Fingerprint) {
+            val joinPayload = remember(state.localNodeId, state.operatorCallsign, state.meshChannel, state.ecFingerprint) {
                 onBuildInstantJoinQr()
             }
             val joinBmp = remember(joinPayload) {

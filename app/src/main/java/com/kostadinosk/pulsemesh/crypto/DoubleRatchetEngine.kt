@@ -27,9 +27,12 @@ import javax.crypto.spec.SecretKeySpec
  */
 object DoubleRatchetEngine {
 
+    const val ENVELOPE_PREFIX_V3 = "PMDR3:"
     const val ENVELOPE_PREFIX = "PMDR2:"
     private const val EC_CURVE = "secp256r1"
     private const val MAX_SKIP = 100
+    private const val X3DH_INFO_V3 = "PULSEMESH_X3DH_P256_V3"
+    private const val KDF_RK_INFO_V3 = "PULSEMESH_DR_RK_V3"
     private const val KDF_RK_INFO = "PULSEMESH_DR_RK_V2"
     private const val KDF_CK_MSG_LABEL = 0x01
     private const val KDF_CK_NEXT_LABEL = 0x02
@@ -47,10 +50,15 @@ object DoubleRatchetEngine {
         val sendN: Int = 0,
         val recvN: Int = 0,
         val prevSendN: Int = 0,
-        val skippedKeys: LinkedHashMap<String, String> = LinkedHashMap()
+        val skippedKeys: LinkedHashMap<String, String> = LinkedHashMap(),
+        val protocolVersion: Int = 2,
+        val pendingIkPubB64: String = "",
+        val pendingEkPubB64: String = "",
+        val pendingSpkId: String = ""
     ) {
         fun toJsonString(): String = JSONObject().apply {
             put("peerId", peerId)
+            put("pv", protocolVersion)
             put("rk", rootKeyB64)
             put("cks", sendChainKeyB64)
             put("ckr", recvChainKeyB64)
@@ -60,6 +68,9 @@ object DoubleRatchetEngine {
             put("ns", sendN)
             put("nr", recvN)
             put("pn", prevSendN)
+            if (pendingIkPubB64.isNotBlank()) put("pik", pendingIkPubB64)
+            if (pendingEkPubB64.isNotBlank()) put("pek", pendingEkPubB64)
+            if (pendingSpkId.isNotBlank()) put("pspk", pendingSpkId)
             val sk = JSONObject()
             for ((k, v) in skippedKeys) sk.put(k, v)
             put("skipped", sk)
@@ -96,7 +107,11 @@ object DoubleRatchetEngine {
                         sendN = obj.optInt("ns", 0),
                         recvN = obj.optInt("nr", 0),
                         prevSendN = obj.optInt("pn", 0),
-                        skippedKeys = skipped
+                        skippedKeys = skipped,
+                        protocolVersion = obj.optInt("pv", 2).coerceIn(2, 3),
+                        pendingIkPubB64 = obj.optString("pik", ""),
+                        pendingEkPubB64 = obj.optString("pek", ""),
+                        pendingSpkId = obj.optString("pspk", "")
                     )
                 }.getOrNull()
             }
@@ -176,11 +191,12 @@ object DoubleRatchetEngine {
         return ka.generateSecret()
     }
 
-    private fun kdfRootKey(rootKey: ByteArray, dhOut: ByteArray): Pair<ByteArray, ByteArray> {
+    private fun kdfRootKey(rootKey: ByteArray, dhOut: ByteArray, protocolVersion: Int = 2): Pair<ByteArray, ByteArray> {
+        val infoStr = if (protocolVersion >= 3) KDF_RK_INFO_V3 else KDF_RK_INFO
         val out = hkdfDeriveKey(
             ikm = dhOut,
             salt = rootKey,
-            info = KDF_RK_INFO.toByteArray(Charsets.UTF_8),
+            info = infoStr.toByteArray(Charsets.UTF_8),
             length = 64
         )
         val newRoot = out.copyOfRange(0, 32)
@@ -197,9 +213,143 @@ object DoubleRatchetEngine {
         return nextChain to msgKey
     }
 
+    /**
+     * Derives the 32-byte PMDR3 X3DH-P256 initial root key on the initiator side:
+     *   DH1 = ECDH(IK_A_priv, SPK_B_pub)
+     *   DH2 = ECDH(EK_A_priv, IK_B_pub)
+     *   DH3 = ECDH(EK_A_priv, SPK_B_pub)
+     *   IKM = (0xFF * 32) || DH1 || DH2 || DH3
+     *   RK0 = HKDF-SHA256(IKM, salt = 0x00 * 32, info = "PULSEMESH_X3DH_P256_V3", len = 32)
+     */
+    fun deriveX3dhRootKeyInitiator(
+        localIdentityPrivB64: String,
+        peerIdentityPubB64: String,
+        ephemeralPrivB64: String,
+        peerSpkPubB64: String
+    ): ByteArray {
+        val dh1 = ecdhSharedSecret(localIdentityPrivB64, peerSpkPubB64)
+        val dh2 = ecdhSharedSecret(ephemeralPrivB64, peerIdentityPubB64)
+        val dh3 = ecdhSharedSecret(ephemeralPrivB64, peerSpkPubB64)
+        val ikm = ByteArray(32 + dh1.size + dh2.size + dh3.size)
+        java.util.Arrays.fill(ikm, 0, 32, 0xFF.toByte())
+        System.arraycopy(dh1, 0, ikm, 32, dh1.size)
+        System.arraycopy(dh2, 0, ikm, 32 + dh1.size, dh2.size)
+        System.arraycopy(dh3, 0, ikm, 32 + dh1.size + dh2.size, dh3.size)
+        return try {
+            hkdfDeriveKey(
+                ikm = ikm,
+                salt = ByteArray(32),
+                info = X3DH_INFO_V3.toByteArray(Charsets.UTF_8),
+                length = 32
+            )
+        } finally {
+            dh1.fill(0)
+            dh2.fill(0)
+            dh3.fill(0)
+            ikm.fill(0)
+        }
+    }
+
+    /**
+     * Derives the 32-byte PMDR3 X3DH-P256 initial root key on the responder side:
+     *   DH1 = ECDH(SPK_B_priv, IK_A_pub)
+     *   DH2 = ECDH(IK_B_priv,  EK_A_pub)
+     *   DH3 = ECDH(SPK_B_priv, EK_A_pub)
+     */
+    fun deriveX3dhRootKeyResponder(
+        localIdentityPrivB64: String,
+        localSpkPrivB64: String,
+        peerIdentityPubB64: String,
+        peerEphemeralPubB64: String
+    ): ByteArray {
+        val dh1 = ecdhSharedSecret(localSpkPrivB64, peerIdentityPubB64)
+        val dh2 = ecdhSharedSecret(localIdentityPrivB64, peerEphemeralPubB64)
+        val dh3 = ecdhSharedSecret(localSpkPrivB64, peerEphemeralPubB64)
+        val ikm = ByteArray(32 + dh1.size + dh2.size + dh3.size)
+        java.util.Arrays.fill(ikm, 0, 32, 0xFF.toByte())
+        System.arraycopy(dh1, 0, ikm, 32, dh1.size)
+        System.arraycopy(dh2, 0, ikm, 32 + dh1.size, dh2.size)
+        System.arraycopy(dh3, 0, ikm, 32 + dh1.size + dh2.size, dh3.size)
+        return try {
+            hkdfDeriveKey(
+                ikm = ikm,
+                salt = ByteArray(32),
+                info = X3DH_INFO_V3.toByteArray(Charsets.UTF_8),
+                length = 32
+            )
+        } finally {
+            dh1.fill(0)
+            dh2.fill(0)
+            dh3.fill(0)
+            ikm.fill(0)
+        }
+    }
+
     // =========================================================================
     // SESSION MANAGEMENT & RATCHET OPERATIONS
     // =========================================================================
+
+    /**
+     * Initializes a PMDR3 session as initiator using the peer's ECDSA-signed prekey (`SPK_B`).
+     * Verifies `SPK_B` signature against `peerIdentityPubB64`, generates a disposable ephemeral
+     * keypair `EK_A` (whose private key is discarded immediately), and steps the initial sending
+     * ratchet chain off `peerSpkPubB64` so `peerIdentityPubB64` never doubles as a ratchet key.
+     */
+    @Synchronized
+    fun initSessionV3AsInitiator(
+        peerId: String,
+        localIdentityPrivB64: String,
+        localIdentityPubB64: String,
+        peerIdentityPubB64: String,
+        peerSpkId: String,
+        peerSpkPubB64: String,
+        peerSpkSigB64: String,
+        ephemeralKeyPairOverride: Pair<String, String>? = null,
+        initialRatchetKeyPairOverride: Pair<String, String>? = null
+    ): RatchetSessionState {
+        if (!TacticalE2eeManager.verifySignedPreKey(
+                identityPublicKeyBase64 = peerIdentityPubB64,
+                spkId = peerSpkId,
+                spkPublicKeyBase64 = peerSpkPubB64,
+                signatureBase64 = peerSpkSigB64
+            )
+        ) {
+            throw java.security.SignatureException("Peer signed prekey ECDSA verification failed")
+        }
+        val norm = normPeer(peerId)
+        val (ekPriv, ekPub) = ephemeralKeyPairOverride ?: generateEcKeyPair()
+        val initialRk = deriveX3dhRootKeyInitiator(
+            localIdentityPrivB64 = localIdentityPrivB64,
+            peerIdentityPubB64 = peerIdentityPubB64,
+            ephemeralPrivB64 = ekPriv,
+            peerSpkPubB64 = peerSpkPubB64
+        )
+        val (dhsPriv, dhsPub) = initialRatchetKeyPairOverride ?: generateEcKeyPair()
+        val dhOut = ecdhSharedSecret(dhsPriv, peerSpkPubB64)
+        val (newRk, sendCk) = kdfRootKey(initialRk, dhOut, protocolVersion = 3)
+        initialRk.fill(0)
+        dhOut.fill(0)
+
+        val state = RatchetSessionState(
+            peerId = norm,
+            rootKeyB64 = Base64.encodeToString(newRk, Base64.NO_WRAP),
+            sendChainKeyB64 = Base64.encodeToString(sendCk, Base64.NO_WRAP),
+            recvChainKeyB64 = "",
+            dhLocalPrivB64 = dhsPriv,
+            dhLocalPubB64 = dhsPub,
+            dhRemotePubB64 = peerSpkPubB64.trim(),
+            sendN = 0,
+            recvN = 0,
+            prevSendN = 0,
+            protocolVersion = 3,
+            pendingIkPubB64 = localIdentityPubB64.trim(),
+            pendingEkPubB64 = ekPub.trim(),
+            pendingSpkId = peerSpkId.trim()
+        )
+        sessions[norm] = state
+        onSessionUpdated?.invoke(norm, state.toJsonString())
+        return state
+    }
 
     @Synchronized
     fun initSessionAsInitiator(
@@ -211,7 +361,7 @@ object DoubleRatchetEngine {
         val (dhsPriv, dhsPub) = generateEcKeyPair()
         val dhOut = ecdhSharedSecret(dhsPriv, peerDhPublicKeyBase64)
         val initialRk = hkdfDeriveKey(rootSharedSecret, info = "PM_DR_INIT_RK".toByteArray(Charsets.UTF_8), length = 32)
-        val (newRk, sendCk) = kdfRootKey(initialRk, dhOut)
+        val (newRk, sendCk) = kdfRootKey(initialRk, dhOut, protocolVersion = 2)
         val state = RatchetSessionState(
             peerId = norm,
             rootKeyB64 = Base64.encodeToString(newRk, Base64.NO_WRAP),
@@ -222,7 +372,8 @@ object DoubleRatchetEngine {
             dhRemotePubB64 = peerDhPublicKeyBase64.trim(),
             sendN = 0,
             recvN = 0,
-            prevSendN = 0
+            prevSendN = 0,
+            protocolVersion = 2
         )
         sessions[norm] = state
         onSessionUpdated?.invoke(norm, state.toJsonString())
@@ -248,7 +399,8 @@ object DoubleRatchetEngine {
             dhRemotePubB64 = "",
             sendN = 0,
             recvN = 0,
-            prevSendN = 0
+            prevSendN = 0,
+            protocolVersion = 2
         )
         sessions[norm] = state
         onSessionUpdated?.invoke(norm, state.toJsonString())
@@ -257,6 +409,9 @@ object DoubleRatchetEngine {
 
     @Synchronized
     fun hasSession(peerId: String): Boolean = sessions.containsKey(normPeer(peerId))
+
+    @Synchronized
+    fun getSessionProtocolVersion(peerId: String): Int? = sessions[normPeer(peerId)]?.protocolVersion
 
     @Synchronized
     fun removeSession(peerId: String) {
@@ -283,16 +438,18 @@ object DoubleRatchetEngine {
     fun encrypt(
         peerId: String,
         plaintext: ByteArray,
-        aad: ByteArray = ByteArray(0)
+        aad: ByteArray = ByteArray(0),
+        ivOverride: ByteArray? = null
     ): String? {
         val norm = normPeer(peerId)
         var state = sessions[norm] ?: return null
+        val pv = state.protocolVersion
         if (state.sendChainKeyB64.isBlank()) {
             if (state.dhRemotePubB64.isBlank()) return null
             val (dhsPriv, dhsPub) = generateEcKeyPair()
             val rk = Base64.decode(state.rootKeyB64, Base64.DEFAULT)
             val dhOut = ecdhSharedSecret(dhsPriv, state.dhRemotePubB64)
-            val (newRk, newCks) = kdfRootKey(rk, dhOut)
+            val (newRk, newCks) = kdfRootKey(rk, dhOut, protocolVersion = pv)
             state = state.copy(
                 rootKeyB64 = Base64.encodeToString(newRk, Base64.NO_WRAP),
                 sendChainKeyB64 = Base64.encodeToString(newCks, Base64.NO_WRAP),
@@ -306,14 +463,32 @@ object DoubleRatchetEngine {
         val cks = Base64.decode(state.sendChainKeyB64, Base64.DEFAULT)
         val (nextCks, msgKey) = kdfChainKey(cks)
         val n = state.sendN
-        val headerAad = buildHeaderAad(state.dhLocalPubB64, n, state.prevSendN, aad)
 
-        val iv = ByteArray(12)
-        secureRandom.nextBytes(iv)
+        val isV3 = pv >= 3
+        val includeHandshake = isV3 &&
+            state.recvChainKeyB64.isBlank() &&
+            state.pendingEkPubB64.isNotBlank() &&
+            state.pendingSpkId.isNotBlank()
+        val hsIk = if (includeHandshake) state.pendingIkPubB64 else ""
+        val hsEk = if (includeHandshake) state.pendingEkPubB64 else ""
+        val hsSpkId = if (includeHandshake) state.pendingSpkId else ""
+
+        val headerAad = if (isV3) {
+            buildHeaderAadV3(hsIk, hsEk, hsSpkId, state.dhLocalPubB64, n, state.prevSendN, aad)
+        } else {
+            buildHeaderAad(state.dhLocalPubB64, n, state.prevSendN, aad)
+        }
+
+        val iv = if (ivOverride != null && ivOverride.size == 12) {
+            ivOverride.copyOf()
+        } else {
+            ByteArray(12).also { secureRandom.nextBytes(it) }
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(msgKey, "AES"), GCMParameterSpec(128, iv))
         cipher.updateAAD(headerAad)
         val ciphertextWithTag = cipher.doFinal(plaintext)
+        msgKey.fill(0)
 
         val combined = ByteArray(iv.size + ciphertextWithTag.size)
         System.arraycopy(iv, 0, combined, 0, iv.size)
@@ -326,13 +501,163 @@ object DoubleRatchetEngine {
         sessions[norm] = updated
         onSessionUpdated?.invoke(norm, updated.toJsonString())
 
+        if (isV3) {
+            val envelopeJson = JSONObject().apply {
+                put("v", 3)
+                if (includeHandshake) {
+                    put("ik", hsIk)
+                    put("ek", hsEk)
+                    put("spkId", hsSpkId)
+                }
+                put("dh", updated.dhLocalPubB64)
+                put("n", n)
+                put("pn", updated.prevSendN)
+                put("ct", Base64.encodeToString(combined, Base64.NO_WRAP))
+            }.toString().replace("\\/", "/")
+            return ENVELOPE_PREFIX_V3 + Base64.encodeToString(envelopeJson.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        }
+
         val envelopeJson = JSONObject().apply {
             put("dh", updated.dhLocalPubB64)
             put("n", n)
             put("pn", updated.prevSendN)
             put("ct", Base64.encodeToString(combined, Base64.NO_WRAP))
-        }.toString()
+        }.toString().replace("\\/", "/")
         return ENVELOPE_PREFIX + Base64.encodeToString(envelopeJson.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    }
+
+    /**
+     * Decrypts a PMDR3 envelope using an existing v3 session or bootstraps/heals a v3 responder
+     * session from the envelope's `(ik, ek, spkId)` X3DH-P256 header if AEAD tag verification succeeds.
+     */
+    @Synchronized
+    fun decryptV3(
+        peerId: String,
+        payload: String,
+        localIdentityPrivB64: String,
+        acceptedPeerIdentityPubs: List<String> = emptyList(),
+        resolveLocalSignedPreKey: (spkId: String) -> Pair<String, String>?,
+        aad: ByteArray = ByteArray(0)
+    ): ByteArray? {
+        val trimmed = payload.trim()
+        if (!trimmed.startsWith(ENVELOPE_PREFIX_V3)) return null
+        val norm = normPeer(peerId)
+
+        val envJson = runCatching {
+            val raw = Base64.decode(trimmed.removePrefix(ENVELOPE_PREFIX_V3), Base64.DEFAULT)
+            JSONObject(String(raw, Charsets.UTF_8))
+        }.getOrNull() ?: return null
+
+        val hsIk = envJson.optString("ik", "").trim()
+        val hsEk = envJson.optString("ek", "").trim()
+        val hsSpkId = envJson.optString("spkId", "").trim()
+        val headerDh = envJson.optString("dh", "").trim()
+        val n = envJson.optInt("n", -1)
+        val pn = envJson.optInt("pn", 0)
+        val ctB64 = envJson.optString("ct", "")
+        if (headerDh.isBlank() || n < 0 || ctB64.isBlank()) return null
+        val headerAad = buildHeaderAadV3(hsIk, hsEk, hsSpkId, headerDh, n, pn, aad)
+
+        // 1. Try existing v3 session first
+        val existing = sessions[norm]
+        if (existing != null && existing.protocolVersion >= 3) {
+            val plainFromExisting = tryDecryptAgainstSessionState(existing, headerDh, n, pn, ctB64, headerAad, clearPendingHandshake = hsIk.isBlank())
+            if (plainFromExisting != null) {
+                sessions[norm] = plainFromExisting.second
+                onSessionUpdated?.invoke(norm, plainFromExisting.second.toJsonString())
+                return plainFromExisting.first
+            }
+        }
+
+        // 2. Bootstrap or authenticated responder re-sync from X3DH-P256 handshake header
+        if (hsIk.isBlank() || hsEk.isBlank() || hsSpkId.isBlank()) return null
+        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(hsIk) ||
+            !TacticalE2eeManager.isValidEcPublicKeyBase64(hsEk) ||
+            !TacticalE2eeManager.isValidEcPrivateKeyBase64(localIdentityPrivB64)
+        ) {
+            return null
+        }
+        if (acceptedPeerIdentityPubs.isNotEmpty() && acceptedPeerIdentityPubs.none { it.trim() == hsIk }) {
+            return null
+        }
+        val (spkPrivB64, spkPubB64) = resolveLocalSignedPreKey(hsSpkId) ?: return null
+        val initialRk = runCatching {
+            deriveX3dhRootKeyResponder(
+                localIdentityPrivB64 = localIdentityPrivB64,
+                localSpkPrivB64 = spkPrivB64,
+                peerIdentityPubB64 = hsIk,
+                peerEphemeralPubB64 = hsEk
+            )
+        }.getOrNull() ?: return null
+
+        val preservedSkipped = existing?.skippedKeys?.let { LinkedHashMap(it) } ?: LinkedHashMap()
+        val candidate = RatchetSessionState(
+            peerId = norm,
+            rootKeyB64 = Base64.encodeToString(initialRk, Base64.NO_WRAP),
+            sendChainKeyB64 = "",
+            recvChainKeyB64 = "",
+            dhLocalPrivB64 = spkPrivB64.trim(),
+            dhLocalPubB64 = spkPubB64.trim(),
+            dhRemotePubB64 = "",
+            sendN = 0,
+            recvN = 0,
+            prevSendN = 0,
+            skippedKeys = preservedSkipped,
+            protocolVersion = 3
+        )
+        initialRk.fill(0)
+
+        val bootstrapped = tryDecryptAgainstSessionState(candidate, headerDh, n, pn, ctB64, headerAad, clearPendingHandshake = true)
+            ?: return null
+        sessions[norm] = bootstrapped.second
+        onSessionUpdated?.invoke(norm, bootstrapped.second.toJsonString())
+        return bootstrapped.first
+    }
+
+    private fun tryDecryptAgainstSessionState(
+        initialState: RatchetSessionState,
+        headerDh: String,
+        n: Int,
+        pn: Int,
+        ctB64: String,
+        headerAad: ByteArray,
+        clearPendingHandshake: Boolean
+    ): Pair<ByteArray, RatchetSessionState>? {
+        val skipLookupKey = "$headerDh|$n"
+        val existingSkippedB64 = initialState.skippedKeys[skipLookupKey]
+        if (!existingSkippedB64.isNullOrBlank()) {
+            val mk = Base64.decode(existingSkippedB64, Base64.DEFAULT)
+            val plain = decryptAead(ctB64, mk, headerAad) ?: return null
+            mk.fill(0)
+            val nextSkipped = LinkedHashMap(initialState.skippedKeys)
+            nextSkipped.remove(skipLookupKey)
+            val updated = initialState.copy(skippedKeys = nextSkipped)
+            return plain to updated
+        }
+
+        val tempSkipped = LinkedHashMap(initialState.skippedKeys)
+        var state = initialState
+        if (headerDh != state.dhRemotePubB64) {
+            state = skipMessageKeys(state, pn, tempSkipped) ?: return null
+            state = dhRatchetStep(state, headerDh) ?: return null
+        }
+        state = skipMessageKeys(state, n, tempSkipped) ?: return null
+        if (state.recvChainKeyB64.isBlank()) return null
+
+        val ckr = Base64.decode(state.recvChainKeyB64, Base64.DEFAULT)
+        val (nextCkr, msgKey) = kdfChainKey(ckr)
+        val plain = decryptAead(ctB64, msgKey, headerAad) ?: return null
+        msgKey.fill(0)
+
+        val updated = state.copy(
+            recvChainKeyB64 = Base64.encodeToString(nextCkr, Base64.NO_WRAP),
+            recvN = state.recvN + 1,
+            skippedKeys = tempSkipped,
+            pendingIkPubB64 = if (clearPendingHandshake) "" else state.pendingIkPubB64,
+            pendingEkPubB64 = if (clearPendingHandshake) "" else state.pendingEkPubB64,
+            pendingSpkId = if (clearPendingHandshake) "" else state.pendingSpkId
+        )
+        return plain to updated
     }
 
     @Synchronized
@@ -344,7 +669,8 @@ object DoubleRatchetEngine {
         val trimmed = payload.trim()
         if (!trimmed.startsWith(ENVELOPE_PREFIX)) return null
         val norm = normPeer(peerId)
-        var state = sessions[norm] ?: return null
+        val state = sessions[norm] ?: return null
+        if (state.protocolVersion != 2) return null
 
         val envJson = runCatching {
             val raw = Base64.decode(trimmed.removePrefix(ENVELOPE_PREFIX), Base64.DEFAULT)
@@ -358,45 +684,11 @@ object DoubleRatchetEngine {
         if (headerDh.isBlank() || n < 0 || ctB64.isBlank()) return null
         val headerAad = buildHeaderAad(headerDh, n, pn, aad)
 
-        // 1. Check skipped message keys (out-of-order mesh delivery)
-        val skipLookupKey = "$headerDh|$n"
-        val existingSkippedB64 = state.skippedKeys[skipLookupKey]
-        if (!existingSkippedB64.isNullOrBlank()) {
-            val mk = Base64.decode(existingSkippedB64, Base64.DEFAULT)
-            val plain = decryptAead(ctB64, mk, headerAad) ?: return null
-            val nextSkipped = LinkedHashMap(state.skippedKeys)
-            nextSkipped.remove(skipLookupKey)
-            val updated = state.copy(skippedKeys = nextSkipped)
-            sessions[norm] = updated
-            onSessionUpdated?.invoke(norm, updated.toJsonString())
-            return plain
-        }
-
-        // Work on a temporary copy so tampered envelopes never corrupt session state
-        val tempSkipped = LinkedHashMap(state.skippedKeys)
-
-        // 2. If sender rotated DH ratchet key, finalize previous receiving chain & advance DH ratchet
-        if (headerDh != state.dhRemotePubB64) {
-            state = skipMessageKeys(state, pn, tempSkipped) ?: return null
-            state = dhRatchetStep(state, headerDh) ?: return null
-        }
-
-        // 3. Advance receiving chain up to message number n (saving skipped keys)
-        state = skipMessageKeys(state, n, tempSkipped) ?: return null
-        if (state.recvChainKeyB64.isBlank()) return null
-
-        val ckr = Base64.decode(state.recvChainKeyB64, Base64.DEFAULT)
-        val (nextCkr, msgKey) = kdfChainKey(ckr)
-        val plain = decryptAead(ctB64, msgKey, headerAad) ?: return null
-
-        val updated = state.copy(
-            recvChainKeyB64 = Base64.encodeToString(nextCkr, Base64.NO_WRAP),
-            recvN = state.recvN + 1,
-            skippedKeys = tempSkipped
-        )
-        sessions[norm] = updated
-        onSessionUpdated?.invoke(norm, updated.toJsonString())
-        return plain
+        val res = tryDecryptAgainstSessionState(state, headerDh, n, pn, ctB64, headerAad, clearPendingHandshake = false)
+            ?: return null
+        sessions[norm] = res.second
+        onSessionUpdated?.invoke(norm, res.second.toJsonString())
+        return res.first
     }
 
     /**
@@ -499,13 +791,14 @@ object DoubleRatchetEngine {
         newRemoteDhPubB64: String
     ): RatchetSessionState? {
         return runCatching {
+            val pv = state.protocolVersion
             val rk0 = Base64.decode(state.rootKeyB64, Base64.DEFAULT)
             val dhRecv = ecdhSharedSecret(state.dhLocalPrivB64, newRemoteDhPubB64)
-            val (rk1, ckr) = kdfRootKey(rk0, dhRecv)
+            val (rk1, ckr) = kdfRootKey(rk0, dhRecv, protocolVersion = pv)
 
             val (newLocalPriv, newLocalPub) = generateEcKeyPair()
             val dhSend = ecdhSharedSecret(newLocalPriv, newRemoteDhPubB64)
-            val (rk2, cks) = kdfRootKey(rk1, dhSend)
+            val (rk2, cks) = kdfRootKey(rk1, dhSend, protocolVersion = pv)
 
             state.copy(
                 rootKeyB64 = Base64.encodeToString(rk2, Base64.NO_WRAP),
@@ -536,6 +829,23 @@ object DoubleRatchetEngine {
 
     private fun buildHeaderAad(dhPub: String, n: Int, pn: Int, extraAad: ByteArray): ByteArray {
         val header = "PMDR2|$dhPub|$n|$pn|".toByteArray(Charsets.UTF_8)
+        if (extraAad.isEmpty()) return header
+        val combined = ByteArray(header.size + extraAad.size)
+        System.arraycopy(header, 0, combined, 0, header.size)
+        System.arraycopy(extraAad, 0, combined, header.size, extraAad.size)
+        return combined
+    }
+
+    private fun buildHeaderAadV3(
+        ikPub: String,
+        ekPub: String,
+        spkId: String,
+        dhPub: String,
+        n: Int,
+        pn: Int,
+        extraAad: ByteArray
+    ): ByteArray {
+        val header = "PMDR3|$ikPub|$ekPub|$spkId|$dhPub|$n|$pn|".toByteArray(Charsets.UTF_8)
         if (extraAad.isEmpty()) return header
         val combined = ByteArray(header.size + extraAad.size)
         System.arraycopy(header, 0, combined, 0, header.size)

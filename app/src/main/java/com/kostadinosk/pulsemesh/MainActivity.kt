@@ -1345,7 +1345,7 @@ class MainActivity : FragmentActivity() {
                     val peerNode = state.nodes.firstOrNull { it.id == peerId }
                     SafetyNumberSheet(
                         localNodeId = state.localNodeId,
-                        localPublicKey = state.x25519PublicKey,
+                        localPublicKey = state.ecPublicKey,
                         peerNodeId = peerId,
                         peerCallsign = peerName,
                         peerPublicKey = convo?.safetyFingerprint.orEmpty().ifBlank { peerId },

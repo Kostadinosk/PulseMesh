@@ -14,7 +14,11 @@ import com.kostadinosk.pulsemesh.data.db.RatchetSessionEntity
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 
 sealed interface DmEncryptResult {
-    data class Success(val wirePayload: String) : DmEncryptResult
+    data class Success(
+        val wirePayload: String,
+        val protocolVersion: Int = 3,
+        val isLegacyNoPrekey: Boolean = false
+    ) : DmEncryptResult
     data class MissingKeys(val reason: String) : DmEncryptResult
     data class SessionFailed(
         val exceptionClassName: String,
@@ -25,7 +29,8 @@ sealed interface DmEncryptResult {
 data class DmDecryptResult(
     val plaintext: String,
     val isLegacyStaticEcdh: Boolean,
-    val isDecryptionFailure: Boolean
+    val isDecryptionFailure: Boolean,
+    val isLegacyPmdr2: Boolean = false
 )
 
 /**
@@ -90,17 +95,17 @@ class SecurityController(
     }
 
     /**
-     * Encrypts a 1-on-1 DM strictly via Double Ratchet.
-     * NEVER falls back to static ECDH (`E2EE_ECDH_V2:`): if a forward-secret ratchet session cannot
-     * be initialized or stepped, logs the exception class name (never message content) and returns
-     * a typed [DmEncryptResult.SessionFailed] so the UI surfaces "secure session could not be established".
+     * Encrypts a 1-on-1 DM strictly via Double Ratchet (`PMDR3:` when peer has a signed prekey;
+     * explicit-warning `PMDR2:` only when communicating with a pre-v2.1.5 peer that has not yet
+     * advertised any signed prekey).
+     * NEVER falls back to static ECDH (`E2EE_ECDH_V2:`) or downgrades on invalid prekey signatures.
      */
     fun encryptDmResult(peerId: String, peerPubKeyBase64: String, plaintext: String): DmEncryptResult {
         val cleanPeerKey = peerPubKeyBase64.trim()
         if (cleanPeerKey.isEmpty()) {
             return DmEncryptResult.MissingKeys("Peer public key pending")
         }
-        if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.x25519PrivateKey) ||
+        if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.ecPrivateKey) ||
             !TacticalE2eeManager.isValidEcPublicKeyBase64(cleanPeerKey)
         ) {
             Log.e(TAG, "Double Ratchet session failed: InvalidKeySpecException")
@@ -108,13 +113,41 @@ class SecurityController(
         }
         val norm = normalizePeer(peerId)
         return try {
-            if (!DoubleRatchetEngine.hasSession(norm)) {
-                val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.x25519PrivateKey, cleanPeerKey)
-                DoubleRatchetEngine.initSessionAsInitiator(norm, root, cleanPeerKey)
+            val peerSpk = prefs.getPeerSignedPreKey(peerId)
+                ?.takeIf { it.verifiedIdentityPubBase64.isBlank() || it.verifiedIdentityPubBase64 == cleanPeerKey }
+
+            // Upgrade an existing PMDR2 session to PMDR3 immediately once the peer advertises a signed prekey
+            if (DoubleRatchetEngine.hasSession(norm) &&
+                DoubleRatchetEngine.getSessionProtocolVersion(norm) == 2 &&
+                peerSpk != null
+            ) {
+                resetPeerRatchetSession(peerId)
             }
+
+            if (!DoubleRatchetEngine.hasSession(norm)) {
+                if (peerSpk != null) {
+                    DoubleRatchetEngine.initSessionV3AsInitiator(
+                        peerId = norm,
+                        localIdentityPrivB64 = prefs.ecPrivateKey,
+                        localIdentityPubB64 = prefs.ecPublicKey,
+                        peerIdentityPubB64 = cleanPeerKey,
+                        peerSpkId = peerSpk.spkId,
+                        peerSpkPubB64 = peerSpk.publicKeyBase64,
+                        peerSpkSigB64 = peerSpk.signatureBase64
+                    )
+                } else {
+                    val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.ecPrivateKey, cleanPeerKey)
+                    DoubleRatchetEngine.initSessionAsInitiator(norm, root, cleanPeerKey)
+                }
+            }
+            val activeVersion = DoubleRatchetEngine.getSessionProtocolVersion(norm) ?: 2
             val payload = DoubleRatchetEngine.encrypt(norm, plaintext.toByteArray(Charsets.UTF_8))
             if (payload != null) {
-                DmEncryptResult.Success(payload)
+                DmEncryptResult.Success(
+                    wirePayload = payload,
+                    protocolVersion = activeVersion,
+                    isLegacyNoPrekey = activeVersion < 3
+                )
             } else {
                 Log.e(TAG, "Double Ratchet encrypt returned null: IllegalStateException")
                 DmEncryptResult.SessionFailed(exceptionClassName = "IllegalStateException")
@@ -141,8 +174,45 @@ class SecurityController(
             .filter { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
             .distinct()
 
+        if (trimmed.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX_V3)) {
+            if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.ecPrivateKey)) {
+                return DmDecryptResult(
+                    plaintext = "[Key Exchange Pending / Decryption Failed]",
+                    isLegacyStaticEcdh = false,
+                    isDecryptionFailure = true
+                )
+            }
+            val norm = normalizePeer(peerId)
+            val plainV3 = try {
+                DoubleRatchetEngine.decryptV3(
+                    peerId = norm,
+                    payload = trimmed,
+                    localIdentityPrivB64 = prefs.ecPrivateKey,
+                    acceptedPeerIdentityPubs = candidateKeys,
+                    resolveLocalSignedPreKey = { spkId -> prefs.resolveLocalSignedPreKeyPair(spkId) }
+                )
+            } catch (e: Throwable) {
+                Log.w(TAG, "Double Ratchet PMDR3 decrypt failed: ${e.javaClass.name}")
+                null
+            }
+            return if (plainV3 != null) {
+                DmDecryptResult(
+                    plaintext = String(plainV3, Charsets.UTF_8),
+                    isLegacyStaticEcdh = false,
+                    isDecryptionFailure = false,
+                    isLegacyPmdr2 = false
+                )
+            } else {
+                DmDecryptResult(
+                    plaintext = "[Ratchet Key Desync / Decryption Failed]",
+                    isLegacyStaticEcdh = false,
+                    isDecryptionFailure = true
+                )
+            }
+        }
+
         if (trimmed.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX)) {
-            if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.x25519PrivateKey) ||
+            if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.ecPrivateKey) ||
                 candidateKeys.isEmpty()
             ) {
                 return DmDecryptResult(
@@ -154,15 +224,15 @@ class SecurityController(
             val norm = normalizePeer(peerId)
             val primaryKey = candidateKeys.first()
 
-            // 1. Standard Double Ratchet session decrypt
+            // 1. Legacy PMDR2 Double Ratchet session decrypt
             val plain = try {
                 if (!DoubleRatchetEngine.hasSession(norm)) {
-                    val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.x25519PrivateKey, primaryKey)
+                    val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.ecPrivateKey, primaryKey)
                     DoubleRatchetEngine.initSessionAsResponder(
                         peerId = norm,
                         rootSharedSecret = root,
-                        localDhPrivateKeyBase64 = prefs.x25519PrivateKey,
-                        localDhPublicKeyBase64 = prefs.x25519PublicKey
+                        localDhPrivateKeyBase64 = prefs.ecPrivateKey,
+                        localDhPublicKeyBase64 = prefs.ecPublicKey
                     )
                 }
                 DoubleRatchetEngine.decrypt(norm, trimmed)
@@ -174,20 +244,21 @@ class SecurityController(
                 return DmDecryptResult(
                     plaintext = String(plain, Charsets.UTF_8),
                     isLegacyStaticEcdh = false,
-                    isDecryptionFailure = false
+                    isDecryptionFailure = false,
+                    isLegacyPmdr2 = true
                 )
             }
 
             // 2. Cryptographically authenticated responder self-healing (dual-initiator glare or peer reinstall)
             for (candKey in candidateKeys) {
                 val healed = try {
-                    val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.x25519PrivateKey, candKey)
+                    val root = TacticalE2eeManager.computeEcdhSharedSecret(prefs.ecPrivateKey, candKey)
                     DoubleRatchetEngine.tryHealResponderAndDecrypt(
                         peerId = norm,
                         payload = trimmed,
                         rootSharedSecret = root,
-                        localDhPrivateKeyBase64 = prefs.x25519PrivateKey,
-                        localDhPublicKeyBase64 = prefs.x25519PublicKey
+                        localDhPrivateKeyBase64 = prefs.ecPrivateKey,
+                        localDhPublicKeyBase64 = prefs.ecPublicKey
                     )
                 } catch (e: Throwable) {
                     Log.w(TAG, "Double Ratchet responder heal failed: ${e.javaClass.name}")
@@ -197,7 +268,8 @@ class SecurityController(
                     return DmDecryptResult(
                         plaintext = String(healed, Charsets.UTF_8),
                         isLegacyStaticEcdh = false,
-                        isDecryptionFailure = false
+                        isDecryptionFailure = false,
+                        isLegacyPmdr2 = true
                     )
                 }
             }
@@ -214,7 +286,7 @@ class SecurityController(
             for (candKey in candidateKeys) {
                 val dec = TacticalE2eeManager.decryptDmWithEcdh(
                     payload = trimmed,
-                    myPrivateKeyBase64 = prefs.x25519PrivateKey,
+                    myPrivateKeyBase64 = prefs.ecPrivateKey,
                     peerPublicKeyBase64 = candKey
                 )
                 if (!dec.startsWith("[") || !dec.contains("Failed", ignoreCase = true)) {
@@ -227,7 +299,7 @@ class SecurityController(
             }
             val fallbackDec = TacticalE2eeManager.decryptDmWithEcdh(
                 payload = trimmed,
-                myPrivateKeyBase64 = prefs.x25519PrivateKey,
+                myPrivateKeyBase64 = prefs.ecPrivateKey,
                 peerPublicKeyBase64 = peerPubKeyBase64
             )
             val failed = fallbackDec.startsWith("[") && fallbackDec.contains("Failed", ignoreCase = true)

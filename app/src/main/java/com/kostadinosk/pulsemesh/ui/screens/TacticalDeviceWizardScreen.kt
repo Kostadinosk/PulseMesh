@@ -255,7 +255,7 @@ fun TacticalDeviceWizardScreen(
                                         .testTag("wizard_callsign_input")
                                 )
                                 Text(
-                                    text = "Mesh Node ID: $derivedNodeId • E2EE X25519/ECDH generated on-device",
+                                    text = "Mesh Node ID: $derivedNodeId • E2EE EC P-256/ECDH generated on-device",
                                     color = p.textMuted,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp

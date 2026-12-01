@@ -142,8 +142,8 @@ class V200UiAndFeaturesTest {
             operatorCallsign = "Ranger-42",
             nodeId = "0x1122334455667788",
             claimedUsername = "ranger42",
-            x25519PublicKey = "PUB_KEY_SAMPLE",
-            x25519PrivateKey = "PRIV_KEY_SAMPLE",
+            ecPublicKey = "PUB_KEY_SAMPLE",
+            ecPrivateKey = "PRIV_KEY_SAMPLE",
             iceMedicalInfo = "O+ • No Allergies",
             meshChannel = "pulsemesh_live_primary"
         )
@@ -911,12 +911,12 @@ class V200UiAndFeaturesTest {
         com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.removeSession("PEER_SENDER_9911")
         val shared2 = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.computeEcdhSharedSecret(
             peerKp2.privateKeyBase64,
-            vm.prefs.x25519PublicKey
+            vm.prefs.ecPublicKey
         )
         com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.initSessionAsInitiator(
             "PEER_SENDER_9911",
             shared2,
-            vm.prefs.x25519PublicKey
+            vm.prefs.ecPublicKey
         )
         val rotatedCiphertext = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.encrypt(
             "PEER_SENDER_9911",
@@ -1061,14 +1061,14 @@ class V200UiAndFeaturesTest {
         vm.registerOrUpdatePeerInstant(peerNodeId = "0xB214", callsign = "OffGridPeer", sourceTransport = "BLE GATT")
         vm.processIncomingPeerPublicKey("0xB214", peerKp.publicKeyBase64)
 
-        val oldMyPub = vm.prefs.x25519PublicKey
+        val oldMyPub = vm.prefs.ecPublicKey
         // Establish initial Double Ratchet session before local key rotation
         val firstCt = vm.encryptDmWithRatchetOrEcdh("0xB214", peerKp.publicKeyBase64, "Before rotate")
         assertNotNull(firstCt)
 
         // Rotate local keys while off-grid: must clear local ratchet session so next outgoing DM uses new root key
         vm.rotateEncryptionKeys()
-        val newMyPub = vm.prefs.x25519PublicKey
+        val newMyPub = vm.prefs.ecPublicKey
         assertFalse(oldMyPub == newMyPub)
         val afterRotateOut = vm.encryptDmWithRatchetOrEcdh("0xB214", peerKp.publicKeyBase64, "After local rotate")
         assertNotNull(afterRotateOut)
@@ -1312,7 +1312,7 @@ class V200UiAndFeaturesTest {
         val legacyCt = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptDmWithEcdh(
             plaintext = "Hello from legacy v1.3 peer",
             myPrivateKeyBase64 = peerKp.privateKeyBase64,
-            peerPublicKeyBase64 = vm.prefs.x25519PublicKey
+            peerPublicKeyBase64 = vm.prefs.ecPublicKey
         )!!
         assertTrue(legacyCt.startsWith("E2EE_ECDH_V2:"))
 
@@ -1349,5 +1349,129 @@ class V200UiAndFeaturesTest {
         composeTestRule.onNodeWithTag("dm_security_error_banner", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithTag("bubble_session_failed_${failedBubble.id}", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithTag("bubble_legacy_no_fs_legacy_dm_1", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `task3 pmdr3 signed prekey handshake forward secrecy qr pairing and web pwa interop vectors`() {
+        // 1. Byte-for-byte cross-platform interop vector with web-pwa/scripts/test-web-pwa.mjs
+        val ikAPriv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdtGPBVBk1DTTqAQVfDx9MNM5cEE0GTv5tZ9+PHiojTOhRANCAAQt6qpHcOHFgApEv6/xisA2TYl5QxNkhip9dnYWebAWPNO5kl77XdlVX85sLWKWajG4kcJcrcqbbMrYKLgCWMAx"
+        val ikAPub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELeqqR3DhxYAKRL+v8YrANk2JeUMTZIYqfXZ2FnmwFjzTuZJe+13ZVV/ObC1ilmoxuJHCXK3Km2zK2Ci4AljAMQ=="
+        val ikBPriv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgaC5ZgmZ+txGG2KVPsAars6aqYxoXUGpzUVzovILMAFqhRANCAARJiHX6hvpFKMJoexfy743iWT0Fx43n2tJCXxbQBH19pn2czq8CEJj07VFOebX1U7FcL994U0wXPK2IdGFvgZYG"
+        val ikBPub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESYh1+ob6RSjCaHsX8u+N4lk9BceN59rSQl8W0AR9faZ9nM6vAhCY9O1RTnm19VOxXC/feFNMFzytiHRhb4GWBg=="
+        val spkId = "A1B2C3D4"
+        val spkBPub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwp2jzAV6YqXipnVLhIWlpPkdE4cbQHpV3tg6QAv41fq+fPtBZiCvvTwn9xmJqtKQdHaOUy51FeQ/WMCQ+w1QFA=="
+        val spkBPriv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQggCtCFPFdQjYcY9YHrppc8znPCKX8eI5ty4pyWVOU6SqhRANCAATCnaPMBXpipeKmdUuEhaWk+R0ThxtAelXe2DpAC/jV+r58+0FmIK+9PCf3GYmq0pB0do5TLnUV5D9YwJD7DVAU"
+        val spkBSigP1363 = "JHxvCPQLOu8uNwTel5AQHxhnIAMl7cvLOII3YZrEVsf3xebMdoQGbPLd9rbYV0DxQRfb6ouYi5z+2jJPM8Kuaw=="
+        val spkBSigDer = "MEQCIE4JV2uaDijq4doopfUN7GdlQmNmr6a267xJENofmTcSAiA12DDn1xe4uFe1xMkDIkmVGAxPfzvfZNRp7Kzpe68H3Q=="
+        val ekAPriv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgYzVmaNUrd9oW/e6o0PhAoClp+4Kg1GrHJqBoO4Xq6CyhRANCAARs6sJPZmygSMGs8Z0TMe0MW34j2MgtqJ7VzR1l8M83ehEMaC/cGeIEEuIJELPoPL5TjWQ/Tdghc8OcKbM/7NMJ"
+        val ekAPub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbOrCT2ZsoEjBrPGdEzHtDFt+I9jILaie1c0dZfDPN3oRDGgv3BniBBLiCRCz6Dy+U41kP03YIXPDnCmzP+zTCQ=="
+        val dhsA0Priv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgZ34or1KDf4oCewKr/PqpFqqZ02TAvDkx5+qljlZHxHKhRANCAASG33pUNunpp2aVt23RVE9wQzD11oNalXsAkLOVvac9zyrITCtZMYTZrwlbwk1m/lkf13/Q7Ua6LKWc2NOj0/Do"
+        val dhsA0Pub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEht96VDbp6admlbdt0VRPcEMw9daDWpV7AJCzlb2nPc8qyEwrWTGE2a8JW8JNZv5ZH9d/0O1GuiylnNjTo9Pw6A=="
+        val expectedRk0Hex = "5d3bccf4b4a242340457673f09264e0788c4aeba45891af11420dead998373a0"
+        val expectedWebPayload0 = "PMDR3:eyJ2IjozLCJpayI6Ik1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRUxlcXFSM0RoeFlBS1JMK3Y4WXJBTmsySmVVTVRaSVlxZlhaMkZubXdGanpUdVpKZSsxM1pWVi9PYkMxaWxtb3h1SkhDWEszS20yeksyQ2k0QWxqQU1RPT0iLCJlayI6Ik1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRWJPckNUMlpzb0VqQnJQR2RFekh0REZ0K0k5aklMYWllMWMwZFpmRFBOM29SREdndjNCbmlCQkxpQ1JDejZEeStVNDFrUDAzWUlYUERuQ216UCt6VENRPT0iLCJzcGtJZCI6IkExQjJDM0Q0IiwiZGgiOiJNRmt3RXdZSEtvWkl6ajBDQVFZSUtvWkl6ajBEQVFjRFFnQUVodDk2VkRicDZhZG1sYmR0MFZSUGNFTXc5ZGFEV3BWN0FKQ3psYjJuUGM4cXlFd3JXVEdFMmE4Slc4Sk5adjVaSDlkLzBPMUd1aXlsbk5qVG85UHc2QT09IiwibiI6MCwicG4iOjAsImN0IjoiQVFJREJBVUdCd2dKQ2dzTVBuMEV4RWdlTDZvVzdnMWhzWUJWZ0QxWFppcHVKYmJ4ZHN4QWR2RjFuQ0N6eG5EOEJ3cmpPaUFXIn0="
+
+        // Verify both WebCrypto IEEE P1363 and Android ASN.1 DER ECDSA prekey signatures
+        assertTrue(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.verifySignedPreKey(ikBPub, spkId, spkBPub, spkBSigP1363))
+        assertTrue(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.verifySignedPreKey(ikBPub, spkId, spkBPub, spkBSigDer))
+        assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.verifySignedPreKey(ikAPub, spkId, spkBPub, spkBSigP1363))
+
+        val rkInit = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.deriveX3dhRootKeyInitiator(ikAPriv, ikBPub, ekAPriv, spkBPub)
+        val rkResp = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.deriveX3dhRootKeyResponder(ikBPriv, spkBPriv, ikAPub, ekAPub)
+        val rkInitHex = rkInit.joinToString("") { "%02x".format(it) }
+        val rkRespHex = rkResp.joinToString("") { "%02x".format(it) }
+        assertEquals(expectedRk0Hex, rkInitHex)
+        assertEquals(expectedRk0Hex, rkRespHex)
+
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.removeSession("VEC_BOB")
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.initSessionV3AsInitiator(
+            peerId = "VEC_BOB",
+            localIdentityPrivB64 = ikAPriv,
+            localIdentityPubB64 = ikAPub,
+            peerIdentityPubB64 = ikBPub,
+            peerSpkId = spkId,
+            peerSpkPubB64 = spkBPub,
+            peerSpkSigB64 = spkBSigP1363,
+            ephemeralKeyPairOverride = ekAPriv to ekAPub,
+            initialRatchetKeyPairOverride = dhsA0Priv to dhsA0Pub
+        )
+        val androidPayload0 = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.encrypt(
+            peerId = "VEC_BOB",
+            plaintext = "Cross-platform PMDR3 msg 0".toByteArray(Charsets.UTF_8),
+            ivOverride = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+        )
+        assertEquals("Android PMDR3 wire envelope must match Web PWA byte-for-byte", expectedWebPayload0, androidPayload0)
+
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.removeSession("VEC_ALICE")
+        val decWebOnAndroid = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.decryptV3(
+            peerId = "VEC_ALICE",
+            payload = expectedWebPayload0,
+            localIdentityPrivB64 = ikBPriv,
+            acceptedPeerIdentityPubs = listOf(ikAPub),
+            resolveLocalSignedPreKey = { id -> if (id == spkId) spkBPriv to spkBPub else null }
+        )
+        assertNotNull(decWebOnAndroid)
+        assertEquals("Cross-platform PMDR3 msg 0", String(decWebOnAndroid!!, Charsets.UTF_8))
+
+        // 2. End-to-end QR/NFC pairing + first-message forward secrecy + tampered SPK fail-closed
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vmAlice = MeshViewModel(app)
+        vmAlice.closeSetupWizard()
+        vmAlice.toggleInternetEnabled(false)
+
+        val bobIdentity = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        val bobSpk = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateSignedPreKey(bobIdentity.privateKeyBase64, "BEEF0001")
+        val qrUri = "pulsemesh://join?id=0xB0B3&cs=BobPrekey&pk=" +
+            java.net.URLEncoder.encode(bobIdentity.publicKeyBase64, "UTF-8") +
+            "&spkid=" + java.net.URLEncoder.encode(bobSpk.spkId, "UTF-8") +
+            "&spk=" + java.net.URLEncoder.encode(bobSpk.publicKeyBase64, "UTF-8") +
+            "&spksig=" + java.net.URLEncoder.encode(bobSpk.signatureBase64, "UTF-8")
+        val parsedAction = com.kostadinosk.pulsemesh.util.QrPairingRouter.parsePayload(qrUri)
+        assertTrue(parsedAction is com.kostadinosk.pulsemesh.util.QrPairingAction.AddContact)
+        val (pairedOk, _) = vmAlice.handleQrPairingAction(parsedAction!!)
+        assertTrue(pairedOk)
+
+        val encRes = vmAlice.securityController.encryptDmResult("0xB0B3", bobIdentity.publicKeyBase64, "First message with prekey FS")
+        assertTrue(encRes is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success)
+        val okRes = encRes as com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success
+        assertEquals(3, okRes.protocolVersion)
+        assertFalse(okRes.isLegacyNoPrekey)
+        assertTrue(okRes.wirePayload.startsWith("PMDR3:"))
+
+        // Bob decrypts msg 0 using his SPK, then rotates/deletes SPK_B
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.removeSession("BOB_RX_SIDE")
+        val bobPlain = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.decryptV3(
+            peerId = "BOB_RX_SIDE",
+            payload = okRes.wirePayload,
+            localIdentityPrivB64 = bobIdentity.privateKeyBase64,
+            acceptedPeerIdentityPubs = listOf(vmAlice.prefs.ecPublicKey),
+            resolveLocalSignedPreKey = { id -> if (id == bobSpk.spkId) bobSpk.privateKeyBase64 to bobSpk.publicKeyBase64 else null }
+        )
+        assertEquals("First message with prekey FS", String(bobPlain!!, Charsets.UTF_8))
+
+        // Forward secrecy proof: after SPK_B is deleted, compromising BOTH IK_A_priv and IK_B_priv cannot decrypt msg 0
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.removeSession("COMPROMISED_REPLAY")
+        val compromisedAttempt = com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.decryptV3(
+            peerId = "COMPROMISED_REPLAY",
+            payload = okRes.wirePayload,
+            localIdentityPrivB64 = bobIdentity.privateKeyBase64,
+            acceptedPeerIdentityPubs = listOf(vmAlice.prefs.ecPublicKey),
+            resolveLocalSignedPreKey = { bobIdentity.privateKeyBase64 to bobIdentity.publicKeyBase64 }
+        )
+        assertNull("PMDR3 msg 0 must stay undecryptable after SPK deletion even if long-term identity keys are compromised", compromisedAttempt)
+
+        // Tampered SPK signature must fail closed (never downgrade to PMDR2 or static ECDH)
+        vmAlice.securityController.resetPeerRatchetSession("0xBAD1")
+        vmAlice.prefs.trustAndUpdatePeerPublicKey("0xBAD1", bobIdentity.publicKeyBase64)
+        vmAlice.prefs.savePeerSignedPreKey(
+            nodeId = "0xBAD1",
+            identityPubKeyBase64 = bobIdentity.publicKeyBase64,
+            spkId = "BADSPK01",
+            spkPubKeyBase64 = bobSpk.publicKeyBase64,
+            spkSignatureBase64 = bobSpk.signatureBase64.dropLast(6) + "AAAAAA",
+            allowUnverifiedForTamperTest = true
+        )
+        val badRes = vmAlice.securityController.encryptDmResult("0xBAD1", bobIdentity.publicKeyBase64, "Must block forged SPK")
+        assertTrue(badRes is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.SessionFailed)
+        vmAlice.meshNetworkService.stop()
     }
 }

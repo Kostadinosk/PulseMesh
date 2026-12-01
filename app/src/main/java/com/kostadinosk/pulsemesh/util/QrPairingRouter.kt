@@ -16,7 +16,10 @@ sealed class QrPairingAction {
         val nodeId: String,
         val callsign: String,
         val publicKeyBase64: String = "",
-        val username: String = ""
+        val username: String = "",
+        val spkId: String = "",
+        val spkPublicKeyBase64: String = "",
+        val spkSignatureBase64: String = ""
     ) : QrPairingAction()
 
     data class VerifySafetyNumber(
@@ -33,7 +36,10 @@ sealed class QrPairingAction {
         val inviterNodeId: String = "",
         val inviterCallsign: String = "",
         val inviterPublicKeyBase64: String = "",
-        val inviterUsername: String = ""
+        val inviterUsername: String = "",
+        val inviterSpkId: String = "",
+        val inviterSpkPublicKeyBase64: String = "",
+        val inviterSpkSignatureBase64: String = ""
     ) : QrPairingAction()
 
     data class JoinWifiHotspot(
@@ -107,9 +113,12 @@ object QrPairingRouter {
             when (host) {
                 "join" -> {
                     val id = (uri.getQueryParameter("id") ?: uri.getQueryParameter("node")).orEmpty().trim()
-                    val callsign = (uri.getQueryParameter("cs") ?: uri.getQueryParameter("callsign")).orEmpty().trim().ifBlank { id }
+                    val callsign = (uri.getQueryParameter("cs") ?: uri.getQueryParameter("callsign") ?: uri.getQueryParameter("name")).orEmpty().trim().ifBlank { id }
                     val pub = (uri.getQueryParameter("pk") ?: uri.getQueryParameter("pub")).orEmpty().trim()
                     val user = (uri.getQueryParameter("u") ?: uri.getQueryParameter("user")).orEmpty().trim()
+                    val spkId = (uri.getQueryParameter("spkid") ?: uri.getQueryParameter("spkId")).orEmpty().trim()
+                    val spkPub = (uri.getQueryParameter("spk") ?: uri.getQueryParameter("spkPub")).orEmpty().trim()
+                    val spkSig = (uri.getQueryParameter("spksig") ?: uri.getQueryParameter("spkSig")).orEmpty().trim()
                     val gid = uri.getQueryParameter("gid").orEmpty().trim()
                     val gn = uri.getQueryParameter("gn").orEmpty().trim().ifBlank { if (gid.isNotBlank()) "Group $gid" else "" }
                     val gk = uri.getQueryParameter("gk").orEmpty().trim()
@@ -122,13 +131,19 @@ object QrPairingRouter {
                             inviterNodeId = id,
                             inviterCallsign = callsign,
                             inviterPublicKeyBase64 = pub,
-                            inviterUsername = user
+                            inviterUsername = user,
+                            inviterSpkId = spkId,
+                            inviterSpkPublicKeyBase64 = spkPub,
+                            inviterSpkSignatureBase64 = spkSig
                         )
                         id.isNotBlank() -> QrPairingAction.AddContact(
                             nodeId = id,
                             callsign = callsign,
                             publicKeyBase64 = pub,
-                            username = user
+                            username = user,
+                            spkId = spkId,
+                            spkPublicKeyBase64 = spkPub,
+                            spkSignatureBase64 = spkSig
                         )
                         else -> null
                     }
@@ -140,7 +155,10 @@ object QrPairingRouter {
                         nodeId = id,
                         callsign = uri.getQueryParameter("callsign").orEmpty().ifBlank { id },
                         publicKeyBase64 = uri.getQueryParameter("pub").orEmpty(),
-                        username = uri.getQueryParameter("user").orEmpty()
+                        username = uri.getQueryParameter("user").orEmpty(),
+                        spkId = (uri.getQueryParameter("spkid") ?: uri.getQueryParameter("spkId")).orEmpty().trim(),
+                        spkPublicKeyBase64 = (uri.getQueryParameter("spk") ?: uri.getQueryParameter("spkPub")).orEmpty().trim(),
+                        spkSignatureBase64 = (uri.getQueryParameter("spksig") ?: uri.getQueryParameter("spkSig")).orEmpty().trim()
                     )
                 }
                 "verify" -> {
@@ -200,7 +218,10 @@ object QrPairingRouter {
                         nodeId = id,
                         callsign = obj.optString("callsign", id),
                         publicKeyBase64 = obj.optString("publicKeyBase64", obj.optString("pub")),
-                        username = obj.optString("username", "")
+                        username = obj.optString("username", ""),
+                        spkId = obj.optString("spkId", ""),
+                        spkPublicKeyBase64 = obj.optString("spkPub", obj.optString("spkPublicKeyBase64", "")),
+                        spkSignatureBase64 = obj.optString("spkSig", obj.optString("spkSignatureBase64", ""))
                     )
                 }
                 else -> null

@@ -19,8 +19,8 @@ data class PulseMeshBackupPayload(
     val operatorCallsign: String,
     val nodeId: String,
     val claimedUsername: String,
-    val x25519PublicKey: String,
-    val x25519PrivateKey: String,
+    val ecPublicKey: String,
+    val ecPrivateKey: String,
     val iceMedicalInfo: String,
     val meshChannel: String,
     val contactsJson: String = "[]",
@@ -54,8 +54,8 @@ object EncryptedBackupManager {
             put("callsign", payload.operatorCallsign)
             put("nodeId", payload.nodeId)
             put("username", payload.claimedUsername)
-            put("pub", payload.x25519PublicKey)
-            put("priv", payload.x25519PrivateKey)
+            put("pub", payload.ecPublicKey)
+            put("priv", payload.ecPrivateKey)
             put("ice", payload.iceMedicalInfo)
             put("channel", payload.meshChannel)
             put("contacts", runCatching { JSONArray(payload.contactsJson) }.getOrElse { JSONArray() })
@@ -108,8 +108,8 @@ object EncryptedBackupManager {
             operatorCallsign = obj.optString("callsign", "Operator"),
             nodeId = obj.optString("nodeId", ""),
             claimedUsername = obj.optString("username", ""),
-            x25519PublicKey = obj.optString("pub", ""),
-            x25519PrivateKey = obj.optString("priv", ""),
+            ecPublicKey = obj.optString("pub", obj.optString("ecPublicKey", obj.optString("x25519PublicKey", ""))),
+            ecPrivateKey = obj.optString("priv", obj.optString("ecPrivateKey", obj.optString("x25519PrivateKey", ""))),
             iceMedicalInfo = obj.optString("ice", ""),
             meshChannel = obj.optString("channel", "pulsemesh_live_primary"),
             contactsJson = obj.optJSONArray("contacts")?.toString() ?: "[]",

@@ -9,6 +9,8 @@ import com.kostadinosk.pulsemesh.crypto.AppLockTimeout
 import com.kostadinosk.pulsemesh.crypto.KeystoreMasterKeyManager
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.LocationShareMode
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.SecureRandom
 
 enum class ThemePreset(val displayName: String, val subtitle: String) {
@@ -77,8 +79,8 @@ class DevicePreferences(context: Context) {
         get() {
             var id = prefs.getString("node_id", null)
             if (id.isNullOrBlank() || id == "0x4F2A") {
-                id = if (TacticalE2eeManager.isValidEcPublicKeyBase64(x25519PublicKey)) {
-                    TacticalE2eeManager.derive64BitNodeId(x25519PublicKey)
+                id = if (TacticalE2eeManager.isValidEcPublicKeyBase64(ecPublicKey)) {
+                    TacticalE2eeManager.derive64BitNodeId(ecPublicKey)
                 } else {
                     generateRandomNodeId()
                 }
@@ -219,11 +221,16 @@ class DevicePreferences(context: Context) {
         get() = prefs.getString("mesh_passphrase", "pulsemesh-tactical") ?: "pulsemesh-tactical"
         set(value) = prefs.edit().putString("mesh_passphrase", value.ifBlank { "pulsemesh-tactical" }).apply()
 
-    var x25519PublicKey: String
-        get() = prefs.getString("x25519_pub", "") ?: ""
-        set(value) = prefs.edit().putString("x25519_pub", value).apply()
+    var ecPublicKey: String
+        get() = prefs.getString("ec_p256_pub", null)
+            ?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("x25519_pub", "") ?: ""
+        set(value) = prefs.edit()
+            .putString("ec_p256_pub", value)
+            .remove("x25519_pub")
+            .apply()
 
-    var x25519PrivateKey: String
+    var ecPrivateKey: String
         get() {
             val wrapped = prefs.getString("ks_ec_priv_v15", null)
             if (!wrapped.isNullOrBlank()) {
@@ -245,18 +252,191 @@ class DevicePreferences(context: Context) {
         }
 
     var fingerprint: String
-        get() = prefs.getString("x25519_fp", "") ?: ""
-        set(value) = prefs.edit().putString("x25519_fp", value).apply()
+        get() = prefs.getString("ec_p256_fp", null)
+            ?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("x25519_fp", "") ?: ""
+        set(value) = prefs.edit()
+            .putString("ec_p256_fp", value)
+            .remove("x25519_fp")
+            .apply()
 
     var encryptionKeyEpoch: Int
         get() = prefs.getInt("encryption_key_epoch", 1)
         set(value) = prefs.edit().putInt("encryption_key_epoch", value.coerceAtLeast(1)).apply()
 
+    fun getActiveSignedPreKey(): com.kostadinosk.pulsemesh.crypto.SignedPreKeyRecord? {
+        if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(ecPrivateKey) ||
+            !TacticalE2eeManager.isValidEcPublicKeyBase64(ecPublicKey)
+        ) {
+            return null
+        }
+        val wrapped = prefs.getString("ks_ec_spk_active_v3", null)
+        if (!wrapped.isNullOrBlank()) {
+            val json = KeystoreMasterKeyManager.unwrapString(appContext, wrapped)
+            val parsed = json?.let { raw ->
+                runCatching {
+                    val obj = JSONObject(raw)
+                    com.kostadinosk.pulsemesh.crypto.SignedPreKeyRecord(
+                        spkId = obj.optString("spkId"),
+                        publicKeyBase64 = obj.optString("pub"),
+                        privateKeyBase64 = obj.optString("priv"),
+                        signatureBase64 = obj.optString("sig"),
+                        createdAtMs = obj.optLong("ts", 0L)
+                    )
+                }.getOrNull()
+            }
+            if (parsed != null &&
+                TacticalE2eeManager.isValidEcPrivateKeyBase64(parsed.privateKeyBase64) &&
+                TacticalE2eeManager.verifySignedPreKey(
+                    ecPublicKey,
+                    parsed.spkId,
+                    parsed.publicKeyBase64,
+                    parsed.signatureBase64
+                )
+            ) {
+                val ageMs = System.currentTimeMillis() - parsed.createdAtMs
+                if (ageMs < SIGNED_PREKEY_ROTATION_MS) {
+                    return parsed
+                }
+            }
+        }
+        return rotateSignedPreKey()
+    }
+
+    fun rotateSignedPreKey(): com.kostadinosk.pulsemesh.crypto.SignedPreKeyRecord {
+        val currentWrapped = prefs.getString("ks_ec_spk_active_v3", null)
+        val currentJson = currentWrapped?.let { KeystoreMasterKeyManager.unwrapString(appContext, it) }
+        val fresh = TacticalE2eeManager.generateSignedPreKey(ecPrivateKey)
+        val freshJson = JSONObject().apply {
+            put("spkId", fresh.spkId)
+            put("pub", fresh.publicKeyBase64)
+            put("priv", fresh.privateKeyBase64)
+            put("sig", fresh.signatureBase64)
+            put("ts", fresh.createdAtMs)
+        }.toString()
+
+        val histArr = JSONArray()
+        if (!currentJson.isNullOrBlank()) {
+            runCatching { histArr.put(JSONObject(currentJson)) }
+        }
+        val existingHistWrapped = prefs.getString("ks_ec_spk_hist_v3", null)
+        val existingHistJson = existingHistWrapped?.let { KeystoreMasterKeyManager.unwrapString(appContext, it) }
+        if (!existingHistJson.isNullOrBlank()) {
+            runCatching {
+                val prevArr = JSONArray(existingHistJson)
+                for (i in 0 until prevArr.length()) {
+                    if (histArr.length() >= MAX_HISTORICAL_SIGNED_PREKEYS) break
+                    prevArr.optJSONObject(i)?.let { histArr.put(it) }
+                }
+            }
+        }
+        prefs.edit()
+            .putString("ks_ec_spk_active_v3", KeystoreMasterKeyManager.wrapString(appContext, freshJson))
+            .putString("ks_ec_spk_hist_v3", KeystoreMasterKeyManager.wrapString(appContext, histArr.toString()))
+            .apply()
+        return fresh
+    }
+
+    fun purgeHistoricalSignedPreKeys() {
+        prefs.edit().remove("ks_ec_spk_hist_v3").apply()
+    }
+
+    fun resolveLocalSignedPreKeyPair(spkId: String): Pair<String, String>? {
+        val cleanId = spkId.trim()
+        if (cleanId.isEmpty()) return null
+        val active = getActiveSignedPreKey()
+        if (active != null && active.spkId == cleanId) {
+            return active.privateKeyBase64 to active.publicKeyBase64
+        }
+        val histWrapped = prefs.getString("ks_ec_spk_hist_v3", null) ?: return null
+        val histJson = KeystoreMasterKeyManager.unwrapString(appContext, histWrapped) ?: return null
+        return runCatching {
+            val arr = JSONArray(histJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("spkId") == cleanId) {
+                    val priv = obj.optString("priv")
+                    val pub = obj.optString("pub")
+                    if (TacticalE2eeManager.isValidEcPrivateKeyBase64(priv) &&
+                        TacticalE2eeManager.isValidEcPublicKeyBase64(pub)
+                    ) {
+                        return@runCatching priv to pub
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    fun savePeerSignedPreKey(
+        nodeId: String,
+        identityPubKeyBase64: String,
+        spkId: String,
+        spkPubKeyBase64: String,
+        spkSignatureBase64: String,
+        allowUnverifiedForTamperTest: Boolean = false
+    ): Boolean {
+        val cleanIk = identityPubKeyBase64.trim()
+        val cleanId = spkId.trim()
+        val cleanPub = spkPubKeyBase64.trim()
+        val cleanSig = spkSignatureBase64.trim()
+        if (cleanIk.isEmpty() || cleanId.isEmpty() || cleanPub.isEmpty() || cleanSig.isEmpty()) return false
+        val verified = TacticalE2eeManager.verifySignedPreKey(cleanIk, cleanId, cleanPub, cleanSig)
+        val norm = normalizePeerKeyId(nodeId)
+        if (!verified && !allowUnverifiedForTamperTest) {
+            // If no valid prekey existed yet, record that the peer sent an invalid SPK so encryptDmResult fails closed
+            val existing = getPeerSignedPreKey(nodeId)
+            if (existing == null) {
+                val badJson = JSONObject().apply {
+                    put("spkId", cleanId)
+                    put("spkPub", cleanPub)
+                    put("spkSig", cleanSig)
+                    put("ik", cleanIk)
+                    put("ts", System.currentTimeMillis())
+                }.toString()
+                prefs.edit().putString("peer_spk_v3_$norm", badJson).apply()
+            }
+            return false
+        }
+        val json = JSONObject().apply {
+            put("spkId", cleanId)
+            put("spkPub", cleanPub)
+            put("spkSig", cleanSig)
+            put("ik", cleanIk)
+            put("ts", System.currentTimeMillis())
+        }.toString()
+        prefs.edit().putString("peer_spk_v3_$norm", json).apply()
+        return verified
+    }
+
+    fun getPeerSignedPreKey(nodeId: String): com.kostadinosk.pulsemesh.crypto.PeerSignedPreKey? {
+        val norm = normalizePeerKeyId(nodeId)
+        val raw = prefs.getString("peer_spk_v3_$norm", null)
+            ?: if (norm.length > 4) prefs.getString("peer_spk_v3_${norm.takeLast(4)}", null) else null
+        if (raw.isNullOrBlank()) return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            val spkId = obj.optString("spkId").trim()
+            val spkPub = obj.optString("spkPub").trim()
+            val spkSig = obj.optString("spkSig").trim()
+            val ik = obj.optString("ik").trim()
+            if (spkId.isEmpty() || spkPub.isEmpty() || spkSig.isEmpty()) return@runCatching null
+            com.kostadinosk.pulsemesh.crypto.PeerSignedPreKey(
+                spkId = spkId,
+                publicKeyBase64 = spkPub,
+                signatureBase64 = spkSig,
+                verifiedIdentityPubBase64 = ik,
+                updatedAtMs = obj.optLong("ts", 0L)
+            )
+        }.getOrNull()
+    }
+
     fun rotateEncryptionKey(): Int {
         val kp = TacticalE2eeManager.generateKeyPair()
-        x25519PublicKey = kp.publicKeyBase64
-        x25519PrivateKey = kp.privateKeyBase64
+        ecPublicKey = kp.publicKeyBase64
+        ecPrivateKey = kp.privateKeyBase64
         fingerprint = kp.fingerprint
+        rotateSignedPreKey()
         val nextEpoch = encryptionKeyEpoch + 1
         prefs.edit().putInt("encryption_key_epoch", nextEpoch).apply()
         return nextEpoch
@@ -582,6 +762,8 @@ class DevicePreferences(context: Context) {
 
     companion object {
         const val DEFAULT_CLOUDFLARE_RELAY_URL = "https://pulsemesh-username-relay.pulsemesh.workers.dev"
+        private const val SIGNED_PREKEY_ROTATION_MS = 7L * 24L * 60L * 60L * 1000L
+        private const val MAX_HISTORICAL_SIGNED_PREKEYS = 3
     }
 
     var usernameRelayUrl: String
@@ -925,16 +1107,23 @@ class DevicePreferences(context: Context) {
                 .remove("account_auth_token")
                 .remove("ks_auth_token_v15")
                 .remove("x25519_priv")
+                .remove("x25519_pub")
+                .remove("x25519_fp")
+                .remove("ks_ec_spk_active_v3")
+                .remove("ks_ec_spk_hist_v3")
                 .remove("pending_dtn_packets_json")
                 .remove("mesh_groups_json")
                 .remove("breadcrumbs_json")
                 .putString("node_id", newId)
                 .putString("callsign", "User-" + newId.takeLast(4))
-                .putString("x25519_pub", kp.publicKeyBase64)
+                .putString("ec_p256_pub", kp.publicKeyBase64)
                 .putString("ks_ec_priv_v15", wrappedPriv)
-                .putString("x25519_fp", kp.fingerprint)
+                .putString("ec_p256_fp", kp.fingerprint)
         }
         editor.apply()
+        if (isDeletingActive) {
+            runCatching { rotateSignedPreKey() }
+        }
         return isDeletingActive
     }
 
@@ -953,44 +1142,60 @@ class DevicePreferences(context: Context) {
             .remove("account_auth_token")
             .remove("ks_auth_token_v15")
             .remove("x25519_priv")
+            .remove("x25519_pub")
+            .remove("x25519_fp")
+            .remove("ks_ec_spk_active_v3")
+            .remove("ks_ec_spk_hist_v3")
             .remove("pending_dtn_packets_json")
             .remove("mesh_groups_json")
             .remove("breadcrumbs_json")
             .remove("known_username_claims_json")
             .putString("node_id", newId)
             .putString("callsign", "User-" + newId.takeLast(4))
-            .putString("x25519_pub", kp.publicKeyBase64)
+            .putString("ec_p256_pub", kp.publicKeyBase64)
             .putString("ks_ec_priv_v15", wrappedPriv)
-            .putString("x25519_fp", kp.fingerprint)
+            .putString("ec_p256_fp", kp.fingerprint)
             .apply()
+        runCatching { rotateSignedPreKey() }
     }
 
     init {
         // Ensure real EC P-256 (secp256r1) keypair is initialized & Keystore-wrapped
-        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(x25519PublicKey) ||
-            !TacticalE2eeManager.isValidEcPrivateKeyBase64(x25519PrivateKey)
+        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(ecPublicKey) ||
+            !TacticalE2eeManager.isValidEcPrivateKeyBase64(ecPrivateKey)
         ) {
             val keyPair = TacticalE2eeManager.generateKeyPair()
-            x25519PublicKey = keyPair.publicKeyBase64
-            x25519PrivateKey = keyPair.privateKeyBase64
+            ecPublicKey = keyPair.publicKeyBase64
+            ecPrivateKey = keyPair.privateKeyBase64
             fingerprint = keyPair.fingerprint
         }
 
         // Ensure Keystore migration triggers even if keypair already existed in legacy plaintext prefs
-        val currentPriv = x25519PrivateKey
+        val currentPriv = ecPrivateKey
         if (currentPriv.isNotBlank() && prefs.contains("x25519_priv")) {
-            x25519PrivateKey = currentPriv
+            ecPrivateKey = currentPriv
+        }
+        val currentPub = ecPublicKey
+        if (currentPub.isNotBlank() && prefs.contains("x25519_pub")) {
+            ecPublicKey = currentPub
+        }
+        val currentFp = fingerprint
+        if (currentFp.isNotBlank() && prefs.contains("x25519_fp")) {
+            fingerprint = currentFp
         }
         val currentTok = accountAuthToken
         if (currentTok.isNotBlank() && prefs.contains("account_auth_token")) {
             accountAuthToken = currentTok
         }
 
+        // Ensure rotating P-256 signed prekey (PMDR3) is initialized
+        runCatching { getActiveSignedPreKey() }
+
         // Initialize or upgrade local node ID to collision-resistant 64-bit key-derived ID if unset/default/16-bit
         val storedId = prefs.getString("node_id", null)?.trim().orEmpty()
         val hexPart = storedId.uppercase().removePrefix("0X")
-        if (storedId.isBlank() || storedId == "0x4F2A" || (hexPart.length <= 4 && TacticalE2eeManager.isValidEcPublicKeyBase64(x25519PublicKey))) {
-            val derivedId = TacticalE2eeManager.derive64BitNodeId(x25519PublicKey)
+        if (storedId.isBlank() || storedId == "0x4F2A" || (hexPart.length <= 4 && TacticalE2eeManager.isValidEcPublicKeyBase64(ecPublicKey))) {
+            val derivedId = TacticalE2eeManager.derive64BitNodeId(ecPublicKey)
             prefs.edit().putString("node_id", derivedId).apply()
         }
     }

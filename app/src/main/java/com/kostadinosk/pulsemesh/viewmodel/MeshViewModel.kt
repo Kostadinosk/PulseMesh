@@ -74,8 +74,11 @@ data class MeshUiState(
     val isInternetEnabled: Boolean = false,
     val isSpokenCallerIdEnabled: Boolean = false,
     val encryptionKeyEpoch: Int = 1,
-    val x25519Fingerprint: String = "7A:B2:3F:89:12:44:C0:EE",
-    val x25519PublicKey: String = "",
+    val ecFingerprint: String = "7A:B2:3F:89:12:44:C0:EE",
+    val ecPublicKey: String = "",
+    val signedPreKeyId: String = "",
+    val signedPreKeyPublicKey: String = "",
+    val signedPreKeySignature: String = "",
     val showSetupWizard: Boolean = false,
     val isSimpleMode: Boolean = true,
     val appTheme: com.kostadinosk.pulsemesh.util.AppTheme = com.kostadinosk.pulsemesh.util.AppTheme.LIQUID_GLASS_DARK,
@@ -323,8 +326,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             isInternetEnabled = prefs.isInternetEnabled,
             isPureOffGridTransport = !prefs.isInternetEnabled,
             isSpokenCallerIdEnabled = prefs.isSpokenCallerIdEnabled,
-            x25519Fingerprint = prefs.fingerprint.ifBlank { "7A:B2:3F:89:12:44:C0:EE" },
-            x25519PublicKey = prefs.x25519PublicKey,
+            ecFingerprint = prefs.fingerprint.ifBlank { "7A:B2:3F:89:12:44:C0:EE" },
+            ecPublicKey = prefs.ecPublicKey,
+            signedPreKeyId = prefs.getActiveSignedPreKey()?.spkId.orEmpty(),
+            signedPreKeyPublicKey = prefs.getActiveSignedPreKey()?.publicKeyBase64.orEmpty(),
+            signedPreKeySignature = prefs.getActiveSignedPreKey()?.signatureBase64.orEmpty(),
             showSetupWizard = run {
                 if (!prefs.isFirstLaunchCompleted && prefs.claimedUsername.isNotBlank()) {
                     prefs.isFirstLaunchCompleted = true
@@ -586,7 +592,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         meshPassphrase = { _uiState.value.meshPassphrase },
         localUsername = { _uiState.value.claimedUsername },
         usernameRelayBaseUrl = { _uiState.value.usernameRelayUrl },
-        myPrivateKeyBase64 = { prefs.x25519PrivateKey },
+        myPrivateKeyBase64 = { prefs.ecPrivateKey },
         myAuthToken = { prefs.accountAuthToken },
         resolvePeerPublicKeyByUsername = { uname ->
             prefs.getUsernameClaim(uname)?.publicKeyBase64.orEmpty()
@@ -1435,7 +1441,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         syncNfcPairingPayload()
         viewModelScope.launch {
             _uiState.collect { st ->
-                val fpKey = "${st.localNodeId}|${st.operatorCallsign}|${st.claimedUsername}|${st.x25519PublicKey}"
+                val fpKey = "${st.localNodeId}|${st.operatorCallsign}|${st.claimedUsername}|${st.ecPublicKey}"
                 if (fpKey != lastNfcIdentityKey) {
                     lastNfcIdentityKey = fpKey
                     syncNfcPairingPayload()
@@ -1548,7 +1554,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val storedPeerKey = existingPeer?.publicKeyBase64?.ifBlank { null }
             ?: prefs.getPeerPublicKey(canonicalSrcId).orEmpty()
         val storedSafetyFp = if (storedPeerKey.isNotBlank()) {
-            TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.x25519PublicKey, storedPeerKey)
+            TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, storedPeerKey)
         } else {
             existingPeer?.safetyFingerprint.orEmpty()
         }
@@ -1962,15 +1968,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.cancelDownload()
         }
 
-        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(prefs.x25519PublicKey) ||
-            !TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.x25519PrivateKey)
+        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(prefs.ecPublicKey) ||
+            !TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.ecPrivateKey)
         ) {
             val keyPair = TacticalE2eeManager.generateKeyPair(callsign)
-            prefs.x25519PublicKey = keyPair.publicKeyBase64
-            prefs.x25519PrivateKey = keyPair.privateKeyBase64
+            prefs.ecPublicKey = keyPair.publicKeyBase64
+            prefs.ecPrivateKey = keyPair.privateKeyBase64
             prefs.fingerprint = keyPair.fingerprint
         }
-        val activePub = prefs.x25519PublicKey
+        val activePub = prefs.ecPublicKey
         val activeFp = prefs.fingerprint.ifBlank { TacticalE2eeManager.deriveFingerprint(activePub) }
 
         val hw = _uiState.value.detectedHardware ?: HardwareDetector.detectHardware(getApplication())
@@ -1998,8 +2004,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 internetGatewayBridgeEnabled = enableInternet,
                 isInternetEnabled = enableInternet,
                 isPureOffGridTransport = effectivePureOffGrid,
-                x25519Fingerprint = activeFp,
-                x25519PublicKey = activePub,
+                ecFingerprint = activeFp,
+                ecPublicKey = activePub,
                 hardwareMismatchReport = mismatch,
                 nodes = updatedNodes,
                 showSetupWizard = false,
@@ -2639,7 +2645,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun scheduleAccountBackupSync(immediate: Boolean = false) {
         val uname = prefs.claimedUsername
         if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return
-        if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.x25519PrivateKey)) return
+        if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(prefs.ecPrivateKey)) return
         backupSyncJob?.cancel()
         backupSyncJob = viewModelScope.launch(Dispatchers.IO) {
             if (!immediate) delay(3000)
@@ -2685,7 +2691,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val snapshotJson = buildEncryptedAccountSnapshotJson(maxJsonChars = maxJsonChars)
         val encrypted = TacticalE2eeManager.encryptAccountBackup(
             snapshotJson = snapshotJson,
-            privateKeyBase64 = prefs.x25519PrivateKey,
+            privateKeyBase64 = prefs.ecPrivateKey,
             saltHex = prefs.accountSaltHex
         )
         if (encrypted.isBlank()) return false
@@ -2697,7 +2703,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             encryptedBackup = encrypted,
             authToken = prefs.accountAuthToken,
             authVerifierHash = authVerifier,
-            publicKeyBase64 = prefs.x25519PublicKey
+            publicKeyBase64 = prefs.ecPublicKey
         )
         if (ok) {
             prefs.lastAccountBackupSyncAt = System.currentTimeMillis()
@@ -2718,7 +2724,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val signed = if (existing.claimVersion >= 2 && existing.signatureBase64.isNotBlank()) {
             existing
         } else {
-            TacticalE2eeManager.signUsernameClaim(existing, prefs.x25519PrivateKey)
+            TacticalE2eeManager.signUsernameClaim(existing, prefs.ecPrivateKey)
         }
         viewModelScope.launch(Dispatchers.IO) {
             if (meshNetworkService.publishUsernameClaim(signed)) {
@@ -2751,7 +2757,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     TacticalE2eeManager.hashAuthToken(it)
                 }.orEmpty()
                 val takenBySomeoneElse = remoteClaim != null &&
-                    remoteClaim.publicKeyBase64 != prefs.x25519PublicKey &&
+                    remoteClaim.publicKeyBase64 != prefs.ecPublicKey &&
                     (myAuthHash.isBlank() || remoteClaim.authVerifierHash != myAuthHash) &&
                     (prefs.accountPinHash.isBlank() || remoteClaim.pinHash != prefs.accountPinHash) &&
                     (prefs.accountRecoveryHash.isBlank() || remoteClaim.recoveryHash != prefs.accountRecoveryHash)
@@ -2798,7 +2804,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             username = heldName,
                             displayName = _uiState.value.operatorCallsign.ifBlank { "@$heldName" },
                             nodeId = _uiState.value.localNodeId,
-                            publicKeyBase64 = prefs.x25519PublicKey,
+                            publicKeyBase64 = prefs.ecPublicKey,
                             saltHex = prefs.accountSaltHex,
                             pinHash = prefs.accountPinHash,
                             recoveryHash = prefs.accountRecoveryHash,
@@ -2806,7 +2812,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             claimVersion = 2,
                             authVerifierHash = TacticalE2eeManager.hashAuthToken(authTok)
                         ),
-                        prefs.x25519PrivateKey
+                        prefs.ecPrivateKey
                     )
                 }
                 val publishRes = meshNetworkService.publishUsernameClaimWithStatus(heldRecord, isUpdate = false)
@@ -3015,13 +3021,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
                 // Restore full E2EE EC keypair from decrypted vault if recovering on another device!
                 if (unlockedVault != null) {
-                    val keypairChanged = unlockedVault.privateKeyBase64 != prefs.x25519PrivateKey ||
-                        unlockedVault.publicKeyBase64 != prefs.x25519PublicKey
-                    prefs.x25519PrivateKey = unlockedVault.privateKeyBase64
-                    prefs.x25519PublicKey = unlockedVault.publicKeyBase64
+                    val keypairChanged = unlockedVault.privateKeyBase64 != prefs.ecPrivateKey ||
+                        unlockedVault.publicKeyBase64 != prefs.ecPublicKey
+                    prefs.ecPrivateKey = unlockedVault.privateKeyBase64
+                    prefs.ecPublicKey = unlockedVault.publicKeyBase64
                     prefs.fingerprint = TacticalE2eeManager.deriveFingerprint(unlockedVault.publicKeyBase64)
                     if (keypairChanged) {
                         securityController.clearAllRatchetSessions()
+                        prefs.rotateSignedPreKey()
                     }
                     if (unlockedVault.authToken.isNotBlank()) {
                         prefs.accountAuthToken = unlockedVault.authToken
@@ -3050,13 +3057,17 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     prefs.isUsernameOnHold = false
                     prefs.pendingUsernameHold = ""
                 }
-                val activePubKey = unlockedVault?.publicKeyBase64 ?: prefs.x25519PublicKey
+                val activePubKey = unlockedVault?.publicKeyBase64 ?: prefs.ecPublicKey
+                val activeSpk = prefs.getActiveSignedPreKey()
                 val signedUpdate = TacticalE2eeManager.signUsernameClaim(
                     existingClaim.copy(
                         displayName = displayCallsign,
-                        publicKeyBase64 = activePubKey
+                        publicKeyBase64 = activePubKey,
+                        spkId = activeSpk?.spkId.orEmpty(),
+                        spkPublicKeyBase64 = activeSpk?.publicKeyBase64.orEmpty(),
+                        spkSignatureBase64 = activeSpk?.signatureBase64.orEmpty()
                     ),
-                    prefs.x25519PrivateKey
+                    prefs.ecPrivateKey
                 )
                 prefs.saveUsernameClaim(signedUpdate)
 
@@ -3084,8 +3095,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             claimedUsername = norm,
                             localNodeId = existingClaim.nodeId,
                             operatorCallsign = displayCallsign,
-                            x25519PublicKey = prefs.x25519PublicKey,
-                            x25519Fingerprint = prefs.fingerprint,
+                            ecPublicKey = prefs.ecPublicKey,
+                            ecFingerprint = prefs.fingerprint,
                             encryptionKeyEpoch = prefs.encryptionKeyEpoch,
                             hasAccountPin = existingClaim.pinVault.isNotBlank() || existingClaim.pinHash.isNotBlank(),
                             accountRecoveryKey = "",
@@ -3122,7 +3133,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         val restoredSummary = if (!encryptedBackup.isNullOrBlank()) {
                             val decryptedJson = TacticalE2eeManager.decryptAccountBackup(
                                 encryptedBackup = encryptedBackup,
-                                privateKeyBase64 = prefs.x25519PrivateKey,
+                                privateKeyBase64 = prefs.ecPrivateKey,
                                 saltHex = existingClaim.saltHex
                             )
                             if (!decryptedJson.isNullOrBlank()) {
@@ -3175,8 +3186,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 ?: "@$norm"
 
             val vaultPayload = com.kostadinosk.pulsemesh.crypto.AccountVaultPayload(
-                privateKeyBase64 = prefs.x25519PrivateKey,
-                publicKeyBase64 = prefs.x25519PublicKey,
+                privateKeyBase64 = prefs.ecPrivateKey,
+                publicKeyBase64 = prefs.ecPublicKey,
                 nodeId = assignedNodeId,
                 displayName = displayCallsign,
                 authToken = authToken,
@@ -3191,23 +3202,27 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 vaultPayload
             )
 
+            val activeSpk = prefs.getActiveSignedPreKey()
             val newClaim = TacticalE2eeManager.signUsernameClaim(
                 com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord(
                     username = norm,
                     displayName = displayCallsign,
                     nodeId = assignedNodeId,
-                    publicKeyBase64 = prefs.x25519PublicKey,
+                    publicKeyBase64 = prefs.ecPublicKey,
                     saltHex = saltHex,
                     pinHash = pinHash,
                     recoveryHash = recoveryHash,
                     claimedAt = System.currentTimeMillis(),
-                    claimVersion = 2,
+                    claimVersion = 3,
                     pinVault = pinVault,
                     recoveryVault = recoveryVault,
                     authVerifierHash = authVerifierHash,
-                    unlockVerifierHash = unlockVerifierHash
+                    unlockVerifierHash = unlockVerifierHash,
+                    spkId = activeSpk?.spkId.orEmpty(),
+                    spkPublicKeyBase64 = activeSpk?.publicKeyBase64.orEmpty(),
+                    spkSignatureBase64 = activeSpk?.signatureBase64.orEmpty()
                 ),
-                prefs.x25519PrivateKey
+                prefs.ecPrivateKey
             )
             prefs.accountAuthToken = authToken
 
@@ -3421,7 +3436,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 payload = previousNodeId,
                 ttl = 5,
                 hops = 0,
-                senderPubKey = prefs.x25519PublicKey,
+                senderPubKey = prefs.ecPublicKey,
                 srcUsername = _uiState.value.claimedUsername
             )
             sendMeshPacket(replacePkt)
@@ -3486,7 +3501,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             payload = normFriend,
             ttl = 5,
             hops = 0,
-            senderPubKey = prefs.x25519PublicKey,
+            senderPubKey = prefs.ecPublicKey,
             srcUsername = _uiState.value.claimedUsername
         )
         sendMeshPacket(lookupPkt)
@@ -3659,7 +3674,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             if (!mPub.isNullOrBlank()) {
                 TacticalE2eeManager.wrapGroupKeyForMember(
                     groupKeyBase64 = groupKeyB64,
-                    myPrivateKeyBase64 = prefs.x25519PrivateKey,
+                    myPrivateKeyBase64 = prefs.ecPrivateKey,
                     memberPublicKeyBase64 = mPub
                 )?.let { wrapped ->
                     wrappedKeysObj.put(mNorm, wrapped)
@@ -3685,7 +3700,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             groupId = groupId,
             groupName = cleanName,
             memberIdsCsv = normalizedMembers.joinToString(","),
-            senderPubKey = prefs.x25519PublicKey,
+            senderPubKey = prefs.ecPublicKey,
             encryptedKeysJson = wrappedKeysObj.toString()
         )
         enqueueDtnPacket(inviteWire)
@@ -3828,7 +3843,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 ?: claim?.publicKeyBase64?.ifBlank { null }
                 ?: prefs.getPeerPublicKey(peerId).orEmpty()
             val safetyFp = peer?.safetyFingerprint?.ifBlank { null } ?: if (storedPeerKey.isNotBlank()) {
-                TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.x25519PublicKey, storedPeerKey)
+                TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, storedPeerKey)
             } else {
                 ""
             }
@@ -4076,7 +4091,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 when (val dmRes = securityController.encryptDmResult(targetDest, peerPubKey, trimmed)) {
                     is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success -> {
                         wirePayload = dmRes.wirePayload
-                        badge = "[$pktId | ${state.localNodeId}->$targetDest | DOUBLE RATCHET FS + AES-256-GCM]"
+                        val protoTag = if (dmRes.isLegacyNoPrekey) {
+                            "DOUBLE RATCHET PMDR2 | PMDR2_NO_PREKEY"
+                        } else {
+                            "DOUBLE RATCHET PMDR3 FS + AES-256-GCM"
+                        }
+                        badge = "[$pktId | ${state.localNodeId}->$targetDest | $protoTag]"
                         if (_uiState.value.dmSecurityErrorBanner.isNotEmpty()) {
                             _uiState.update { it.copy(dmSecurityErrorBanner = "") }
                         }
@@ -4105,7 +4125,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 val enc = TacticalE2eeManager.encrypt(
                     plaintext = trimmed,
                     sharedSecretHex = sharedSecret,
-                    senderFingerprint = state.x25519Fingerprint
+                    senderFingerprint = state.ecFingerprint
                 )
                 wirePayload = "ENC:${enc.ciphertextHex}:${enc.nonceHex}:${enc.macTagHex}:${enc.senderFingerprint}"
                 badge = "[$pktId | ${state.localNodeId}->$targetDest | E2EE: AES-256-GCM | TAG: ${enc.macTagHex}]"
@@ -4206,7 +4226,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             groupId = if (isGroupChat) targetDest else "",
             groupName = groupObj?.groupName ?: "",
             memberIdsCsv = groupObj?.memberIds?.joinToString(",") ?: "",
-            senderPubKey = if (isDm || isGroupChat) prefs.x25519PublicKey else "",
+            senderPubKey = if (isDm || isGroupChat) prefs.ecPublicKey else "",
             srcUsername = state.claimedUsername,
             dstUsername = recipientClaim?.username ?: ""
         )
@@ -4251,7 +4271,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         cPkt.copy(
                             srcNodeId = state.localNodeId,
                             srcCallsign = state.operatorCallsign,
-                            senderPubKey = prefs.x25519PublicKey
+                            senderPubKey = prefs.ecPublicKey
                         )
                     )
                     delay(65L)
@@ -4368,7 +4388,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 val enc = TacticalE2eeManager.encrypt(
                     plaintext = packet.content,
                     sharedSecretHex = "TACNET_SHARED_SECRET_KEY_001",
-                    senderFingerprint = state.x25519Fingerprint
+                    senderFingerprint = state.ecFingerprint
                 )
                 "ENC:${enc.ciphertextHex}:${enc.nonceHex}:${enc.macTagHex}:${enc.senderFingerprint}"
             }
@@ -4409,7 +4429,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 groupId = if (isGroupChat) targetDest else "",
                 groupName = groupObj?.groupName ?: "",
                 memberIdsCsv = groupObj?.memberIds?.joinToString(",") ?: "",
-                senderPubKey = if (isDm || isGroupChat) prefs.x25519PublicKey else "",
+                senderPubKey = if (isDm || isGroupChat) prefs.ecPublicKey else "",
                 srcUsername = state.claimedUsername,
                 dstUsername = recipientClaim?.username ?: ""
             )
@@ -5165,6 +5185,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         if (rotated) {
                             securityController.resetPeerRatchetSession(peerId)
                         }
+                        if (action.spkId.isNotBlank() && action.spkPublicKeyBase64.isNotBlank() && action.spkSignatureBase64.isNotBlank()) {
+                            prefs.savePeerSignedPreKey(
+                                nodeId = peerId,
+                                identityPubKeyBase64 = action.publicKeyBase64,
+                                spkId = action.spkId,
+                                spkPubKeyBase64 = action.spkPublicKeyBase64,
+                                spkSignatureBase64 = action.spkSignatureBase64
+                            )
+                        }
                     }
                     if (peerUser.length >= 3) {
                         prefs.saveUsernameClaim(
@@ -5198,7 +5227,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 if (cleanExpected.isBlank() || storedKey.isBlank()) {
                     Pair(false, "No public key on record for ${action.nodeId} to verify.")
                 } else {
-                    val pairFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.x25519PublicKey, storedKey)
+                    val pairFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, storedKey)
                         .uppercase().replace(Regex("[^0-9A-F]"), "")
                     val rawFp = TacticalE2eeManager.deriveFingerprint(storedKey)
                         .uppercase().replace(Regex("[^0-9A-F]"), "")
@@ -5223,6 +5252,18 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             val rotated = prefs.trustAndUpdatePeerPublicKey(inviterId, action.inviterPublicKeyBase64)
                             if (rotated) {
                                 securityController.resetPeerRatchetSession(inviterId)
+                            }
+                            if (action.inviterSpkId.isNotBlank() &&
+                                action.inviterSpkPublicKeyBase64.isNotBlank() &&
+                                action.inviterSpkSignatureBase64.isNotBlank()
+                            ) {
+                                prefs.savePeerSignedPreKey(
+                                    nodeId = inviterId,
+                                    identityPubKeyBase64 = action.inviterPublicKeyBase64,
+                                    spkId = action.inviterSpkId,
+                                    spkPubKeyBase64 = action.inviterSpkPublicKeyBase64,
+                                    spkSignatureBase64 = action.inviterSpkSignatureBase64
+                                )
                             }
                         }
                         registerOrUpdatePeerInstant(
@@ -6094,9 +6135,24 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 chunkedFileTransferManager.handleIncomingAck(packet.payload)
             }
             "KEY_ANNOUNCE" -> {
-                val candidateKey = packet.senderPubKey.ifBlank { packet.payload }.trim()
+                val parsedAnn = TacticalE2eeManager.parseKeyAnnouncePayload(packet.payload, packet.senderPubKey)
+                val candidateKey = parsedAnn?.identityPublicKeyBase64
+                    ?: packet.senderPubKey.ifBlank { packet.payload }.trim()
                 if (TacticalE2eeManager.isValidEcPublicKeyBase64(candidateKey)) {
                     val hadKeyBefore = prefs.getPeerPublicKey(canonicalSrcId) != null
+                    if (parsedAnn != null &&
+                        parsedAnn.spkId.isNotBlank() &&
+                        parsedAnn.spkPublicKeyBase64.isNotBlank() &&
+                        parsedAnn.spkSignatureBase64.isNotBlank()
+                    ) {
+                        prefs.savePeerSignedPreKey(
+                            nodeId = canonicalSrcId,
+                            identityPubKeyBase64 = candidateKey,
+                            spkId = parsedAnn.spkId,
+                            spkPubKeyBase64 = parsedAnn.spkPublicKeyBase64,
+                            spkSignatureBase64 = parsedAnn.spkSignatureBase64
+                        )
+                    }
                     processIncomingPeerPublicKey(canonicalSrcId, candidateKey)
                     if (!hadKeyBefore) {
                         announcePublicKey(force = true)
@@ -6158,6 +6214,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                                 (existing.recoveryHash.isNotBlank() && existing.recoveryHash == rec.recoveryHash)
                             if (sameOwner) {
                                 prefs.saveUsernameClaim(rec)
+                                if (rec.spkId.isNotBlank() &&
+                                    rec.spkPublicKeyBase64.isNotBlank() &&
+                                    rec.spkSignatureBase64.isNotBlank() &&
+                                    rec.publicKeyBase64.isNotBlank()
+                                ) {
+                                    prefs.savePeerSignedPreKey(
+                                        nodeId = rec.nodeId,
+                                        identityPubKeyBase64 = rec.publicKeyBase64,
+                                        spkId = rec.spkId,
+                                        spkPubKeyBase64 = rec.spkPublicKeyBase64,
+                                        spkSignatureBase64 = rec.spkSignatureBase64
+                                    )
+                                }
                                 refreshConversationsList()
                             }
                         }
@@ -6316,7 +6385,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         if (wrappedForMe.isNotBlank()) {
                             TacticalE2eeManager.unwrapGroupKeyFromMember(
                                 wrappedPayload = wrappedForMe,
-                                myPrivateKeyBase64 = prefs.x25519PrivateKey,
+                                myPrivateKeyBase64 = prefs.ecPrivateKey,
                                 senderPublicKeyBase64 = senderPubForWrap
                             )?.let { unwrappedKey ->
                                 prefs.saveGroupAesKey(grpId, unwrappedKey)
@@ -6444,7 +6513,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                                 val nonceHex = parts[2]
                                 val macTag = parts[3]
                                 val senderFp = parts[4]
-                                val sharedSecret = if (isEncryptedChannel) "TACNET_SHARED_SECRET_KEY_001" else state.x25519PublicKey.ifBlank { "0123456789ABCDEF0123456789ABCDEF" }
+                                val sharedSecret = if (isEncryptedChannel) "TACNET_SHARED_SECRET_KEY_001" else state.ecPublicKey.ifBlank { "0123456789ABCDEF0123456789ABCDEF" }
                                 TacticalE2eeManager.decrypt(
                                     com.kostadinosk.pulsemesh.crypto.EncryptedPayload(ctHex, nonceHex, macTag, senderFp),
                                     sharedSecret
@@ -6479,7 +6548,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                                 payload = packet.packetId,
                                 ttl = 5,
                                 hops = 0,
-                                senderPubKey = prefs.x25519PublicKey,
+                                senderPubKey = prefs.ecPublicKey,
                                 srcUsername = state.claimedUsername,
                                 dstUsername = senderUser
                             )
@@ -7493,7 +7562,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             lat = if (state.locationShareMode == LocationShareMode.OFF) 0.0 else if (hasSharedCoords) modeLat else null,
             lng = if (state.locationShareMode == LocationShareMode.OFF) 0.0 else if (hasSharedCoords) modeLng else null,
             battery = state.realBatteryPercent,
-            senderPubKey = prefs.x25519PublicKey
+            senderPubKey = prefs.ecPublicKey
         )
         sendMeshPacket(beaconPkt)
         announcePublicKey(force = false)
@@ -7506,15 +7575,17 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (!force && now - lastKeyAnnounceBroadcastMs < 5_000L) return
         lastKeyAnnounceBroadcastMs = now
         val state = _uiState.value
-        val pubKey = state.x25519PublicKey.ifBlank { prefs.x25519PublicKey }
+        val pubKey = state.ecPublicKey.ifBlank { prefs.ecPublicKey }
         if (!TacticalE2eeManager.isValidEcPublicKeyBase64(pubKey)) return
+        val activeSpk = prefs.getActiveSignedPreKey()
+        val announcePayload = TacticalE2eeManager.buildKeyAnnouncePayload(pubKey, activeSpk)
         val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = "key_${normalizeId(state.localNodeId)}_${now and 0xFFFFF}",
             srcNodeId = state.localNodeId,
             srcCallsign = state.operatorCallsign,
             dstNodeId = "BROADCAST",
             type = "KEY_ANNOUNCE",
-            payload = pubKey,
+            payload = announcePayload,
             senderPubKey = pubKey,
             ttl = 2,
             hops = 0,
@@ -7525,14 +7596,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch(Dispatchers.IO) {
                 delay(400L)
                 val cur = _uiState.value
-                val latestKey = cur.x25519PublicKey.ifBlank { prefs.x25519PublicKey }
+                val latestKey = cur.ecPublicKey.ifBlank { prefs.ecPublicKey }
                 if (TacticalE2eeManager.isValidEcPublicKeyBase64(latestKey)) {
+                    val latestSpk = prefs.getActiveSignedPreKey()
                     sendMeshPacket(
                         pkt.copy(
                             packetId = "key_${normalizeId(cur.localNodeId)}_${now and 0xFFFFF}_r",
                             srcNodeId = cur.localNodeId,
                             srcCallsign = cur.operatorCallsign,
-                            payload = latestKey,
+                            payload = TacticalE2eeManager.buildKeyAnnouncePayload(latestKey, latestSpk),
                             senderPubKey = latestKey
                         )
                     )
@@ -7552,7 +7624,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             securityController.resetPeerRatchetSession(peerNodeId)
         }
         val effectiveKey = prefs.getPeerPublicKey(peerNodeId) ?: clean
-        val safetyFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.x25519PublicKey, effectiveKey)
+        val safetyFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, effectiveKey)
 
         peersBackingMap[normPeer]?.let { existing ->
             peersBackingMap[normPeer] = existing.copy(
@@ -7587,7 +7659,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val acceptedKey = prefs.acceptChangedPeerPublicKey(peerNodeId) ?: return
         securityController.resetPeerRatchetSession(peerNodeId)
         val normPeer = normalizeId(peerNodeId)
-        val safetyFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.x25519PublicKey, acceptedKey)
+        val safetyFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, acceptedKey)
         peersBackingMap[normPeer]?.let { existing ->
             peersBackingMap[normPeer] = existing.copy(
                 publicKeyBase64 = acceptedKey,
@@ -7789,7 +7861,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     payload = payload,
                     ttl = 7,
                     hops = 0,
-                    senderPubKey = prefs.x25519PublicKey,
+                    senderPubKey = prefs.ecPublicKey,
                     srcUsername = state.claimedUsername,
                     dstUsername = directPeerUsername
                 )
@@ -7872,7 +7944,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         tacticalCallService.startOutgoingCall(targetId, node.callsign)
         escalateCallLinkToHighSpeedWifi(targetId)
         val callId = "call_${System.currentTimeMillis()}_${targetId.takeLast(6)}"
-        val myPriv = prefs.x25519PrivateKey
+        val myPriv = prefs.ecPrivateKey
         if (targetId == "ALL") {
             val rawPass = _uiState.value.meshPassphrase.ifBlank { _uiState.value.meshChannel }
             val fallbackGroupKey = android.util.Base64.encodeToString(
@@ -7974,7 +8046,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val micDelay = if (autoHotspotNegotiator.hasHighSpeedLink()) 0L else 60L
         tacticalCallService.acceptCall(startMicDelayMs = micDelay)
         val acceptCallId = voiceCallController.currentCallId().ifBlank { "call_${System.currentTimeMillis()}_${replyTarget.takeLast(6)}" }
-        val myPriv = prefs.x25519PrivateKey
+        val myPriv = prefs.ecPrivateKey
         if (!voiceCallController.hasActiveVoiceKey()) {
             if (replyTarget == "ALL") {
                 val rawPass = _uiState.value.meshPassphrase.ifBlank { _uiState.value.meshChannel }
@@ -8450,7 +8522,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun rotateEncryptionKeys(): Int {
         val next = prefs.rotateEncryptionKey()
         securityController.clearAllRatchetSessions()
-        val newPub = prefs.x25519PublicKey
+        val newPub = prefs.ecPublicKey
         val newFp = prefs.fingerprint
         for ((k, peer) in peersBackingMap) {
             if (peer.publicKeyBase64.isNotBlank()) {
@@ -8458,6 +8530,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 peersBackingMap[k] = peer.copy(safetyFingerprint = pairwiseFp)
             }
         }
+        val activeSpk = prefs.getActiveSignedPreKey()
         _uiState.update { current ->
             val updatedNodes = current.nodes.map { node ->
                 if (!node.isSelf && node.publicKeyBase64.isNotBlank()) {
@@ -8470,8 +8543,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             }
             current.copy(
                 encryptionKeyEpoch = next,
-                x25519PublicKey = newPub,
-                x25519Fingerprint = newFp,
+                ecPublicKey = newPub,
+                ecFingerprint = newFp,
+                signedPreKeyId = activeSpk?.spkId.orEmpty(),
+                signedPreKeyPublicKey = activeSpk?.publicKeyBase64.orEmpty(),
+                signedPreKeySignature = activeSpk?.signatureBase64.orEmpty(),
                 nodes = updatedNodes
             )
         }
@@ -9203,8 +9279,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             cur.copy(
                 localNodeId = prefs.nodeId,
                 operatorCallsign = prefs.operatorCallsign,
-                x25519PublicKey = prefs.x25519PublicKey,
-                x25519Fingerprint = prefs.fingerprint,
+                ecPublicKey = prefs.ecPublicKey,
+                ecFingerprint = prefs.fingerprint,
                 claimedUsername = "",
                 hasAccountPin = false,
                 accountRecoveryKey = "",
@@ -9348,7 +9424,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val targetNodeId = matchingClaim?.nodeId ?: if (isLoggedInToTarget) state.localNodeId else ""
 
         val authTokenBeforeDelete = prefs.accountAuthToken
-        val privKeyBeforeDelete = prefs.x25519PrivateKey
+        val privKeyBeforeDelete = prefs.ecPrivateKey
         val erasedMsgs = persistentChatManager.deleteAllDataMatchingAccount(effectiveUser, targetNodeId)
         val deletedActive = prefs.deleteAccountInformation(effectiveUser)
 
@@ -9376,8 +9452,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 cur.copy(
                     localNodeId = prefs.nodeId,
                     operatorCallsign = prefs.operatorCallsign,
-                    x25519PublicKey = prefs.x25519PublicKey,
-                    x25519Fingerprint = prefs.fingerprint,
+                    ecPublicKey = prefs.ecPublicKey,
+                    ecFingerprint = prefs.fingerprint,
                     claimedUsername = "",
                     accountRecoveryKey = "",
                     hasAccountPin = false,
@@ -9697,14 +9773,21 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     // QR Contact & Group Instant Join
     fun buildInstantJoinQrPayload(groupId: String? = null): String {
         val st = _uiState.value
+        val activeSpk = prefs.getActiveSignedPreKey()
         val sb = StringBuilder("pulsemesh://join?")
         sb.append("id=").append(java.net.URLEncoder.encode(st.localNodeId, "UTF-8"))
         sb.append("&cs=").append(java.net.URLEncoder.encode(st.operatorCallsign, "UTF-8"))
         if (st.claimedUsername.isNotBlank()) {
             sb.append("&u=").append(java.net.URLEncoder.encode(st.claimedUsername, "UTF-8"))
         }
-        if (st.x25519PublicKey.isNotBlank()) {
-            sb.append("&pk=").append(java.net.URLEncoder.encode(st.x25519PublicKey, "UTF-8"))
+        val myIk = st.ecPublicKey.ifBlank { prefs.ecPublicKey }
+        if (myIk.isNotBlank()) {
+            sb.append("&pk=").append(java.net.URLEncoder.encode(myIk, "UTF-8"))
+        }
+        if (activeSpk != null) {
+            sb.append("&spkid=").append(java.net.URLEncoder.encode(activeSpk.spkId, "UTF-8"))
+            sb.append("&spk=").append(java.net.URLEncoder.encode(activeSpk.publicKeyBase64, "UTF-8"))
+            sb.append("&spksig=").append(java.net.URLEncoder.encode(activeSpk.signatureBase64, "UTF-8"))
         }
         if (!groupId.isNullOrBlank()) {
             val grp = st.meshGroups.firstOrNull { it.groupId == groupId }
@@ -9735,9 +9818,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val peerId = (params["id"].orEmpty().ifBlank { params["node"].orEmpty() }).trim()
-        val peerCs = params["cs"].orEmpty().trim().ifBlank { peerId }
-        val peerUser = TacticalE2eeManager.normalizeUsername(params["u"].orEmpty())
-        val peerPk = params["pk"].orEmpty().trim()
+        val peerCs = (params["cs"].orEmpty().ifBlank { params["name"].orEmpty() }).trim().ifBlank { peerId }
+        val peerUser = TacticalE2eeManager.normalizeUsername(params["u"].orEmpty().ifBlank { params["user"].orEmpty() })
+        val peerPk = (params["pk"].orEmpty().ifBlank { params["pub"].orEmpty() }).trim()
+        val peerSpkId = (params["spkid"].orEmpty().ifBlank { params["spkId"].orEmpty() }).trim()
+        val peerSpkPub = (params["spk"].orEmpty().ifBlank { params["spkPub"].orEmpty() }).trim()
+        val peerSpkSig = (params["spksig"].orEmpty().ifBlank { params["spkSig"].orEmpty() }).trim()
         if (peerId.isBlank() || normalizeId(peerId) == normalizeId(_uiState.value.localNodeId)) {
             return Pair(false, "QR link does not contain a valid remote peer Node ID.")
         }
@@ -9745,6 +9831,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             val rotated = prefs.trustAndUpdatePeerPublicKey(peerId, peerPk)
             if (rotated) {
                 securityController.resetPeerRatchetSession(peerId)
+            }
+            if (peerSpkId.isNotBlank() && peerSpkPub.isNotBlank() && peerSpkSig.isNotBlank()) {
+                prefs.savePeerSignedPreKey(
+                    nodeId = peerId,
+                    identityPubKeyBase64 = peerPk,
+                    spkId = peerSpkId,
+                    spkPubKeyBase64 = peerSpkPub,
+                    spkSignatureBase64 = peerSpkSig
+                )
             }
         }
         if (peerUser.length >= 3) {
@@ -9856,18 +9951,25 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val normClient = normalizeId(clientNodeId)
         val normSelf = normalizeId(state.localNodeId)
 
+        val activeHostSpk = prefs.getActiveSignedPreKey()
         val hostObj = org.json.JSONObject().apply {
             put("id", state.localNodeId)
             put("callsign", state.operatorCallsign)
             put("batteryPercent", state.realBatteryPercent)
             put("latitude", state.userLatitude ?: 0.0)
             put("longitude", state.userLongitude ?: 0.0)
-            put("publicKeyBase64", state.x25519PublicKey)
+            put("publicKeyBase64", state.ecPublicKey)
+            if (activeHostSpk != null) {
+                put("spkId", activeHostSpk.spkId)
+                put("spkPub", activeHostSpk.publicKeyBase64)
+                put("spkSig", activeHostSpk.signatureBase64)
+            }
         }
 
         val nodesArr = org.json.JSONArray()
         for (n in state.nodes) {
             if (n.isSelf) continue
+            val peerSpk = prefs.getPeerSignedPreKey(n.id)
             nodesArr.put(org.json.JSONObject().apply {
                 put("id", n.id)
                 put("callsign", n.callsign)
@@ -9877,6 +9979,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 put("latitude", n.latitude)
                 put("longitude", n.longitude)
                 put("publicKeyBase64", n.publicKeyBase64)
+                if (peerSpk != null) {
+                    put("spkId", peerSpk.spkId)
+                    put("spkPub", peerSpk.publicKeyBase64)
+                    put("spkSig", peerSpk.signatureBase64)
+                }
                 val tArr = org.json.JSONArray()
                 n.transports.forEach { tArr.put(it) }
                 put("transports", tArr)
@@ -10387,7 +10494,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             ttl = 7,
                             hops = 1,
                             groupId = if (isGroup) dstNodeId else "",
-                            senderPubKey = submitted.publicKeyBase64.ifBlank { prefs.x25519PublicKey },
+                            senderPubKey = submitted.publicKeyBase64.ifBlank { prefs.ecPublicKey },
                             timestamp = now
                         )
                         enqueueDtnPacket(relayedWire)
@@ -10755,10 +10862,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             srcCallsign = st.operatorCallsign,
             dstNodeId = peerNodeId.ifBlank { "ALL" },
             type = "KEY_REQ",
-            payload = prefs.x25519PublicKey,
+            payload = prefs.ecPublicKey,
             ttl = 4,
             hops = 0,
-            senderPubKey = prefs.x25519PublicKey,
+            senderPubKey = prefs.ecPublicKey,
             srcUsername = st.claimedUsername
         )
         sendOmniPacket(reqPkt)
@@ -10801,7 +10908,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             ?: peerNodeId
         return com.kostadinosk.pulsemesh.crypto.SafetyNumberUtil.compute60DigitSafetyNumber(
             localNodeId = st.localNodeId,
-            localPublicKey = st.x25519PublicKey.ifBlank { st.localNodeId },
+            localPublicKey = st.ecPublicKey.ifBlank { st.localNodeId },
             peerNodeId = peerNodeId,
             peerPublicKey = peerPub
         )
@@ -10814,8 +10921,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 operatorCallsign = st.operatorCallsign,
                 nodeId = st.localNodeId,
                 claimedUsername = st.claimedUsername,
-                x25519PublicKey = prefs.x25519PublicKey,
-                x25519PrivateKey = prefs.x25519PrivateKey,
+                ecPublicKey = prefs.ecPublicKey,
+                ecPrivateKey = prefs.ecPrivateKey,
                 iceMedicalInfo = listOf(st.iceBloodType, st.iceAllergies, st.iceNotes, st.iceEmergencyContact, st.iceMedicalInfo).filter { it.isNotBlank() }.joinToString(" • "),
                 meshChannel = st.meshChannel
             )
@@ -10835,10 +10942,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 if (payload.operatorCallsign.isNotBlank()) prefs.operatorCallsign = payload.operatorCallsign
                 if (payload.nodeId.isNotBlank()) prefs.nodeId = payload.nodeId
                 if (payload.claimedUsername.isNotBlank()) prefs.claimedUsername = payload.claimedUsername
-                if (payload.x25519PublicKey.isNotBlank() && payload.x25519PrivateKey.isNotBlank()) {
-                    prefs.x25519PublicKey = payload.x25519PublicKey
-                    prefs.x25519PrivateKey = payload.x25519PrivateKey
-                    prefs.fingerprint = TacticalE2eeManager.deriveFingerprint(payload.x25519PublicKey)
+                if (payload.ecPublicKey.isNotBlank() && payload.ecPrivateKey.isNotBlank()) {
+                    prefs.ecPublicKey = payload.ecPublicKey
+                    prefs.ecPrivateKey = payload.ecPrivateKey
+                    prefs.fingerprint = TacticalE2eeManager.deriveFingerprint(payload.ecPublicKey)
                     securityController.clearAllRatchetSessions()
                 }
                 if (payload.iceMedicalInfo.isNotBlank()) prefs.iceNotes = payload.iceMedicalInfo
@@ -10855,8 +10962,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         operatorCallsign = prefs.operatorCallsign,
                         localNodeId = prefs.nodeId,
                         claimedUsername = prefs.claimedUsername,
-                        x25519PublicKey = prefs.x25519PublicKey,
-                        x25519Fingerprint = prefs.fingerprint,
+                        ecPublicKey = prefs.ecPublicKey,
+                        ecFingerprint = prefs.fingerprint,
                         iceNotes = prefs.iceNotes,
                         iceMedicalInfo = prefs.iceNotes,
                         meshChannel = prefs.meshChannel,

@@ -51,6 +51,29 @@ data class AccountVaultPayload(
     val encryptionKeyEpoch: Int = 1
 )
 
+data class SignedPreKeyRecord(
+    val spkId: String,
+    val publicKeyBase64: String,
+    val privateKeyBase64: String,
+    val signatureBase64: String,
+    val createdAtMs: Long
+)
+
+data class PeerSignedPreKey(
+    val spkId: String,
+    val publicKeyBase64: String,
+    val signatureBase64: String,
+    val verifiedIdentityPubBase64: String,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+data class ParsedKeyAnnounce(
+    val identityPublicKeyBase64: String,
+    val spkId: String = "",
+    val spkPublicKeyBase64: String = "",
+    val spkSignatureBase64: String = ""
+)
+
 data class UsernameClaimRecord(
     val username: String,
     val displayName: String,
@@ -65,7 +88,10 @@ data class UsernameClaimRecord(
     val recoveryVault: String = "",
     val authVerifierHash: String = "",
     val unlockVerifierHash: String = "",
-    val signatureBase64: String = ""
+    val signatureBase64: String = "",
+    val spkId: String = "",
+    val spkPublicKeyBase64: String = "",
+    val spkSignatureBase64: String = ""
 ) {
     fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
         put("username", username)
@@ -82,6 +108,9 @@ data class UsernameClaimRecord(
         if (authVerifierHash.isNotBlank()) put("authVerifierHash", authVerifierHash)
         if (unlockVerifierHash.isNotBlank()) put("unlockVerifierHash", unlockVerifierHash)
         if (signatureBase64.isNotBlank()) put("sig", signatureBase64)
+        if (spkId.isNotBlank()) put("spkId", spkId)
+        if (spkPublicKeyBase64.isNotBlank()) put("spkPub", spkPublicKeyBase64)
+        if (spkSignatureBase64.isNotBlank()) put("spkSig", spkSignatureBase64)
     }
 
     /**
@@ -96,6 +125,9 @@ data class UsernameClaimRecord(
         put("claimedAt", claimedAt)
         put("v", claimVersion.coerceAtLeast(3))
         if (signatureBase64.isNotBlank()) put("sig", signatureBase64)
+        if (spkId.isNotBlank()) put("spkId", spkId)
+        if (spkPublicKeyBase64.isNotBlank()) put("spkPub", spkPublicKeyBase64)
+        if (spkSignatureBase64.isNotBlank()) put("spkSig", spkSignatureBase64)
     }
 
     /**
@@ -116,6 +148,9 @@ data class UsernameClaimRecord(
         if (authVerifierHash.isNotBlank()) put("authVerifierHash", authVerifierHash)
         if (unlockVerifierHash.isNotBlank()) put("unlockVerifierHash", unlockVerifierHash)
         if (signatureBase64.isNotBlank()) put("sig", signatureBase64)
+        if (spkId.isNotBlank()) put("spkId", spkId)
+        if (spkPublicKeyBase64.isNotBlank()) put("spkPub", spkPublicKeyBase64)
+        if (spkSignatureBase64.isNotBlank()) put("spkSig", spkSignatureBase64)
     }
 
     companion object {
@@ -137,7 +172,10 @@ data class UsernameClaimRecord(
                 recoveryVault = obj.optString("recoveryVault", ""),
                 authVerifierHash = obj.optString("authVerifierHash", ""),
                 unlockVerifierHash = obj.optString("unlockVerifierHash", ""),
-                signatureBase64 = obj.optString("sig", obj.optString("signatureB64", ""))
+                signatureBase64 = obj.optString("sig", obj.optString("signatureB64", "")),
+                spkId = obj.optString("spkId", ""),
+                spkPublicKeyBase64 = obj.optString("spkPub", obj.optString("spkPublicKeyBase64", "")),
+                spkSignatureBase64 = obj.optString("spkSig", obj.optString("spkSignatureBase64", ""))
             )
         }
     }
@@ -860,17 +898,122 @@ object TacticalE2eeManager {
         }.getOrDefault("")
     }
 
+    private fun p1363ToDer(raw: ByteArray): ByteArray {
+        if (raw.size != 64 || raw[0] == 0x30.toByte()) return raw
+        fun encodePositiveInt(slice: ByteArray): ByteArray {
+            var start = 0
+            while (start < slice.lastIndex && slice[start] == 0.toByte()) start++
+            val trimmed = slice.copyOfRange(start, slice.size)
+            val needsZeroPad = (trimmed[0].toInt() and 0x80) != 0
+            val intBody = if (needsZeroPad) ByteArray(1) + trimmed else trimmed
+            return byteArrayOf(0x02, intBody.size.toByte()) + intBody
+        }
+        val rDer = encodePositiveInt(raw.copyOfRange(0, 32))
+        val sDer = encodePositiveInt(raw.copyOfRange(32, 64))
+        val seqLen = rDer.size + sDer.size
+        return byteArrayOf(0x30, seqLen.toByte()) + rDer + sDer
+    }
+
     fun verifyEcSignature(publicKeyBase64: String, message: String, signatureBase64: String): Boolean {
         if (!isValidEcPublicKeyBase64(publicKeyBase64) || signatureBase64.isBlank()) return false
         return runCatching {
             val pubBytes = Base64.decode(publicKeyBase64.trim(), Base64.DEFAULT)
             val pubKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(pubBytes))
-            val sigBytes = Base64.decode(signatureBase64.trim(), Base64.DEFAULT)
+            val rawSigBytes = Base64.decode(signatureBase64.trim(), Base64.DEFAULT)
+            val derSigBytes = if (rawSigBytes.size == 64 && rawSigBytes[0] != 0x30.toByte()) {
+                p1363ToDer(rawSigBytes)
+            } else {
+                rawSigBytes
+            }
             val sig = Signature.getInstance("SHA256withECDSA")
             sig.initVerify(pubKey)
             sig.update(message.toByteArray(Charsets.UTF_8))
-            sig.verify(sigBytes)
+            sig.verify(derSigBytes)
         }.getOrDefault(false)
+    }
+
+    fun canonicalSignedPreKeyString(spkId: String, spkPublicKeyBase64: String): String =
+        "PM_SPK_V3|${spkId.trim()}|${spkPublicKeyBase64.trim()}"
+
+    fun generateSignedPreKey(
+        identityPrivateKeyBase64: String,
+        spkIdOverride: String = "",
+        createdAtMs: Long = System.currentTimeMillis()
+    ): SignedPreKeyRecord {
+        require(isValidEcPrivateKeyBase64(identityPrivateKeyBase64)) {
+            "Valid EC P-256 identity private key required to sign prekey"
+        }
+        val spkPair = generateKeyPair()
+        val spkId = spkIdOverride.trim().ifBlank {
+            val idBytes = ByteArray(4)
+            secureRandom.nextBytes(idBytes)
+            bytesToHex(idBytes)
+        }
+        val transcript = canonicalSignedPreKeyString(spkId, spkPair.publicKeyBase64)
+        val sigB64 = signMessageWithEcKey(identityPrivateKeyBase64, transcript)
+        require(sigB64.isNotBlank()) { "Failed to sign P-256 prekey" }
+        return SignedPreKeyRecord(
+            spkId = spkId,
+            publicKeyBase64 = spkPair.publicKeyBase64,
+            privateKeyBase64 = spkPair.privateKeyBase64,
+            signatureBase64 = sigB64,
+            createdAtMs = createdAtMs
+        )
+    }
+
+    fun verifySignedPreKey(
+        identityPublicKeyBase64: String,
+        spkId: String,
+        spkPublicKeyBase64: String,
+        signatureBase64: String
+    ): Boolean {
+        val cleanId = spkId.trim()
+        if (cleanId.length !in 4..32 || !cleanId.all { it.isLetterOrDigit() || it == '_' || it == '-' }) {
+            return false
+        }
+        if (!isValidEcPublicKeyBase64(identityPublicKeyBase64) || !isValidEcPublicKeyBase64(spkPublicKeyBase64)) {
+            return false
+        }
+        val transcript = canonicalSignedPreKeyString(cleanId, spkPublicKeyBase64)
+        return verifyEcSignature(identityPublicKeyBase64, transcript, signatureBase64)
+    }
+
+    fun buildKeyAnnouncePayload(
+        identityPublicKeyBase64: String,
+        signedPreKey: SignedPreKeyRecord?
+    ): String {
+        val cleanIk = identityPublicKeyBase64.trim()
+        if (signedPreKey == null || signedPreKey.spkId.isBlank() || signedPreKey.publicKeyBase64.isBlank()) {
+            return cleanIk
+        }
+        return org.json.JSONObject().apply {
+            put("v", 3)
+            put("ik", cleanIk)
+            put("spkId", signedPreKey.spkId)
+            put("spkPub", signedPreKey.publicKeyBase64)
+            put("spkSig", signedPreKey.signatureBase64)
+        }.toString()
+    }
+
+    fun parseKeyAnnouncePayload(rawPayload: String, fallbackSenderPubKey: String = ""): ParsedKeyAnnounce? {
+        val trimmed = rawPayload.trim()
+        if (trimmed.startsWith("{")) {
+            val parsed = runCatching {
+                val obj = org.json.JSONObject(trimmed)
+                val ik = obj.optString("ik", fallbackSenderPubKey).trim()
+                if (!isValidEcPublicKeyBase64(ik)) return@runCatching null
+                ParsedKeyAnnounce(
+                    identityPublicKeyBase64 = ik,
+                    spkId = obj.optString("spkId", "").trim(),
+                    spkPublicKeyBase64 = obj.optString("spkPub", "").trim(),
+                    spkSignatureBase64 = obj.optString("spkSig", "").trim()
+                )
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        val legacyIk = fallbackSenderPubKey.trim().ifBlank { trimmed }
+        if (!isValidEcPublicKeyBase64(legacyIk)) return null
+        return ParsedKeyAnnounce(identityPublicKeyBase64 = legacyIk)
     }
 
     fun signUsernameClaim(

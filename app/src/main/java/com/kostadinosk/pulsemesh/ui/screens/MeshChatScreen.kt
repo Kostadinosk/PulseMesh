@@ -3108,6 +3108,22 @@ private fun MessageBubble(
                         ),
                         modifier = Modifier.testTag("bubble_legacy_no_fs_${packet.id}")
                     )
+                } else if (packet.rawHexBadge.contains("PMDR2_NO_PREKEY")) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                            appLanguage,
+                            "legacy PMDR2: peer has no signed prekey",
+                            "παλαιό PMDR2: ο συνομιλητής δεν έχει υπογεγραμμένο prekey"
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = p.amber
+                        ),
+                        modifier = Modifier.testTag("bubble_legacy_pmdr2_${packet.id}")
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))

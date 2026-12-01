@@ -14,6 +14,7 @@ const encUtf8 = (s) => new TextEncoder().encode(String(s || ""));
 const decUtf8 = (b) => new TextDecoder().decode(b);
 
 export const DM_PREFIX_ECDH = "E2EE_ECDH_V2:";
+export const DR_PREFIX_V3 = "PMDR3:";
 export const DR_PREFIX = "PMDR2:";
 export const CHANNEL_PREFIX = "PM2:";
 export const VAULT_PREFIX_V3 = "PV3:";
@@ -48,6 +49,8 @@ const ECDH_KDF_INFO = "PULSEMESH_ECDH_HKDF_V2";
 const DEFAULT_DM_AAD = encUtf8("PM_DM_V2");
 const CHANNEL_AES_SALT = "PULSEMESH_CHANNEL_AES_V2:";
 const DR_INIT_INFO = "PM_DR_INIT_RK";
+const X3DH_INFO_V3 = "PULSEMESH_X3DH_P256_V3";
+const DR_RK_INFO_V3 = "PULSEMESH_DR_RK_V3";
 const DR_RK_INFO = "PULSEMESH_DR_RK_V2";
 const PBKDF2_ITERATIONS = 600000;
 const PBKDF2_LEGACY_ITERATIONS = 65536;
@@ -182,6 +185,31 @@ export async function hashVaultUnlockProof(unlockProof) {
   return sha256LowerHex(`PM_VAULT_PROOF_V3:${String(unlockProof || "").trim()}`);
 }
 
+function derToP1363(der) {
+  if (der.length === 64 && der[0] !== 0x30) return der;
+  if (der.length < 8 || der[0] !== 0x30) return null;
+  let offset = 2;
+  if (der[1] & 0x80) offset += der[1] & 0x7f;
+  if (der[offset] !== 0x02) return null;
+  const rLen = der[offset + 1];
+  const rStart = offset + 2;
+  const rBytes = der.slice(rStart, rStart + rLen);
+  offset = rStart + rLen;
+  if (der[offset] !== 0x02) return null;
+  const sLen = der[offset + 1];
+  const sStart = offset + 2;
+  const sBytes = der.slice(sStart, sStart + sLen);
+
+  const out = new Uint8Array(64);
+  const copyPadded = (src, destOffset) => {
+    const trimmed = src.length > 32 ? src.slice(src.length - 32) : src;
+    out.set(trimmed, destOffset + (32 - trimmed.length));
+  };
+  copyPadded(rBytes, 0);
+  copyPadded(sBytes, 32);
+  return out;
+}
+
 export async function signMessageWithEcKey(privKeyB64, message) {
   const ecdhPriv = await SUBTLE.importKey(
     "pkcs8",
@@ -203,6 +231,94 @@ export async function signMessageWithEcKey(privKeyB64, message) {
     await SUBTLE.sign({ name: "ECDSA", hash: "SHA-256" }, ecdsaPriv, encUtf8(message))
   );
   return bytesToB64(sig);
+}
+
+export async function verifyEcSignature(pubSpkiB64, message, sigB64) {
+  try {
+    const pubBytes = b64ToBytes(pubSpkiB64);
+    const sigP1363 = derToP1363(b64ToBytes(sigB64));
+    if (!sigP1363) return false;
+    const key = await SUBTLE.importKey(
+      "spki",
+      pubBytes,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["verify"]
+    );
+    return await SUBTLE.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      sigP1363,
+      encUtf8(message)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function canonicalSignedPreKeyString(spkId, spkPublicKeyBase64) {
+  return `PM_SPK_V3|${String(spkId || "").trim()}|${String(spkPublicKeyBase64 || "").trim()}`;
+}
+
+export async function generateSignedPreKey(identityPrivKeyB64, spkIdOverride = "", createdAtMs = Date.now()) {
+  const kp = await generateIdentityKeyPair();
+  let spkId = String(spkIdOverride || "").trim();
+  if (!spkId) {
+    const idBytes = globalThis.crypto.getRandomValues(new Uint8Array(4));
+    spkId = Array.from(idBytes, (b) => b.toString(16).toUpperCase().padStart(2, "0")).join("");
+  }
+  const transcript = canonicalSignedPreKeyString(spkId, kp.pubKeyB64);
+  const signatureBase64 = await signMessageWithEcKey(identityPrivKeyB64, transcript);
+  return {
+    spkId,
+    publicKeyBase64: kp.pubKeyB64,
+    privateKeyBase64: kp.privKeyB64,
+    signatureBase64,
+    createdAtMs
+  };
+}
+
+export async function verifySignedPreKey(identityPublicKeyBase64, spkId, spkPublicKeyBase64, signatureBase64) {
+  const cleanId = String(spkId || "").trim();
+  if (!/^[A-Za-z0-9_-]{4,32}$/.test(cleanId)) return false;
+  if (!identityPublicKeyBase64 || !spkPublicKeyBase64 || !signatureBase64) return false;
+  const transcript = canonicalSignedPreKeyString(cleanId, spkPublicKeyBase64);
+  return verifyEcSignature(identityPublicKeyBase64, transcript, signatureBase64);
+}
+
+export function buildKeyAnnouncePayload(identityPublicKeyBase64, signedPreKey = null) {
+  const cleanIk = String(identityPublicKeyBase64 || "").trim();
+  if (!signedPreKey || !signedPreKey.spkId || !signedPreKey.publicKeyBase64 || !signedPreKey.signatureBase64) {
+    return cleanIk;
+  }
+  return JSON.stringify({
+    v: 3,
+    ik: cleanIk,
+    spkId: signedPreKey.spkId,
+    spkPub: signedPreKey.publicKeyBase64,
+    spkSig: signedPreKey.signatureBase64
+  });
+}
+
+export function parseKeyAnnouncePayload(rawPayload, fallbackSenderPubKey = "") {
+  const trimmed = String(rawPayload || "").trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const obj = JSON.parse(trimmed);
+      const ik = String(obj.ik || fallbackSenderPubKey || "").trim();
+      if (ik) {
+        return {
+          identityPublicKeyBase64: ik,
+          spkId: String(obj.spkId || "").trim(),
+          spkPublicKeyBase64: String(obj.spkPub || "").trim(),
+          spkSignatureBase64: String(obj.spkSig || "").trim()
+        };
+      }
+    } catch {}
+  }
+  const legacyIk = String(fallbackSenderPubKey || trimmed || "").trim();
+  if (!legacyIk) return null;
+  return { identityPublicKeyBase64: legacyIk, spkId: "", spkPublicKeyBase64: "", spkSignatureBase64: "" };
 }
 
 export async function encryptAccountVault(username, saltHex, secret, payloadObj) {
@@ -312,8 +428,9 @@ async function hkdfDeriveBytes(ikmBytes, saltBytes, infoBytes, length = 32) {
   return new Uint8Array(bits);
 }
 
-async function kdfRootKey(rootKeyBytes, dhOutBytes) {
-  const out = await hkdfDeriveBytes(dhOutBytes, rootKeyBytes, encUtf8(DR_RK_INFO), 64);
+async function kdfRootKey(rootKeyBytes, dhOutBytes, protocolVersion = 2) {
+  const infoStr = protocolVersion >= 3 ? DR_RK_INFO_V3 : DR_RK_INFO;
+  const out = await hkdfDeriveBytes(dhOutBytes, rootKeyBytes, encUtf8(infoStr), 64);
   return [out.subarray(0, 32), out.subarray(32, 64)];
 }
 
@@ -333,13 +450,108 @@ function buildHeaderAad(dhPub, n, pn, extraAad = null) {
   return out;
 }
 
+function buildHeaderAadV3(ikPub, ekPub, spkId, dhPub, n, pn, extraAad = null) {
+  const head = encUtf8(`PMDR3|${ikPub || ""}|${ekPub || ""}|${spkId || ""}|${dhPub}|${n}|${pn}|`);
+  if (!extraAad || !extraAad.length) return head;
+  const out = new Uint8Array(head.length + extraAad.length);
+  out.set(head, 0);
+  out.set(extraAad, head.length);
+  return out;
+}
+
+export async function deriveX3dhRootKeyInitiator(localIdentityPrivB64, peerIdentityPubB64, ephemeralPrivB64, peerSpkPubB64) {
+  const dh1 = await ecdhSharedBits(localIdentityPrivB64, peerSpkPubB64);
+  const dh2 = await ecdhSharedBits(ephemeralPrivB64, peerIdentityPubB64);
+  const dh3 = await ecdhSharedBits(ephemeralPrivB64, peerSpkPubB64);
+  const ikm = new Uint8Array(32 + dh1.length + dh2.length + dh3.length);
+  ikm.fill(0xff, 0, 32);
+  ikm.set(dh1, 32);
+  ikm.set(dh2, 32 + dh1.length);
+  ikm.set(dh3, 32 + dh1.length + dh2.length);
+  try {
+    return await hkdfDeriveBytes(ikm, new Uint8Array(32), encUtf8(X3DH_INFO_V3), 32);
+  } finally {
+    dh1.fill(0);
+    dh2.fill(0);
+    dh3.fill(0);
+    ikm.fill(0);
+  }
+}
+
+export async function deriveX3dhRootKeyResponder(localIdentityPrivB64, localSpkPrivB64, peerIdentityPubB64, peerEphemeralPubB64) {
+  const dh1 = await ecdhSharedBits(localSpkPrivB64, peerIdentityPubB64);
+  const dh2 = await ecdhSharedBits(localIdentityPrivB64, peerEphemeralPubB64);
+  const dh3 = await ecdhSharedBits(localSpkPrivB64, peerEphemeralPubB64);
+  const ikm = new Uint8Array(32 + dh1.length + dh2.length + dh3.length);
+  ikm.fill(0xff, 0, 32);
+  ikm.set(dh1, 32);
+  ikm.set(dh2, 32 + dh1.length);
+  ikm.set(dh3, 32 + dh1.length + dh2.length);
+  try {
+    return await hkdfDeriveBytes(ikm, new Uint8Array(32), encUtf8(X3DH_INFO_V3), 32);
+  } finally {
+    dh1.fill(0);
+    dh2.fill(0);
+    dh3.fill(0);
+    ikm.fill(0);
+  }
+}
+
+export async function initDoubleRatchetV3Initiator(
+  peerId,
+  localIdentityPrivB64,
+  localIdentityPubB64,
+  peerIdentityPubB64,
+  peerSpkId,
+  peerSpkPubB64,
+  peerSpkSigB64,
+  overrides = {}
+) {
+  const validSig = await verifySignedPreKey(peerIdentityPubB64, peerSpkId, peerSpkPubB64, peerSpkSigB64);
+  if (!validSig) {
+    const err = new Error("Peer signed prekey ECDSA verification failed");
+    err.name = "SignatureException";
+    throw err;
+  }
+  const ek = overrides.ephemeralKeyPair || (await generateIdentityKeyPair());
+  const initialRk = await deriveX3dhRootKeyInitiator(
+    localIdentityPrivB64,
+    peerIdentityPubB64,
+    ek.privKeyB64,
+    peerSpkPubB64
+  );
+  const dhs = overrides.initialRatchetKeyPair || (await generateIdentityKeyPair());
+  const dhOut = await ecdhSharedBits(dhs.privKeyB64, peerSpkPubB64);
+  const [rk, cks] = await kdfRootKey(initialRk, dhOut, 3);
+  initialRk.fill(0);
+  dhOut.fill(0);
+  return {
+    peerId,
+    pv: 3,
+    rk: bytesToB64(rk),
+    cks: bytesToB64(cks),
+    ckr: "",
+    dhsPriv: dhs.privKeyB64,
+    dhsPub: dhs.pubKeyB64,
+    dhrPub: peerSpkPubB64.trim(),
+    ns: 0,
+    nr: 0,
+    pn: 0,
+    pik: localIdentityPubB64.trim(),
+    pek: ek.pubKeyB64.trim(),
+    pspk: peerSpkId.trim(),
+    skipped: {}
+  };
+}
+
 export async function initDoubleRatchetInitiator(peerId, rootSharedSecretBytes, peerDhPubB64) {
   const dhs = await generateIdentityKeyPair();
   const dhOut = await ecdhSharedBits(dhs.privKeyB64, peerDhPubB64);
   const initialRk = await hkdfDeriveBytes(rootSharedSecretBytes, new Uint8Array(0), encUtf8(DR_INIT_INFO), 32);
-  const [rk, cks] = await kdfRootKey(initialRk, dhOut);
+  const [rk, cks] = await kdfRootKey(initialRk, dhOut, 2);
   return {
     peerId,
+    pv: 2,
     rk: bytesToB64(rk),
     cks: bytesToB64(cks),
     ckr: "",
@@ -357,6 +569,7 @@ export async function initDoubleRatchetResponder(peerId, rootSharedSecretBytes, 
   const initialRk = await hkdfDeriveBytes(rootSharedSecretBytes, new Uint8Array(0), encUtf8(DR_INIT_INFO), 32);
   return {
     peerId,
+    pv: 2,
     rk: bytesToB64(initialRk),
     cks: "",
     ckr: "",
@@ -370,13 +583,14 @@ export async function initDoubleRatchetResponder(peerId, rootSharedSecretBytes, 
   };
 }
 
-export async function doubleRatchetEncrypt(session, plaintextUtf8OrBytes, extraAad = null) {
+export async function doubleRatchetEncrypt(session, plaintextUtf8OrBytes, extraAad = null, ivOverride = null) {
   let s = { ...session, skipped: { ...(session.skipped || {}) } };
+  const pv = s.pv || 2;
   if (!s.cks) {
     if (!s.dhrPub) return null;
     const nextDh = await generateIdentityKeyPair();
     const dhOut = await ecdhSharedBits(nextDh.privKeyB64, s.dhrPub);
-    const [newRk, newCks] = await kdfRootKey(b64ToBytes(s.rk), dhOut);
+    const [newRk, newCks] = await kdfRootKey(b64ToBytes(s.rk), dhOut, pv);
     s.rk = bytesToB64(newRk);
     s.cks = bytesToB64(newCks);
     s.dhsPriv = nextDh.privKeyB64;
@@ -387,12 +601,49 @@ export async function doubleRatchetEncrypt(session, plaintextUtf8OrBytes, extraA
 
   const [nextCks, msgKey] = await kdfChainKey(b64ToBytes(s.cks));
   const n = s.ns;
-  const aad = buildHeaderAad(s.dhsPub, n, s.pn, extraAad);
+  const isV3 = pv >= 3;
+  const includeHandshake = isV3 && !s.ckr && Boolean(s.pek && s.pspk);
+  const hsIk = includeHandshake ? s.pik || "" : "";
+  const hsEk = includeHandshake ? s.pek || "" : "";
+  const hsSpkId = includeHandshake ? s.pspk || "" : "";
+
+  const aad = isV3
+    ? buildHeaderAadV3(hsIk, hsEk, hsSpkId, s.dhsPub, n, s.pn, extraAad)
+    : buildHeaderAad(s.dhsPub, n, s.pn, extraAad);
   const plain = typeof plaintextUtf8OrBytes === "string" ? encUtf8(plaintextUtf8OrBytes) : plaintextUtf8OrBytes;
-  const ctB64 = await aesGcmEncryptB64(plain, msgKey, aad);
+
+  let ctB64;
+  if (ivOverride && ivOverride.length === 12) {
+    const key = await SUBTLE.importKey("raw", msgKey, { name: "AES-GCM" }, false, ["encrypt"]);
+    const ct = new Uint8Array(
+      await SUBTLE.encrypt({ name: "AES-GCM", iv: ivOverride, additionalData: aad, tagLength: 128 }, key, plain)
+    );
+    const combined = new Uint8Array(12 + ct.length);
+    combined.set(ivOverride, 0);
+    combined.set(ct, 12);
+    ctB64 = bytesToB64(combined);
+  } else {
+    ctB64 = await aesGcmEncryptB64(plain, msgKey, aad);
+  }
+  msgKey.fill(0);
 
   s.cks = bytesToB64(nextCks);
   s.ns = n + 1;
+
+  if (isV3) {
+    const envObj = { v: 3 };
+    if (includeHandshake) {
+      envObj.ik = hsIk;
+      envObj.ek = hsEk;
+      envObj.spkId = hsSpkId;
+    }
+    envObj.dh = s.dhsPub;
+    envObj.n = n;
+    envObj.pn = s.pn;
+    envObj.ct = ctB64;
+    const payload = DR_PREFIX_V3 + bytesToB64(encUtf8(JSON.stringify(envObj)));
+    return { payload, session: s };
+  }
 
   const envJson = JSON.stringify({ dh: s.dhsPub, n, pn: s.pn, ct: ctB64 });
   const payload = DR_PREFIX + bytesToB64(encUtf8(envJson));
@@ -422,11 +673,12 @@ async function skipMessageKeys(s, untilN) {
 }
 
 async function dhRatchetStep(s, newRemoteDhPub) {
+  const pv = s.pv || 2;
   const dhRecv = await ecdhSharedBits(s.dhsPriv, newRemoteDhPub);
-  const [rk1, ckr] = await kdfRootKey(b64ToBytes(s.rk), dhRecv);
+  const [rk1, ckr] = await kdfRootKey(b64ToBytes(s.rk), dhRecv, pv);
   const nextDh = await generateIdentityKeyPair();
   const dhSend = await ecdhSharedBits(nextDh.privKeyB64, newRemoteDhPub);
-  const [rk2, cks] = await kdfRootKey(rk1, dhSend);
+  const [rk2, cks] = await kdfRootKey(rk1, dhSend, pv);
   return {
     ...s,
     rk: bytesToB64(rk2),
@@ -441,19 +693,8 @@ async function dhRatchetStep(s, newRemoteDhPub) {
   };
 }
 
-export async function doubleRatchetDecrypt(session, payload, extraAad = null) {
-  const trimmed = String(payload || "").trim();
-  if (!trimmed.startsWith(DR_PREFIX)) return null;
-  let env;
-  try {
-    env = JSON.parse(decUtf8(b64ToBytes(trimmed.slice(DR_PREFIX.length))));
-  } catch {
-    return null;
-  }
-  if (!env || !env.dh || typeof env.n !== "number" || !env.ct) return null;
-  const aad = buildHeaderAad(env.dh, env.n, env.pn || 0, extraAad);
+async function tryDecryptSessionInternal(session, env, aad, clearPendingHandshake) {
   let s = { ...session, skipped: { ...(session.skipped || {}) } };
-
   const skipKey = `${env.dh}|${env.n}`;
   if (s.skipped[skipKey]) {
     try {
@@ -464,7 +705,6 @@ export async function doubleRatchetDecrypt(session, payload, extraAad = null) {
       return null;
     }
   }
-
   try {
     if (env.dh !== s.dhrPub) {
       s = await skipMessageKeys(s, env.pn || 0);
@@ -475,12 +715,98 @@ export async function doubleRatchetDecrypt(session, payload, extraAad = null) {
     if (!s || !s.ckr) return null;
     const [nextCkr, msgKey] = await kdfChainKey(b64ToBytes(s.ckr));
     const plain = await aesGcmDecryptBytes(env.ct, msgKey, aad);
+    msgKey.fill(0);
     s.ckr = bytesToB64(nextCkr);
     s.nr = s.nr + 1;
+    if (clearPendingHandshake) {
+      s.pik = "";
+      s.pek = "";
+      s.pspk = "";
+    }
     return { plaintextBytes: plain, plaintext: decUtf8(plain), session: s };
   } catch {
     return null;
   }
+}
+
+export async function doubleRatchetDecryptV3({
+  peerId,
+  existingSession = null,
+  payload,
+  localIdentityPrivB64,
+  acceptedPeerIdentityPubs = [],
+  resolveLocalSignedPreKey,
+  extraAad = null
+}) {
+  const trimmed = String(payload || "").trim();
+  if (!trimmed.startsWith(DR_PREFIX_V3)) return null;
+  let env;
+  try {
+    env = JSON.parse(decUtf8(b64ToBytes(trimmed.slice(DR_PREFIX_V3.length))));
+  } catch {
+    return null;
+  }
+  if (!env || !env.dh || typeof env.n !== "number" || !env.ct) return null;
+  const hsIk = String(env.ik || "").trim();
+  const hsEk = String(env.ek || "").trim();
+  const hsSpkId = String(env.spkId || "").trim();
+  const aad = buildHeaderAadV3(hsIk, hsEk, hsSpkId, env.dh, env.n, env.pn || 0, extraAad);
+
+  if (existingSession && (existingSession.pv || 2) >= 3) {
+    const res = await tryDecryptSessionInternal(existingSession, env, aad, !hsIk);
+    if (res) return res;
+  }
+
+  if (!hsIk || !hsEk || !hsSpkId || !localIdentityPrivB64 || typeof resolveLocalSignedPreKey !== "function") {
+    return null;
+  }
+  if (acceptedPeerIdentityPubs.length > 0 && !acceptedPeerIdentityPubs.some((k) => String(k || "").trim() === hsIk)) {
+    return null;
+  }
+  const spkPair = resolveLocalSignedPreKey(hsSpkId);
+  if (!spkPair || !spkPair.privateKeyBase64 || !spkPair.publicKeyBase64) return null;
+
+  try {
+    const initialRk = await deriveX3dhRootKeyResponder(
+      localIdentityPrivB64,
+      spkPair.privateKeyBase64,
+      hsIk,
+      hsEk
+    );
+    const candidate = {
+      peerId,
+      pv: 3,
+      rk: bytesToB64(initialRk),
+      cks: "",
+      ckr: "",
+      dhsPriv: spkPair.privateKeyBase64.trim(),
+      dhsPub: spkPair.publicKeyBase64.trim(),
+      dhrPub: "",
+      ns: 0,
+      nr: 0,
+      pn: 0,
+      skipped: { ...(existingSession?.skipped || {}) }
+    };
+    initialRk.fill(0);
+    return await tryDecryptSessionInternal(candidate, env, aad, true);
+  } catch {
+    return null;
+  }
+}
+
+export async function doubleRatchetDecrypt(session, payload, extraAad = null) {
+  const trimmed = String(payload || "").trim();
+  if (!trimmed.startsWith(DR_PREFIX)) return null;
+  if ((session?.pv || 2) !== 2) return null;
+  let env;
+  try {
+    env = JSON.parse(decUtf8(b64ToBytes(trimmed.slice(DR_PREFIX.length))));
+  } catch {
+    return null;
+  }
+  if (!env || !env.dh || typeof env.n !== "number" || !env.ct) return null;
+  const aad = buildHeaderAad(env.dh, env.n, env.pn || 0, extraAad);
+  return tryDecryptSessionInternal(session, env, aad, false);
 }
 
 /**

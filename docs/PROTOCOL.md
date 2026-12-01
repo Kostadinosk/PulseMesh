@@ -1,0 +1,208 @@
+# PulseMesh Cryptographic Wire Protocol Specification (`docs/PROTOCOL.md`)
+
+> **Audit Status**: Not independently audited. PulseMesh relies on standard platform cryptographic primitives (Android JCA/BoringSSL and W3C WebCrypto) and should be evaluated against [THREAT_MODEL.md](file:///Users/konstantinoskourtis/antigravity/Untitled/docs/THREAT_MODEL.md) for high-risk deployments.
+
+---
+
+## 1. Overview and Compatibility Requirements
+
+PulseMesh implements end-to-end encryption across three cooperating runtimes:
+
+1. **Android Native App** (`app/src/main/java/com/kostadinosk/pulsemesh/crypto/`)
+2. **Offline Single-File Web PWA / Local Hotspot Portal** (`web-pwa/src/crypto/doubleRatchet.js`, compiled into `app/src/main/assets/pulsemesh_web.html` and `docs/web/index.html`)
+3. **Cloudflare Username & Inbox Relay Worker** (`cloudflare-username-relay/worker.js`, which verifies ECDSA challenge/claim signatures and stores opaque E2EE envelopes without access to private keys)
+
+Every cryptographic envelope carries an explicit version prefix so peers can distinguish protocol generations, reject silent downgrades, and preserve read compatibility for historical messages where appropriate.
+
+---
+
+## 2. Legacy `PMDR2:` Double Ratchet Handshake and Its Limits
+
+### 2.1 How `PMDR2:` Bootstrapped Sessions
+
+Prior to `PMDR3:`, 1-to-1 direct messages used the `PMDR2:` Double Ratchet envelope format over NIST `P-256` (`secp256r1`), `RFC 5869 HKDF-SHA256`, and `AES-256-GCM`:
+
+1. Each node generated a long-term NIST `P-256` identity keypair `(IK_priv, IK_pub)` encoded as PKCS#8 and X.509 SPKI DER Base64. (Historically, several Kotlin properties in `DevicePreferences` and `MeshViewModel` were misnamed `x25519PrivateKey` / `x25519PublicKey` even though the underlying algorithm was always `EC` on `secp256r1`.)
+2. Upon learning a peer's `IK_B_pub` (via `KEY_ANNOUNCE`, QR scan, NFC, or `@username` directory), the initiator Alice computed:
+   - `rawShared = ECDH_P256(IK_A_priv, IK_B_pub)`
+   - `initialRk = HKDF-SHA256(ikm = rawShared, salt = 0x00*32, info = "PM_DR_INIT_RK", len = 32)`
+3. Alice generated an ephemeral ratchet keypair `DHs_A0`, used **`IK_B_pub` directly as the initial remote ratchet public key `DHr_0`**, and stepped the root KDF:
+   - `dhOut = ECDH_P256(DHs_A0_priv, IK_B_pub)`
+   - `(rk_1, cks_0) = HKDF-SHA256(ikm = dhOut, salt = initialRk, info = "PULSEMESH_DR_RK_V2", len = 64)`
+4. Alice encrypted Message 0 with `msgKey_0 = HMAC-SHA256(cks_0, 0x01)` under `AES-256-GCM` with header AAD `"PMDR2|<dh>|<n>|<pn>|"`.
+
+### 2.2 Cryptographic Limits of `PMDR2:`
+
+1. **No Forward Secrecy on Initial Messages Prior to Responder Reply**:
+   Because `IK_B_pub` doubled as the responder's initial ratchet key `DHr_0` and no ephemeral or rotating prekey existed on the responder side, every secret feeding Message 0 (`ECDH(IK_A_priv, IK_B_pub)` and `ECDH(DHs_A0_priv, IK_B_pub)`, where `IK_A_pub` and `DHs_A0_pub` appear on the wire) could be recomputed by an adversary who passively recorded Message 0 and later compromised **only the responder's long-term identity key `IK_B_priv`**. True ephemeral-ephemeral forward secrecy was achieved only after Bob replied with a fresh `DHs_B1` ratchet public key.
+2. **Identity Key Reuse Across Roles**:
+   The same `P-256` long-term key served simultaneously for ECDSA claim signing, static `IK x IK` agreement, and initial responder DH ratchet agreement (`DHr_0`).
+3. **Dual-Initiator Glare Vulnerability Without Ephemeral Binding**:
+   Because `initialRk` depended solely on static `(IK_A, IK_B)`, simultaneous session resets relied on static-root responder self-healing (`tryHealResponderAndDecrypt`), which could replay against the same static root if `IK_B_priv` was ever exposed.
+4. **Misleading Identifier Naming**:
+   Variables named `x25519PrivateKey`, `x25519PublicKey`, and `x25519Fingerprint` obscured that all keys are NIST `P-256` (`secp256r1`).
+
+---
+
+## 3. Evaluation of Handshake Replacements
+
+Before implementing `PMDR3:`, three candidate designs were evaluated against PulseMesh's architectural constraints (`100% FOSS GPL-3.0`, Android 15/16 `16KB` ELF page alignment, ~3.3 MB Lite APK budget, offline store-and-forward DTN mesh routing, and zero-dependency single-file HTML Web PWA parity):
+
+| Criterion | Option A: `libsignal-client` (`libsignal-android` + WASM) | Option B: Interactive `Noise_XX` (`-> e`, `<- e, ee, s, es`, `-> s, se`) | Option C: `Noise_IK` / X3DH-Style Signed-Prekey Handshake on `P-256` (`PMDR3:`) |
+| :--- | :--- | :--- | :--- |
+| **First-message forward secrecy** | Yes (X3DH with signed + one-time prekeys) | Yes (after 1.5 RTT interactive exchange completes) | **Yes** (`EK_A` deleted immediately; rotating `SPK_B` deleted on rotation) |
+| **Zero-RTT async / offline DTN delivery** | Yes (requires central prekey server for one-time prekeys; signed prekey works offline) | **No**: requires live 3-message interactive handshake before sending ciphertext | **Yes**: works over 1-way QR scan, NFC tap, BLE `KEY_ANNOUNCE`, and multi-hop DTN |
+| **Single-file offline Web PWA (`crypto.subtle`)** | Poor: requires bundling Curve25519/Rust WASM into `pulsemesh_web.html` | Medium: requires custom JS Noise state machine + buffering queued DMs | **Native**: uses built-in WebCrypto `P-256` `ECDH`, `ECDSA`, `HKDF`, and `AES-GCM` |
+| **Android APK size & 16KB page alignment** | Heavy: adds ~5 to 8 MB Rust JNI `.so` per ABI | Zero native `.so` if written in pure Kotlin | **Zero native `.so`**; uses Android platform BoringSSL/Conscrypt JCA |
+| **Compatibility with existing `P-256` accounts** | Breaks existing `P-256` identity keys and 60-digit safety numbers (uses Curve25519) | Preserves `P-256` if instantiated as `Noise_XX_P256_AESGCM_SHA256` | **100% compatible** with existing `P-256` identity keys and safety numbers |
+
+### Recommendation
+
+We recommend and implement **Option C: X3DH-Style Signed-Prekey Bootstrap over NIST `P-256` (`PMDR3:`)** (structurally equivalent to Signal's 3-DH signed-prekey X3DH handshake / non-interactive `Noise_IK` augmented with a signed prekey).
+
+- Why not `libsignal-client`? Bundling Rust JNI binaries + WASM into the ~3.3 MB Lite APK and single-file offline HTML portal adds megabytes of native/WASM code and breaks existing `P-256` account keys and safety numbers, whereas `P-256` `ECDH` + `ECDSA` + `HKDF-SHA256` + `AES-256-GCM` are hardware-accelerated and natively available in both Android JCA and W3C `crypto.subtle`.
+- Why not `Noise_XX`? In off-grid disaster/trail meshes, peers frequently scan a contact QR code once or forward store-and-forward DTN bundles across 3 to 7 hops when the recipient is out of direct range. Interactive 3-message handshakes stall message transmission whenever a live bidirectional channel is unavailable.
+- Why `PMDR3:` Signed Prekeys? Every node publishes an ECDSA-signed medium-term `P-256` Signed Prekey (`SPK`) alongside its `IK` in QR codes, NFC payloads, `KEY_ANNOUNCE` broadcasts, `/api/state`, and `@username` claim records. The initiator generates a single-use ephemeral keypair `EK_A`, computes 3 Diffie-Hellman agreements (`IK_A x SPK_B`, `EK_A x IK_B`, `EK_A x SPK_B`), initializes the Double Ratchet against `SPK_B` (never `IK_B`), and immediately destroys `EK_A_priv`. Once `SPK_B` rotates and its old private key expires from the bounded retention window, compromising both long-term identity keys `(IK_A_priv, IK_B_priv)` cannot decrypt recorded `PMDR3:` Message 0 ciphertexts.
+
+---
+
+## 4. `PMDR3:` Specification
+
+### 4.1 Key Types and Encoding
+
+All elliptic-curve keys use NIST `P-256` (`secp256r1`):
+
+- **Public keys**: X.509 `SubjectPublicKeyInfo` (SPKI) DER, Base64-encoded without line wraps.
+- **Private keys**: PKCS#8 `PrivateKeyInfo` DER, Base64-encoded without line wraps (wrapped at rest on Android using `AES-256-GCM` under an Android Keystore hardware-backed master key).
+- **ECDSA signatures**: `ECDSA` with `SHA-256` over UTF-8 canonical transcripts. Verifiers on both Android and Web PWA accept both ASN.1 DER `(r, s)` (emitted by JCA `SHA256withECDSA`) and 64-byte IEEE P1363 `r || s` (emitted by WebCrypto `crypto.subtle.sign`).
+
+### 4.2 Signed Prekey (`SPK`) Lifecycle and Signature Transcript
+
+Each node maintains an active `SignedPreKeyRecord`:
+
+- `spkId`: 8-character uppercase hexadecimal identifier (e.g. `"A1B2C3D4"`), derived from 4 CSPRNG bytes.
+- `spkPub`: Base64 SPKI `P-256` public key.
+- `spkPriv`: Base64 PKCS#8 `P-256` private key (local keystore-wrapped only; never transmitted).
+- `createdAtMs`: Unix epoch timestamp in milliseconds.
+- `spkSig`: `ECDSA-SHA256(IK_priv, UTF8("PM_SPK_V3|" + spkId + "|" + spkPub))`.
+
+**Verification Rule**:
+Before accepting or using any peer's `SPK_B`, the initiator MUST verify:
+1. `spkPub` is a valid `P-256` SPKI public key, and `spkId` is non-empty (`1..32` ASCII hex/alphanumeric chars).
+2. `ECDSA_Verify(IK_B_pub, UTF8("PM_SPK_V3|" + spkId + "|" + spkPub), spkSig) == true`.
+If `SPK_B` fails signature verification, session setup MUST **fail closed** (`SignatureException`). It MUST NEVER downgrade to `PMDR2:` or static ECDH.
+
+**Rotation Policy**:
+- Active `SPK` rotates automatically every **7 days** (`604,800,000 ms`) and immediately whenever `rotateEncryptionKey()` is invoked.
+- Up to **3 previous `SPK` private keys** are retained in a FIFO ring buffer so delayed store-and-forward DTN or offline inbox messages referencing a recently rotated `spkId` still decrypt cleanly; older `SPK` private keys are permanently purged.
+
+### 4.3 `PMDR3:` X3DH-P256 Session Bootstrap
+
+Let Alice (`IK_A`) initiate a session to Bob (`IK_B`, verified `SPK_B` with identifier `spkId`):
+
+1. **Ephemeral Generation**:
+   Alice generates a fresh single-use `P-256` keypair `(EK_A_priv, EK_A_pub)`.
+2. **Triple Diffie-Hellman (3-DH)**:
+   ```text
+   DH1 = ECDH_P256(IK_A_priv,  SPK_B_pub)   // 32 bytes: mutual auth (Alice IK -> Bob SPK)
+   DH2 = ECDH_P256(EK_A_priv,  IK_B_pub)    // 32 bytes: mutual auth (Alice EK -> Bob IK)
+   DH3 = ECDH_P256(EK_A_priv,  SPK_B_pub)   // 32 bytes: forward secrecy (Alice EK -> Bob SPK)
+   FF  = 0xFF repeated 32 times             // domain-separation prefix per X3DH spec
+   IKM = FF || DH1 || DH2 || DH3            // 128 bytes total
+   ```
+3. **Initial Root Key Derivation**:
+   ```text
+   initialRk = HKDF-SHA256(
+       ikm    = IKM,
+       salt   = 0x00 repeated 32 times,
+       info   = UTF8("PULSEMESH_X3DH_P256_V3"),
+       length = 32
+   )
+   ```
+   Alice immediately zeroes and discards `EK_A_priv` (only `EK_A_pub` is retained in session metadata until Bob's first ratchet reply arrives).
+4. **Initial Double Ratchet Step (Against `SPK_B_pub`, Never `IK_B_pub`)**:
+   Alice generates her first Double Ratchet keypair `(DHs_A0_priv, DHs_A0_pub)` and computes:
+   ```text
+   dhOut          = ECDH_P256(DHs_A0_priv, SPK_B_pub)
+   (rk_1, cks_0)  = HKDF-SHA256(
+       ikm    = dhOut,
+       salt   = initialRk,
+       info   = UTF8("PULSEMESH_DR_RK_V3"),
+       length = 64
+   )
+   ```
+   Alice sets `dhRemotePub = SPK_B_pub` and `pendingHandshake = (ik = IK_A_pub, ek = EK_A_pub, spkId = spkId)`.
+   While `recvChainKey` is empty (before Bob's first reply is received), Alice attaches `ik`, `ek`, and `spkId` to outgoing `PMDR3:` envelopes (mirroring Signal's `PreKeySignalMessage` so out-of-order mesh delivery of Message 1 before Message 0 still bootstraps cleanly). Once Alice decrypts a reply from Bob (`recvChainKey` non-empty), `pendingHandshake` is cleared and subsequent envelopes omit `ik`, `ek`, and `spkId`.
+
+5. **Responder Bootstrap (Bob)**:
+   When Bob receives a `PMDR3:` envelope containing `ik`, `ek`, and `spkId` (and either has no session with Alice or is authenticating a fresh session reset):
+   - Bob verifies `ik` matches Alice's trusted `IK_A_pub` (or TOFU-verifies `IK_A_pub`) and validates `ek` as a valid `P-256` SPKI key.
+   - Bob looks up `SPK_B` by `spkId` in `(activeSpk + retainedHistoricalSpks)`. If `spkId` is unknown, decryption fails closed.
+   - Bob computes:
+     ```text
+     DH1 = ECDH_P256(SPK_B_priv, IK_A_pub)
+     DH2 = ECDH_P256(IK_B_priv,  EK_A_pub)
+     DH3 = ECDH_P256(SPK_B_priv, EK_A_pub)
+     initialRk = HKDF-SHA256(0xFF*32 || DH1 || DH2 || DH3, 0x00*32, UTF8("PULSEMESH_X3DH_P256_V3"), 32)
+     ```
+   - Bob initializes his responder candidate state with `rk = initialRk` and `dhs = (SPK_B_priv, SPK_B_pub)`, performs the standard receiving DH ratchet step against header `dh = DHs_A0_pub` (`info = "PULSEMESH_DR_RK_V3"`), verifies the 128-bit `AES-256-GCM` authentication tag over the `PMDR3:` header AAD, and commits the session state only if AEAD decryption succeeds.
+
+### 4.4 `PMDR3:` Wire Envelope and AEAD AAD
+
+Every `PMDR3:` message is formatted as:
+
+```text
+PMDR3:<Base64_NoWrap(UTF8(JSON))>
+```
+
+JSON fields:
+```json
+{
+  "v": 3,
+  "ik": "<Base64 SPKI IK_A_pub, present only on pre-reply handshake messages>",
+  "ek": "<Base64 SPKI EK_A_pub, present only on pre-reply handshake messages>",
+  "spkId": "<8-hex Bob SPK ID, present only on pre-reply handshake messages>",
+  "dh": "<Base64 SPKI current sender ratchet key DHs_pub>",
+  "n": 0,
+  "pn": 0,
+  "ct": "<Base64(12-byte IV || AES-256-GCM ciphertext || 16-byte GCM tag)>"
+}
+```
+
+**Header AAD**:
+```text
+UTF8("PMDR3|" + ik + "|" + ek + "|" + spkId + "|" + dh + "|" + n + "|" + pn + "|") || extraAad
+```
+(When `ik`, `ek`, and `spkId` are omitted on post-handshake envelopes, their slots in the pipe-delimited AAD are empty strings: `"PMDR3||||<dh>|<n>|<pn>|"`.)
+
+**Chain KDF** (unchanged from Signal specification):
+- `msgKey = HMAC-SHA256(chainKey, 0x01)` (32-byte `AES-256-GCM` message key, deleted immediately after single encrypt/decrypt use)
+- `nextChainKey = HMAC-SHA256(chainKey, 0x02)`
+- Up to `MAX_SKIP = 100` out-of-order skipped message keys cached per session, keyed by `"<dh>|<n>"`.
+
+---
+
+## 5. Transport Distribution of Signed Prekeys
+
+Signed prekeys (`spkId`, `spkPub`, `spkSig`) are distributed across all pairing and discovery transports:
+
+1. **QR Code Pairing (`QrPairingRouter.kt` & `web-pwa/src/qr/qrScanner.js`)**:
+   `pulsemesh://join?id=<nodeId>&cs=<callsign>&pk=<IK_pub>&spkid=<spkId>&spk=<spkPub>&spksig=<spkSig>`
+2. **NFC Tap-to-Pair & Contact JSON Cards**:
+   `{"nodeId":"...","callsign":"...","publicKeyBase64":"...","spkId":"...","spkPub":"...","spkSig":"..."}`
+3. **BLE / Wi-Fi / Relay `KEY_ANNOUNCE` Control Packets**:
+   `senderPubKey` carries `IK_pub` (preserving read compatibility for `v2.1.4` nodes), while `payload` carries `{"ik":"<IK_pub>","spkId":"<spkId>","spkPub":"<spkPub>","spkSig":"<spkSig>"}`.
+4. **Account Directory (`UsernameClaimRecord` & Cloudflare Worker `/v1/users/:username`)**:
+   Public claim JSON carries `spkId`, `spkPub`, and `spkSig` verified against `publicKeyBase64`.
+
+---
+
+## 6. Legacy Interoperability and Non-Silent Warning Policy
+
+1. **Outgoing DMs to `v2.1.5+` Peers (with `SPK`)**:
+   Always use `PMDR3:`. If the peer's advertised `SPK` signature is invalid, encryption fails closed (`SessionFailed`) and surfaces `"secure session could not be established"`.
+2. **Outgoing DMs to Legacy `v2.1.4` Peers (Identity Key Only, No `SPK` Yet)**:
+   If a peer has published only a bare `IK_B_pub` with no `SPK`, `PMDR2:` is used **only with an explicit UI warning badge** (`"legacy PMDR2: no prekey forward secrecy on msg 1"`), and automatically upgrades to `PMDR3:` as soon as the peer advertises a valid `SPK`. Outgoing encryption **never** falls back to static ECDH (`E2EE_ECDH_V2:`) or plaintext.
+3. **Incoming Legacy Messages**:
+   - Incoming `PMDR2:` envelopes continue to decrypt for in-flight pre-upgrade sessions.
+   - Incoming `E2EE_ECDH_V2:` envelopes from `v1.x` clients decrypt read-only and are prominently labeled `"legacy, no forward secrecy"` in both Android and Web PWA chat bubbles.

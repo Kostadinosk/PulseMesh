@@ -135,10 +135,24 @@ fun ConnectShareSheetContent(
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var copiedFeedback by remember { mutableStateOf(false) }
 
-    val inviteUri = remember(state.localNodeId, state.operatorCallsign, state.claimedUsername, state.x25519PublicKey) {
-        val userPart = if (state.claimedUsername.isNotBlank()) "&user=${state.claimedUsername}" else ""
-        val keyPart = if (state.x25519PublicKey.isNotBlank()) "&pub=${state.x25519PublicKey}" else ""
-        "pulsemesh://join?id=${state.localNodeId}&name=${state.operatorCallsign}$userPart$keyPart"
+    val inviteUri = remember(
+        state.localNodeId,
+        state.operatorCallsign,
+        state.claimedUsername,
+        state.ecPublicKey,
+        state.signedPreKeyId,
+        state.signedPreKeyPublicKey,
+        state.signedPreKeySignature
+    ) {
+        val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
+        val userPart = if (state.claimedUsername.isNotBlank()) "&user=${enc(state.claimedUsername)}" else ""
+        val keyPart = if (state.ecPublicKey.isNotBlank()) "&pub=${enc(state.ecPublicKey)}" else ""
+        val spkPart = if (state.signedPreKeyId.isNotBlank() && state.signedPreKeyPublicKey.isNotBlank() && state.signedPreKeySignature.isNotBlank()) {
+            "&spkid=${enc(state.signedPreKeyId)}&spk=${enc(state.signedPreKeyPublicKey)}&spksig=${enc(state.signedPreKeySignature)}"
+        } else {
+            ""
+        }
+        "pulsemesh://join?id=${enc(state.localNodeId)}&name=${enc(state.operatorCallsign)}$userPart$keyPart$spkPart"
     }
     val inviteQrBitmap: Bitmap? = remember(inviteUri) {
         runCatching { QrCodeGenerator.generateBitmap(inviteUri, 380) }.getOrNull()
@@ -255,7 +269,7 @@ fun ConnectShareSheetContent(
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "${state.localNodeId} • Key ${state.x25519Fingerprint.take(17)}",
+                        text = "${state.localNodeId} • Key ${state.ecFingerprint.take(17)}",
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp

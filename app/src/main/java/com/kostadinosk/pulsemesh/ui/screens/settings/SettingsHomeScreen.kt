@@ -332,7 +332,7 @@ fun SettingsHomeScreen(
                         ) {
                             Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("ROTATE X25519 & RATCHET KEYS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("ROTATE EC P-256 & RATCHET KEYS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 

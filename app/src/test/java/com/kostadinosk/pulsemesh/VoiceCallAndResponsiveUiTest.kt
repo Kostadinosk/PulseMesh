@@ -1914,7 +1914,7 @@ class VoiceCallAndResponsiveUiTest {
             }
             assertTrue("Device A claim should succeed", claimedOk)
             val savedRecoveryKey = vmA.uiState.value.accountRecoveryKey
-            val savedPrivKey = vmA.prefs.x25519PrivateKey
+            val savedPrivKey = vmA.prefs.ecPrivateKey
             assertTrue(savedRecoveryKey.startsWith("PMRK-"))
 
             var syncOk = false
@@ -1954,7 +1954,7 @@ class VoiceCallAndResponsiveUiTest {
             }
             assertTrue("Passphrase login on Device B should succeed (done=$pinLoginDone, msg=$pinLoginMsg)", pinLoginOk)
             assertEquals("alice_mig", vmB.uiState.value.claimedUsername)
-            assertEquals(savedPrivKey, vmB.prefs.x25519PrivateKey)
+            assertEquals(savedPrivKey, vmB.prefs.ecPrivateKey)
             assertEquals("", vmB.uiState.value.accountRecoveryKey)
             assertEquals(com.kostadinosk.pulsemesh.util.AppTheme.FRUTIGER_AERO_DARK, vmB.uiState.value.appTheme)
             assertEquals("delta_ops_9", vmB.uiState.value.meshChannel)
@@ -1989,7 +1989,7 @@ class VoiceCallAndResponsiveUiTest {
             }
             assertTrue("Recovery Key login on Device C should succeed (done=$rkLoginDone, msg=$rkLoginMsg)", rkLoginOk)
             assertEquals("alice_mig", vmC.uiState.value.claimedUsername)
-            assertEquals(savedPrivKey, vmC.prefs.x25519PrivateKey)
+            assertEquals(savedPrivKey, vmC.prefs.ecPrivateKey)
             assertEquals(com.kostadinosk.pulsemesh.util.AppTheme.FRUTIGER_AERO_DARK, vmC.uiState.value.appTheme)
             assertEquals("delta_ops_9", vmC.uiState.value.meshChannel)
             assertEquals(kpFriend.publicKeyBase64, vmC.prefs.getPeerPublicKey("0xB0B1"))

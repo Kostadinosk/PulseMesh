@@ -18,18 +18,25 @@ import {
   modulateFrameToFloat32
 } from "../src/acoustic/bell202v2.js";
 import {
+  DR_PREFIX_V3,
   decryptAccountVault,
   decryptDmEcdh,
+  deriveX3dhRootKeyInitiator,
+  deriveX3dhRootKeyResponder,
   doubleRatchetDecrypt,
+  doubleRatchetDecryptV3,
   doubleRatchetEncrypt,
   ecdhSharedBits,
   encryptAccountVault,
   encryptDmEcdh,
   encryptLegacyV2VaultForTest,
   generateIdentityKeyPair,
+  generateSignedPreKey,
   initDoubleRatchetInitiator,
   initDoubleRatchetResponder,
-  tryHealResponderAndDecrypt
+  initDoubleRatchetV3Initiator,
+  tryHealResponderAndDecrypt,
+  verifySignedPreKey
 } from "../src/crypto/doubleRatchet.js";
 import { isValidUniversalAccountSecret } from "../src/net/cloudflareRealtime.js";
 import {
@@ -276,10 +283,104 @@ async function testUniversalUsernameSecretAndVault() {
   console.log("PASS testUniversalUsernameSecretAndVault");
 }
 
+async function testPmdr3SignedPrekeyHandshakeAndInterop() {
+  // Golden deterministic vector shared byte-for-byte with Android V200UiAndFeaturesTest.kt
+  const ikAPriv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdtGPBVBk1DTTqAQVfDx9MNM5cEE0GTv5tZ9+PHiojTOhRANCAAQt6qpHcOHFgApEv6/xisA2TYl5QxNkhip9dnYWebAWPNO5kl77XdlVX85sLWKWajG4kcJcrcqbbMrYKLgCWMAx";
+  const ikAPub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELeqqR3DhxYAKRL+v8YrANk2JeUMTZIYqfXZ2FnmwFjzTuZJe+13ZVV/ObC1ilmoxuJHCXK3Km2zK2Ci4AljAMQ==";
+  const ikBPriv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgaC5ZgmZ+txGG2KVPsAars6aqYxoXUGpzUVzovILMAFqhRANCAARJiHX6hvpFKMJoexfy743iWT0Fx43n2tJCXxbQBH19pn2czq8CEJj07VFOebX1U7FcL994U0wXPK2IdGFvgZYG";
+  const ikBPub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESYh1+ob6RSjCaHsX8u+N4lk9BceN59rSQl8W0AR9faZ9nM6vAhCY9O1RTnm19VOxXC/feFNMFzytiHRhb4GWBg==";
+  const spkId = "A1B2C3D4";
+  const spkBPub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwp2jzAV6YqXipnVLhIWlpPkdE4cbQHpV3tg6QAv41fq+fPtBZiCvvTwn9xmJqtKQdHaOUy51FeQ/WMCQ+w1QFA==";
+  const spkBPriv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQggCtCFPFdQjYcY9YHrppc8znPCKX8eI5ty4pyWVOU6SqhRANCAATCnaPMBXpipeKmdUuEhaWk+R0ThxtAelXe2DpAC/jV+r58+0FmIK+9PCf3GYmq0pB0do5TLnUV5D9YwJD7DVAU";
+  const spkBSigP1363 = "JHxvCPQLOu8uNwTel5AQHxhnIAMl7cvLOII3YZrEVsf3xebMdoQGbPLd9rbYV0DxQRfb6ouYi5z+2jJPM8Kuaw==";
+  const spkBSigDer = "MEQCIE4JV2uaDijq4doopfUN7GdlQmNmr6a267xJENofmTcSAiA12DDn1xe4uFe1xMkDIkmVGAxPfzvfZNRp7Kzpe68H3Q==";
+  const ekAPriv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgYzVmaNUrd9oW/e6o0PhAoClp+4Kg1GrHJqBoO4Xq6CyhRANCAARs6sJPZmygSMGs8Z0TMe0MW34j2MgtqJ7VzR1l8M83ehEMaC/cGeIEEuIJELPoPL5TjWQ/Tdghc8OcKbM/7NMJ";
+  const ekAPub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbOrCT2ZsoEjBrPGdEzHtDFt+I9jILaie1c0dZfDPN3oRDGgv3BniBBLiCRCz6Dy+U41kP03YIXPDnCmzP+zTCQ==";
+  const dhsA0Priv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgZ34or1KDf4oCewKr/PqpFqqZ02TAvDkx5+qljlZHxHKhRANCAASG33pUNunpp2aVt23RVE9wQzD11oNalXsAkLOVvac9zyrITCtZMYTZrwlbwk1m/lkf13/Q7Ua6LKWc2NOj0/Do";
+  const dhsA0Pub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEht96VDbp6admlbdt0VRPcEMw9daDWpV7AJCzlb2nPc8qyEwrWTGE2a8JW8JNZv5ZH9d/0O1GuiylnNjTo9Pw6A==";
+  const expectedRk0Hex = "5d3bccf4b4a242340457673f09264e0788c4aeba45891af11420dead998373a0";
+  const expectedPayload0 = "PMDR3:eyJ2IjozLCJpayI6Ik1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRUxlcXFSM0RoeFlBS1JMK3Y4WXJBTmsySmVVTVRaSVlxZlhaMkZubXdGanpUdVpKZSsxM1pWVi9PYkMxaWxtb3h1SkhDWEszS20yeksyQ2k0QWxqQU1RPT0iLCJlayI6Ik1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRWJPckNUMlpzb0VqQnJQR2RFekh0REZ0K0k5aklMYWllMWMwZFpmRFBOM29SREdndjNCbmlCQkxpQ1JDejZEeStVNDFrUDAzWUlYUERuQ216UCt6VENRPT0iLCJzcGtJZCI6IkExQjJDM0Q0IiwiZGgiOiJNRmt3RXdZSEtvWkl6ajBDQVFZSUtvWkl6ajBEQVFjRFFnQUVodDk2VkRicDZhZG1sYmR0MFZSUGNFTXc5ZGFEV3BWN0FKQ3psYjJuUGM4cXlFd3JXVEdFMmE4Slc4Sk5adjVaSDlkLzBPMUd1aXlsbk5qVG85UHc2QT09IiwibiI6MCwicG4iOjAsImN0IjoiQVFJREJBVUdCd2dKQ2dzTVBuMEV4RWdlTDZvVzdnMWhzWUJWZ0QxWFppcHVKYmJ4ZHN4QWR2RjFuQ0N6eG5EOEJ3cmpPaUFXIn0=";
+
+  // Both WebCrypto P1363 and Android ASN.1 DER signatures must verify
+  assert.equal(await verifySignedPreKey(ikBPub, spkId, spkBPub, spkBSigP1363), true);
+  assert.equal(await verifySignedPreKey(ikBPub, spkId, spkBPub, spkBSigDer), true);
+  assert.equal(await verifySignedPreKey(ikAPub, spkId, spkBPub, spkBSigDer), false);
+
+  const rkInit = await deriveX3dhRootKeyInitiator(ikAPriv, ikBPub, ekAPriv, spkBPub);
+  const rkResp = await deriveX3dhRootKeyResponder(ikBPriv, spkBPriv, ikAPub, ekAPub);
+  assert.equal(Buffer.from(rkInit).toString("hex"), expectedRk0Hex);
+  assert.equal(Buffer.from(rkResp).toString("hex"), expectedRk0Hex);
+
+  const sessA = await initDoubleRatchetV3Initiator(
+    "B0B2",
+    ikAPriv,
+    ikAPub,
+    ikBPub,
+    spkId,
+    spkBPub,
+    spkBSigDer,
+    {
+      ephemeralKeyPair: { privKeyB64: ekAPriv, pubKeyB64: ekAPub },
+      initialRatchetKeyPair: { privKeyB64: dhsA0Priv, pubKeyB64: dhsA0Pub }
+    }
+  );
+  const enc0 = await doubleRatchetEncrypt(sessA, "Cross-platform PMDR3 msg 0", null, new Uint8Array([1,2,3,4,5,6,7,8,9,10,11,12]));
+  assert.equal(enc0.payload, expectedPayload0);
+
+  // Responder bootstraps from PMDR3 msg 0 and decrypts
+  const dec0 = await doubleRatchetDecryptV3({
+    peerId: "A11C",
+    existingSession: null,
+    payload: enc0.payload,
+    localIdentityPrivB64: ikBPriv,
+    acceptedPeerIdentityPubs: [ikAPub],
+    resolveLocalSignedPreKey: (id) => (id === spkId ? { privateKeyBase64: spkBPriv, publicKeyBase64: spkBPub } : null)
+  });
+  assert.ok(dec0);
+  assert.equal(dec0.plaintext, "Cross-platform PMDR3 msg 0");
+
+  // Responder replies (no handshake fields needed) -> Initiator decrypts & clears pending handshake
+  const reply1 = await doubleRatchetEncrypt(dec0.session, "Bob PMDR3 reply");
+  assert.ok(reply1.payload.startsWith(DR_PREFIX_V3));
+  const decReply1 = await doubleRatchetDecryptV3({
+    peerId: "B0B2",
+    existingSession: enc0.session,
+    payload: reply1.payload,
+    localIdentityPrivB64: ikAPriv,
+    acceptedPeerIdentityPubs: [ikBPub],
+    resolveLocalSignedPreKey: () => null
+  });
+  assert.ok(decReply1);
+  assert.equal(decReply1.plaintext, "Bob PMDR3 reply");
+  assert.equal(decReply1.session.pek, "");
+
+  // Forward secrecy check: once SPK_B is rotated/purged, possessing both IK_A_priv and IK_B_priv CANNOT decrypt msg 0
+  const postCompromiseAttempt = await doubleRatchetDecryptV3({
+    peerId: "ATTACKER",
+    existingSession: null,
+    payload: enc0.payload,
+    localIdentityPrivB64: ikBPriv,
+    acceptedPeerIdentityPubs: [ikAPub],
+    resolveLocalSignedPreKey: () => ({ privateKeyBase64: ikBPriv, publicKeyBase64: ikBPub })
+  });
+  assert.equal(postCompromiseAttempt, null, "First PMDR3 message must remain undecryptable after SPK_B deletion even if IK_B is compromised");
+
+  // Tampered SPK signature must fail closed
+  let rejectedInvalidSpk = false;
+  try {
+    await initDoubleRatchetV3Initiator("B0B2", ikAPriv, ikAPub, ikBPub, spkId, spkBPub, spkBSigDer.slice(0, -4) + "AAAA");
+  } catch {
+    rejectedInvalidSpk = true;
+  }
+  assert.equal(rejectedInvalidSpk, true, "Invalid SPK signature must fail closed");
+  console.log("PASS testPmdr3SignedPrekeyHandshakeAndInterop");
+}
+
 await testReedSolomon();
 await testAcousticV2();
 await testDoubleRatchetAndZeroTrustDm();
 await testSafetyNumberAndBackup();
 await testUniversalUsernameSecretAndVault();
+await testPmdr3SignedPrekeyHandshakeAndInterop();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

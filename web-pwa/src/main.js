@@ -3,18 +3,25 @@
 
 import { getLanguage, setLanguage, t } from "./i18n.js";
 import {
+  DR_PREFIX_V3,
   DR_PREFIX,
   DM_PREFIX_ECDH,
+  buildKeyAnnouncePayload,
   decryptChannelPayload,
   decryptDmEcdh,
   doubleRatchetDecrypt,
+  doubleRatchetDecryptV3,
   doubleRatchetEncrypt,
   ecdhSharedBits,
   encryptChannelPayload,
   generateIdentityKeyPair,
+  generateSignedPreKey,
   initDoubleRatchetInitiator,
   initDoubleRatchetResponder,
-  tryHealResponderAndDecrypt
+  initDoubleRatchetV3Initiator,
+  parseKeyAnnouncePayload,
+  tryHealResponderAndDecrypt,
+  verifySignedPreKey
 } from "./crypto/doubleRatchet.js";
 import {
   DEFAULT_CLOUDFLARE_RELAY,
@@ -108,6 +115,8 @@ async function boot() {
     privKeyB64: saved.privKeyB64 || "",
     pubKeyB64: saved.pubKeyB64 || "",
     fingerprint: saved.fingerprint || "",
+    signedPreKey: saved.signedPreKey || null,
+    signedPreKeyHistory: Array.isArray(saved.signedPreKeyHistory) ? saved.signedPreKeyHistory : [],
     theme: saved.theme || "dark",
     lang: saved.lang || "en",
     isLocalHost: false,
@@ -133,6 +142,36 @@ async function boot() {
       fingerprint: state.fingerprint
     });
   }
+
+  const SPK_ROTATION_MS = 7 * 24 * 60 * 60 * 1000;
+  async function ensureActiveSignedPreKey(forceRotate = false) {
+    if (!globalThis.crypto?.subtle || !state.privKeyB64 || !state.pubKeyB64) return null;
+    if (!forceRotate && state.signedPreKey?.spkId && state.signedPreKey?.publicKeyBase64 && state.signedPreKey?.signatureBase64) {
+      const age = Date.now() - Number(state.signedPreKey.createdAtMs || 0);
+      const ok = await verifySignedPreKey(
+        state.pubKeyB64,
+        state.signedPreKey.spkId,
+        state.signedPreKey.publicKeyBase64,
+        state.signedPreKey.signatureBase64
+      );
+      if (ok && age < SPK_ROTATION_MS) return state.signedPreKey;
+    }
+    if (state.signedPreKey?.spkId) {
+      state.signedPreKeyHistory = [state.signedPreKey, ...state.signedPreKeyHistory.filter((h) => h.spkId !== state.signedPreKey.spkId)].slice(0, 3);
+    }
+    state.signedPreKey = await generateSignedPreKey(state.privKeyB64);
+    saveConfig({ signedPreKey: state.signedPreKey, signedPreKeyHistory: state.signedPreKeyHistory });
+    return state.signedPreKey;
+  }
+
+  function resolveLocalSpkById(spkId) {
+    const clean = String(spkId || "").trim();
+    if (!clean) return null;
+    if (state.signedPreKey?.spkId === clean) return state.signedPreKey;
+    return state.signedPreKeyHistory.find((h) => h.spkId === clean) || null;
+  }
+
+  await ensureActiveSignedPreKey(false);
 
   // Theme handled by <meta name="color-scheme"> + data-preset
   setLanguage(state.lang);
@@ -528,10 +567,11 @@ async function boot() {
     }
 
     if (pkt.type === "KEY_REQ" && state.pubKeyB64) {
+      const spk = await ensureActiveSignedPreKey(false);
       const ann = {
         dstNodeId: srcId,
         type: "KEY_ANNOUNCE",
-        payload: state.pubKeyB64,
+        payload: buildKeyAnnouncePayload(state.pubKeyB64, spk),
         senderPubKey: state.pubKeyB64,
         srcNodeId: state.nodeId,
         srcCallsign: state.callsign
@@ -542,13 +582,28 @@ async function boot() {
     }
 
     if (pkt.type === "KEY_ANNOUNCE") {
-      const annKey = String(pkt.payload || pkt.senderPubKey || pkt.pk || "").trim();
+      const parsedAnn = parseKeyAnnouncePayload(pkt.payload || "", pkt.senderPubKey || pkt.pk || "");
+      const annKey = parsedAnn?.identityPublicKeyBase64 || "";
       if (annKey && srcId !== "0x0000") {
         const curPeer = state.peers.get(normId(srcId)) || { nodeId: srcId };
         if (curPeer.publicKeyBase64 && curPeer.publicKeyBase64 !== annKey) {
           state.ratchetSessions.delete(normId(srcId));
         }
-        state.peers.set(normId(srcId), { ...curPeer, publicKeyBase64: annKey });
+        const nextPeer = { ...curPeer, publicKeyBase64: annKey };
+        if (parsedAnn?.spkId && parsedAnn?.spkPublicKeyBase64 && parsedAnn?.spkSignatureBase64) {
+          const validSpk = await verifySignedPreKey(
+            annKey,
+            parsedAnn.spkId,
+            parsedAnn.spkPublicKeyBase64,
+            parsedAnn.spkSignatureBase64
+          );
+          if (validSpk || !nextPeer.spkId) {
+            nextPeer.spkId = parsedAnn.spkId;
+            nextPeer.spkPub = parsedAnn.spkPublicKeyBase64;
+            nextPeer.spkSig = parsedAnn.spkSignatureBase64;
+          }
+        }
+        state.peers.set(normId(srcId), nextPeer);
       }
       return;
     }
@@ -638,7 +693,38 @@ async function boot() {
       threadId = `dm_${srcId}`;
       const peer = state.peers.get(normId(srcId));
       const peerPub = pkt.senderPubKey || pkt.pk || peer?.publicKeyBase64 || "";
-      if (text.startsWith(DR_PREFIX) && peerPub && state.privKeyB64) {
+      const acceptedPeerKeys = [peerPub, peer?.publicKeyBase64].filter(Boolean);
+      if (text.startsWith(DR_PREFIX_V3) && state.privKeyB64) {
+        const existingSess = state.ratchetSessions.get(normId(srcId));
+        const decV3 = await doubleRatchetDecryptV3({
+          peerId: normId(srcId),
+          existingSession: existingSess,
+          payload: text,
+          localIdentityPrivB64: state.privKeyB64,
+          acceptedPeerIdentityPubs: acceptedPeerKeys,
+          resolveLocalSignedPreKey: resolveLocalSpkById
+        });
+        if (decV3) {
+          state.ratchetSessions.set(normId(srcId), decV3.session);
+          text = decV3.plaintext;
+        } else {
+          state.ratchetSessions.delete(normId(srcId));
+          if (pkt.id || pkt.packetId) {
+            state.seenPacketIds?.delete?.(pkt.id || pkt.packetId);
+          }
+          const resync = {
+            dstNodeId: srcId,
+            type: "KEY_RESYNC",
+            payload: String(pkt.packetId || pkt.id || ""),
+            senderPubKey: state.pubKeyB64,
+            srcNodeId: state.nodeId,
+            srcCallsign: state.callsign
+          };
+          sendLocalHostPacket(resync);
+          cfRealtime.send(resync);
+          return;
+        }
+      } else if (text.startsWith(DR_PREFIX) && peerPub && state.privKeyB64) {
         let sess = state.ratchetSessions.get(normId(srcId));
         if (!sess) {
           const root = await ecdhSharedBits(state.privKeyB64, peerPub);
@@ -909,12 +995,30 @@ async function boot() {
       }
       let enc = null;
       let errName = "IllegalStateError";
+      let usedProtocol = "PMDR3 E2EE";
       try {
         let sess = state.ratchetSessions.get(normId(dstNodeId));
-        if (!sess) {
-          const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
-          sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
+        if (sess && (sess.pv || 2) === 2 && peer.spkId && peer.spkPub && peer.spkSig) {
+          state.ratchetSessions.delete(normId(dstNodeId));
+          sess = null;
         }
+        if (!sess) {
+          if (peer.spkId && peer.spkPub && peer.spkSig) {
+            sess = await initDoubleRatchetV3Initiator(
+              normId(dstNodeId),
+              state.privKeyB64,
+              state.pubKeyB64,
+              peer.publicKeyBase64,
+              peer.spkId,
+              peer.spkPub,
+              peer.spkSig
+            );
+          } else {
+            const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
+            sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
+          }
+        }
+        usedProtocol = (sess.pv || 2) >= 3 ? "PMDR3 E2EE" : "legacy PMDR2: peer has no signed prekey";
         enc = await doubleRatchetEncrypt(sess, text);
         if (enc) {
           state.ratchetSessions.set(normId(dstNodeId), enc.session);
@@ -934,6 +1038,7 @@ async function boot() {
         });
         return;
       }
+      var dmTransportLabel = usedProtocol;
     } else if (globalThis.crypto?.subtle) {
       wirePayload = await encryptChannelPayload(text, state.passphrase);
     }
@@ -944,7 +1049,7 @@ async function boot() {
       threadId: state.activeThreadId,
       sender: state.callsign,
       text,
-      transport: wireType === "E2EE_DM" ? "PMDR2 E2EE" : "PM2 E2EE",
+      transport: wireType === "E2EE_DM" ? (dmTransportLabel || "PMDR3 E2EE") : "PM2 E2EE",
       isSelf: true,
       deliveryStatus: "SENT"
     });
@@ -1076,7 +1181,10 @@ async function boot() {
         nodeId: id,
         callsign: parsed.callsign,
         username: parsed.username,
-        publicKeyBase64: parsed.publicKey || ""
+        publicKeyBase64: parsed.publicKey || "",
+        spkId: parsed.spkId || "",
+        spkPub: parsed.spkPub || "",
+        spkSig: parsed.spkSig || ""
       });
       state.activeThreadId = `dm_${id}`;
       renderPeersAndThreads();
@@ -1098,9 +1206,11 @@ async function boot() {
     await camScanner.start();
   });
   document.getElementById("copyMyInviteBtn")?.addEventListener("click", async () => {
+    const spk = await ensureActiveSignedPreKey(false);
     const u = state.claimedUsername ? `&user=${encodeURIComponent(state.claimedUsername)}` : "";
     const k = state.pubKeyB64 ? `&pub=${encodeURIComponent(state.pubKeyB64)}` : "";
-    const uri = `pulsemesh://join?id=${encodeURIComponent(state.nodeId)}&name=${encodeURIComponent(state.callsign)}${u}${k}`;
+    const spkPart = spk ? `&spkid=${encodeURIComponent(spk.spkId)}&spk=${encodeURIComponent(spk.publicKeyBase64)}&spksig=${encodeURIComponent(spk.signatureBase64)}` : "";
+    const uri = `pulsemesh://join?id=${encodeURIComponent(state.nodeId)}&name=${encodeURIComponent(state.callsign)}${u}${k}${spkPart}`;
     try {
       await navigator.clipboard.writeText(uri);
       qrStatus.textContent = "Copied your PulseMesh invite URI to clipboard.";
@@ -1254,8 +1364,8 @@ async function boot() {
         operatorCallsign: state.callsign,
         nodeId: state.nodeId,
         claimedUsername: state.claimedUsername,
-        x25519PublicKey: state.pubKeyB64,
-        x25519PrivateKey: state.privKeyB64,
+        ecPublicKey: state.pubKeyB64,
+        ecPrivateKey: state.privKeyB64,
         meshChannel: state.passphrase
       }, pass);
       const blob = new Blob([env], { type: "text/plain;charset=utf-8" });
@@ -1279,9 +1389,12 @@ async function boot() {
       state.callsign = restored.operatorCallsign;
       state.nodeId = restored.nodeId || state.nodeId;
       state.claimedUsername = restored.claimedUsername;
-      if (restored.x25519PublicKey && restored.x25519PrivateKey) {
-        state.pubKeyB64 = restored.x25519PublicKey;
-        state.privKeyB64 = restored.x25519PrivateKey;
+      const restoredPub = restored.ecPublicKey || restored.x25519PublicKey;
+      const restoredPriv = restored.ecPrivateKey || restored.x25519PrivateKey;
+      if (restoredPub && restoredPriv) {
+        state.pubKeyB64 = restoredPub;
+        state.privKeyB64 = restoredPriv;
+        await ensureActiveSignedPreKey(true);
       }
       saveConfig({
         callsign: state.callsign,
@@ -1448,13 +1561,14 @@ async function boot() {
         state.authToken = vault.tok || "";
         state.privKeyB64 = vault.priv;
         state.pubKeyB64 = vault.pub;
+        const freshSpk = await ensureActiveSignedPreKey(true);
         if (previousNodeId && normId(previousNodeId) !== normId(state.nodeId)) {
           state.peers.delete(normId(previousNodeId));
           const replacePkt = { dstNodeId: "ALL", type: "NODE_REPLACED", payload: previousNodeId, srcNodeId: state.nodeId, srcCallsign: state.callsign, senderPubKey: state.pubKeyB64 };
           sendLocalHostPacket(replacePkt);
           cfRealtime.send(replacePkt);
         }
-        const keyAnnPkt = { dstNodeId: "BROADCAST", type: "KEY_ANNOUNCE", payload: state.pubKeyB64, senderPubKey: state.pubKeyB64, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+        const keyAnnPkt = { dstNodeId: "BROADCAST", type: "KEY_ANNOUNCE", payload: buildKeyAnnouncePayload(state.pubKeyB64, freshSpk), senderPubKey: state.pubKeyB64, srcNodeId: state.nodeId, srcCallsign: state.callsign };
         sendLocalHostPacket(keyAnnPkt);
         cfRealtime.send(keyAnnPkt);
         saveConfig({

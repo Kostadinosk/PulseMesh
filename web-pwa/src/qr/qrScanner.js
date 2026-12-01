@@ -13,11 +13,14 @@ export function parsePulseMeshQrUri(rawText) {
     const params = new URLSearchParams(query);
     return {
       kind: "peer",
-      nodeId: params.get("id") || "",
-      callsign: params.get("name") || params.get("user") || params.get("id") || "Mesh Peer",
-      username: params.get("user") || "",
-      publicKey: params.get("pub") || "",
-      groupId: params.get("group") || ""
+      nodeId: params.get("id") || params.get("node") || "",
+      callsign: params.get("cs") || params.get("name") || params.get("user") || params.get("u") || params.get("id") || "Mesh Peer",
+      username: params.get("u") || params.get("user") || "",
+      publicKey: params.get("pk") || params.get("pub") || "",
+      spkId: params.get("spkid") || params.get("spkId") || "",
+      spkPub: params.get("spk") || params.get("spkPub") || "",
+      spkSig: params.get("spksig") || params.get("spkSig") || "",
+      groupId: params.get("gid") || params.get("group") || ""
     };
   }
   if (raw.startsWith("pulsemesh://verify")) {
