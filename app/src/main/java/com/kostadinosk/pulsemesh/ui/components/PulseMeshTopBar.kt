@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -47,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,7 +61,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -213,14 +223,26 @@ fun PulseMeshTopBar(
             }
 
             // Interactive Mesh Status Pill -> Opens Tap-to-Expand Telemetry Drawer
+            val peopleText = if (state.activePeerCount == 1) {
+                AppStrings.tr(state.appLanguage, "Nearby: 1 person", "Κοντά: 1 άτομο")
+            } else {
+                AppStrings.tr(state.appLanguage, "Nearby: ${state.activePeerCount} people", "Κοντά: ${state.activePeerCount} άτομα")
+            }
+            val batterySegment = if (tokens.showHudTelemetryBadges) {
+                " • ${AppStrings.tr(state.appLanguage, "Battery", "Μπατ.")} ${state.realBatteryPercent}%"
+            } else ""
             Surface(
                 color = p.surface,
                 shape = tokens.pillShape,
                 border = BorderStroke(tokens.borderWidth, statusColor.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .weight(1f, fill = false)
+                    .heightIn(min = 48.dp)
                     .clip(tokens.pillShape)
                     .clickable { onOpenTelemetryDrawer() }
+                    .semantics {
+                        contentDescription = "$peopleText, $modeLabel$batterySegment. Tap for link details."
+                    }
                     .testTag("top_bar_mesh_status_pill")
             ) {
                 Row(
@@ -245,18 +267,18 @@ fun PulseMeshTopBar(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "$modeLabel • ${state.activePeerCount} ${AppStrings.tr(state.appLanguage, "peers", "κόμβοι")}${if (tokens.showHudTelemetryBadges) " • ${state.realBatteryPercent}%" else ""}",
+                            text = "$peopleText • $modeLabel$batterySegment",
                             color = p.textSecondary,
                             fontFamily = tokens.labelFontFamily,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     Icon(
                         imageVector = Icons.Default.ExpandMore,
-                        contentDescription = "Mesh Telemetry",
-                        tint = p.textMuted,
+                        contentDescription = "Link & battery details",
+                        tint = p.textSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -277,9 +299,9 @@ fun PulseMeshTopBar(
                             containerColor = tokens.statusWarning,
                             contentColor = Color.Black
                         ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .height(32.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("top_bar_grant_perms_btn")
                     ) {
                         Text(
@@ -295,45 +317,95 @@ fun PulseMeshTopBar(
                     color = p.surfaceVariant,
                     shape = tokens.pillShape,
                     border = BorderStroke(tokens.borderWidth, p.border),
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     IconButton(
                         onClick = onOpenConnectHub,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("top_bar_connect_hub_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.QrCode2,
                             contentDescription = AppStrings.tr(state.appLanguage, "Connect & Share", "Σύνδεση & Κοινοποίηση"),
                             tint = tokens.accentPrimary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                // 1-Tap SOS Emergency Kit Trigger
+                // Single always-visible SOS trigger: fixed high-contrast red (>= 7:1) + 1.5s hold guard
+                val holdProgress = remember { Animatable(0f) }
+                val holdScope = rememberCoroutineScope()
+                val haptics = LocalHapticFeedback.current
+                val sosSolidRed = Color(0xFFB71C1C)
                 Surface(
-                    color = if (state.isSosActive) tokens.statusDanger else tokens.statusDanger.copy(alpha = 0.14f),
+                    color = sosSolidRed,
                     shape = tokens.pillShape,
-                    border = BorderStroke(1.dp, tokens.statusDanger.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
                     modifier = Modifier
-                        .height(36.dp)
+                        .heightIn(min = 48.dp)
                         .clip(tokens.pillShape)
-                        .clickable { onOpenSosDrawer() }
+                        .semantics {
+                            contentDescription = if (state.isSosActive) {
+                                "SOS active. Tap to manage or stop SOS."
+                            } else {
+                                "Emergency SOS. Press and hold for 1.5 seconds to open SOS."
+                            }
+                        }
+                        .pointerInput(state.isSosActive) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (state.isSosActive) {
+                                        onOpenSosDrawer()
+                                    }
+                                },
+                                onPress = {
+                                    if (state.isSosActive) {
+                                        tryAwaitRelease()
+                                        return@detectTapGestures
+                                    }
+                                    val holdJob = holdScope.launch {
+                                        holdProgress.snapTo(0f)
+                                        try {
+                                            holdProgress.animateTo(
+                                                targetValue = 1f,
+                                                animationSpec = tween(durationMillis = 1500, easing = LinearEasing)
+                                            )
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onOpenSosDrawer()
+                                        } catch (_: CancellationException) {
+                                            // Released before 1.5s hold completed
+                                        }
+                                    }
+                                    tryAwaitRelease()
+                                    holdJob.cancel()
+                                    holdScope.launch { holdProgress.snapTo(0f) }
+                                }
+                            )
+                        }
                         .testTag("top_bar_sos_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (holdProgress.value > 0.02f) {
+                            CircularProgressIndicator(
+                                progress = { holdProgress.value },
+                                color = Color.White,
+                                trackColor = Color.White.copy(alpha = 0.25f),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                         Text(
                             text = "SOS",
-                            color = if (state.isSosActive) Color.White else tokens.statusDanger,
+                            color = Color.White,
                             fontFamily = tokens.labelFontFamily,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -369,6 +441,13 @@ fun PulseMeshTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(3.dp)
+                .semantics {
+                    contentDescription = if (state.activePeerCount > 0) {
+                        "Mesh radio active: ${state.activePeerCount} nearby"
+                    } else {
+                        "Mesh radio scanning for nearby devices"
+                    }
+                }
                 .background(p.border.copy(alpha = 0.35f))
         ) {
             val w = size.width

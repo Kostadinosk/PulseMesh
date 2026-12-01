@@ -717,7 +717,7 @@ fun SecuritySettingsScreen(
                 Icon(Icons.Default.Key, contentDescription = null, tint = tokens.statusOnline)
                 Text("End-to-End Encryption Keys", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            Text("Signal Double Ratchet (PMDR3 Signed Prekeys) + ECDH P-256 + AES-256-GCM", color = tokens.statusOnline, fontSize = 11.sp)
+            Text("Double Ratchet (PMDR3 Signed Prekeys) + ECDH P-256 + AES-256-GCM", color = tokens.statusOnline, fontSize = 11.sp)
             Text("Not independently audited (uses standard Android JCA / WebCrypto primitives)", color = p.amber, fontSize = 10.sp)
             Text("Fingerprint: ${state.ecFingerprint}", color = p.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

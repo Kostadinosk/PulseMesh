@@ -23,7 +23,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -490,53 +492,54 @@ fun TacticalMap(
                         center = Offset(px, py)
                     )
 
-                    // Node Label Box with Distance, Compass Bearing Arrow & Barometric Altitude (m ASL)
-                    val title = if (isSelf) "MY GPS (${node.callsign})" else node.callsign
-                    val distStr = node.distanceMeters?.let { d ->
-                        if (d >= 1000) " • %.1fkm".format(d / 1000.0) else " • ${d.toInt()}m"
-                    } ?: ""
-                    val bearingStr = if (!isSelf && userLat != null && userLon != null) {
-                        val absBrg = TacticalSensorService.calculateBearingDegrees(userLat, userLon, node.latitude, node.longitude)
-                        val relBrg = TacticalSensorService.calculateRelativeBearingDegrees(absBrg, deviceHeadingDeg)
-                        val arrow = TacticalSensorService.bearingToCompassArrow(relBrg)
-                        " • $arrow${relBrg.toInt()}°"
-                    } else ""
-                    val altMeters = if (isSelf) (barometricAltitudeMeters ?: node.altitudeM).toInt() else node.altitudeM.toInt()
-                    val sub = "${node.id}$distStr$bearingStr • ${altMeters}m ASL • ${node.batteryPercent}%"
-
-                    drawContext.canvas.nativeCanvas.drawText(
-                        title,
-                        px + 22f,
-                        py - 6f,
-                        paintTextHalo
-                    )
-                    drawContext.canvas.nativeCanvas.drawText(
-                        title,
-                        px + 22f,
-                        py - 6f,
-                        paintText
-                    )
-                    drawContext.canvas.nativeCanvas.drawText(
-                        sub,
-                        px + 22f,
-                        py + 20f,
-                        paintSub
-                    )
+                    // Self marker stays clean on canvas (details shown in collapsible chip);
+                    // peer markers draw a high-contrast background pill behind text for legibility.
+                    if (!isSelf) {
+                        val title = node.callsign
+                        val distStr = node.distanceMeters?.let { d ->
+                            if (d >= 1000) " • %.1fkm".format(d / 1000.0) else " • ${d.toInt()}m"
+                        } ?: ""
+                        val bearingStr = if (userLat != null && userLon != null) {
+                            val absBrg = TacticalSensorService.calculateBearingDegrees(userLat, userLon, node.latitude, node.longitude)
+                            val relBrg = TacticalSensorService.calculateRelativeBearingDegrees(absBrg, deviceHeadingDeg)
+                            val arrow = TacticalSensorService.bearingToCompassArrow(relBrg)
+                            " • $arrow${relBrg.toInt()}°"
+                        } else ""
+                        val altMeters = node.altitudeM.toInt()
+                        val sub = "${node.id}$distStr$bearingStr • ${altMeters}m • ${node.batteryPercent}%"
+                        val boxW = maxOf(paintText.measureText(title), paintSub.measureText(sub)) + 16f
+                        drawRoundRect(
+                            color = Color(0xCC0B111C),
+                            topLeft = Offset(px + 14f, py - 26f),
+                            size = Size(boxW, 54f),
+                            cornerRadius = CornerRadius(10f, 10f)
+                        )
+                        drawContext.canvas.nativeCanvas.drawText(title, px + 22f, py - 6f, paintTextHalo)
+                        drawContext.canvas.nativeCanvas.drawText(title, px + 22f, py - 6f, paintText)
+                        drawContext.canvas.nativeCanvas.drawText(sub, px + 22f, py + 18f, paintSub)
+                    }
                 }
             }
 
-            // Draw Operator & Mesh Breadcrumb Trail Polyline
+            // Draw Operator Breadcrumb Track Polyline (filter out cold-fix jumps > 25 km to prevent stray blue lines)
             if (breadcrumbs.size >= 2) {
                 var prevOffset: Offset? = null
+                var prevPt: com.kostadinosk.pulsemesh.model.BreadcrumbPoint? = null
                 for (pt in breadcrumbs) {
+                    if (pt.lat == 0.0 && pt.lon == 0.0) continue
                     val (bTileX, bTileY) = NativeTileMapManager.latLonToTileCoords(pt.lat, pt.lon, intZoom)
                     val bx = viewCenterX + ((bTileX - curTileX) * tileSizePx).toFloat()
                     val by = viewCenterY + ((bTileY - curTileY) * tileSizePx).toFloat()
                     val curOffset = Offset(bx, by)
-                    prevOffset?.let { prev ->
+                    val jumpMeters = prevPt?.let { p0 ->
+                        com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
+                            p0.lat, p0.lon, pt.lat, pt.lon
+                        )
+                    } ?: 0.0
+                    if (prevOffset != null && jumpMeters <= 25_000.0) {
                         drawLine(
                             color = CyanGateway.copy(alpha = 0.78f),
-                            start = prev,
+                            start = prevOffset,
                             end = curOffset,
                             strokeWidth = 5f
                         )
@@ -547,6 +550,7 @@ fun TacticalMap(
                         center = curOffset
                     )
                     prevOffset = curOffset
+                    prevPt = pt
                 }
             }
 

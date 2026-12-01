@@ -147,7 +147,14 @@ fun ModularSettingsHub(
             .testTag("modular_settings_home"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Profile summary banner
+        // Profile summary banner (deduplicate callsign when it matches @username)
+        val rawCallsign = state.operatorCallsign.trim()
+        val rawUsername = state.claimedUsername.trim().removePrefix("@")
+        val identityTitle = when {
+            rawUsername.isBlank() -> rawCallsign.ifBlank { "PulseMesh" }
+            rawCallsign.isBlank() || rawCallsign.removePrefix("@").equals(rawUsername, ignoreCase = true) -> "@$rawUsername"
+            else -> "$rawCallsign (@$rawUsername)"
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,23 +164,25 @@ fun ModularSettingsHub(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = state.operatorCallsign + if (state.claimedUsername.isNotBlank()) " (@${state.claimedUsername})" else "",
+                    text = identityTitle,
                     color = p.textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    fontSize = 16.sp,
+                    maxLines = 1
                 )
                 Text(
                     text = "${state.localNodeId} • ${state.themePreset.displayName} • ${state.batteryPowerProfile.label}",
                     color = p.textSecondary,
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
+                    maxLines = 2
                 )
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = p.textMuted)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = p.textSecondary)
         }
 
-        // Instant Search Bar
+        // Instant Search Bar (single-line hint, never wraps to two lines)
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
@@ -189,8 +198,9 @@ fun ModularSettingsHub(
             },
             placeholder = {
                 Text(
-                    AppStrings.tr(lang, "Search settings (LoRa, Theme, Backup, SOS...)", "Αναζήτηση ρυθμίσεων (LoRa, Θέμα, SOS...)"),
-                    fontSize = 12.sp
+                    AppStrings.tr(lang, "Search settings...", "Αναζήτηση ρυθμίσεων..."),
+                    fontSize = 13.sp,
+                    maxLines = 1
                 )
             },
             modifier = Modifier
@@ -240,8 +250,8 @@ fun ModularSettingsHub(
                     Text(
                         text = subtitle,
                         color = p.textSecondary,
-                        fontSize = 11.sp,
-                        maxLines = 1
+                        fontSize = 12.sp,
+                        maxLines = 2
                     )
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = p.textMuted)

@@ -60,6 +60,17 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
+internal fun deriveAvatarInitials(displayName: String, fallbackNodeId: String?): String {
+    val clean = displayName.trim().removePrefix("@").trim()
+    val words = clean.split(Regex("[\\s_-]+")).filter { it.isNotBlank() }
+    return when {
+        words.size >= 2 -> "${words[0].first()}${words[1].first()}".uppercase()
+        clean.length >= 2 -> clean.take(2).uppercase()
+        clean.length == 1 -> clean.uppercase()
+        else -> fallbackNodeId?.takeLast(2)?.uppercase() ?: "DM"
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MeshChatScreen(
@@ -1180,11 +1191,12 @@ private fun ConversationItemCard(
                                 )
                             }
                             else -> {
+                                val initials = deriveAvatarInitials(conversation.title, conversation.peerNodeId)
                                 Text(
-                                    text = conversation.peerNodeId?.takeLast(2) ?: "DM",
+                                    text = initials,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = FontFamily.SansSerif,
                                         color = p.emerald
                                     )
                                 )

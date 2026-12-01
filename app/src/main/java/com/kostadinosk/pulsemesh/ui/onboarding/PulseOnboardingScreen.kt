@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -99,6 +102,7 @@ fun PulseOnboardingScreen(
     var callsignInput by remember(state.operatorCallsign) { mutableStateOf(state.operatorCallsign) }
     var usernameInput by remember(state.claimedUsername) { mutableStateOf(state.claimedUsername) }
     var passphraseInput by remember { mutableStateOf("") }
+    var showPassphrase by remember { mutableStateOf(false) }
     var isLoginMode by remember { mutableStateOf(false) }
     var authErrorMsg by remember { mutableStateOf("") }
     var iceInput by remember(state.iceMedicalInfo) { mutableStateOf(state.iceMedicalInfo) }
@@ -128,7 +132,7 @@ fun PulseOnboardingScreen(
             ) {
                 Column {
                     Text(
-                        text = "PulseMesh v2.1.6",
+                        text = "PulseMesh v2.2.0",
                         color = tokens.accentPrimary,
                         fontFamily = tokens.labelFontFamily,
                         fontWeight = FontWeight.ExtraBold,
@@ -145,8 +149,17 @@ fun PulseOnboardingScreen(
                         fontSize = 22.sp
                     )
                 }
-                TextButton(onClick = onFinish, modifier = Modifier.testTag("onboarding_skip_btn")) {
-                    Text(AppStrings.tr(lang, "Skip", "Παράλειψη"), color = p.textSecondary)
+                TextButton(
+                    onClick = onFinish,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("onboarding_skip_btn")
+                ) {
+                    Text(
+                        AppStrings.tr(lang, "Skip", "Παράλειψη"),
+                        color = p.textPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
 
@@ -350,7 +363,19 @@ fun PulseOnboardingScreen(
                                         }
                                     )
                                 },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                visualTransformation = if (showPassphrase) {
+                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                } else {
+                                    androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                },
+                                trailingIcon = {
+                                    androidx.compose.material3.IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                                        Icon(
+                                            imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase"
+                                        )
+                                    }
+                                },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("onboarding_username_secret_input")
                             )
@@ -431,25 +456,51 @@ fun PulseOnboardingScreen(
                             color = p.textSecondary,
                             fontSize = 12.sp
                         )
-                        Button(
-                            onClick = onRequestPermissions,
-                            shape = tokens.buttonShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (state.hasRequiredPermissions) tokens.statusOnline else tokens.accentPrimary,
-                                contentColor = Color.Black
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(8.dp))
-                            Text(
-                                text = if (state.hasRequiredPermissions) {
-                                    AppStrings.tr(lang, "Permissions Active", "Άδειες Ενεργές")
-                                } else {
-                                    AppStrings.tr(lang, "Grant Mesh Permissions", "Χορήγηση Αδειών Mesh")
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (state.hasRequiredPermissions) {
+                            Surface(
+                                color = tokens.statusOnline.copy(alpha = 0.14f),
+                                shape = tokens.buttonShape,
+                                border = BorderStroke(1.dp, tokens.statusOnline.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        contentDescription = "Permissions granted",
+                                        tint = tokens.statusOnline,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = AppStrings.tr(lang, "Permissions Active", "Άδειες Ενεργές"),
+                                        color = p.textPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = onRequestPermissions,
+                                shape = tokens.buttonShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = tokens.accentPrimary,
+                                    contentColor = Color.Black
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(8.dp))
+                                Text(
+                                    text = AppStrings.tr(lang, "Grant Mesh Permissions", "Χορήγηση Αδειών Mesh"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
 
@@ -564,8 +615,8 @@ fun PulseOnboardingScreen(
                         Text(
                             text = AppStrings.tr(
                                 lang,
-                                "Your Signal Double Ratchet keys and hardware radios are active. Scan a friend's QR code now or jump straight into Chats.",
-                                "Τα κλειδιά Double Ratchet και τα ραδιοσυστήματα είναι ενεργά. Σαρώστε QR φίλου τώρα ή μπείτε στα Chats."
+                                "Your end-to-end encryption keys and hardware radios are active. Scan a friend's QR code now or jump straight into Chats.",
+                                "Τα κλειδιά κρυπτογράφησης end-to-end και τα ραδιοσυστήματα είναι ενεργά. Σαρώστε QR φίλου τώρα ή μπείτε στα Chats."
                             ),
                             color = p.textSecondary,
                             fontSize = 12.sp
@@ -750,6 +801,7 @@ fun HardwareSummaryCard(
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
+    var showHardwareDetails by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -758,20 +810,36 @@ fun HardwareSummaryCard(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(Icons.Default.Memory, contentDescription = null, tint = tokens.accentSecondary, modifier = Modifier.size(18.dp))
-            Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Memory, contentDescription = null, tint = tokens.accentSecondary, modifier = Modifier.size(18.dp))
+                Column {
+                    Text(
+                        text = hw.resolvedMarketingName,
+                        color = p.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    if (showHardwareDetails) {
+                        Text(
+                            text = "${hw.resolvedSocFamily} • ${hw.resolvedRegion} • codename: ${hw.deviceCodename.ifBlank { hw.model }}",
+                            color = p.textSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+            TextButton(onClick = { showHardwareDetails = !showHardwareDetails }) {
                 Text(
-                    text = hw.resolvedMarketingName,
-                    color = p.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = "${hw.resolvedSocFamily} • ${hw.resolvedRegion} • codename: ${hw.deviceCodename.ifBlank { hw.model }}",
-                    color = p.textSecondary,
+                    text = if (showHardwareDetails) "Hide" else "Details",
+                    color = tokens.accentPrimary,
                     fontSize = 11.sp
                 )
             }
