@@ -119,9 +119,12 @@ object EncryptedBackupManager {
     }
 
     private fun deriveAesKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, 256)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val bytes = factory.generateSecret(spec).encoded
+        val bytes = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.derivePbkdf2HmacSha256Bytes(
+            passphrase,
+            salt,
+            iterations,
+            32
+        )
         return SecretKeySpec(bytes, "AES")
     }
 }

@@ -497,16 +497,21 @@ export default {
         }
       }
 
-      // 3. Server-verified unlock proof (passphrase/PIN/recovery-key derived client-side)
+      // 3. Server-verified unlock proof (600,000-iteration PBKDF2-HMAC-SHA256, with legacy 100k recovery fallback)
       const unlockProof = (
         request.headers.get("X-PulseMesh-Unlock-Proof") ||
         (body && body.unlockProof) ||
         ""
       ).trim();
-      if (!authorized && unlockProof && row.unlock_verifier_hash) {
-        const computedHash = await sha256LowerHex(`PM_VAULT_PROOF_V3:${unlockProof}`);
-        if (constantTimeEqual(computedHash, row.unlock_verifier_hash)) {
-          authorized = true;
+      const legacyUnlockProof = String((body && body.legacyUnlockProof) || "").trim();
+      if (!authorized && row.unlock_verifier_hash) {
+        const candidateProofs = [unlockProof, legacyUnlockProof].filter(Boolean);
+        for (const cand of candidateProofs) {
+          const computedHash = await sha256LowerHex(`PM_VAULT_PROOF_V3:${cand}`);
+          if (constantTimeEqual(computedHash, row.unlock_verifier_hash)) {
+            authorized = true;
+            break;
+          }
         }
       }
 

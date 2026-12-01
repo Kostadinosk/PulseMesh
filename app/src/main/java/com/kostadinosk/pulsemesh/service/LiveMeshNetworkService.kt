@@ -805,6 +805,7 @@ class LiveMeshNetworkService(
     suspend fun fetchVaultWithUnlockProof(
         username: String,
         unlockProof: String = "",
+        legacyUnlockProof: String = "",
         nonce: String = "",
         ecdsaSig: String = ""
     ): com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord? = withContext(Dispatchers.IO) {
@@ -825,6 +826,7 @@ class LiveMeshNetworkService(
                     if (nonce.isNotBlank()) put("nonce", nonce)
                     if (ecdsaSig.isNotBlank()) put("sig", ecdsaSig)
                     if (unlockProof.isNotBlank()) put("unlockProof", unlockProof.trim())
+                    if (legacyUnlockProof.isNotBlank()) put("legacyUnlockProof", legacyUnlockProof.trim())
                 }.toString()
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
                     it.write(reqBody)

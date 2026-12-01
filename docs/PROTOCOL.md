@@ -206,3 +206,16 @@ Signed prekeys (`spkId`, `spkPub`, `spkSig`) are distributed across all pairing 
 3. **Incoming Legacy Messages**:
    - Incoming `PMDR2:` envelopes continue to decrypt for in-flight pre-upgrade sessions.
    - Incoming `E2EE_ECDH_V2:` envelopes from `v1.x` clients decrypt read-only and are prominently labeled `"legacy, no forward secrecy"` in both Android and Web PWA chat bubbles.
+
+---
+
+## 7. Key Derivation Portability and Iteration Alignment
+
+1. **API 24+ Portable `PBKDF2-HMAC-SHA256` (Zero SHA-1 Fallback)**:
+   Android's JCA `SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")` requires API 26 (`Android 8.0`), while PulseMesh targets `minSdk = 24` (`Android 7.0`). Rather than silently falling back to `PBKDF2WithHmacSHA1` (which broke cross-device vault portability), PulseMesh uses native JCA `PBKDF2WithHmacSHA256` on API 26+ and a bundled pure-Kotlin RFC 8018 Section 5.2 `PBKDF2-HMAC-SHA256` implementation over platform `HmacSHA256` (API 1+) on API 24-25.
+2. **Iteration Counts**:
+   - **`PV3:` Account Vaults & `deriveVaultUnlockProof`**: `600,000` iterations of `PBKDF2-HMAC-SHA256` across Android, Web PWA, and Cloudflare Worker. (Earlier builds derived `deriveVaultUnlockProof` at `100,000` iterations; during account recovery, clients send both the `600,000`-iteration proof and a secondary `100,000`-iteration legacy proof so pre-`v2.1.6` accounts can still recover under the same 5-attempt lockout.)
+   - **`.pmbackup` Offline Archives (`PMBK2:`)**: `600,000` iterations of `PBKDF2-HMAC-SHA256`.
+   - **`PM3:` Encrypted Channels & `pm3_` Topics**: `210,000` iterations of `PBKDF2-HMAC-SHA256` with independent domain-separated salts (`PULSEMESH_CHANNEL_ENC_KEY_V3` and `PULSEMESH_CHANNEL_TOPIC_KDF_V3`), or `HKDF-SHA256` when using a generated 256-bit `PMCK3:` random channel key.
+   - **Local Device App Lock PIN**: `100,000` iterations of `PBKDF2-HMAC-SHA256` (local UI lock only; never used to derive identity vault keys).
+

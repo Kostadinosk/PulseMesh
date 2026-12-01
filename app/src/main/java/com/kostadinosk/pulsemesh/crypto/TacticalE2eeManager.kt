@@ -615,12 +615,7 @@ object TacticalE2eeManager {
             )
         }
         val saltBytes = saltLabel.toByteArray(Charsets.UTF_8)
-        val spec = PBEKeySpec(clean.toCharArray(), saltBytes, iterations, outputBytes * 8)
-        return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
+        return derivePbkdf2HmacSha256Bytes(clean, saltBytes, iterations, outputBytes)
     }
 
     /**
@@ -834,6 +829,17 @@ object TacticalE2eeManager {
     fun deriveVaultUnlockProof(username: String, secret: String): String {
         val norm = normalizeUsername(username)
         val salt = "PM_UNLOCK_SALT_V3:$norm"
+        val key = derivePbkdf2AesKey(norm, salt, secret.trim(), iterations = PBKDF2_ITERATIONS)
+        return bytesToLowerHex(key.encoded)
+    }
+
+    /**
+     * Pre-v2.1.6 legacy 100,000-iteration unlock proof used strictly as a secondary recovery proof
+     * so accounts registered before the 600,000-iteration alignment can still unlock and migrate.
+     */
+    fun deriveLegacy100kVaultUnlockProof(username: String, secret: String): String {
+        val norm = normalizeUsername(username)
+        val salt = "PM_UNLOCK_SALT_V3:$norm"
         val key = derivePbkdf2AesKey(norm, salt, secret.trim(), iterations = 100_000)
         return bytesToLowerHex(key.encoded)
     }
@@ -842,6 +848,78 @@ object TacticalE2eeManager {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(("PM_VAULT_PROOF_V3:" + unlockProof.trim()).toByteArray(Charsets.UTF_8))
         return bytesToLowerHex(digest)
+    }
+
+    /**
+     * Pure-Kotlin RFC 8018 Section 5.2 PBKDF2-HMAC-SHA256 over platform `HmacSHA256` (Android API 1+).
+     * Guarantees byte-identical vault, backup, channel, and app-lock keys across API 24-25 and API 26+
+     * with ZERO silent fallback to weaker algorithms such as PBKDF2WithHmacSHA1.
+     */
+    fun pbkdf2HmacSha256(
+        password: ByteArray,
+        salt: ByteArray,
+        iterations: Int,
+        keyLengthBytes: Int
+    ): ByteArray {
+        require(iterations > 0) { "PBKDF2 iterations must be positive" }
+        require(keyLengthBytes > 0) { "PBKDF2 key length must be positive" }
+        val hLen = 32
+        val blockCount = (keyLengthBytes + hLen - 1) / hLen
+        val out = ByteArray(keyLengthBytes)
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(password, "HmacSHA256"))
+        val intBlock = ByteArray(4)
+        var offset = 0
+        for (blockIdx in 1..blockCount) {
+            intBlock[0] = (blockIdx ushr 24).toByte()
+            intBlock[1] = (blockIdx ushr 16).toByte()
+            intBlock[2] = (blockIdx ushr 8).toByte()
+            intBlock[3] = blockIdx.toByte()
+
+            mac.update(salt)
+            mac.update(intBlock)
+            var u = mac.doFinal()
+            val t = u.copyOf()
+            for (i in 1 until iterations) {
+                u = mac.doFinal(u)
+                for (j in 0 until hLen) {
+                    t[j] = (t[j].toInt() xor u[j].toInt()).toByte()
+                }
+            }
+            val copyLen = minOf(hLen, keyLengthBytes - offset)
+            System.arraycopy(t, 0, out, offset, copyLen)
+            offset += copyLen
+        }
+        return out
+    }
+
+    /**
+     * Derives PBKDF2-HMAC-SHA256 key material portably across Android API 24-36+:
+     * Uses native JCA `PBKDF2WithHmacSHA256` on API 26+ and RFC 8018 [pbkdf2HmacSha256] on API 24-25.
+     * NEVER falls back to PBKDF2WithHmacSHA1.
+     */
+    fun derivePbkdf2HmacSha256Bytes(
+        secret: String,
+        salt: ByteArray,
+        iterations: Int,
+        keyLengthBytes: Int = 32
+    ): ByteArray {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val chars = secret.toCharArray()
+            val spec = PBEKeySpec(chars, salt, iterations, keyLengthBytes * 8)
+            return try {
+                SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            } finally {
+                spec.clearPassword()
+                chars.fill('\u0000')
+            }
+        }
+        val passBytes = secret.toByteArray(Charsets.UTF_8)
+        return try {
+            pbkdf2HmacSha256(passBytes, salt, iterations, keyLengthBytes)
+        } finally {
+            passBytes.fill(0)
+        }
     }
 
     private fun derivePbkdf2AesKeyWithDomain(
@@ -853,16 +931,7 @@ object TacticalE2eeManager {
     ): SecretKey {
         val norm = normalizeUsername(username)
         val saltBytes = "$domainPrefix:$norm:$saltHex".toByteArray(Charsets.UTF_8)
-        val chars = secret.toCharArray()
-        val keyBytes = try {
-            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            val spec = PBEKeySpec(chars, saltBytes, iterations, 256)
-            factory.generateSecret(spec).encoded
-        } catch (_: Exception) {
-            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-            val spec = PBEKeySpec(chars, saltBytes, iterations, 256)
-            factory.generateSecret(spec).encoded
-        }
+        val keyBytes = derivePbkdf2HmacSha256Bytes(secret, saltBytes, iterations, 32)
         return SecretKeySpec(keyBytes, "AES")
     }
 

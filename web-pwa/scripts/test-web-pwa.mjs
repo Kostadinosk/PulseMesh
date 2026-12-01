@@ -24,6 +24,8 @@ import {
   decryptDmEcdh,
   deriveChannelAesKeyBytes,
   deriveHashedNtfyTopic,
+  deriveLegacy100kVaultUnlockProof,
+  deriveVaultUnlockProof,
   deriveX3dhRootKeyInitiator,
   deriveX3dhRootKeyResponder,
   doubleRatchetDecrypt,
@@ -287,6 +289,16 @@ async function testUniversalUsernameSecretAndVault() {
   const decPass = await decryptAccountVault("kostas", saltHex, "StrongPass!2026", passVault);
   assert.equal(decPass.nid, "0xABCD1234");
   assert.equal(await decryptAccountVault("kostas", saltHex, "wrong", passVault), null);
+
+  // Task 5: 600,000-iteration unlock proof matches Android byte-for-byte
+  assert.equal(
+    await deriveVaultUnlockProof("kostas", "PulseMesh!2026"),
+    "e467261b423a68b66dcd957667f5514f0cd11104930ee2fc17e2ad7af9c394af"
+  );
+  assert.equal(
+    await deriveLegacy100kVaultUnlockProof("kostas", "PulseMesh!2026"),
+    "6d94d81943f67306302a10229c470f1ce6ddd42d5f779f75f49ca1915adb4f8a"
+  );
   console.log("PASS testUniversalUsernameSecretAndVault");
 }
 

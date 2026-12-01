@@ -1520,4 +1520,32 @@ class V200UiAndFeaturesTest {
         assertTrue(qrAction is com.kostadinosk.pulsemesh.util.QrPairingAction.JoinChannelKey)
         assertEquals(randomKey, (qrAction as com.kostadinosk.pulsemesh.util.QrPairingAction.JoinChannelKey).channelKey)
     }
+
+    @Test
+    fun `task5 pure kotlin pbkdf2 hmac sha256 matches jca across lengths and unlock proof aligns to 600k`() {
+        val mgr = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+
+        // Verify pure-Kotlin RFC 8018 PBKDF2-HMAC-SHA256 matches JCA PBKDF2WithHmacSHA256 byte-for-byte
+        val pass = "PulseMesh!2026"
+        val salt = "PM_PORTABILITY_TEST_SALT".toByteArray(Charsets.UTF_8)
+        for (lenBytes in listOf(16, 32, 48)) {
+            val pure = mgr.pbkdf2HmacSha256(pass.toByteArray(Charsets.UTF_8), salt, iterations = 2_048, keyLengthBytes = lenBytes)
+            val jca = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(javax.crypto.spec.PBEKeySpec(pass.toCharArray(), salt, 2_048, lenBytes * 8)).encoded
+            assertEquals("Pure-Kotlin PBKDF2-HMAC-SHA256 must match JCA for $lenBytes bytes",
+                jca.joinToString("") { "%02x".format(it) },
+                pure.joinToString("") { "%02x".format(it) }
+            )
+        }
+
+        // Verify 600,000-iteration unlock proof matches Web PWA WebCrypto byte-for-byte
+        assertEquals(
+            "e467261b423a68b66dcd957667f5514f0cd11104930ee2fc17e2ad7af9c394af",
+            mgr.deriveVaultUnlockProof("kostas", "PulseMesh!2026")
+        )
+        assertEquals(
+            "6d94d81943f67306302a10229c470f1ce6ddd42d5f779f75f49ca1915adb4f8a",
+            mgr.deriveLegacy100kVaultUnlockProof("kostas", "PulseMesh!2026")
+        )
+    }
 }

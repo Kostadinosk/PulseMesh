@@ -3,6 +3,7 @@
 
 import {
   decryptAccountVault,
+  deriveLegacy100kVaultUnlockProof,
   deriveVaultUnlockProof,
   encryptAccountVault,
   hashVaultUnlockProof,
@@ -139,6 +140,7 @@ export async function recoverUsernameAccount({
   }
   const unlockSecret = isRecoveryKey ? normalizeRecoveryKey(cleanSecret) : cleanSecret;
   const unlockProof = await deriveVaultUnlockProof(norm, unlockSecret);
+  const legacyUnlockProof = await deriveLegacy100kVaultUnlockProof(norm, unlockSecret);
 
   const res = await fetch(`${relayBase}/v1/users/${encodeURIComponent(norm)}/vault`, {
     method: "POST",
@@ -146,7 +148,7 @@ export async function recoverUsernameAccount({
       "Content-Type": "application/json",
       "X-PulseMesh-Unlock-Proof": unlockProof
     },
-    body: JSON.stringify({ unlockProof })
+    body: JSON.stringify({ unlockProof, legacyUnlockProof })
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {

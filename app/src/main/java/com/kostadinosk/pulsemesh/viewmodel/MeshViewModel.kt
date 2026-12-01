@@ -3322,7 +3322,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         cleanPin
                     }
                     val proof = TacticalE2eeManager.deriveVaultUnlockProof(norm, unlockSecret)
-                    meshNetworkService.fetchVaultWithUnlockProof(norm, unlockProof = proof) ?: lookup.claim
+                    val legacyProof = TacticalE2eeManager.deriveLegacy100kVaultUnlockProof(norm, unlockSecret)
+                    meshNetworkService.fetchVaultWithUnlockProof(norm, unlockProof = proof, legacyUnlockProof = legacyProof) ?: lookup.claim
                 } else {
                     lookup.claim
                 }

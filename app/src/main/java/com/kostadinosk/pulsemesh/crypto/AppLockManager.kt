@@ -168,13 +168,7 @@ class AppLockManager(private val prefs: DevicePreferences) {
     companion object {
         fun hashAppLockPin(pin: String, saltHex: String): String {
             val saltBytes = "PM_APPLOCK_V15:$saltHex".toByteArray(Charsets.UTF_8)
-            val keyBytes = try {
-                val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                factory.generateSecret(PBEKeySpec(pin.toCharArray(), saltBytes, 100_000, 256)).encoded
-            } catch (_: Exception) {
-                val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-                factory.generateSecret(PBEKeySpec(pin.toCharArray(), saltBytes, 100_000, 256)).encoded
-            }
+            val keyBytes = TacticalE2eeManager.derivePbkdf2HmacSha256Bytes(pin, saltBytes, 100_000, 32)
             val digest = MessageDigest.getInstance("SHA-256").digest(keyBytes)
             return digest.joinToString("") { "%02x".format(it) }
         }

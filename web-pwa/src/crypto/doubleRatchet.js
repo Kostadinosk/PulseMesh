@@ -278,6 +278,14 @@ export async function derivePbkdf2VaultKey(username, saltHex, secret, iterations
 export async function deriveVaultUnlockProof(username, secret) {
   const norm = String(username || "").trim().replace(/^@/, "").toLowerCase();
   const salt = `PM_UNLOCK_SALT_V3:${norm}`;
+  const key = await derivePbkdf2VaultKey(norm, salt, String(secret || "").trim(), PBKDF2_ITERATIONS);
+  const raw = new Uint8Array(await SUBTLE.exportKey("raw", key));
+  return Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function deriveLegacy100kVaultUnlockProof(username, secret) {
+  const norm = String(username || "").trim().replace(/^@/, "").toLowerCase();
+  const salt = `PM_UNLOCK_SALT_V3:${norm}`;
   const key = await derivePbkdf2VaultKey(norm, salt, String(secret || "").trim(), 100000);
   const raw = new Uint8Array(await SUBTLE.exportKey("raw", key));
   return Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("");
