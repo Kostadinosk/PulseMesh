@@ -179,7 +179,8 @@ data class MeshUiState(
     val localL2capPsm: Int = 0,
     val callAckConfirmed: Boolean = false,
     val broadcastCoarseLocationInBle: Boolean = false,
-    val locationShareMode: LocationShareMode = LocationShareMode.EXACT,
+    val locationShareMode: LocationShareMode = LocationShareMode.OFF,
+    val showLocationPrivacyUpgradePrompt: Boolean = false,
     val meshPassphrase: String = "",
     val isAppInForeground: Boolean = true,
     val isHotspotAutoPopupEnabled: Boolean = true,
@@ -352,6 +353,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             encryptionKeyEpoch = prefs.encryptionKeyEpoch,
             broadcastCoarseLocationInBle = prefs.locationShareMode == LocationShareMode.COARSE,
             locationShareMode = prefs.locationShareMode,
+            showLocationPrivacyUpgradePrompt = prefs.needsLocationPrivacyMigrationPrompt,
             meshPassphrase = prefs.meshPassphrase,
             pendingDtnCount = 0,
             meshGroups = prefs.loadMeshGroups(),
@@ -726,6 +728,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         autoHotspotNegotiator.onEncryptedHotspotCredentialsReady = { ssid, passphrase, hostIp ->
             shareHotspotCredentialsWithPairedPeers(ssid, passphrase, hostIp)
         }
+        offGridBleEngine.getLocalBeaconKeyBytes = {
+            TacticalE2eeManager.decodePairLinkSecretBytes(prefs.getOrCreateLocalPairLinkSecret())
+                ?: ByteArray(32)
+        }
+        offGridBleEngine.getPairedPeerBeaconKeys = { prefs.getAllPairedPeerLinkSecretBytes() }
+        offGridBleEngine.allowLegacyCafeBeaconParsing = { prefs.legacyBleCafeBeaconEnabled }
         if (prefs.autoCheckInIntervalMin > 0) {
             scheduleAutoCheckInLoop(prefs.autoCheckInIntervalMin)
         }
@@ -9755,6 +9763,17 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * over a Double-Ratchet (`PMDR3:` / `PMDR2:`) encrypted DM session. Fails closed for peers
      * without an established keypair and never broadcasts credentials in cleartext.
      */
+    fun resolveLocationPrivacyUpgradePrompt(selectedMode: LocationShareMode) {
+        prefs.acknowledgeLocationPrivacyPrompt(selectedMode)
+        _uiState.update {
+            it.copy(
+                locationShareMode = selectedMode,
+                broadcastCoarseLocationInBle = selectedMode == LocationShareMode.COARSE,
+                showLocationPrivacyUpgradePrompt = false
+            )
+        }
+    }
+
     fun shareHotspotCredentialsWithPairedPeers(ssid: String, passphrase: String, hostIp: String): Int {
         if (ssid.isBlank() || passphrase.isBlank()) return 0
         val state = _uiState.value

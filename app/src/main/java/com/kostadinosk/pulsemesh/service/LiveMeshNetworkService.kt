@@ -121,7 +121,7 @@ class LiveMeshNetworkService(
         return "pm_u2_" + digest.take(10).joinToString("") { "%02x".format(it) }
     }
 
-    private val seenPacketIds = ConcurrentHashMap<String, Long>()
+    val seenPacketIds = BoundedPacketDedupCache(maxEntries = 4096, ttlMs = 15L * 60L * 1000L)
     private var ntfyStreamJob: Job? = null
     private var usernameInboxJob: Job? = null
     private var heartbeatJob: Job? = null
@@ -410,7 +410,7 @@ class LiveMeshNetworkService(
      */
     fun broadcastPacket(packet: WireMeshPacket) {
         if (!isInternetEnabled()) return
-        seenPacketIds[packet.packetId] = System.currentTimeMillis()
+        seenPacketIds.put(packet.packetId)
         scope.launch(Dispatchers.IO) {
             if (!isInternetEnabled()) return@launch
             try {
@@ -498,7 +498,7 @@ class LiveMeshNetworkService(
      */
     fun broadcastAudioPacket(packet: WireMeshPacket) {
         if (!isInternetEnabled()) return
-        seenPacketIds[packet.packetId] = System.currentTimeMillis()
+        seenPacketIds.put(packet.packetId)
         scope.launch(Dispatchers.IO) {
             if (!isInternetEnabled()) return@launch
             try {
@@ -716,7 +716,7 @@ class LiveMeshNetworkService(
                 type != "HEARTBEAT" &&
                 type != "GPS_BEACON"
             ) {
-                if (seenPacketIds.putIfAbsent(packetId, System.currentTimeMillis()) != null) {
+                if (!seenPacketIds.markIfNew(packetId)) {
                     return
                 }
             }
@@ -1326,7 +1326,7 @@ class LiveMeshNetworkService(
         if (!allowDirectSend && !isInternetEnabled()) return
         val normRecipient = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(recipientUsername)
         if (normRecipient.length < 3) return
-        seenPacketIds[packet.packetId] = System.currentTimeMillis()
+        seenPacketIds.put(packet.packetId)
         scope.launch(Dispatchers.IO) {
             if (!allowDirectSend && !isInternetEnabled()) return@launch
             try {
@@ -1570,7 +1570,7 @@ class LiveMeshNetworkService(
                 .ifBlank { inner.optString("src") }
             if (packetId.isBlank() || srcNodeId.isBlank()) return
             if (OffGridBleMeshEngine.normalizeId(srcNodeId) == OffGridBleMeshEngine.normalizeId(localNodeId())) return
-            if (seenPacketIds.putIfAbsent(packetId, System.currentTimeMillis()) != null) return
+            if (!seenPacketIds.markIfNew(packetId)) return
 
             val srcCallsign = inner.optString("srcName")
                 .ifBlank { inner.optString("srcCallsign") }

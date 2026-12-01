@@ -202,16 +202,41 @@ class DevicePreferences(context: Context) {
 
     var locationShareMode: LocationShareMode
         get() {
-            val raw = prefs.getString("location_share_mode", LocationShareMode.EXACT.name)
-            return runCatching { LocationShareMode.valueOf(raw ?: LocationShareMode.EXACT.name) }
-                .getOrDefault(LocationShareMode.EXACT)
+            val raw = prefs.getString("location_share_mode", null)
+            if (raw.isNullOrBlank()) {
+                return LocationShareMode.OFF
+            }
+            return runCatching { LocationShareMode.valueOf(raw) }
+                .getOrDefault(LocationShareMode.OFF)
         }
         set(value) {
             prefs.edit()
                 .putString("location_share_mode", value.name)
                 .putBoolean("broadcast_coarse_location_ble", value == LocationShareMode.COARSE)
+                .putBoolean("location_privacy_v218_prompt_acked", true)
                 .apply()
         }
+
+    /**
+     * Existing users upgrading from < v2.1.8 who previously had EXACT/COARSE location sharing
+     * receive a one-time opt-in/review prompt rather than a silent preference rewrite.
+     */
+    val needsLocationPrivacyMigrationPrompt: Boolean
+        get() {
+            if (prefs.getBoolean("location_privacy_v218_prompt_acked", false)) return false
+            if (!isFirstLaunchCompleted) return false
+            val saved = prefs.getString("location_share_mode", null) ?: return false
+            return saved != LocationShareMode.OFF.name
+        }
+
+    fun acknowledgeLocationPrivacyPrompt(selectedMode: LocationShareMode) {
+        locationShareMode = selectedMode
+    }
+
+    /** One-release legacy compatibility flag for parsing old 12-byte 0xCAFE BLE beacons (OFF by default). */
+    var legacyBleCafeBeaconEnabled: Boolean
+        get() = prefs.getBoolean("legacy_ble_cafe_beacon_enabled", false)
+        set(value) = prefs.edit().putBoolean("legacy_ble_cafe_beacon_enabled", value).apply()
 
     var broadcastCoarseLocationInBle: Boolean
         get() = prefs.getBoolean("broadcast_coarse_location_ble", false)
@@ -493,6 +518,20 @@ class DevicePreferences(context: Context) {
         if (wrapped.isNullOrBlank()) return null
         return KeystoreMasterKeyManager.unwrapString(appContext, wrapped)
             ?.takeIf { TacticalE2eeManager.isValidPairLinkSecret(it) }
+    }
+
+    fun getAllPairedPeerLinkSecretBytes(): Map<String, ByteArray> {
+        val out = LinkedHashMap<String, ByteArray>()
+        val prefix = "ks_peer_link_secret_v1_"
+        for ((k, v) in prefs.all) {
+            if (!k.startsWith(prefix)) continue
+            val wrapped = v as? String ?: continue
+            val plain = KeystoreMasterKeyManager.unwrapString(appContext, wrapped) ?: continue
+            val raw = TacticalE2eeManager.decodePairLinkSecretBytes(plain) ?: continue
+            val normId = k.removePrefix(prefix)
+            out["0x$normId"] = raw
+        }
+        return out
     }
 
     /**

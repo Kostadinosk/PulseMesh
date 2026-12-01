@@ -83,10 +83,77 @@ class OffGridBleMeshEngine(
         const val CALL_STATE_BYTE_IN_CALL_ACTIVE = 0x02
         const val CALL_STATE_BYTE_CALL_ENDED = 0x03
 
+        val MESH_SERVICE_UUID_V2: UUID = UUID.fromString("9A4B2E10-7C3D-4F8A-B512-6E8F0C4D1A01")
+        val MESH_SERVICE_PARCEL_UUID_V2: ParcelUuid = ParcelUuid(MESH_SERVICE_UUID_V2)
+        val MESH_CHAR_UUID_V2: UUID = UUID.fromString("9A4B2E10-7C3D-4F8A-B512-6E8F0C4D1A02")
+
+        // Legacy 16-bit UUIDs retained ONLY for 1-release opt-in compatibility
         val MESH_SERVICE_UUID: UUID = UUID.fromString("0000CAFE-0000-1000-8000-00805F9B34FB")
         val MESH_SERVICE_PARCEL_UUID: ParcelUuid = ParcelUuid(MESH_SERVICE_UUID)
         val VOICE_CHAR_UUID: UUID = UUID.fromString("0000CAFF-0000-1000-8000-00805F9B34FB")
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
+
+        const val EPHEMERAL_BEACON_VERSION: Byte = 0x02
+        const val EPHEMERAL_BEACON_ROTATION_MS: Long = 10L * 60L * 1000L // 10 minutes
+        const val EPHEMERAL_BEACON_ID_LEN: Int = 8
+        const val EPHEMERAL_BEACON_TOTAL_LEN: Int = 1 + EPHEMERAL_BEACON_ID_LEN // 9 bytes
+
+        fun computeEphemeralBeaconEpoch(nowMs: Long = System.currentTimeMillis()): Long =
+            nowMs / EPHEMERAL_BEACON_ROTATION_MS
+
+        /**
+         * Derives an 8-byte rotating ephemeral BLE identifier: `Truncate_8(HMAC-SHA256(key, "PM_BLE_EPH_V2|" || uint64_be(epoch)))`.
+         * Carries zero GPS, battery, SOS, callsign, or static 16-bit node ID.
+         */
+        fun computeEphemeralBeaconId(beaconKeyBytes: ByteArray, epoch: Long): ByteArray {
+            require(beaconKeyBytes.size >= 16) { "Beacon key must be at least 16 bytes" }
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            mac.init(javax.crypto.spec.SecretKeySpec(beaconKeyBytes, "HmacSHA256"))
+            val prefix = "PM_BLE_EPH_V2|".toByteArray(Charsets.UTF_8)
+            val buf = ByteBuffer.allocate(prefix.size + 8)
+            buf.put(prefix)
+            buf.putLong(epoch)
+            return mac.doFinal(buf.array()).copyOf(EPHEMERAL_BEACON_ID_LEN)
+        }
+
+        /**
+         * Packs the minimal v2.1.8 BLE beacon: `[0x02, ...8-byte rotating HMAC ephemeral ID]` (9 bytes).
+         */
+        fun packMinimalEphemeralBeacon(beaconKeyBytes: ByteArray, nowMs: Long = System.currentTimeMillis()): ByteArray {
+            val epoch = computeEphemeralBeaconEpoch(nowMs)
+            val ephId = computeEphemeralBeaconId(beaconKeyBytes, epoch)
+            return ByteArray(EPHEMERAL_BEACON_TOTAL_LEN).apply {
+                this[0] = EPHEMERAL_BEACON_VERSION
+                System.arraycopy(ephId, 0, this, 1, EPHEMERAL_BEACON_ID_LEN)
+            }
+        }
+
+        /**
+         * Resolves a minimal 9-byte v2.1.8 beacon against paired peers' link secrets across
+         * `(epoch - 1, epoch, epoch + 1)` to tolerate +/- 10 minutes of clock skew.
+         */
+        fun resolveEphemeralBeaconPeer(
+            beaconPayload: ByteArray,
+            pairedPeerKeys: Map<String, ByteArray>,
+            nowMs: Long = System.currentTimeMillis()
+        ): String? {
+            if (beaconPayload.size < EPHEMERAL_BEACON_TOTAL_LEN || beaconPayload[0] != EPHEMERAL_BEACON_VERSION) {
+                return null
+            }
+            val candidateId = beaconPayload.copyOfRange(1, EPHEMERAL_BEACON_TOTAL_LEN)
+            val curEpoch = computeEphemeralBeaconEpoch(nowMs)
+            val epochs = longArrayOf(curEpoch, curEpoch - 1L, curEpoch + 1L)
+            for ((peerNodeId, keyBytes) in pairedPeerKeys) {
+                if (keyBytes.size < 16) continue
+                for (ep in epochs) {
+                    val expected = computeEphemeralBeaconId(keyBytes, ep)
+                    if (java.security.MessageDigest.isEqual(candidateId, expected)) {
+                        return peerNodeId
+                    }
+                }
+            }
+            return null
+        }
 
         /**
          * 3-Option Location Privacy Selector (`OFF`, `COARSE`, `EXACT`):
@@ -409,7 +476,14 @@ class OffGridBleMeshEngine(
 
     fun hasActiveL2capChannel(): Boolean = l2capTransport.hasActiveChannel()
 
-    private val seenPacketIds = ConcurrentHashMap<String, Long>()
+    val seenPacketIds = BoundedPacketDedupCache(maxEntries = 4096, ttlMs = 15L * 60L * 1000L)
+    var getLocalBeaconKeyBytes: () -> ByteArray = {
+        val raw = ByteArray(32)
+        java.security.SecureRandom().nextBytes(raw)
+        raw
+    }
+    var getPairedPeerBeaconKeys: () -> Map<String, ByteArray> = { emptyMap() }
+    var allowLegacyCafeBeaconParsing: () -> Boolean = { false }
     val discoveredDevices = ConcurrentHashMap<String, BluetoothDevice>()
     val connectedServerDevices = ConcurrentHashMap<String, BluetoothDevice>()
     val knownPeerCallsigns = ConcurrentHashMap<String, String>()
@@ -681,27 +755,20 @@ class OffGridBleMeshEngine(
                     .setTimeout(0)
                     .build()
 
+                val ephemeralPayload = packMinimalEphemeralBeacon(getLocalBeaconKeyBytes())
                 val advData = AdvertiseData.Builder()
                     .setIncludeDeviceName(false)
                     .setIncludeTxPowerLevel(false)
-                    .addManufacturerData(MANUFACTURER_ID_CAFE, safeAdvBytes)
+                    .addServiceUuid(MESH_SERVICE_PARCEL_UUID_V2)
                     .build()
 
-                val scanRespData = if (safeScanRespBytes.isNotEmpty()) {
-                    AdvertiseData.Builder()
-                        .setIncludeDeviceName(false)
-                        .setIncludeTxPowerLevel(false)
-                        .addManufacturerData(MANUFACTURER_ID_CAFF, safeScanRespBytes)
-                        .build()
-                } else {
-                    null
-                }
+                val scanRespData = AdvertiseData.Builder()
+                    .setIncludeDeviceName(false)
+                    .setIncludeTxPowerLevel(false)
+                    .addServiceData(MESH_SERVICE_PARCEL_UUID_V2, ephemeralPayload)
+                    .build()
 
-                if (scanRespData != null) {
-                    bleAdvertiser?.startAdvertising(settings, advData, scanRespData, mainAdvCallback)
-                } else {
-                    bleAdvertiser?.startAdvertising(settings, advData, mainAdvCallback)
-                }
+                bleAdvertiser?.startAdvertising(settings, advData, scanRespData, mainAdvCallback)
 
                 _telemetry.update { it.copy(txFramesCount = it.txFramesCount + 1) }
 
@@ -710,7 +777,7 @@ class OffGridBleMeshEngine(
                 codedPhyStaggerJob = scope.launch(Dispatchers.IO) {
                     delay(800L)
                     if (isRunning && isAdvertiserStarted) {
-                        startOptionalCodedPhyExtendedBroadcast(safeAdvBytes, safeScanRespBytes)
+                        startOptionalCodedPhyExtendedBroadcast(ephemeralPayload, ByteArray(0))
                     }
                 }
             }
@@ -771,10 +838,8 @@ class OffGridBleMeshEngine(
             val extBuilder = AdvertiseData.Builder()
                 .setIncludeDeviceName(false)
                 .setIncludeTxPowerLevel(false)
-                .addManufacturerData(MANUFACTURER_ID_CAFE, advBytes12)
-            if (scanRespBytes12.isNotEmpty()) {
-                extBuilder.addManufacturerData(MANUFACTURER_ID_CAFF, scanRespBytes12)
-            }
+                .addServiceUuid(MESH_SERVICE_PARCEL_UUID_V2)
+                .addServiceData(MESH_SERVICE_PARCEL_UUID_V2, advBytes12)
             val setCb = object : AdvertisingSetCallback() {
                 override fun onAdvertisingSetStarted(
                     advertisingSet: AdvertisingSet?,
@@ -1315,38 +1380,12 @@ class OffGridBleMeshEngine(
     }
 
     @SuppressLint("MissingPermission")
-    private fun startIdleCafeAdvertising(packet: WireMeshPacket) {
-        val isSosBit = if (packet.type == "SOS") 0x80 else 0x00
-        val hostBit = if (getHotspotRoleByte() != 0 || localHotspotPassphrase.isNotBlank()) 0x01 else 0x00
-        val combinedRoleByte = hostBit or ((currentCallStateByte and 0x03) shl 1) or isSosBit
-        val (modeLat, modeLon) = applyLocationShareMode(
-            packet.lat,
-            packet.lng,
-            getLocationShareMode()
-        )
-        val payload12Bytes = pack12ByteCafeBeacon(
-            nodeIdHex = packet.srcNodeId.ifBlank { localNodeId() },
-            batteryPercent = packet.battery ?: getBatteryPercent(),
-            hotspotRoleByte = combinedRoleByte,
-            lat = modeLat,
-            lon = modeLon
-        )
-        beaconCycleCounter++
-        val scanRespStr = when {
-            localHotspotSsid.isNotBlank() && localHotspotPassphrase.isNotBlank() && (beaconCycleCounter % 3 == 1) ->
-                "S:${localHotspotSsid.take(10)}"
-            localHotspotPassphrase.isNotBlank() && (beaconCycleCounter % 3 == 2) ->
-                "H:${localHotspotPassphrase.take(10)}"
-            localHotspotPassphrase.isNotBlank() && localHotspotSsid.isBlank() && (beaconCycleCounter % 2 == 1) ->
-                "H:${localHotspotPassphrase.take(10)}"
-            else ->
-                packet.srcCallsign.ifBlank { localCallsign() }.take(12)
-        }
-        val csBytes = scanRespStr.toByteArray(Charsets.UTF_8).let {
-            if (it.size > 12) it.copyOf(12) else it
-        }
+    private fun startIdleCafeAdvertising(@Suppress("UNUSED_PARAMETER") packet: WireMeshPacket) {
+        // Task 2: Advertise ONLY the minimal 9-byte rotating ephemeral HMAC beacon under our custom
+        // 128-bit UUID. Never broadcast GPS, battery, SOS, callsign, 16-bit node ID, or hotspot secrets.
+        val ephPayload = packMinimalEphemeralBeacon(getLocalBeaconKeyBytes())
         scope.launch(Dispatchers.IO) {
-            updateBleBroadcast(payload12Bytes, csBytes)
+            updateBleBroadcast(ephPayload, ByteArray(0))
         }
     }
 
@@ -1458,9 +1497,9 @@ class OffGridBleMeshEngine(
 
         if (!shortChatFromScanResp.isNullOrBlank()) {
             val shortChatDedupId = "caff_chat_${decoded.nodeIdHex}_${shortChatFromScanResp.hashCode()}"
-            val prevSeen = seenPacketIds[shortChatDedupId] ?: 0L
+            val prevSeen = seenPacketIds.getTimestamp(shortChatDedupId, now) ?: 0L
             if (now - prevSeen > 5_000L) {
-                seenPacketIds[shortChatDedupId] = now
+                seenPacketIds.put(shortChatDedupId, now)
                 val shortChatPkt = WireMeshPacket(
                     packetId = shortChatDedupId,
                     srcNodeId = decoded.nodeIdHex,
@@ -1548,17 +1587,52 @@ class OffGridBleMeshEngine(
         }
     }
 
+    fun handleEphemeralBeaconBytes(
+        serviceData: ByteArray,
+        rssi: Int,
+        device: BluetoothDevice? = null,
+        blePhy: String = "BLE 1M",
+        nowMs: Long = System.currentTimeMillis()
+    ): String? {
+        val resolvedPeerId = resolveEphemeralBeaconPeer(serviceData, getPairedPeerBeaconKeys(), nowMs) ?: return null
+        val normPeerId = normalizeId(resolvedPeerId)
+        if (normPeerId.isBlank() || normPeerId == normalizeId(localNodeId()) || isPeerRetired(normPeerId, nowMs)) {
+            return null
+        }
+        peerLastRssi[normPeerId] = rssi
+        peerLastRssi[resolvedPeerId] = rssi
+        peerLastBlePhy[normPeerId] = blePhy
+        peerLastBlePhy[resolvedPeerId] = blePhy
+        if (device != null && device.address != null) {
+            recordMacForPeerNode(device.address, resolvedPeerId)
+            peerLastRssiByMac[device.address] = rssi
+            discoveredDevices[device.address] = device
+            triggerGattReverseHandshake(device, resolvedPeerId)
+        }
+        return resolvedPeerId
+    }
+
     private fun handleRawScanResult(result: ScanResult) {
         val device = result.device
         val scanRecord = result.scanRecord ?: return
-        val mfgCafe = scanRecord.getManufacturerSpecificData(MANUFACTURER_ID_CAFE) ?: return
-        val mfgCaff = scanRecord.getManufacturerSpecificData(MANUFACTURER_ID_CAFF)
         val realRssi = result.rssi
         val blePhy = if (Build.VERSION.SDK_INT >= 26 && result.primaryPhy == BluetoothDevice.PHY_LE_CODED) {
             "BLE CODED"
         } else {
             "BLE 1M"
         }
+
+        // Primary v2.1.8 path: minimal 128-bit UUID + rotating 8-byte HMAC ephemeral beacon
+        val ephData = scanRecord.getServiceData(MESH_SERVICE_PARCEL_UUID_V2)
+        if (ephData != null && ephData.size >= EPHEMERAL_BEACON_TOTAL_LEN) {
+            handleEphemeralBeaconBytes(ephData, realRssi, device, blePhy)
+            return
+        }
+
+        // 1-release opt-in legacy compatibility path for pre-2.1.8 0xCAFE beacons
+        if (!allowLegacyCafeBeaconParsing()) return
+        val mfgCafe = scanRecord.getManufacturerSpecificData(MANUFACTURER_ID_CAFE) ?: return
+        val mfgCaff = scanRecord.getManufacturerSpecificData(MANUFACTURER_ID_CAFF)
         handleCafeBeaconBytes(mfgCafe, mfgCaff, realRssi, device, blePhy)
     }
 
@@ -2142,7 +2216,7 @@ class OffGridBleMeshEngine(
                 type == "VOICE_STREAM" ||
                 type == "VOICE_PTT"
             if (type != "HEARTBEAT" && type != "GPS_BEACON" && !isCallControl) {
-                if (seenPacketIds.putIfAbsent(packetId, System.currentTimeMillis()) != null) {
+                if (!seenPacketIds.markIfNew(packetId)) {
                     return
                 }
             }
