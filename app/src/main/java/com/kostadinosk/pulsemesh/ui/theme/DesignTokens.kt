@@ -333,12 +333,12 @@ fun resolvePulseTokens(
             brightness = brightness,
             isDark = isDark,
             palette = palette,
-            cardShape = RoundedCornerShape(22.dp),
-            buttonShape = RoundedCornerShape(18.dp),
+            cardShape = RoundedCornerShape(26.dp),
+            buttonShape = RoundedCornerShape(24.dp),
             pillShape = RoundedCornerShape(50),
             sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            cardElevation = if (isDark) 2.dp else 4.dp,
-            borderWidth = 1.2.dp,
+            cardElevation = if (isDark) 3.dp else 5.dp,
+            borderWidth = 1.dp,
             sectionSpacing = 12.dp,
             contentPadding = 16.dp,
             useMonospaceLabels = false,
@@ -369,39 +369,20 @@ fun Modifier.pulseSurfaceCard(
     val base = this.clip(resolvedShape)
     return when {
         tokens.palette.isLiquidGlass -> {
-            val topHighlight = if (tokens.isDark) Color(0x28FFFFFF) else Color(0xE8FFFFFF)
-            val midGlass = tokens.palette.card
-            val bottomGlass = if (tokens.isDark) Color(0x9E0B1324) else Color(0xB8E8F1FC)
-            val rimBrush = if (accentBorder != null) {
-                Brush.linearGradient(
-                    listOf(
-                        accentBorder.copy(alpha = 0.85f),
-                        Color(if (tokens.isDark) 0x44FFFFFF else 0xCCFFFFFF),
-                        accentBorder.copy(alpha = 0.35f)
-                    )
-                )
-            } else {
-                Brush.linearGradient(
-                    if (tokens.isDark) {
-                        listOf(Color(0x66FFFFFF), Color(0x1EFFFFFF), Color(0x3838BDF8))
-                    } else {
-                        listOf(Color(0xFFFFFFFF), Color(0x88FFFFFF), Color(0x5593C5FD))
-                    }
-                )
-            }
-            base
-                .background(
-                    Brush.linearGradient(listOf(topHighlight, midGlass, bottomGlass)),
-                    resolvedShape
-                )
-                .border(BorderStroke(tokens.borderWidth, rimBrush), resolvedShape)
+            this.glass(
+                shape = resolvedShape,
+                cornerRadius = 24.dp,
+                allowBlur = true,
+                accentTint = null
+            )
         }
         tokens.useGlassSheen -> {
-            val sheenTop = if (tokens.isDark) Color(0x3070D8FF) else Color(0xB8FFFFFF)
-            val sheenBottom = tokens.palette.card
-            base
-                .background(Brush.verticalGradient(listOf(sheenTop, sheenBottom)), resolvedShape)
-                .border(BorderStroke(tokens.borderWidth, borderColor), resolvedShape)
+            this.glass(
+                shape = resolvedShape,
+                cornerRadius = 26.dp,
+                allowBlur = true,
+                accentTint = null
+            )
         }
         else -> {
             base
