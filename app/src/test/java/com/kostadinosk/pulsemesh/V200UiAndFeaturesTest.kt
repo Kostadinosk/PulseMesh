@@ -199,7 +199,8 @@ class V200UiAndFeaturesTest {
         composeTestRule.onNodeWithTag("top_bar_mesh_status_pill").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("top_bar_connect_hub_btn").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("top_bar_sos_btn").assertIsDisplayed().performClick()
-        assertTrue(openedTelemetry && openedConnect && openedSos)
+        assertTrue(openedTelemetry && openedConnect)
+        assertFalse("Quick tap on SOS must not accidentally trigger SOS (requires 1.5s hold)", openedSos)
     }
 
     @Test
