@@ -1,0 +1,283 @@
+// Copyright (c) 2026 Konstantinos Kourtis
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.kostadinosk.pulsemesh.viewmodel.controllers
+
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
+import com.kostadinosk.pulsemesh.model.MeshGroup
+import com.kostadinosk.pulsemesh.service.NfcPairingPayloadStore
+import com.kostadinosk.pulsemesh.util.DevicePreferences
+import com.kostadinosk.pulsemesh.util.QrPairingAction
+import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/**
+ * Cohesive controller extracted from MeshViewModel handling QR & NFC Tap-to-Pair
+ * URI generation, contact/prekey import, group invites, and PMCK3 channel key QR pairing.
+ */
+class QrPairingController(
+    private val prefs: DevicePreferences,
+    private val securityController: SecurityController,
+    private val normalizeId: (String) -> String,
+    private val onRegisterPeer: (peerNodeId: String, callsign: String, sourceTransport: String) -> Unit,
+    private val onAcceptChangedPeerKey: (String) -> Unit,
+    private val onUpdateGroups: (List<MeshGroup>) -> Unit,
+    private val onSetMeshChannel: (String) -> Unit,
+    private val onSetMeshPassphrase: (String) -> Unit,
+    private val onRefreshConversations: () -> Unit
+) {
+
+    fun syncNfcPairingPayload(state: MeshUiState) {
+        runCatching {
+            NfcPairingPayloadStore.activePairingPayload = buildInstantJoinQrPayload(state, null)
+        }
+    }
+
+    fun buildChannelKeyQrPayload(state: MeshUiState): String {
+        val key = state.meshPassphrase.trim()
+        if (!TacticalE2eeManager.isValidChannelSecret(key)) return ""
+        return "pulsemesh://channel?ck=${URLEncoder.encode(key, "UTF-8")}&ch=${URLEncoder.encode(state.meshChannel, "UTF-8")}"
+    }
+
+    fun buildInstantJoinQrPayload(state: MeshUiState, groupId: String? = null): String {
+        val activeSpk = prefs.getActiveSignedPreKey()
+        val sb = StringBuilder("pulsemesh://join?")
+        sb.append("id=").append(URLEncoder.encode(state.localNodeId, "UTF-8"))
+        sb.append("&cs=").append(URLEncoder.encode(state.operatorCallsign, "UTF-8"))
+        if (state.claimedUsername.isNotBlank()) {
+            sb.append("&u=").append(URLEncoder.encode(state.claimedUsername, "UTF-8"))
+        }
+        val myIk = state.ecPublicKey.ifBlank { prefs.ecPublicKey }
+        if (myIk.isNotBlank()) {
+            sb.append("&pk=").append(URLEncoder.encode(myIk, "UTF-8"))
+        }
+        if (activeSpk != null) {
+            sb.append("&spkid=").append(URLEncoder.encode(activeSpk.spkId, "UTF-8"))
+            sb.append("&spk=").append(URLEncoder.encode(activeSpk.publicKeyBase64, "UTF-8"))
+            sb.append("&spksig=").append(URLEncoder.encode(activeSpk.signatureBase64, "UTF-8"))
+        }
+        if (!groupId.isNullOrBlank()) {
+            val grp = state.meshGroups.firstOrNull { it.groupId == groupId }
+            if (grp != null) {
+                sb.append("&gid=").append(URLEncoder.encode(grp.groupId, "UTF-8"))
+                sb.append("&gn=").append(URLEncoder.encode(grp.groupName, "UTF-8"))
+                if (grp.groupKeyBase64.isNotBlank()) {
+                    sb.append("&gk=").append(URLEncoder.encode(grp.groupKeyBase64, "UTF-8"))
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    fun importInstantJoinQrPayload(state: MeshUiState, rawUri: String): Pair<Boolean, String> {
+        val trimmed = rawUri.trim()
+        if (!trimmed.startsWith("pulsemesh://join?")) {
+            return Pair(false, "Invalid PulseMesh QR link (must start with pulsemesh://join?)")
+        }
+        val query = trimmed.substringAfter("?")
+        val params = LinkedHashMap<String, String>()
+        for (pair in query.split("&")) {
+            val eq = pair.indexOf('=')
+            if (eq > 0) {
+                val k = runCatching { URLDecoder.decode(pair.substring(0, eq), "UTF-8") }.getOrDefault(pair.substring(0, eq))
+                val v = runCatching { URLDecoder.decode(pair.substring(eq + 1), "UTF-8") }.getOrDefault(pair.substring(eq + 1))
+                params[k] = v
+            }
+        }
+        val peerId = (params["id"].orEmpty().ifBlank { params["node"].orEmpty() }).trim()
+        val peerCs = (params["cs"].orEmpty().ifBlank { params["name"].orEmpty() }).trim().ifBlank { peerId }
+        val peerUser = TacticalE2eeManager.normalizeUsername(params["u"].orEmpty().ifBlank { params["user"].orEmpty() })
+        val peerPk = (params["pk"].orEmpty().ifBlank { params["pub"].orEmpty() }).trim()
+        val peerSpkId = (params["spkid"].orEmpty().ifBlank { params["spkId"].orEmpty() }).trim()
+        val peerSpkPub = (params["spk"].orEmpty().ifBlank { params["spkPub"].orEmpty() }).trim()
+        val peerSpkSig = (params["spksig"].orEmpty().ifBlank { params["spkSig"].orEmpty() }).trim()
+        if (peerId.isBlank() || normalizeId(peerId) == normalizeId(state.localNodeId)) {
+            return Pair(false, "QR link does not contain a valid remote peer Node ID.")
+        }
+        if (peerPk.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(peerPk)) {
+            val rotated = prefs.trustAndUpdatePeerPublicKey(peerId, peerPk)
+            if (rotated) {
+                securityController.resetPeerRatchetSession(peerId)
+            }
+            if (peerSpkId.isNotBlank() && peerSpkPub.isNotBlank() && peerSpkSig.isNotBlank()) {
+                prefs.savePeerSignedPreKey(
+                    nodeId = peerId,
+                    identityPubKeyBase64 = peerPk,
+                    spkId = peerSpkId,
+                    spkPubKeyBase64 = peerSpkPub,
+                    spkSignatureBase64 = peerSpkSig
+                )
+            }
+        }
+        if (peerUser.length >= 3) {
+            prefs.saveUsernameClaim(
+                UsernameClaimRecord(
+                    username = peerUser,
+                    displayName = peerCs,
+                    nodeId = peerId,
+                    publicKeyBase64 = peerPk,
+                    saltHex = "",
+                    pinHash = "",
+                    recoveryHash = "",
+                    claimedAt = System.currentTimeMillis()
+                )
+            )
+        }
+        onRegisterPeer(peerId, peerCs, "QR TRUSTED")
+        val gid = params["gid"].orEmpty().trim()
+        val gn = params["gn"].orEmpty().trim().ifBlank { "Group $gid" }
+        val gk = params["gk"].orEmpty().trim()
+        var joinedGroupNote = ""
+        if (gid.isNotBlank()) {
+            if (gk.isNotBlank()) prefs.saveGroupAesKey(gid, gk)
+            val selfId = state.localNodeId
+            val existing = state.meshGroups.firstOrNull { it.groupId == gid }
+            val members = ((existing?.memberIds ?: emptyList()) + listOf(selfId, peerId)).distinct()
+            val merged = MeshGroup(
+                groupId = gid,
+                groupName = gn,
+                memberIds = members,
+                groupKeyBase64 = gk.ifBlank { existing?.groupKeyBase64.orEmpty() }
+            )
+            val updatedGroups = state.meshGroups.filterNot { it.groupId == gid } + merged
+            prefs.saveMeshGroups(updatedGroups)
+            onUpdateGroups(updatedGroups)
+            joinedGroupNote = " + joined group \"$gn\""
+        }
+        onRefreshConversations()
+        return Pair(true, "Verified & added $peerCs ($peerId)$joinedGroupNote.")
+    }
+
+    fun handleQrPairingAction(state: MeshUiState, action: QrPairingAction): Pair<Boolean, String> {
+        val selfNorm = normalizeId(state.localNodeId)
+        return when (action) {
+            is QrPairingAction.AddContact -> {
+                val peerId = action.nodeId.trim()
+                if (peerId.isBlank() || normalizeId(peerId) == selfNorm) {
+                    Pair(false, "Pairing payload does not contain a valid remote peer Node ID.")
+                } else {
+                    val peerCs = action.callsign.trim().ifBlank { peerId }
+                    val peerUser = TacticalE2eeManager.normalizeUsername(action.username)
+                    if (action.publicKeyBase64.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(action.publicKeyBase64)) {
+                        val rotated = prefs.trustAndUpdatePeerPublicKey(peerId, action.publicKeyBase64)
+                        if (rotated) {
+                            securityController.resetPeerRatchetSession(peerId)
+                        }
+                        if (action.spkId.isNotBlank() && action.spkPublicKeyBase64.isNotBlank() && action.spkSignatureBase64.isNotBlank()) {
+                            prefs.savePeerSignedPreKey(
+                                nodeId = peerId,
+                                identityPubKeyBase64 = action.publicKeyBase64,
+                                spkId = action.spkId,
+                                spkPubKeyBase64 = action.spkPublicKeyBase64,
+                                spkSignatureBase64 = action.spkSignatureBase64
+                            )
+                        }
+                    }
+                    if (peerUser.length >= 3) {
+                        prefs.saveUsernameClaim(
+                            UsernameClaimRecord(
+                                username = peerUser,
+                                displayName = peerCs,
+                                nodeId = peerId,
+                                publicKeyBase64 = action.publicKeyBase64,
+                                saltHex = "",
+                                pinHash = "",
+                                recoveryHash = "",
+                                claimedAt = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    onRegisterPeer(peerId, peerCs, "QR / NFC TRUSTED")
+                    onRefreshConversations()
+                    Pair(true, "Verified & paired peer $peerCs ($peerId)")
+                }
+            }
+            is QrPairingAction.VerifySafetyNumber -> {
+                val cleanExpected = action.expectedFingerprint.uppercase().replace(Regex("[^0-9A-F]"), "")
+                val storedKey = prefs.getPendingChangedPeerPublicKey(action.nodeId)
+                    ?: prefs.getPeerPublicKey(action.nodeId)
+                    .orEmpty()
+                if (cleanExpected.isBlank() || storedKey.isBlank()) {
+                    Pair(false, "No public key on record for ${action.nodeId} to verify.")
+                } else {
+                    val pairFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, storedKey)
+                        .uppercase().replace(Regex("[^0-9A-F]"), "")
+                    val rawFp = TacticalE2eeManager.deriveFingerprint(storedKey)
+                        .uppercase().replace(Regex("[^0-9A-F]"), "")
+                    if (cleanExpected == pairFp || cleanExpected == rawFp) {
+                        onAcceptChangedPeerKey(action.nodeId)
+                        Pair(true, "Safety number verified for ${action.nodeId}")
+                    } else {
+                        Pair(false, "Safety number mismatch for ${action.nodeId}!")
+                    }
+                }
+            }
+            is QrPairingAction.JoinGroup -> {
+                val gid = action.groupId.trim()
+                if (gid.isBlank()) {
+                    Pair(false, "Group invite QR missing group ID.")
+                } else {
+                    val inviterId = action.inviterNodeId.trim()
+                    if (inviterId.isNotBlank() && normalizeId(inviterId) != selfNorm) {
+                        if (action.inviterPublicKeyBase64.isNotBlank() &&
+                            TacticalE2eeManager.isValidEcPublicKeyBase64(action.inviterPublicKeyBase64)
+                        ) {
+                            val rotated = prefs.trustAndUpdatePeerPublicKey(inviterId, action.inviterPublicKeyBase64)
+                            if (rotated) {
+                                securityController.resetPeerRatchetSession(inviterId)
+                            }
+                            if (action.inviterSpkId.isNotBlank() &&
+                                action.inviterSpkPublicKeyBase64.isNotBlank() &&
+                                action.inviterSpkSignatureBase64.isNotBlank()
+                            ) {
+                                prefs.savePeerSignedPreKey(
+                                    nodeId = inviterId,
+                                    identityPubKeyBase64 = action.inviterPublicKeyBase64,
+                                    spkId = action.inviterSpkId,
+                                    spkPubKeyBase64 = action.inviterSpkPublicKeyBase64,
+                                    spkSignatureBase64 = action.inviterSpkSignatureBase64
+                                )
+                            }
+                        }
+                        onRegisterPeer(inviterId, action.inviterCallsign.ifBlank { inviterId }, "QR / NFC GROUP INVITE")
+                    }
+                    if (action.keyBase64.isNotBlank()) {
+                        prefs.saveGroupAesKey(gid, action.keyBase64)
+                    }
+                    val selfId = state.localNodeId
+                    val existing = state.meshGroups.firstOrNull { it.groupId == gid }
+                    val mergedMembers = ((existing?.memberIds ?: emptyList()) + action.memberIds + listOfNotNull(selfId, inviterId.takeIf { it.isNotBlank() })).distinct()
+                    val mergedGroup = MeshGroup(
+                        groupId = gid,
+                        groupName = action.groupName.ifBlank { "Group $gid" },
+                        memberIds = mergedMembers,
+                        groupKeyBase64 = action.keyBase64.ifBlank { existing?.groupKeyBase64.orEmpty() },
+                        keyEpoch = maxOf(existing?.keyEpoch ?: 1, action.keyEpoch)
+                    )
+                    val updatedGroups = state.meshGroups.filterNot { it.groupId == gid } + mergedGroup
+                    prefs.saveMeshGroups(updatedGroups)
+                    onUpdateGroups(updatedGroups)
+                    onRefreshConversations()
+                    Pair(true, "Joined E2EE group \"${mergedGroup.groupName}\"")
+                }
+            }
+            is QrPairingAction.JoinWifiHotspot -> {
+                val portalNote = if (action.portalUrl.isNotBlank()) " -> Portal ${action.portalUrl}" else ""
+                Pair(true, "Hotspot QR decoded: SSID '${action.ssid}'$portalNote")
+            }
+            is QrPairingAction.JoinChannelKey -> {
+                if (!TacticalE2eeManager.isValidChannelSecret(action.channelKey)) {
+                    Pair(false, "Invalid channel key QR (must be 8+ chars or PMCK3: key).")
+                } else {
+                    if (action.channelName.isNotBlank()) {
+                        onSetMeshChannel(action.channelName)
+                    }
+                    onSetMeshPassphrase(action.channelKey)
+                    Pair(true, "Applied team channel key from QR.")
+                }
+            }
+        }
+    }
+}

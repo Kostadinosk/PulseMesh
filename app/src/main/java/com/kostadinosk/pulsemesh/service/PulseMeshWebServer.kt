@@ -673,19 +673,31 @@ class PulseMeshWebServer(
     }
 
     private fun runHttpsSelfTest(host: String, port: Int): Boolean {
+        if (host != "127.0.0.1" && host != "localhost") return false
         return runCatching {
-            val trustAll = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
-                override fun checkClientTrusted(c: Array<java.security.cert.X509Certificate>, a: String) {}
-                override fun checkServerTrusted(c: Array<java.security.cert.X509Certificate>, a: String) {}
-                override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = emptyArray()
-            })
+            val caDer = LocalSelfSignedTlsFactory.getRootCaCertificateDer(context)
+                ?: LocalSelfSignedTlsFactory.getLeafCertificateDer(context)
+                ?: return@runCatching false
+            val certFactory = java.security.cert.CertificateFactory.getInstance("X.509")
+            val pinnedCert = certFactory.generateCertificate(java.io.ByteArrayInputStream(caDer))
+            val trustStore = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()).apply {
+                load(null, null)
+                setCertificateEntry("pulsemesh-local-ca", pinnedCert)
+            }
+            val tmf = javax.net.ssl.TrustManagerFactory.getInstance(
+                javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
+            ).apply {
+                init(trustStore)
+            }
             val sslCtx = javax.net.ssl.SSLContext.getInstance("TLS").apply {
-                init(null, trustAll, java.security.SecureRandom())
+                init(null, tmf.trustManagers, java.security.SecureRandom())
             }
             val url = java.net.URL("https://$host:$port/api/info")
             val conn = (url.openConnection() as javax.net.ssl.HttpsURLConnection).apply {
                 sslSocketFactory = sslCtx.socketFactory
-                hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+                hostnameVerifier = javax.net.ssl.HostnameVerifier { hostname, _ ->
+                    hostname == "127.0.0.1" || hostname == "localhost"
+                }
                 connectTimeout = 1800
                 readTimeout = 1800
                 requestMethod = "GET"
