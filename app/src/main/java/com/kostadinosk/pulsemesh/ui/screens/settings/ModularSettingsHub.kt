@@ -129,10 +129,20 @@ fun ModularSettingsHub(
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    val filtered = remember(searchQuery) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(ctx) { runCatching { com.kostadinosk.pulsemesh.util.DevicePreferences(ctx) }.getOrNull() }
+    var advancedMode by remember { mutableStateOf(prefs?.advancedUiMode ?: false) }
+    val filtered = remember(searchQuery, advancedMode) {
         val q = searchQuery.trim().lowercase()
-        if (q.isBlank()) SettingsDestination.entries
-        else SettingsDestination.entries.filter {
+        val baseList = if (advancedMode || q.isNotBlank()) {
+            SettingsDestination.entries
+        } else {
+            SettingsDestination.entries.filterNot {
+                it == SettingsDestination.RADIOS || it == SettingsDestination.RADIO_LAB
+            }
+        }
+        if (q.isBlank()) baseList
+        else baseList.filter {
             it.titleEn.lowercase().contains(q) ||
                 it.titleEl.lowercase().contains(q) ||
                 it.keywords.contains(q)
@@ -207,6 +217,45 @@ fun ModularSettingsHub(
                 .fillMaxWidth()
                 .testTag("settings_home_search_input")
         )
+
+        // Persistent Privacy Indicator + Simple / Advanced Mode Toggle (Task 6)
+        com.kostadinosk.pulsemesh.ui.components.PrivacyIndicatorPill(
+            locationShareMode = state.locationShareMode,
+            isInternetRelayActive = state.isInternetEnabled,
+            activeLinkLabel = if (state.isInternetEnabled) "Hybrid" else "Off-Grid Mesh",
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pulseSurfaceCard()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (advancedMode) "Mode: Advanced" else "Mode: Simple",
+                    color = p.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+                Text(
+                    text = if (advancedMode) "Showing Radios, Radio Lab, DTN, LoRa & experimental transports" else "Focused everyday view; enable Advanced for Radio Lab & LoRa",
+                    color = p.textSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 2
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = advancedMode,
+                onCheckedChange = {
+                    advancedMode = it
+                    prefs?.advancedUiMode = it
+                },
+                modifier = Modifier.testTag("settings_advanced_mode_switch")
+            )
+        }
 
         // Grouped Destination Cards
         filtered.forEach { dest ->

@@ -1074,6 +1074,11 @@ class DevicePreferences(context: Context) {
         return reduceMotionOverride ?: com.kostadinosk.pulsemesh.ui.theme.GlassTokens.isSystemReduceMotionEnabled(context)
     }
 
+    /** Information Architecture: false = Simple mode (default), true = Advanced mode (radios, Radio Lab, DTN, LoRa, acoustic, experimental). */
+    var advancedUiMode: Boolean
+        get() = prefs.getBoolean("ui_advanced_mode", false)
+        set(value) = prefs.edit().putBoolean("ui_advanced_mode", value).apply()
+
     // PulseMesh Field Preferences: Language (en/el), ICE Medical, Dead-Man's Switch, Geofence, Expedition, Decoy PIN, Per-Chat Burn TTL
     var appLanguage: String
         get() = prefs.getString("app_language", "en")?.takeIf { it == "el" || it == "en" } ?: "en"
