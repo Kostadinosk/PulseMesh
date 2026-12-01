@@ -32,11 +32,17 @@
 - `PMDR3:` envelopes authenticate headers via `AES-256-GCM` AAD, but the header fields themselves (`dh`, `n`, `pn`, and on pre-reply messages `ik`, `ek`, `spkId`) are Base64-encoded JSON, **not** encrypted with a header-encryption key.
 - Mesh forwarders and internet relays can therefore correlate which public keys are communicating, how many messages were sent in a chain, and when a session reset occurred.
 
-### 2.3 Internet Relay Metadata (`ntfy.sh` & Cloudflare Worker)
-- **Off-Grid Mode**: Hard-blocks all outbound internet sockets (`ntfy.sh`, Cloudflare Worker, map tile fetches).
-- **Hybrid Internet Mode**:
-  - **`ntfy.sh` (Third-Party Public Relay)**: Observes your IP address, the `pm3_<24hex>` topic you subscribe/publish to, ciphertext sizes, and exact timestamps. While `pm3_` topics are derived with 210,000-iteration `PBKDF2-HMAC-SHA256` and an independent salt (preventing fast offline guessing of the channel AES key), anyone who already knows the team passphrase can subscribe to the same topic.
-  - **Cloudflare Worker (`pulsemesh-username-relay`)**: Observes client IPs, `@username` lookups, public identity keys, signed prekeys, inbox queue counts, and WebRTC signaling timestamps.
+### 2.3 Internet Relay & Push Metadata (Self-Hosted `/v1` Relays, UnifiedPush, VAPID Web Push)
+- **Off-Grid Mode**: Hard-blocks all outbound internet sockets (relays, map tile fetches, update checks).
+- **Zero Silent Default Relay**: Clients do not silently fall back to `ntfy.sh` or any hardcoded operator. Users explicitly configure one or more `/v1` blind relays (self-hosted Go `relay-server/` or Cloudflare Worker) via Settings or QR/link import, with optional TLS certificate pinning.
+- **Operator-Visible Metadata on Any `/v1` Relay**: Even though the relay is blind to message contents (`PMDR3:`, `PM3:`, `PV3:`, `PMB2:` are opaque ciphertext), the relay operator can observe:
+  - Client IP addresses and connection timestamps.
+  - Registered local usernames (`name@relay-host`), public identity keys, and claim/update timestamps.
+  - Inbox recipient usernames, queued envelope counts, ciphertext sizes, and delivery/ACK timing.
+  - WebSocket active-session timing and WebRTC TURN credential requests.
+- **Push Delivery Metadata**:
+  - **Android (UnifiedPush)**: Wakeup pings transit the user's chosen FOSS UnifiedPush distributor (no Firebase / FCM). The distributor sees wakeup timing and the client's IP, never message plaintext.
+  - **iOS 16.4+ & Desktop PWA (VAPID Web Push)**: Wakeup pings transit Apple Push Notification service (APNs) or Mozilla/Google browser push gateways. Those gateways observe push timing and device registration tokens, never message plaintext.
 
 ---
 

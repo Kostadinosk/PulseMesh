@@ -876,15 +876,170 @@ class DevicePreferences(context: Context) {
     val needsVaultPassphraseUpgradePrompt: Boolean
         get() = claimedUsername.isNotBlank() && !vaultPassphraseV3Upgraded
 
-    companion object {
-        const val DEFAULT_CLOUDFLARE_RELAY_URL = "https://pulsemesh-username-relay.pulsemesh.workers.dev"
-        private const val SIGNED_PREKEY_ROTATION_MS = 7L * 24L * 60L * 60L * 1000L
-        private const val MAX_HISTORICAL_SIGNED_PREKEYS = 3
+    data class RelayEndpointConfig(
+        val url: String,
+        val certPinSha256: String = "",
+        val label: String = ""
+    )
+
+    data class ScopedUsername(
+        val localName: String,
+        val relayHost: String
+    ) {
+        fun formatted(): String = if (relayHost.isBlank()) "@$localName" else "$localName@$relayHost"
     }
 
+    companion object {
+        const val LEGACY_CLOUDFLARE_RELAY_URL = "https://pulsemesh-username-relay.pulsemesh.workers.dev"
+        private const val SIGNED_PREKEY_ROTATION_MS = 7L * 24L * 60L * 60L * 1000L
+        private const val MAX_HISTORICAL_SIGNED_PREKEYS = 3
+
+        fun extractRelayHost(relayUrl: String): String {
+            val clean = relayUrl.trim()
+            if (clean.isEmpty()) return ""
+            return runCatching { java.net.URI(clean).host?.lowercase().orEmpty() }.getOrDefault("")
+        }
+
+        /**
+         * Parses `name@relay-host` or legacy `@name` into a relay-scoped username.
+         * Bare legacy names are mapped to [defaultRelayHost] when provided.
+         */
+        fun parseScopedUsername(raw: String, defaultRelayHost: String = ""): ScopedUsername? {
+            val trimmed = raw.trim().lowercase().removePrefix("@")
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split('@', limit = 2)
+            val local = parts[0].replace(Regex("[^a-z0-9_-]"), "").take(24)
+            if (local.length < 3) return null
+            val host = if (parts.size == 2 && parts[1].isNotBlank()) {
+                parts[1].trim().removePrefix("https://").removePrefix("http://").substringBefore('/')
+            } else {
+                defaultRelayHost.trim().lowercase()
+            }
+            return ScopedUsername(localName = local, relayHost = host)
+        }
+
+        fun migrateLegacyBareUsername(legacyName: String, configuredRelayUrl: String): String {
+            val host = extractRelayHost(configuredRelayUrl)
+            val parsed = parseScopedUsername(legacyName, host) ?: return ""
+            return parsed.formatted()
+        }
+
+        /**
+         * Parses a relay import URI such as `pulsemesh://relay?url=https://relay.example.org&pin=<sha256hex>&label=Team`.
+         */
+        fun parseRelayImportUri(rawUri: String): RelayEndpointConfig? {
+            val uri = runCatching { java.net.URI(rawUri.trim()) }.getOrNull() ?: return null
+            if (!uri.scheme.equals("pulsemesh", ignoreCase = true) || !uri.host.equals("relay", ignoreCase = true)) {
+                return null
+            }
+            val query = uri.rawQuery ?: return null
+            val params = query.split('&').mapNotNull { kv ->
+                val idx = kv.indexOf('=')
+                if (idx <= 0) null else {
+                    val k = java.net.URLDecoder.decode(kv.substring(0, idx), "UTF-8")
+                    val v = java.net.URLDecoder.decode(kv.substring(idx + 1), "UTF-8")
+                    k to v
+                }
+            }.toMap()
+            val url = params["url"]?.trim()?.trimEnd('/').orEmpty()
+            if (!url.startsWith("https://") && !url.startsWith("http://127.0.0.1") && !url.startsWith("http://localhost")) {
+                return null
+            }
+            val pin = params["pin"]?.trim()?.lowercase()?.replace(":", "").orEmpty()
+            val label = params["label"]?.trim().orEmpty()
+            return RelayEndpointConfig(url = url, certPinSha256 = pin, label = label)
+        }
+    }
+
+    /**
+     * Active user-configured blind relay URL.
+     * ZERO silent default operator: returns empty string unless the user explicitly configures
+     * a relay in Settings or imports one via QR/link.
+     */
     var usernameRelayUrl: String
-        get() = prefs.getString("username_relay_url", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_CLOUDFLARE_RELAY_URL
-        set(value) = prefs.edit().putString("username_relay_url", value.trim().trimEnd('/')).apply()
+        get() = prefs.getString("username_relay_url", "")?.trim()?.trimEnd('/') ?: ""
+        set(value) {
+            val clean = value.trim().trimEnd('/')
+            prefs.edit().putString("username_relay_url", clean).apply()
+            if (clean.isNotEmpty() && relayServerList.none { it.url.equals(clean, ignoreCase = true) }) {
+                addRelayServer(RelayEndpointConfig(url = clean))
+            }
+        }
+
+    var relayServerList: List<RelayEndpointConfig>
+        get() {
+            val raw = prefs.getString("relay_server_list_json", "")?.trim().orEmpty()
+            if (raw.isEmpty()) {
+                val active = usernameRelayUrl
+                return if (active.isNotEmpty()) listOf(RelayEndpointConfig(url = active)) else emptyList()
+            }
+            return runCatching {
+                val arr = org.json.JSONArray(raw)
+                val out = ArrayList<RelayEndpointConfig>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val u = obj.optString("url", "").trim().trimEnd('/')
+                    if (u.isNotEmpty()) {
+                        out.add(
+                            RelayEndpointConfig(
+                                url = u,
+                                certPinSha256 = obj.optString("pin", "").trim().lowercase(),
+                                label = obj.optString("label", "").trim()
+                            )
+                        )
+                    }
+                }
+                out
+            }.getOrDefault(emptyList())
+        }
+        set(value) {
+            val arr = org.json.JSONArray()
+            for (item in value) {
+                val u = item.url.trim().trimEnd('/')
+                if (u.isEmpty()) continue
+                arr.put(
+                    org.json.JSONObject().apply {
+                        put("url", u)
+                        put("pin", item.certPinSha256.trim().lowercase())
+                        put("label", item.label.trim())
+                    }
+                )
+            }
+            prefs.edit().putString("relay_server_list_json", arr.toString()).apply()
+        }
+
+    fun addRelayServer(config: RelayEndpointConfig) {
+        val cleanUrl = config.url.trim().trimEnd('/')
+        if (cleanUrl.isEmpty()) return
+        val updated = relayServerList.filterNot { it.url.equals(cleanUrl, ignoreCase = true) } +
+            config.copy(url = cleanUrl)
+        relayServerList = updated
+        if (usernameRelayUrl.isEmpty()) {
+            prefs.edit().putString("username_relay_url", cleanUrl).apply()
+        }
+    }
+
+    fun removeRelayServer(url: String) {
+        val cleanUrl = url.trim().trimEnd('/')
+        val updated = relayServerList.filterNot { it.url.equals(cleanUrl, ignoreCase = true) }
+        relayServerList = updated
+        if (usernameRelayUrl.equals(cleanUrl, ignoreCase = true)) {
+            prefs.edit().putString("username_relay_url", updated.firstOrNull()?.url.orEmpty()).apply()
+        }
+    }
+
+    fun getRelayCertPinSha256(url: String): String {
+        val cleanUrl = url.trim().trimEnd('/')
+        return relayServerList.firstOrNull { it.url.equals(cleanUrl, ignoreCase = true) }?.certPinSha256.orEmpty()
+    }
+
+    var unifiedPushEndpoint: String
+        get() = prefs.getString("unified_push_endpoint", "")?.trim() ?: ""
+        set(value) = prefs.edit().putString("unified_push_endpoint", value.trim()).apply()
+
+    var unifiedPushDistributor: String
+        get() = prefs.getString("unified_push_distributor", "")?.trim() ?: ""
+        set(value) = prefs.edit().putString("unified_push_distributor", value.trim()).apply()
 
     // PulseMesh Field Preferences: Language (en/el), ICE Medical, Dead-Man's Switch, Geofence, Expedition, Decoy PIN, Per-Chat Burn TTL
     var appLanguage: String

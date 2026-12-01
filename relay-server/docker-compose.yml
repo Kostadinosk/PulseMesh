@@ -1,0 +1,52 @@
+# Copyright (c) 2026 Konstantinos Kourtis
+# SPDX-License-Identifier: AGPL-3.0-only
+
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      LISTEN_ADDR: ":8787"
+      DATABASE_URL: "${DATABASE_URL:-/data/pulsemesh-relay.db}"
+      COTURN_SHARED_SECRET: "${COTURN_SHARED_SECRET:?Set a strong random secret}"
+      TURN_URLS: "turns:${RELAY_DOMAIN:?Set RELAY_DOMAIN}:5349?transport=tcp,turn:${RELAY_DOMAIN}:3478?transport=udp"
+      STUN_URLS: "stun:${RELAY_DOMAIN}:3478"
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+    volumes:
+      - relay_data:/data
+
+  coturn:
+    image: coturn/coturn:4.6.2-alpine
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${COTURN_SHARED_SECRET}"
+      - "--realm=${RELAY_DOMAIN}"
+      - "--listening-port=3478"
+      - "--tls-listening-port=5349"
+      - "--fingerprint"
+      - "--no-multicast-peers"
+      - "--no-cli"
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      RELAY_DOMAIN: "${RELAY_DOMAIN}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - relay
+
+volumes:
+  relay_data:
+  caddy_data:
+  caddy_config:

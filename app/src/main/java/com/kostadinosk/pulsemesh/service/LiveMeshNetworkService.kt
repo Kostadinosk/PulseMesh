@@ -262,8 +262,22 @@ class LiveMeshNetworkService(
     }
 
     companion object {
-        private const val RELAY_BASE_URL = "https://ntfy.sh"
         private const val TOPIC_PREFIX = "pulsemesh_tac_v3_"
+
+        /**
+         * Verifies an optional SHA-256 leaf certificate pin on an HTTPS connection.
+         * Returns true when [expectedPinSha256Hex] is blank (pinning not configured) or matches.
+         */
+        fun verifyCertificatePin(certDerBytes: ByteArray, expectedPinSha256Hex: String): Boolean {
+            val cleanPin = expectedPinSha256Hex.trim().lowercase().replace(":", "")
+            if (cleanPin.isEmpty()) return true
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(certDerBytes)
+            val actualHex = digest.joinToString("") { "%02x".format(it) }
+            return java.security.MessageDigest.isEqual(
+                actualHex.toByteArray(Charsets.UTF_8),
+                cleanPin.toByteArray(Charsets.UTF_8)
+            )
+        }
 
         /**
          * Haversine formula to compute real distance in meters between two GPS coordinates
@@ -402,9 +416,10 @@ class LiveMeshNetworkService(
     }
 
     private fun currentTopicUrl(): String {
+        val base = activeUsernameRelayBaseUrl()
         val topic = getRelayTopic()
-        if (topic.isBlank()) return ""
-        return "$RELAY_BASE_URL/$topic"
+        if (base.isEmpty() || topic.isBlank()) return ""
+        return "$base/v1/inbox/ch_$topic"
     }
 
     /**
@@ -980,70 +995,8 @@ class LiveMeshNetworkService(
                 }
             }
 
-            val topic = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveUsernameClaimTopic(norm)
-            try {
-                val url = URL("$RELAY_BASE_URL/$topic/json?poll=1&since=all")
-                withRelayConnectionFallback(url) { conn ->
-                    conn.apply {
-                        requestMethod = "GET"
-                        connectTimeout = 6000
-                        readTimeout = 6000
-                        setRequestProperty("Accept", "application/x-ndjson")
-                    }
-                    if (conn.responseCode !in 200..299) {
-                        return@withRelayConnectionFallback UsernameClaimLookupResult(false, null)
-                    }
-                    var authoritative: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord? = null
-                    BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                        var line: String? = null
-                        while (reader.readLine().also { line = it } != null) {
-                            val trimmed = line?.trim().orEmpty()
-                            if (trimmed.isEmpty()) continue
-                            runCatching {
-                                val outer = JSONObject(trimmed)
-                                if (outer.optString("event") != "message") return@runCatching
-                                val msg = outer.optString("message")
-                                if (!msg.startsWith("{")) return@runCatching
-                                val rec = com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(JSONObject(msg))
-                                    ?: return@runCatching
-                                if (rec.username != norm) return@runCatching
-                                if (rec.claimVersion >= 2 && rec.signatureBase64.isNotBlank() &&
-                                    !com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.verifyUsernameClaimSignature(rec)
-                                ) {
-                                    return@runCatching
-                                }
-                                // Never accept or merge pinVault/recoveryVault from unauthenticated public ntfy.sh topics
-                                val sanitizedRec = rec.copy(
-                                    pinVault = "",
-                                    recoveryVault = "",
-                                    saltHex = "",
-                                    authVerifierHash = "",
-                                    unlockVerifierHash = ""
-                                )
-                                val currentAuth = authoritative
-                                if (currentAuth == null) {
-                                    authoritative = sanitizedRec
-                                } else {
-                                    val sameOwnerProof =
-                                        (currentAuth.publicKeyBase64.isNotBlank() && currentAuth.publicKeyBase64 == sanitizedRec.publicKeyBase64)
-                                    if (sameOwnerProof) {
-                                        val useRecSig = sanitizedRec.signatureBase64.isNotBlank()
-                                        authoritative = currentAuth.copy(
-                                            displayName = sanitizedRec.displayName,
-                                            publicKeyBase64 = sanitizedRec.publicKeyBase64.ifBlank { currentAuth.publicKeyBase64 },
-                                            claimedAt = if (useRecSig) sanitizedRec.claimedAt else currentAuth.claimedAt,
-                                            signatureBase64 = if (useRecSig) sanitizedRec.signatureBase64 else currentAuth.signatureBase64
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    UsernameClaimLookupResult(true, authoritative)
-                }
-            } catch (_: Exception) {
-                UsernameClaimLookupResult(false, null)
-            }
+            // No silent third-party ntfy.sh fallback: require a user-configured /v1 blind relay.
+            UsernameClaimLookupResult(false, null)
         }
 
     suspend fun pollUsernameClaim(
@@ -1096,29 +1049,8 @@ class LiveMeshNetworkService(
             }
         }
 
-        // Public topic fallback: strictly publish ONLY public identity fields (NEVER pinVault, recoveryVault, or saltHex)
-        val publicOnlyJson = normalizedRecord.toPublicWireJson().toString()
-        val topic = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveUsernameClaimTopic(norm)
-        try {
-            val url = URL("$RELAY_BASE_URL/$topic")
-            withRelayConnectionFallback(url) { conn ->
-                conn.apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 6000
-                    readTimeout = 6000
-                    setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                }
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                    writer.write(publicOnlyJson)
-                    writer.flush()
-                }
-                val ok = conn.responseCode in 200..299
-                UsernameClaimPublishResult(ok, false, ok)
-            }
-        } catch (_: Exception) {
-            UsernameClaimPublishResult(false, false, false)
-        }
+        // No silent third-party ntfy.sh fallback: require a user-configured /v1 blind relay.
+        UsernameClaimPublishResult(false, false, false)
     }
 
     suspend fun publishUsernameClaim(
@@ -1212,33 +1144,8 @@ class LiveMeshNetworkService(
             authVerifierHash,
             publicKeyBase64
         )
-        val syncId = java.lang.Long.toHexString(System.currentTimeMillis())
-        val chunks = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.splitBackupIntoChunks(encryptedBackup, syncId)
-        if (chunks.isEmpty() || chunks.size > 48) return@withContext false
-
-        for (chunk in chunks) {
-            val ok = try {
-                val url = URL("$RELAY_BASE_URL/$topic")
-                withRelayConnectionFallback(url) { conn ->
-                    conn.apply {
-                        requestMethod = "POST"
-                        doOutput = true
-                        connectTimeout = 7000
-                        readTimeout = 7000
-                        setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                    }
-                    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                        writer.write(chunk)
-                        writer.flush()
-                    }
-                    conn.responseCode in 200..299
-                }
-            } catch (_: Exception) {
-                false
-            }
-            if (!ok) return@withContext false
-        }
-        true
+        // No silent third-party ntfy.sh backup fallback.
+        false
     }
 
     /**
@@ -1280,40 +1187,8 @@ class LiveMeshNetworkService(
             }
         }
 
-        val topic = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveUsernameBackupTopic(
-            norm,
-            authVerifierHash,
-            publicKeyBase64
-        )
-        try {
-            val url = URL("$RELAY_BASE_URL/$topic/json?poll=1&since=all")
-            withRelayConnectionFallback(url) { conn ->
-                conn.apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Accept", "application/x-ndjson")
-                }
-                if (conn.responseCode !in 200..299) return@withRelayConnectionFallback null
-                val messages = mutableListOf<String>()
-                BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                    var line: String? = null
-                    while (reader.readLine().also { line = it } != null) {
-                        val trimmed = line?.trim().orEmpty()
-                        if (trimmed.isEmpty()) continue
-                        runCatching {
-                            val outer = JSONObject(trimmed)
-                            if (outer.optString("event") != "message") return@runCatching
-                            val msg = outer.optString("message", "").trim()
-                            if (msg.isNotEmpty()) messages.add(msg)
-                        }
-                    }
-                }
-                com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.reassembleBackupChunks(messages)
-            }
-        } catch (_: Exception) {
-            null
-        }
+        // No silent third-party ntfy.sh backup fallback.
+        null
     }
 
     /**
@@ -1355,13 +1230,9 @@ class LiveMeshNetworkService(
                 )
                 if (encryptedEnvelope.isBlank()) return@launch
                 val customBase = activeUsernameRelayBaseUrl()
-                val primaryUrl = if (customBase.isNotEmpty()) {
-                    URL("$customBase/v1/inbox/$normRecipient")
-                } else {
-                    val topic = deriveEncryptedInboxFallbackTopic(normRecipient)
-                    URL("$RELAY_BASE_URL/$topic")
-                }
-                val primaryCode = runCatching {
+                if (customBase.isEmpty()) return@launch
+                val primaryUrl = URL("$customBase/v1/inbox/$normRecipient")
+                runCatching {
                     withRelayConnectionFallback(primaryUrl) { conn ->
                         conn.apply {
                             requestMethod = "POST"
@@ -1377,29 +1248,6 @@ class LiveMeshNetworkService(
                         }
                         conn.responseCode
                     }
-                }.getOrDefault(-1)
-
-                // If the custom Cloudflare Worker relay failed or timed out, automatically fail over to encrypted ntfy.sh inbox
-                if (customBase.isNotEmpty() && primaryCode !in 200..299) {
-                    val fallbackTopic = deriveEncryptedInboxFallbackTopic(normRecipient)
-                    val fallbackUrl = URL("$RELAY_BASE_URL/$fallbackTopic")
-                    runCatching {
-                        withRelayConnectionFallback(fallbackUrl) { conn ->
-                            conn.apply {
-                                requestMethod = "POST"
-                                doOutput = true
-                                connectTimeout = 8000
-                                readTimeout = 8000
-                                setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                                setRequestProperty("Cache-Control", "no-cache")
-                            }
-                            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                                writer.write(encryptedEnvelope)
-                                writer.flush()
-                            }
-                            conn.responseCode
-                        }
-                    }
                 }
             } catch (_: Exception) {
                 // Silent catch for offline environments
@@ -1409,56 +1257,15 @@ class LiveMeshNetworkService(
 
     private fun startUsernameInboxListener(myUsername: String) {
         val customBase = activeUsernameRelayBaseUrl()
-        if (customBase.isNotEmpty()) {
-            realtimeClient.startOrReconnect(room = "inbox:$myUsername")
-            usernameInboxJob = scope.launch(Dispatchers.IO) {
-                while (isActive && isRunning) {
-                    if (!isInternetEnabled()) break
-                    pollCustomRelayInboxOnce(customBase, myUsername)
-                    if (isActive && isRunning && isInternetEnabled()) {
-                        // When realtime WebSocket is connected, inbox wakeup notifications arrive instantaneously
-                        delay(if (realtimeClient.isConnected.value) 25_000 else 3_500)
-                    }
-                }
-            }
-            return
-        }
-
-        val topic = deriveEncryptedInboxFallbackTopic(myUsername)
+        if (customBase.isEmpty()) return
+        realtimeClient.startOrReconnect(room = "inbox:$myUsername")
         usernameInboxJob = scope.launch(Dispatchers.IO) {
             while (isActive && isRunning) {
                 if (!isInternetEnabled()) break
-                var conn: HttpURLConnection? = null
-                try {
-                    val streamUrl = URL("$RELAY_BASE_URL/$topic/json?since=12h")
-                    conn = openBoundRelayConnection(streamUrl).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 10_000
-                        readTimeout = 65_000
-                        setRequestProperty("Accept", "application/x-ndjson")
-                        setRequestProperty("Cache-Control", "no-cache")
-                    }
-                    activeInboxHttpConnection = conn
-                    if (conn.responseCode in 200..299 && isInternetEnabled()) {
-                        BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                            var line: String? = null
-                            while (isActive && isRunning && isInternetEnabled() && reader.readLine().also { line = it } != null) {
-                                val rawLine = line?.trim() ?: continue
-                                if (rawLine.isNotEmpty()) {
-                                    parseIncomingUsernameInboxLine(rawLine, myUsername)
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {
-                } finally {
-                    runCatching { conn?.disconnect() }
-                    if (activeInboxHttpConnection === conn) {
-                        activeInboxHttpConnection = null
-                    }
-                }
+                pollCustomRelayInboxOnce(customBase, myUsername)
                 if (isActive && isRunning && isInternetEnabled()) {
-                    delay(3500)
+                    // When realtime WebSocket is connected, inbox wakeup notifications arrive instantaneously
+                    delay(if (realtimeClient.isConnected.value) 25_000 else 3_500)
                 }
             }
         }
