@@ -1474,4 +1474,50 @@ class V200UiAndFeaturesTest {
         assertTrue(badRes is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.SessionFailed)
         vmAlice.meshNetworkService.stop()
     }
+
+    @Test
+    fun `task4 stretched channel key and domain separated topic reject default passphrase and match web pwa`() {
+        val mgr = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+
+        // Blank and legacy default "pulsemesh-tactical" must be rejected
+        assertFalse(mgr.isValidChannelSecret(""))
+        assertFalse(mgr.isValidChannelSecret("pulsemesh-tactical"))
+        assertFalse(mgr.isValidChannelSecret("short"))
+        assertEquals("", mgr.deriveHashedNtfyTopic(""))
+        assertEquals("", mgr.deriveHashedNtfyTopic("pulsemesh-tactical"))
+        assertEquals("", mgr.encryptChannelPayload("""{"msg":"blocked"}""", ""))
+        assertEquals("", mgr.encryptChannelPayload("""{"msg":"blocked"}""", "pulsemesh-tactical"))
+
+        // Deterministic interop vectors matching web-pwa/scripts/test-web-pwa.mjs
+        val pass = "BravoRidge!2026"
+        val topic = mgr.deriveHashedNtfyTopic(pass)
+        val keyHex = mgr.deriveChannelAesKey(pass).encoded.joinToString("") { "%02x".format(it) }
+        assertEquals("pm3_e0038e7422217b4495c79f98", topic)
+        assertEquals("bd200edbb2d7c488a9ffb550d6b52fe232b046e2223e4381ba4ab69ba7b4c033", keyHex)
+        assertFalse("Topic must be domain-separated from AES key bytes", keyHex.contains(topic.removePrefix("pm3_")))
+
+        // Decrypt PM3 envelope produced by Web PWA
+        val webPm3 = "PM3:Xaf3zOOH/YPzzTn5I7vc3oPLPpkrkLkZfqJ2XCLauSkfjpTO5w65P7ZX56Uxcxw="
+        assertEquals("""{"msg":"hello-pm3"}""", mgr.decryptChannelPayload(webPm3, pass))
+
+        // Legacy PM2 decrypt path works for non-default user passphrases
+        val legacyPm2 = mgr.encryptLegacyV2ChannelForMigrationTest("""{"msg":"legacy-pm2"}""", pass)
+        assertTrue(legacyPm2.startsWith("PM2:"))
+        assertEquals("""{"msg":"legacy-pm2"}""", mgr.decryptChannelPayload(legacyPm2, pass))
+        assertNull(mgr.decryptChannelPayload(legacyPm2, "pulsemesh-tactical"))
+
+        // Random 256-bit PMCK3 channel key + QR round-trip + Web PWA interop vector
+        val fixedPmck = "PMCK3:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
+        assertTrue(mgr.isRandomChannelKey(fixedPmck))
+        assertEquals("pm3_574301452b3490ea6bc72ee2", mgr.deriveHashedNtfyTopic(fixedPmck))
+        assertEquals("ad98a38be5e29656ee208a9ae49c24c8422883a28d2adfd9f07bc344b25e9ba5", mgr.deriveChannelAesKey(fixedPmck).encoded.joinToString("") { "%02x".format(it) })
+
+        val randomKey = mgr.generateRandomChannelKey()
+        assertTrue(mgr.isRandomChannelKey(randomKey))
+        val qrAction = com.kostadinosk.pulsemesh.util.QrPairingRouter.parsePayload(
+            "pulsemesh://channel?ck=${java.net.URLEncoder.encode(randomKey, "UTF-8")}&ch=ops_delta"
+        )
+        assertTrue(qrAction is com.kostadinosk.pulsemesh.util.QrPairingAction.JoinChannelKey)
+        assertEquals(randomKey, (qrAction as com.kostadinosk.pulsemesh.util.QrPairingAction.JoinChannelKey).channelKey)
+    }
 }

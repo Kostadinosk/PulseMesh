@@ -4,8 +4,10 @@
 package com.kostadinosk.pulsemesh.ui.screens.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -590,7 +593,7 @@ fun RadiosSettingsScreen(
             }
         }
 
-        // Mesh Channel & Shared Passphrase
+        // Mesh Channel & Shared Passphrase / Random Channel Key QR
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -600,17 +603,73 @@ fun RadiosSettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.GraphicEq, contentDescription = null, tint = tokens.accentPrimary)
-                Text("Team Channel & Passphrase", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Team Channel & Encryption Key", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+            val isChannelKeyValid = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidChannelSecret(passDraft)
+            if (!isChannelKeyValid) {
+                Text(
+                    text = AppStrings.tr(
+                        lang,
+                        "Set a team passphrase (8+ chars, no shared default) or generate a random 256-bit channel key to enable the encrypted internet relay.",
+                        "Ορίστε κωδικό ομάδας (8+ χαρακτήρες) ή δημιουργήστε τυχαίο κλειδί 256-bit για το κρυπτογραφημένο internet relay."
+                    ),
+                    color = p.amber,
+                    fontSize = 11.sp
+                )
             }
             OutlinedTextField(value = channelDraft, onValueChange = { channelDraft = it.take(36) }, label = { Text("Mesh Channel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = passDraft, onValueChange = { passDraft = it.take(64) }, label = { Text("Shared AES-256-GCM Passphrase") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            Button(
-                onClick = { onUpdateChannelAndPassphrase(channelDraft.trim(), passDraft.trim()) },
-                shape = tokens.buttonShape,
-                colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = if (tokens.isDark) Color.Black else Color.White),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Apply Channel & Key", fontWeight = FontWeight.Bold)
+            OutlinedTextField(value = passDraft, onValueChange = { passDraft = it.take(96) }, label = { Text("Team Passphrase (8+ chars) or PMCK3: Key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val generated = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateRandomChannelKey()
+                        passDraft = generated
+                        onUpdateChannelAndPassphrase(channelDraft.trim(), generated)
+                    },
+                    shape = tokens.buttonShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Generate Random Key", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = { onUpdateChannelAndPassphrase(channelDraft.trim(), passDraft.trim()) },
+                    enabled = isChannelKeyValid,
+                    shape = tokens.buttonShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = if (tokens.isDark) Color.Black else Color.White),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Apply Channel Key", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (isChannelKeyValid) {
+                val channelQrUri = remember(channelDraft, passDraft) {
+                    "pulsemesh://channel?ck=${java.net.URLEncoder.encode(passDraft.trim(), "UTF-8")}&ch=${java.net.URLEncoder.encode(channelDraft.trim(), "UTF-8")}"
+                }
+                val channelQrBmp = remember(channelQrUri) {
+                    runCatching { com.kostadinosk.pulsemesh.util.QrCodeGenerator.generateBitmap(channelQrUri, 260) }.getOrNull()
+                }
+                if (channelQrBmp != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .clip(tokens.cardShape)
+                            .background(Color.White)
+                            .padding(8.dp)
+                    ) {
+                        androidx.compose.foundation.Image(
+                            bitmap = channelQrBmp.asImageBitmap(),
+                            contentDescription = "Team Channel Key QR",
+                            modifier = Modifier.size(144.dp)
+                        )
+                    }
+                    Text(
+                        text = AppStrings.tr(lang, "Scan with teammates to share this stretched PM3 channel key.", "Σάρωση από συμπαίκτες για κοινοποίηση του κλειδιού PM3."),
+                        color = p.textSecondary,
+                        fontSize = 10.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }

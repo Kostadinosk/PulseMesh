@@ -189,11 +189,17 @@ object TacticalE2eeManager {
     private const val VOICE_KDF_INFO = "PULSEMESH_VOICE_SRTP_V2"
     private const val CHANNEL_TOPIC_SALT = "PULSEMESH_TOPIC_V2:"
     private const val CHANNEL_AES_SALT = "PULSEMESH_CHANNEL_AES_V2:"
+    private const val CHANNEL_KEY_KDF_SALT_V3 = "PULSEMESH_CHANNEL_ENC_KEY_V3"
+    private const val CHANNEL_TOPIC_KDF_SALT_V3 = "PULSEMESH_CHANNEL_TOPIC_KDF_V3"
+    private const val CHANNEL_KDF_ITERATIONS = 210_000
+    private const val LEGACY_DEFAULT_CHANNEL_PASSPHRASE = "pulsemesh-tactical"
     private const val USER_CLAIM_TOPIC_SALT = "PULSEMESH_USER_CLAIM_V1:"
 
     private const val DM_PREFIX_ECDH = "E2EE_ECDH_V2:"
     private const val GROUP_WRAP_PREFIX = "GW2:"
     private const val GROUP_MSG_PREFIX = "GRP_AES_V2:"
+    const val CHANNEL_PREFIX_V3 = "PM3:"
+    const val CHANNEL_KEY_PREFIX = "PMCK3:"
     private const val CHANNEL_PREFIX = "PM2:"
     private const val USER_INBOX_ECDH_PREFIX = "PMU2:"
     private const val VAULT_PREFIX_V3 = "PV3:"
@@ -565,36 +571,124 @@ object TacticalE2eeManager {
     }
 
     // =========================================================================
-    // ENCRYPTED HYBRID CHANNEL
+    // ENCRYPTED HYBRID CHANNEL (PM3: STRETCHED KDF + DOMAIN-SEPARATED TOPIC)
     // =========================================================================
 
+    private val DEFAULT_CHANNEL_AAD_V3 = "PM_CHANNEL_V3".toByteArray(Charsets.UTF_8)
+    private val channelKeyCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    private val channelTopicCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun generateRandomChannelKey(): String {
+        val raw = ByteArray(32)
+        secureRandom.nextBytes(raw)
+        return CHANNEL_KEY_PREFIX + Base64.encodeToString(raw, Base64.NO_WRAP)
+    }
+
+    fun isRandomChannelKey(secret: String): Boolean {
+        val trimmed = secret.trim()
+        if (!trimmed.startsWith(CHANNEL_KEY_PREFIX)) return false
+        return runCatching {
+            Base64.decode(trimmed.removePrefix(CHANNEL_KEY_PREFIX), Base64.DEFAULT).size == 32
+        }.getOrDefault(false)
+    }
+
+    fun isValidChannelSecret(secret: String): Boolean {
+        val trimmed = secret.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.equals(LEGACY_DEFAULT_CHANNEL_PASSPHRASE, ignoreCase = true)) return false
+        if (isRandomChannelKey(trimmed)) return true
+        return trimmed.length in 8..128
+    }
+
+    private fun deriveChannelKdfBytes(secret: String, saltLabel: String, outputBytes: Int, iterations: Int = CHANNEL_KDF_ITERATIONS): ByteArray {
+        val clean = secret.trim()
+        require(isValidChannelSecret(clean)) {
+            "Channel key/passphrase must be configured (8+ chars or generated PMCK3: key; default passphrase is forbidden)"
+        }
+        if (isRandomChannelKey(clean)) {
+            val raw32 = Base64.decode(clean.removePrefix(CHANNEL_KEY_PREFIX), Base64.DEFAULT)
+            return DoubleRatchetEngine.hkdfDeriveKey(
+                ikm = raw32,
+                salt = saltLabel.toByteArray(Charsets.UTF_8),
+                info = "PM_CHANNEL_RAW_V3:$saltLabel".toByteArray(Charsets.UTF_8),
+                length = outputBytes
+            )
+        }
+        val saltBytes = saltLabel.toByteArray(Charsets.UTF_8)
+        val spec = PBEKeySpec(clean.toCharArray(), saltBytes, iterations, outputBytes * 8)
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    /**
+     * Derives an ntfy.sh relay topic using a slow KDF and a domain-separated salt independent of
+     * the channel AES-256-GCM encryption key. Returns "" if no valid channel passphrase/key is set.
+     */
     fun deriveHashedNtfyTopic(meshPassphrase: String): String {
-        val clean = meshPassphrase.trim().ifBlank { "pulsemesh-tactical" }
-        val hash = MessageDigest.getInstance("SHA-256")
-            .digest((CHANNEL_TOPIC_SALT + clean).toByteArray(Charsets.UTF_8))
-        return "pm_" + bytesToLowerHex(hash).take(20)
+        val clean = meshPassphrase.trim()
+        if (!isValidChannelSecret(clean)) return ""
+        return channelTopicCache.getOrPut(clean) {
+            val topicBytes = deriveChannelKdfBytes(clean, CHANNEL_TOPIC_KDF_SALT_V3, 16)
+            "pm3_" + bytesToLowerHex(topicBytes).take(24)
+        }
     }
 
     fun deriveChannelAesKey(meshPassphrase: String): SecretKey {
-        val clean = meshPassphrase.trim().ifBlank { "pulsemesh-tactical" }
+        val clean = meshPassphrase.trim()
+        require(isValidChannelSecret(clean)) {
+            "Channel passphrase or random PMCK3: key required"
+        }
+        val keyBytes = channelKeyCache.getOrPut(clean) {
+            deriveChannelKdfBytes(clean, CHANNEL_KEY_KDF_SALT_V3, 32)
+        }
+        return SecretKeySpec(keyBytes, "AES")
+    }
+
+    private fun deriveLegacyV2ChannelAesKey(meshPassphrase: String): SecretKey {
+        val clean = meshPassphrase.trim()
+        require(clean.isNotEmpty() && !clean.equals(LEGACY_DEFAULT_CHANNEL_PASSPHRASE, ignoreCase = true)) {
+            "Legacy channel passphrase required"
+        }
         val keyBytes = MessageDigest.getInstance("SHA-256")
             .digest((CHANNEL_AES_SALT + clean).toByteArray(Charsets.UTF_8))
         return SecretKeySpec(keyBytes, "AES")
     }
 
     fun encryptChannelPayload(jsonString: String, meshPassphrase: String): String {
-        val key = deriveChannelAesKey(meshPassphrase)
+        val clean = meshPassphrase.trim()
+        if (!isValidChannelSecret(clean)) return ""
+        val key = deriveChannelAesKey(clean)
+        return CHANNEL_PREFIX_V3 + encryptAesGcmBase64(jsonString.toByteArray(Charsets.UTF_8), key, DEFAULT_CHANNEL_AAD_V3)
+    }
+
+    internal fun encryptLegacyV2ChannelForMigrationTest(jsonString: String, meshPassphrase: String): String {
+        val key = deriveLegacyV2ChannelAesKey(meshPassphrase)
         return CHANNEL_PREFIX + encryptAesGcmBase64(jsonString.toByteArray(Charsets.UTF_8), key, DEFAULT_CHANNEL_AAD)
     }
 
     fun decryptChannelPayload(encryptedPayload: String, meshPassphrase: String): String? {
         val trimmed = encryptedPayload.trim()
-        if (!trimmed.startsWith(CHANNEL_PREFIX)) return null
-        return runCatching {
-            val key = deriveChannelAesKey(meshPassphrase)
-            val plainBytes = decryptAesGcmBase64(trimmed.removePrefix(CHANNEL_PREFIX), key, DEFAULT_CHANNEL_AAD)
-            String(plainBytes, Charsets.UTF_8)
-        }.getOrNull()
+        val clean = meshPassphrase.trim()
+        if (clean.isEmpty() || clean.equals(LEGACY_DEFAULT_CHANNEL_PASSPHRASE, ignoreCase = true)) return null
+        if (trimmed.startsWith(CHANNEL_PREFIX_V3)) {
+            if (!isValidChannelSecret(clean)) return null
+            return runCatching {
+                val key = deriveChannelAesKey(clean)
+                val plainBytes = decryptAesGcmBase64(trimmed.removePrefix(CHANNEL_PREFIX_V3), key, DEFAULT_CHANNEL_AAD_V3)
+                String(plainBytes, Charsets.UTF_8)
+            }.getOrNull()
+        }
+        if (trimmed.startsWith(CHANNEL_PREFIX)) {
+            return runCatching {
+                val key = deriveLegacyV2ChannelAesKey(clean)
+                val plainBytes = decryptAesGcmBase64(trimmed.removePrefix(CHANNEL_PREFIX), key, DEFAULT_CHANNEL_AAD)
+                String(plainBytes, Charsets.UTF_8)
+            }.getOrNull()
+        }
+        return null
     }
 
     // =========================================================================

@@ -16,6 +16,8 @@ const decUtf8 = (b) => new TextDecoder().decode(b);
 export const DM_PREFIX_ECDH = "E2EE_ECDH_V2:";
 export const DR_PREFIX_V3 = "PMDR3:";
 export const DR_PREFIX = "PMDR2:";
+export const CHANNEL_PREFIX_V3 = "PM3:";
+export const CHANNEL_KEY_PREFIX = "PMCK3:";
 export const CHANNEL_PREFIX = "PM2:";
 export const VAULT_PREFIX_V3 = "PV3:";
 export const VAULT_PREFIX = "PV2:";
@@ -48,6 +50,12 @@ export function isStrongVaultDerivationSecret(raw) {
 const ECDH_KDF_INFO = "PULSEMESH_ECDH_HKDF_V2";
 const DEFAULT_DM_AAD = encUtf8("PM_DM_V2");
 const CHANNEL_AES_SALT = "PULSEMESH_CHANNEL_AES_V2:";
+const CHANNEL_KEY_KDF_SALT_V3 = "PULSEMESH_CHANNEL_ENC_KEY_V3";
+const CHANNEL_TOPIC_KDF_SALT_V3 = "PULSEMESH_CHANNEL_TOPIC_KDF_V3";
+const CHANNEL_KDF_ITERATIONS = 210000;
+const LEGACY_DEFAULT_CHANNEL_PASSPHRASE = "pulsemesh-tactical";
+const DEFAULT_CHANNEL_AAD_V3 = encUtf8("PM_CHANNEL_V3");
+const DEFAULT_CHANNEL_AAD_V2 = encUtf8("PM_CHANNEL_V2");
 const DR_INIT_INFO = "PM_DR_INIT_RK";
 const X3DH_INFO_V3 = "PULSEMESH_X3DH_P256_V3";
 const DR_RK_INFO_V3 = "PULSEMESH_DR_RK_V3";
@@ -130,30 +138,124 @@ export async function aesGcmDecryptBytes(b64, rawKeyBytesOrCryptoKey, aadBytes =
 }
 
 // =========================================================================
-// CHANNEL AES & ACCOUNT VAULTS
+// CHANNEL AES & STRETCHED DOMAIN-SEPARATED TOPICS (PM3: + LEGACY PM2: READ)
 // =========================================================================
 
+const _channelKeyCache = new Map();
+const _channelTopicCache = new Map();
+
+export function generateRandomChannelKey() {
+  const raw = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  return CHANNEL_KEY_PREFIX + bytesToB64(raw);
+}
+
+export function isRandomChannelKey(secret) {
+  const s = String(secret || "").trim();
+  if (!s.startsWith(CHANNEL_KEY_PREFIX)) return false;
+  try {
+    return b64ToBytes(s.slice(CHANNEL_KEY_PREFIX.length)).length === 32;
+  } catch {
+    return false;
+  }
+}
+
+export function isValidChannelSecret(secret) {
+  const s = String(secret || "").trim();
+  if (!s) return false;
+  if (s.toLowerCase() === LEGACY_DEFAULT_CHANNEL_PASSPHRASE) return false;
+  if (isRandomChannelKey(s)) return true;
+  return s.length >= 8 && s.length <= 128;
+}
+
+async function deriveChannelKdfBytes(secret, saltLabel, outputBytes, iterations = CHANNEL_KDF_ITERATIONS) {
+  const clean = String(secret || "").trim();
+  if (!isValidChannelSecret(clean)) {
+    throw new Error("Channel passphrase (8+ chars) or PMCK3: key required; default passphrase is forbidden");
+  }
+  if (isRandomChannelKey(clean)) {
+    const raw32 = b64ToBytes(clean.slice(CHANNEL_KEY_PREFIX.length));
+    return hkdfDeriveBytes(raw32, encUtf8(saltLabel), encUtf8(`PM_CHANNEL_RAW_V3:${saltLabel}`), outputBytes);
+  }
+  const baseKey = await SUBTLE.importKey("raw", encUtf8(clean), "PBKDF2", false, ["deriveBits"]);
+  const bits = await SUBTLE.deriveBits(
+    { name: "PBKDF2", salt: encUtf8(saltLabel), iterations, hash: "SHA-256" },
+    baseKey,
+    outputBytes * 8
+  );
+  return new Uint8Array(bits);
+}
+
+export async function deriveHashedNtfyTopic(passphrase) {
+  const clean = String(passphrase || "").trim();
+  if (!isValidChannelSecret(clean)) return "";
+  if (_channelTopicCache.has(clean)) return _channelTopicCache.get(clean);
+  const bytes = await deriveChannelKdfBytes(clean, CHANNEL_TOPIC_KDF_SALT_V3, 16);
+  const topic = "pm3_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
+  _channelTopicCache.set(clean, topic);
+  return topic;
+}
+
+export async function deriveChannelAesKeyBytes(passphrase) {
+  const clean = String(passphrase || "").trim();
+  if (!isValidChannelSecret(clean)) {
+    throw new Error("Channel passphrase (8+ chars) or PMCK3: key required");
+  }
+  if (_channelKeyCache.has(clean)) return _channelKeyCache.get(clean);
+  const bytes = await deriveChannelKdfBytes(clean, CHANNEL_KEY_KDF_SALT_V3, 32);
+  _channelKeyCache.set(clean, bytes);
+  return bytes;
+}
+
 export async function deriveChannelAesKey(passphrase) {
-  const clean = String(passphrase || "").trim() || "pulsemesh-tactical";
+  const keyBytes = await deriveChannelAesKeyBytes(passphrase);
+  return SUBTLE.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function deriveLegacyV2ChannelAesKey(passphrase) {
+  const clean = String(passphrase || "").trim();
+  if (!clean || clean.toLowerCase() === LEGACY_DEFAULT_CHANNEL_PASSPHRASE) {
+    throw new Error("Legacy channel passphrase required");
+  }
   const keyBytes = await sha256Bytes(CHANNEL_AES_SALT + clean);
   return SUBTLE.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
 export async function encryptChannelPayload(jsonStr, passphrase) {
-  const key = await deriveChannelAesKey(passphrase);
-  return CHANNEL_PREFIX + (await aesGcmEncryptB64(encUtf8(jsonStr), key));
+  const clean = String(passphrase || "").trim();
+  if (!isValidChannelSecret(clean)) return "";
+  const key = await deriveChannelAesKey(clean);
+  return CHANNEL_PREFIX_V3 + (await aesGcmEncryptB64(encUtf8(jsonStr), key, DEFAULT_CHANNEL_AAD_V3));
+}
+
+export async function encryptLegacyV2ChannelForTest(jsonStr, passphrase) {
+  const key = await deriveLegacyV2ChannelAesKey(passphrase);
+  return CHANNEL_PREFIX + (await aesGcmEncryptB64(encUtf8(jsonStr), key, DEFAULT_CHANNEL_AAD_V2));
 }
 
 export async function decryptChannelPayload(envelope, passphrase) {
   const trimmed = String(envelope || "").trim();
-  if (!trimmed.startsWith(CHANNEL_PREFIX)) return null;
-  try {
-    const key = await deriveChannelAesKey(passphrase);
-    const plain = await aesGcmDecryptBytes(trimmed.slice(CHANNEL_PREFIX.length), key);
-    return decUtf8(plain);
-  } catch {
-    return null;
+  const clean = String(passphrase || "").trim();
+  if (!clean || clean.toLowerCase() === LEGACY_DEFAULT_CHANNEL_PASSPHRASE) return null;
+  if (trimmed.startsWith(CHANNEL_PREFIX_V3)) {
+    if (!isValidChannelSecret(clean)) return null;
+    try {
+      const key = await deriveChannelAesKey(clean);
+      const plain = await aesGcmDecryptBytes(trimmed.slice(CHANNEL_PREFIX_V3.length), key, DEFAULT_CHANNEL_AAD_V3);
+      return decUtf8(plain);
+    } catch {
+      return null;
+    }
   }
+  if (trimmed.startsWith(CHANNEL_PREFIX)) {
+    try {
+      const key = await deriveLegacyV2ChannelAesKey(clean);
+      const plain = await aesGcmDecryptBytes(trimmed.slice(CHANNEL_PREFIX.length), key, DEFAULT_CHANNEL_AAD_V2);
+      return decUtf8(plain);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export async function derivePbkdf2VaultKeyWithDomain(domainPrefix, username, saltHex, secret, iterations = PBKDF2_ITERATIONS) {

@@ -65,7 +65,7 @@ class LiveMeshNetworkService(
     private val getBatteryPercent: () -> Int,
     private val isInternetEnabled: () -> Boolean,
     private val context: Context? = null,
-    private val meshPassphrase: () -> String = { "pulsemesh-tactical" },
+    private val meshPassphrase: () -> String = { "" },
     private val localUsername: () -> String = { "" },
     private val usernameRelayBaseUrl: () -> String = { "" },
     private val myPrivateKeyBase64: () -> String = { "" },
@@ -395,12 +395,14 @@ class LiveMeshNetworkService(
     }
 
     fun getRelayTopic(): String {
-        val pass = meshPassphrase().trim().ifBlank { getSanitizedChannel() }
+        val pass = meshPassphrase().trim()
         return com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveHashedNtfyTopic(pass)
     }
 
     private fun currentTopicUrl(): String {
-        return "$RELAY_BASE_URL/${getRelayTopic()}"
+        val topic = getRelayTopic()
+        if (topic.isBlank()) return ""
+        return "$RELAY_BASE_URL/$topic"
     }
 
     /**
@@ -441,6 +443,11 @@ class LiveMeshNetworkService(
                     json.toString(),
                     meshPassphrase()
                 )
+                val topicUrl = currentTopicUrl()
+                if (encryptedEnvelope.isBlank() || topicUrl.isBlank()) {
+                    _relayStatus.value = "Relay: Set Channel Key in Settings"
+                    return@launch
+                }
 
                 if (!isInternetEnabled()) return@launch
                 if (realtimeClient.isConnected.value) {
@@ -452,7 +459,7 @@ class LiveMeshNetworkService(
                     // because realtimeClient may be connected to a private inbox:<user> room rather than the shared channel.
                     runCatching { realtimeClient.sendText(wsFrame) }
                 }
-                val url = URL(currentTopicUrl())
+                val url = URL(topicUrl)
                 var conn: HttpURLConnection? = null
                 try {
                     conn = openBoundRelayConnection(url).apply {
@@ -511,6 +518,11 @@ class LiveMeshNetworkService(
                     json.toString(),
                     meshPassphrase()
                 )
+                val topicUrl = currentTopicUrl()
+                if (encryptedEnvelope.isBlank() || topicUrl.isBlank()) {
+                    _relayStatus.value = "Relay: Set Channel Key in Settings"
+                    return@launch
+                }
 
                 if (!isInternetEnabled()) return@launch
                 if (realtimeClient.isConnected.value) {
@@ -522,7 +534,7 @@ class LiveMeshNetworkService(
                     // because realtimeClient may be connected to a private inbox:<user> room rather than the shared channel.
                     runCatching { realtimeClient.sendText(wsFrame) }
                 }
-                val url = URL(currentTopicUrl())
+                val url = URL(topicUrl)
                 var conn: HttpURLConnection? = null
                 try {
                     conn = openBoundRelayConnection(url).apply {
@@ -604,7 +616,13 @@ class LiveMeshNetworkService(
                 try {
                     _relayStatus.value = "Relay: Connecting..."
                     if (!isInternetEnabled()) break
-                    val streamUrl = URL("${currentTopicUrl()}/json?since=5s")
+                    val topicUrl = currentTopicUrl()
+                    if (topicUrl.isBlank()) {
+                        _relayStatus.value = "Relay: Set Channel Key in Settings"
+                        delay(5000)
+                        continue
+                    }
+                    val streamUrl = URL("$topicUrl/json?since=5s")
                     conn = openBoundRelayConnection(streamUrl).apply {
                         requestMethod = "GET"
                         connectTimeout = 10_000

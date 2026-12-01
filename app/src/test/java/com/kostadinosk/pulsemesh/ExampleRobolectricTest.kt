@@ -381,15 +381,15 @@ class ExampleRobolectricTest {
 
     assertEquals("primarylongfast1", service.getSanitizedChannel())
     val topic = service.getRelayTopic()
-    assertTrue("Hashed topic must start with pm_", topic.startsWith("pm_"))
+    assertTrue("Hashed topic must start with pm3_", topic.startsWith("pm3_"))
     assertEquals(TacticalE2eeManager.deriveHashedNtfyTopic(teamPassphrase), topic)
     assertTrue(!topic.contains("pulsemesh", ignoreCase = true))
     assertEquals("Relay: OFF (Pure BLE)", service.relayStatus.value)
 
-    // Verify AES-GCM "PM2:" envelope encrypt/decrypt and wrong passphrase rejection
+    // Verify AES-GCM "PM3:" stretched envelope encrypt/decrypt, legacy PM2: read, and wrong passphrase rejection
     val rawJson = """{"packetId":"p1","type":"CHAT","payload":"Encrypted cloud relay test"}"""
     val sealed = TacticalE2eeManager.encryptChannelPayload(rawJson, teamPassphrase)
-    assertTrue(sealed.startsWith("PM2:"))
+    assertTrue(sealed.startsWith("PM3:"))
     assertEquals(rawJson, TacticalE2eeManager.decryptChannelPayload(sealed, teamPassphrase))
     assertEquals(null, TacticalE2eeManager.decryptChannelPayload(sealed, "wrong-passphrase"))
   }

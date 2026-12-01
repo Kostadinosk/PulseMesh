@@ -47,6 +47,11 @@ sealed class QrPairingAction {
         val passphrase: String,
         val portalUrl: String = ""
     ) : QrPairingAction()
+
+    data class JoinChannelKey(
+        val channelKey: String,
+        val channelName: String = ""
+    ) : QrPairingAction()
 }
 
 /**
@@ -174,6 +179,14 @@ object QrPairingRouter {
                         ssid = ssid,
                         passphrase = uri.getQueryParameter("pass").orEmpty(),
                         portalUrl = uri.getQueryParameter("url").orEmpty()
+                    )
+                }
+                "channel" -> {
+                    val ck = (uri.getQueryParameter("ck") ?: uri.getQueryParameter("key")).orEmpty().trim()
+                    if (ck.isBlank()) null
+                    else QrPairingAction.JoinChannelKey(
+                        channelKey = ck,
+                        channelName = (uri.getQueryParameter("ch") ?: uri.getQueryParameter("name")).orEmpty().trim()
                     )
                 }
                 else -> null

@@ -179,7 +179,7 @@ data class MeshUiState(
     val callAckConfirmed: Boolean = false,
     val broadcastCoarseLocationInBle: Boolean = false,
     val locationShareMode: LocationShareMode = LocationShareMode.EXACT,
-    val meshPassphrase: String = "pulsemesh-tactical",
+    val meshPassphrase: String = "",
     val isAppInForeground: Boolean = true,
     val isHotspotAutoPopupEnabled: Boolean = true,
     val pendingHotspotPrompt: com.kostadinosk.pulsemesh.service.HotspotPromptInfo? = null,
@@ -5297,6 +5297,17 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 val portalNote = if (action.portalUrl.isNotBlank()) " -> Portal ${action.portalUrl}" else ""
                 Pair(true, "Hotspot QR decoded: SSID '${action.ssid}'$portalNote")
             }
+            is com.kostadinosk.pulsemesh.util.QrPairingAction.JoinChannelKey -> {
+                if (!TacticalE2eeManager.isValidChannelSecret(action.channelKey)) {
+                    Pair(false, "Invalid channel key QR (must be 8+ chars or PMCK3: key).")
+                } else {
+                    if (action.channelName.isNotBlank()) {
+                        setMeshChannel(action.channelName)
+                    }
+                    setMeshPassphrase(action.channelKey)
+                    Pair(true, "Applied team channel key from QR.")
+                }
+            }
         }
         _uiState.update { it.copy(lastQrPairingStatus = result.second) }
         if (result.first) triggerHaptic(45)
@@ -8591,14 +8602,28 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setMeshPassphrase(passphrase: String) {
-        val clean = passphrase.trim().ifBlank { "pulsemesh-tactical" }
-        prefs.meshPassphrase = clean
-        _uiState.update { it.copy(meshPassphrase = clean) }
+        val clean = passphrase.trim()
+        val effective = if (TacticalE2eeManager.isValidChannelSecret(clean)) clean else ""
+        prefs.meshPassphrase = effective
+        _uiState.update { it.copy(meshPassphrase = effective) }
         if (_uiState.value.isInternetEnabled) {
             meshNetworkService.reconnect()
         }
         scheduleAccountBackupSync()
         triggerHaptic(30)
+    }
+
+    fun generateAndApplyRandomChannelKey(): String {
+        val key = TacticalE2eeManager.generateRandomChannelKey()
+        setMeshPassphrase(key)
+        return key
+    }
+
+    fun buildChannelKeyQrPayload(): String {
+        val st = _uiState.value
+        val key = st.meshPassphrase.trim()
+        if (!TacticalE2eeManager.isValidChannelSecret(key)) return ""
+        return "pulsemesh://channel?ck=${java.net.URLEncoder.encode(key, "UTF-8")}&ch=${java.net.URLEncoder.encode(st.meshChannel, "UTF-8")}"
     }
 
     fun canStartMicrophoneCapture(

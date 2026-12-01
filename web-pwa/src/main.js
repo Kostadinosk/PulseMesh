@@ -109,7 +109,7 @@ async function boot() {
   const state = {
     nodeId: saved.nodeId || randomNodeId(),
     callsign: saved.callsign || (isIosDevice() ? "iPhone-Node" : "Web-Node"),
-    passphrase: saved.passphrase || "pulsemesh-tactical",
+    passphrase: saved.passphrase && saved.passphrase.toLowerCase() !== "pulsemesh-tactical" ? saved.passphrase : "",
     claimedUsername: saved.claimedUsername || "",
     authToken: saved.authToken || "",
     privKeyB64: saved.privKeyB64 || "",
@@ -781,7 +781,7 @@ async function boot() {
       } else {
         return;
       }
-    } else if (text.startsWith("PM2:")) {
+    } else if (text.startsWith("PM3:") || text.startsWith("PM2:")) {
       const dec = await decryptChannelPayload(text, state.passphrase);
       text = dec || "[Channel Decryption Failed]";
     }
@@ -1041,6 +1041,16 @@ async function boot() {
       var dmTransportLabel = usedProtocol;
     } else if (globalThis.crypto?.subtle) {
       wirePayload = await encryptChannelPayload(text, state.passphrase);
+      if (!wirePayload) {
+        appendMessage({
+          threadId: state.activeThreadId,
+          sender: "Security",
+          text: "Set a team channel passphrase (8+ chars) or scan a PMCK3 channel key QR in Settings before sending encrypted channel broadcasts.",
+          transport: "KEY REQUIRED",
+          isSelf: false
+        });
+        return;
+      }
     }
 
     const packetId = `web_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
@@ -1415,7 +1425,8 @@ async function boot() {
   setThemeSelect?.addEventListener("change", () => applyColorScheme(setThemeSelect.value, true));
   document.getElementById("saveSettingsBtn").addEventListener("click", () => {
     state.callsign = setCallsignInput.value.trim() || state.callsign;
-    state.passphrase = setPassphraseInput.value.trim() || "pulsemesh-tactical";
+    const rawPass = setPassphraseInput.value.trim();
+    state.passphrase = rawPass.toLowerCase() === "pulsemesh-tactical" ? "" : rawPass;
     applyThemePreset(setPresetSelect?.value || "liquid-glass", true);
     applyColorScheme(setThemeSelect?.value || "system", true);
     state.lang = setLangSelect.value === "el" ? "el" : "en";

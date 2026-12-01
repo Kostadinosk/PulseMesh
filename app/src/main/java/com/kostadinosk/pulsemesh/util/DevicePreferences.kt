@@ -218,8 +218,15 @@ class DevicePreferences(context: Context) {
         set(value) = prefs.edit().putBoolean("broadcast_coarse_location_ble", value).apply()
 
     var meshPassphrase: String
-        get() = prefs.getString("mesh_passphrase", "pulsemesh-tactical") ?: "pulsemesh-tactical"
-        set(value) = prefs.edit().putString("mesh_passphrase", value.ifBlank { "pulsemesh-tactical" }).apply()
+        get() {
+            val saved = prefs.getString("mesh_passphrase", "")?.trim().orEmpty()
+            return if (saved.equals("pulsemesh-tactical", ignoreCase = true)) "" else saved
+        }
+        set(value) {
+            val clean = value.trim()
+            val stored = if (clean.equals("pulsemesh-tactical", ignoreCase = true)) "" else clean
+            prefs.edit().putString("mesh_passphrase", stored).apply()
+        }
 
     var ecPublicKey: String
         get() = prefs.getString("ec_p256_pub", null)

@@ -23,6 +23,15 @@ export function parsePulseMeshQrUri(rawText) {
       groupId: params.get("gid") || params.get("group") || ""
     };
   }
+  if (raw.startsWith("pulsemesh://channel")) {
+    const query = raw.split("?")[1] || "";
+    const params = new URLSearchParams(query);
+    return {
+      kind: "channel",
+      channelKey: params.get("ck") || params.get("key") || "",
+      channelName: params.get("ch") || params.get("name") || ""
+    };
+  }
   if (raw.startsWith("pulsemesh://verify")) {
     const query = raw.split("?")[1] || "";
     const params = new URLSearchParams(query);

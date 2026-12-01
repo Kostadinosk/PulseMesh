@@ -20,7 +20,10 @@ import {
 import {
   DR_PREFIX_V3,
   decryptAccountVault,
+  decryptChannelPayload,
   decryptDmEcdh,
+  deriveChannelAesKeyBytes,
+  deriveHashedNtfyTopic,
   deriveX3dhRootKeyInitiator,
   deriveX3dhRootKeyResponder,
   doubleRatchetDecrypt,
@@ -28,13 +31,17 @@ import {
   doubleRatchetEncrypt,
   ecdhSharedBits,
   encryptAccountVault,
+  encryptChannelPayload,
   encryptDmEcdh,
+  encryptLegacyV2ChannelForTest,
   encryptLegacyV2VaultForTest,
   generateIdentityKeyPair,
+  generateRandomChannelKey,
   generateSignedPreKey,
   initDoubleRatchetInitiator,
   initDoubleRatchetResponder,
   initDoubleRatchetV3Initiator,
+  isValidChannelSecret,
   tryHealResponderAndDecrypt,
   verifySignedPreKey
 } from "../src/crypto/doubleRatchet.js";
@@ -376,11 +383,51 @@ async function testPmdr3SignedPrekeyHandshakeAndInterop() {
   console.log("PASS testPmdr3SignedPrekeyHandshakeAndInterop");
 }
 
+async function testStretchedChannelKeysAndTopics() {
+  assert.equal(isValidChannelSecret(""), false);
+  assert.equal(isValidChannelSecret("pulsemesh-tactical"), false);
+  assert.equal(isValidChannelSecret("short"), false);
+  assert.equal(await deriveHashedNtfyTopic(""), "");
+  assert.equal(await deriveHashedNtfyTopic("pulsemesh-tactical"), "");
+  assert.equal(await encryptChannelPayload('{"msg":"blocked"}', ""), "");
+  assert.equal(await encryptChannelPayload('{"msg":"blocked"}', "pulsemesh-tactical"), "");
+
+  const pass = "BravoRidge!2026";
+  const topic = await deriveHashedNtfyTopic(pass);
+  const keyHex = Buffer.from(await deriveChannelAesKeyBytes(pass)).toString("hex");
+  assert.equal(topic, "pm3_e0038e7422217b4495c79f98");
+  assert.equal(keyHex, "bd200edbb2d7c488a9ffb550d6b52fe232b046e2223e4381ba4ab69ba7b4c033");
+  assert.equal(keyHex.includes(topic.slice(4)), false);
+
+  const sealed = await encryptChannelPayload('{"msg":"hello-pm3"}', pass);
+  assert.ok(sealed.startsWith("PM3:"));
+  assert.equal(await decryptChannelPayload(sealed, pass), '{"msg":"hello-pm3"}');
+  assert.equal(await decryptChannelPayload(sealed, "wrong-passphrase"), null);
+
+  const legacyPm2 = await encryptLegacyV2ChannelForTest('{"msg":"legacy-pm2"}', pass);
+  assert.ok(legacyPm2.startsWith("PM2:"));
+  assert.equal(await decryptChannelPayload(legacyPm2, pass), '{"msg":"legacy-pm2"}');
+
+  const fixedPmck = "PMCK3:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=";
+  assert.equal(await deriveHashedNtfyTopic(fixedPmck), "pm3_574301452b3490ea6bc72ee2");
+  assert.equal(
+    Buffer.from(await deriveChannelAesKeyBytes(fixedPmck)).toString("hex"),
+    "ad98a38be5e29656ee208a9ae49c24c8422883a28d2adfd9f07bc344b25e9ba5"
+  );
+
+  const rndKey = generateRandomChannelKey();
+  const parsedQr = parsePulseMeshQrUri(`pulsemesh://channel?ck=${encodeURIComponent(rndKey)}&ch=ops_delta`);
+  assert.equal(parsedQr.kind, "channel");
+  assert.equal(parsedQr.channelKey, rndKey);
+  console.log("PASS testStretchedChannelKeysAndTopics");
+}
+
 await testReedSolomon();
 await testAcousticV2();
 await testDoubleRatchetAndZeroTrustDm();
 await testSafetyNumberAndBackup();
 await testUniversalUsernameSecretAndVault();
 await testPmdr3SignedPrekeyHandshakeAndInterop();
+await testStretchedChannelKeysAndTopics();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");
