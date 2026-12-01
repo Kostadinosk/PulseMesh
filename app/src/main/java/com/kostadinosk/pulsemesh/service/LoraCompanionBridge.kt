@@ -73,8 +73,118 @@ data class LoraDecodedMessage(
     val senderNodeHex: String,
     val text: String,
     val rssiDbm: Int? = null,
-    val snrDb: Float? = null
+    val snrDb: Float? = null,
+    val portNum: Int = MeshtasticWireCodec.PORTNUM_TEXT_MESSAGE_APP,
+    val rawPayload: ByteArray? = null
 )
+
+/**
+ * Fragmentation and reassembly codec for E2EE PulseMesh payloads carried over
+ * Meshtastic `PORTNUM_PRIVATE_APP` (256), capped at 200 bytes per LoRa frame.
+ *
+ * Wire header (6 bytes): `[0x50, 0x4D, msgIdHi, msgIdLo, fragIndex, fragCount]`
+ */
+object LoraPrivateFragmentCodec {
+    const val MAGIC_0: Byte = 0x50 // 'P'
+    const val MAGIC_1: Byte = 0x4D // 'M'
+    const val HEADER_BYTES = 6
+    const val MAX_FRAME_BYTES = 200
+    const val MAX_CHUNK_BYTES = MAX_FRAME_BYTES - HEADER_BYTES // 194
+    const val MAX_FRAGMENTS = 16
+    const val MAX_TOTAL_BYTES = MAX_CHUNK_BYTES * MAX_FRAGMENTS // 3104
+
+    data class Fragment(
+        val msgId: Int,
+        val index: Int,
+        val total: Int,
+        val data: ByteArray
+    )
+
+    fun fragment(payload: ByteArray, msgId: Int): List<ByteArray> {
+        if (payload.isEmpty() || payload.size > MAX_TOTAL_BYTES) return emptyList()
+        val total = (payload.size + MAX_CHUNK_BYTES - 1) / MAX_CHUNK_BYTES
+        if (total <= 0 || total > MAX_FRAGMENTS) return emptyList()
+        val out = ArrayList<ByteArray>(total)
+        for (i in 0 until total) {
+            val start = i * MAX_CHUNK_BYTES
+            val end = minOf(start + MAX_CHUNK_BYTES, payload.size)
+            val chunkLen = end - start
+            val frame = ByteArray(HEADER_BYTES + chunkLen)
+            frame[0] = MAGIC_0
+            frame[1] = MAGIC_1
+            frame[2] = ((msgId ushr 8) and 0xFF).toByte()
+            frame[3] = (msgId and 0xFF).toByte()
+            frame[4] = (i and 0xFF).toByte()
+            frame[5] = (total and 0xFF).toByte()
+            System.arraycopy(payload, start, frame, HEADER_BYTES, chunkLen)
+            out.add(frame)
+        }
+        return out
+    }
+
+    fun parseFragment(frame: ByteArray): Fragment? {
+        if (frame.size <= HEADER_BYTES || frame.size > MAX_FRAME_BYTES) return null
+        if (frame[0] != MAGIC_0 || frame[1] != MAGIC_1) return null
+        val msgId = ((frame[2].toInt() and 0xFF) shl 8) or (frame[3].toInt() and 0xFF)
+        val idx = frame[4].toInt() and 0xFF
+        val total = frame[5].toInt() and 0xFF
+        if (total !in 1..MAX_FRAGMENTS || idx >= total) return null
+        return Fragment(
+            msgId = msgId,
+            index = idx,
+            total = total,
+            data = frame.copyOfRange(HEADER_BYTES, frame.size)
+        )
+    }
+
+    class Reassembler(
+        private val maxEntries: Int = 32,
+        private val ttlMs: Long = 5 * 60 * 1000L
+    ) {
+        private data class Entry(
+            val total: Int,
+            val createdMs: Long,
+            val parts: MutableMap<Int, ByteArray> = mutableMapOf()
+        )
+
+        private val pending = LinkedHashMap<String, Entry>(maxEntries + 1, 0.75f, true)
+
+        @Synchronized
+        fun offer(senderKey: String, frame: ByteArray, nowMs: Long = System.currentTimeMillis()): ByteArray? {
+            val frag = parseFragment(frame) ?: return null
+            if (frag.total == 1) return frag.data
+
+            val iter = pending.entries.iterator()
+            while (iter.hasNext()) {
+                val e = iter.next()
+                if (nowMs - e.value.createdMs > ttlMs) iter.remove()
+            }
+
+            val key = "$senderKey:${frag.msgId}"
+            val entry = pending[key]
+            val active = if (entry == null || entry.total != frag.total) {
+                Entry(frag.total, nowMs).also { pending[key] = it }
+            } else {
+                entry
+            }
+            active.parts[frag.index] = frag.data
+
+            while (pending.size > maxEntries) {
+                val oldest = pending.entries.firstOrNull()?.key ?: break
+                pending.remove(oldest)
+            }
+
+            if (active.parts.size < active.total) return null
+            val combined = ByteArrayOutputStream()
+            for (i in 0 until active.total) {
+                val part = active.parts[i] ?: return null
+                combined.write(part)
+            }
+            pending.remove(key)
+            return combined.toByteArray()
+        }
+    }
+}
 
 /**
  * Minimal pure-Kotlin Protobuf & serial stream codec (`0x94 0xC3` framing) for Meshtastic radios.
@@ -87,6 +197,25 @@ object MeshtasticWireCodec {
 
     const val PORTNUM_TEXT_MESSAGE_APP = 1
     const val PORTNUM_PRIVATE_APP = 256
+    const val MAX_PRIVATE_PAYLOAD_BYTES = LoraPrivateFragmentCodec.MAX_FRAME_BYTES
+
+    private val LORA_ELIGIBLE_PACKET_TYPES: Set<String> = setOf(
+        "CHAT",
+        "E2EE_DM",
+        "GROUP_CHAT",
+        "SOS",
+        "LOC",
+        "LOCATION",
+        "GPS_BEACON"
+    )
+
+    /**
+     * LoRa is strictly scoped to text, SOS, and location packets.
+     * Files, voice, PTT, and media transfers are never sent over LoRa.
+     */
+    fun isEligibleForLora(packetType: String): Boolean {
+        return packetType.trim().uppercase() in LORA_ELIGIBLE_PACKET_TYPES
+    }
 
     private val packetIdSeq = AtomicInteger(0x1000)
 
@@ -146,6 +275,74 @@ object MeshtasticWireCodec {
 
         return ByteArrayOutputStream().apply {
             writeLengthDelimited(this, 1, meshPacket) // ToRadio.packet
+        }.toByteArray()
+    }
+
+    fun encodePrivatePayloadToRadioProtobuf(
+        payload: ByteArray,
+        destinationNode: Long = 0xFFFFFFFFL,
+        packetId: Int = packetIdSeq.incrementAndGet(),
+        hopLimit: Int = 3
+    ): ByteArray {
+        val bounded = if (payload.size > MAX_PRIVATE_PAYLOAD_BYTES) {
+            payload.copyOf(MAX_PRIVATE_PAYLOAD_BYTES)
+        } else {
+            payload
+        }
+        val dataMsg = ByteArrayOutputStream().apply {
+            writeTag(this, 1, 0) // Data.portnum
+            writeVarint(this, PORTNUM_PRIVATE_APP.toLong())
+            writeLengthDelimited(this, 2, bounded) // Data.payload
+        }.toByteArray()
+
+        val meshPacket = ByteArrayOutputStream().apply {
+            writeFixed32(this, 2, destinationNode.toInt()) // MeshPacket.to
+            writeLengthDelimited(this, 4, dataMsg) // MeshPacket.decoded
+            writeFixed32(this, 6, packetId) // MeshPacket.id
+            writeTag(this, 9, 0) // MeshPacket.hop_limit
+            writeVarint(this, hopLimit.coerceIn(1, 7).toLong())
+        }.toByteArray()
+
+        return ByteArrayOutputStream().apply {
+            writeLengthDelimited(this, 1, meshPacket) // ToRadio.packet
+        }.toByteArray()
+    }
+
+    fun encodePrivatePayloadToRadioSerialFrame(
+        payload: ByteArray,
+        destinationNode: Long = 0xFFFFFFFFL,
+        packetId: Int = packetIdSeq.incrementAndGet(),
+        hopLimit: Int = 3
+    ): ByteArray = wrapSerialFrame(
+        encodePrivatePayloadToRadioProtobuf(payload, destinationNode, packetId, hopLimit)
+    )
+
+    fun encodeFromRadioPrivateProtobuf(
+        fromNode: Long,
+        payload: ByteArray,
+        rssiDbm: Int? = null,
+        snrDb: Float? = null
+    ): ByteArray {
+        val dataMsg = ByteArrayOutputStream().apply {
+            writeTag(this, 1, 0)
+            writeVarint(this, PORTNUM_PRIVATE_APP.toLong())
+            writeLengthDelimited(this, 2, payload)
+        }.toByteArray()
+
+        val meshPacket = ByteArrayOutputStream().apply {
+            writeFixed32(this, 1, fromNode.toInt())
+            writeLengthDelimited(this, 4, dataMsg)
+            if (snrDb != null) {
+                writeFixed32(this, 10, java.lang.Float.floatToIntBits(snrDb))
+            }
+            if (rssiDbm != null) {
+                writeTag(this, 12, 0)
+                writeVarint(this, rssiDbm.toLong())
+            }
+        }.toByteArray()
+
+        return ByteArrayOutputStream().apply {
+            writeLengthDelimited(this, 2, meshPacket)
         }.toByteArray()
     }
 
@@ -249,7 +446,7 @@ object MeshtasticWireCodec {
         }
     }
 
-    private fun parseDataPayload(bytes: ByteArray): Pair<Int, String>? {
+    private fun parseDataPayload(bytes: ByteArray): Pair<Int, ByteArray>? {
         val r = ProtoReader(bytes)
         var portNum = 0
         var payloadBytes: ByteArray? = null
@@ -264,14 +461,16 @@ object MeshtasticWireCodec {
             }
         }
         val raw = payloadBytes ?: return null
+        if (raw.isEmpty()) return null
         if (portNum != PORTNUM_TEXT_MESSAGE_APP && portNum != PORTNUM_PRIVATE_APP) return null
-        return Pair(portNum, String(raw, Charsets.UTF_8))
+        return Pair(portNum, raw)
     }
 
     private fun parseMeshPacket(bytes: ByteArray): LoraDecodedMessage? {
         val r = ProtoReader(bytes)
         var fromNode = 0
-        var decodedText: String? = null
+        var decodedPortNum = PORTNUM_TEXT_MESSAGE_APP
+        var decodedRaw: ByteArray? = null
         var rssiDbm: Int? = null
         var snrDb: Float? = null
 
@@ -290,7 +489,11 @@ object MeshtasticWireCodec {
                 4 -> {
                     if (wire == 2) {
                         val sub = r.readBytes() ?: return null
-                        decodedText = parseDataPayload(sub)?.second
+                        val parsed = parseDataPayload(sub)
+                        if (parsed != null) {
+                            decodedPortNum = parsed.first
+                            decodedRaw = parsed.second
+                        }
                     } else if (!r.skipField(wire)) {
                         return null
                     }
@@ -313,15 +516,18 @@ object MeshtasticWireCodec {
                 else -> if (!r.skipField(wire)) return null
             }
         }
-        val txt = decodedText ?: return null
-        if (txt.isEmpty()) return null
+        val raw = decodedRaw ?: return null
+        if (raw.isEmpty()) return null
+        val txt = String(raw, Charsets.UTF_8)
         val senderHex = "0x%08X".format(fromNode)
         return LoraDecodedMessage(
             protocol = LoraProtocol.MESHTASTIC,
             senderNodeHex = senderHex,
             text = txt,
             rssiDbm = rssiDbm,
-            snrDb = snrDb
+            snrDb = snrDb,
+            portNum = decodedPortNum,
+            rawPayload = raw
         )
     }
 
@@ -899,16 +1105,97 @@ class LoraCompanionBridge(
         }
     }
 
+    private val privateReassembler = LoraPrivateFragmentCodec.Reassembler()
+    private val privateMsgSeq = AtomicInteger(1)
+
     private fun handleDecodedLoraMessage(msg: LoraDecodedMessage) {
+        val effectiveMsg = if (msg.portNum == MeshtasticWireCodec.PORTNUM_PRIVATE_APP && msg.rawPayload != null) {
+            if (LoraPrivateFragmentCodec.parseFragment(msg.rawPayload) != null) {
+                val reassembled = privateReassembler.offer(msg.senderNodeHex, msg.rawPayload) ?: return
+                msg.copy(
+                    text = String(reassembled, Charsets.UTF_8),
+                    rawPayload = reassembled
+                )
+            } else {
+                msg
+            }
+        } else {
+            msg
+        }
         _state.update {
             it.copy(
                 rxFrames = it.rxFrames + 1,
-                lastRssiDbm = msg.rssiDbm ?: it.lastRssiDbm,
-                lastSnrDb = msg.snrDb ?: it.lastSnrDb,
-                statusText = "RX ${msg.protocol.name} from ${msg.senderNodeHex}"
+                lastRssiDbm = effectiveMsg.rssiDbm ?: it.lastRssiDbm,
+                lastSnrDb = effectiveMsg.snrDb ?: it.lastSnrDb,
+                statusText = "RX ${effectiveMsg.protocol.name} from ${effectiveMsg.senderNodeHex}"
             )
         }
-        onMessageReceived(msg)
+        onMessageReceived(effectiveMsg)
+    }
+
+    /**
+     * Sends an end-to-end encrypted PulseMesh payload over LoRa using Meshtastic
+     * `PORTNUM_PRIVATE_APP` (256), fragmented to <= 200 bytes per frame.
+     * Strictly rejects non-text/SOS/location packet types (no files or voice).
+     */
+    @SuppressLint("MissingPermission")
+    fun sendEncryptedPrivatePayload(packetType: String, e2eePayload: ByteArray): Boolean {
+        if (!MeshtasticWireCodec.isEligibleForLora(packetType)) return false
+        val st = _state.value
+        if (!st.isConnected || e2eePayload.isEmpty()) return false
+
+        val msgId = privateMsgSeq.incrementAndGet() and 0xFFFF
+        val fragments = LoraPrivateFragmentCodec.fragment(e2eePayload, msgId)
+        if (fragments.isEmpty()) return false
+
+        var allOk = true
+        for (frag in fragments) {
+            val ok = when (st.transport) {
+                LoraTransport.USB_OTG -> {
+                    val conn = usbConnection ?: return false
+                    val ep = usbOutEndpoint ?: return false
+                    val frame = when (st.protocol) {
+                        LoraProtocol.MESHCORE -> MeshCoreWireCodec.encodeChannelTextSerialFrame(
+                            0,
+                            String(frag, Charsets.ISO_8859_1)
+                        )
+                        else -> MeshtasticWireCodec.encodePrivatePayloadToRadioSerialFrame(frag)
+                    }
+                    val sent = runCatching { conn.bulkTransfer(ep, frame, frame.size, 800) }.getOrDefault(-1)
+                    sent == frame.size
+                }
+                LoraTransport.BLE_GATT -> {
+                    val gatt = activeGatt ?: return false
+                    val ch = gattWriteChar ?: return false
+                    if (!hasBleConnectPermission()) return false
+                    val payload = when (gattProtocol) {
+                        LoraProtocol.MESHCORE -> MeshCoreWireCodec.encodeChannelTextSerialFrame(
+                            0,
+                            String(frag, Charsets.ISO_8859_1)
+                        ).drop(3).toByteArray()
+                        else -> MeshtasticWireCodec.encodePrivatePayloadToRadioProtobuf(frag)
+                    }
+                    runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            gatt.writeCharacteristic(ch, payload, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+                        } else {
+                            @Suppress("DEPRECATION")
+                            ch.value = payload
+                            @Suppress("DEPRECATION")
+                            gatt.writeCharacteristic(ch)
+                        }
+                    }.getOrDefault(false)
+                }
+                LoraTransport.NONE -> false
+            }
+            if (ok) {
+                _state.update { it.copy(txFrames = it.txFrames + 1) }
+            } else {
+                allOk = false
+                break
+            }
+        }
+        return allOk
     }
 
     @SuppressLint("MissingPermission")

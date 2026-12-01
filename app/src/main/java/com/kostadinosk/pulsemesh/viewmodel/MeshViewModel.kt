@@ -4995,11 +4995,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             if (state.isInternetEnabled) {
                 meshNetworkService.broadcastPacket(filteredPacket)
             }
-            if (loraBridge.state.value.isConnected && filteredPacket.payload.isNotBlank()) {
-                when {
-                    filteredPacket.type == "SOS" -> loraBridge.sendTextFrame(filteredPacket.payload.take(180))
-                    filteredPacket.type == "CHAT" && filteredPacket.payload.length <= 180 -> loraBridge.sendTextFrame(filteredPacket.payload)
-                }
+            if (loraBridge.state.value.isConnected && filteredPacket.payload.isNotBlank() &&
+                com.kostadinosk.pulsemesh.service.MeshtasticWireCodec.isEligibleForLora(filteredPacket.type)
+            ) {
+                loraBridge.sendEncryptedPrivatePayload(
+                    filteredPacket.type,
+                    filteredPacket.payload.toByteArray(Charsets.UTF_8)
+                )
             }
         } else {
             // Directed DM / peer-specific packet: send on lowest-cost link first, escalate on ACK timeout
@@ -5052,8 +5054,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (state.isInternetEnabled) {
             meshNetworkService.broadcastPacket(packet)
         }
-        if (loraBridge.state.value.isConnected && packet.type == "CHAT" && packet.payload.length in 1..180) {
-            loraBridge.sendTextFrame(packet.payload)
+        if (loraBridge.state.value.isConnected &&
+            com.kostadinosk.pulsemesh.service.MeshtasticWireCodec.isEligibleForLora(packet.type) &&
+            packet.payload.isNotBlank()
+        ) {
+            loraBridge.sendEncryptedPrivatePayload(packet.type, packet.payload.toByteArray(Charsets.UTF_8))
         }
         pulseMeshWebServer.notifyStateChanged()
     }
@@ -5111,7 +5116,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 offGridBleEngine.sendOverGatt(packet, useCompactBinary = useCompactBinary)
             }
             com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.LORA -> {
-                loraBridge.sendTextFrame(packet.payload.take(200))
+                if (com.kostadinosk.pulsemesh.service.MeshtasticWireCodec.isEligibleForLora(packet.type) && packet.payload.isNotBlank()) {
+                    loraBridge.sendEncryptedPrivatePayload(packet.type, packet.payload.toByteArray(Charsets.UTF_8))
+                }
             }
             com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.ACOUSTIC -> {
                 // Experimental 50-baud FSK air-gap pairing/SOS only
