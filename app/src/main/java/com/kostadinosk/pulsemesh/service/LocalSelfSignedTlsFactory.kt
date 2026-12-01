@@ -5,6 +5,7 @@ package com.kostadinosk.pulsemesh.service
 
 import android.content.Context
 import android.util.Base64
+import com.kostadinosk.pulsemesh.crypto.KeystoreMasterKeyManager
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -15,6 +16,7 @@ import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.Signature
@@ -31,25 +33,29 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocketFactory
 
 /**
- * Pure-Kotlin/Java Zero-Dependency Self-Signed ECDSA P-256 (with RSA-2048 fallback)
- * X.509 v3 Certificate Generator & SSLServerSocketFactory builder for PulseMesh Hotspot HTTPS (`:8443`).
+ * Pure-Kotlin/Java Zero-Dependency Short-Lived Self-Signed ECDSA P-256 (with RSA-2048 fallback)
+ * X.509 v3 Leaf Certificate Generator & SSLServerSocketFactory builder for PulseMesh Hotspot HTTPS (`:8443`).
  *
- * Uses only standard Android/JDK `java.security` + `javax.net.ssl` APIs (100% FOSS / F-Droid safe).
- * Generates a browser-compliant 365-day serverAuth leaf certificate with dynamic IP SANs matching
- * the host device's live SoftAP / Wi-Fi Direct / LAN IPv4 addresses.
+ * Security hardening (v2.1.8 Task 1):
+ * - No persistent unconstrained 10-year Root CA is generated or installed (`CA=FALSE` leaf only).
+ * - Leaf certificate validity is strictly capped at <= 30 days (`CERT_VALIDITY_DAYS = 30L`).
+ * - Leaf private key is wrapped at rest via Android Keystore (`KeystoreMasterKeyManager`) instead of raw PKCS#8.
+ * - Legacy 10-year Root CA files (`root_ca_key.pk8`, `root_ca_cert.der`) and raw `host_ec_p256.pk8` are purged on upgrade.
+ * - Exposes the leaf certificate SHA-256 fingerprint for out-of-band pinning in pairing QR codes.
  */
 object LocalSelfSignedTlsFactory {
 
     private const val DIR_NAME = "pulsemesh_tls"
-    private const val ROOT_CA_KEY_FILE = "root_ca_key.pk8"
-    private const val ROOT_CA_CERT_FILE = "root_ca_cert.der"
-    private const val KEY_FILE = "host_ec_p256.pk8"
+    private const val LEGACY_ROOT_CA_KEY_FILE = "root_ca_key.pk8"
+    private const val LEGACY_ROOT_CA_CERT_FILE = "root_ca_cert.der"
+    private const val LEGACY_RAW_KEY_FILE = "host_ec_p256.pk8"
+    private const val WRAPPED_KEY_FILE = "host_leaf_key.ksgcm"
     private const val CERT_FILE = "host_cert.der"
     private const val ALG_FILE = "host_alg.txt"
     private const val SANS_FILE = "host_sans.txt"
-    private const val ROOT_CA_VALIDITY_DAYS = 3650L
-    private const val CERT_VALIDITY_DAYS = 365L
-    private const val MAX_BROWSER_CERT_DAYS = 397L
+    const val CERT_VALIDITY_DAYS = 30L
+    const val MAX_LEAF_CERT_DAYS = 30L
+    private const val MIN_REFRESH_REMAINING_DAYS = 3L
 
     private val DEFAULT_LOCAL_IPS = listOf(
         "127.0.0.1",
@@ -58,10 +64,9 @@ object LocalSelfSignedTlsFactory {
         "192.168.137.1"
     )
 
-    data class TlsPkiMaterial(
+    data class TlsLeafMaterial(
         val leafPrivateKey: PrivateKey,
-        val leafCert: X509Certificate,
-        val rootCaCert: X509Certificate
+        val leafCert: X509Certificate
     )
 
     fun createSslServerSocketFactory(
@@ -71,19 +76,19 @@ object LocalSelfSignedTlsFactory {
         val mergedIps = normalizeSanIps(extraIps)
         val errors = mutableListOf<String>()
 
-        // 1. Try modern 2-Tier ECDSA P-256 Root CA + Server Leaf PKI (TLS 1.3 & iOS/Android Root Trust compatible)
+        // 1. Primary: short-lived <= 30-day self-signed ECDSA P-256 serverAuth leaf certificate
         try {
-            val pki = loadOrGenerateTwoTierPki(context, mergedIps, useRsa = false)
-            val factory = buildSocketFactoryFromKeyStore(pki.leafPrivateKey, arrayOf(pki.leafCert, pki.rootCaCert))
+            val material = loadOrGenerateLeafMaterial(context, mergedIps, useRsa = false)
+            val factory = buildSocketFactoryFromKeyStore(material.leafPrivateKey, arrayOf(material.leafCert))
             return Pair(factory, "")
         } catch (e: Exception) {
             errors += "EC: ${e.javaClass.simpleName}: ${e.message}"
         }
 
-        // 2. Fallback to RSA-2048 2-Tier PKI if an OEM KeyStore / BKS provider rejects EC keys
+        // 2. Fallback to short-lived RSA-2048 leaf if an OEM KeyStore / BKS provider rejects EC keys
         try {
-            val pki = loadOrGenerateTwoTierPki(context, mergedIps, useRsa = true)
-            val factory = buildSocketFactoryFromKeyStore(pki.leafPrivateKey, arrayOf(pki.leafCert, pki.rootCaCert))
+            val material = loadOrGenerateLeafMaterial(context, mergedIps, useRsa = true)
+            val factory = buildSocketFactoryFromKeyStore(material.leafPrivateKey, arrayOf(material.leafCert))
             return Pair(factory, "")
         } catch (e: Exception) {
             errors += "RSA: ${e.javaClass.simpleName}: ${e.message}"
@@ -93,19 +98,12 @@ object LocalSelfSignedTlsFactory {
     }
 
     /**
-     * Returns the persistent Root CA DER certificate (`BasicConstraints: CA=TRUE`) so Android,
-     * iOS, and desktop browsers can install it as a trusted Root Certificate Authority and
-     * eliminate all browser SSL warnings on `https://<hotspot-ip>:8443`.
+     * Unconstrained Root CA generation has been removed in v2.1.8 Task 1.
+     * Always returns null and purges any legacy Root CA files if present.
      */
     fun getRootCaCertificateDer(context: Context): ByteArray? {
-        val dir = File(context.filesDir, DIR_NAME)
-        val caFile = File(dir, ROOT_CA_CERT_FILE)
-        if (!caFile.exists() || caFile.length() <= 100) {
-            runCatching { loadOrGenerateTwoTierPki(context, DEFAULT_LOCAL_IPS, useRsa = false) }
-        }
-        return runCatching {
-            if (caFile.exists() && caFile.length() > 100) caFile.readBytes() else null
-        }.getOrNull()
+        purgeLegacyRootCaFiles(File(context.filesDir, DIR_NAME))
+        return null
     }
 
     fun getLeafCertificateDer(context: Context): ByteArray? {
@@ -116,74 +114,61 @@ object LocalSelfSignedTlsFactory {
     }
 
     fun getCurrentCertificateDer(context: Context): ByteArray? {
-        return getLeafCertificateDer(context) ?: getRootCaCertificateDer(context)
+        return getLeafCertificateDer(context)
     }
 
-    fun getRootCaCertificatePem(context: Context): String? {
-        val der = getRootCaCertificateDer(context) ?: return null
+    fun getLeafCertificatePem(context: Context): String? {
+        val der = getLeafCertificateDer(context) ?: return null
         val b64 = Base64.encodeToString(der, Base64.NO_WRAP).chunked(64).joinToString("\n")
         return "-----BEGIN CERTIFICATE-----\n$b64\n-----END CERTIFICATE-----\n"
     }
 
+    fun getRootCaCertificatePem(context: Context): String? {
+        purgeLegacyRootCaFiles(File(context.filesDir, DIR_NAME))
+        return null
+    }
+
     /**
-     * Builds an Apple iOS/iPadOS Configuration Profile (`.mobileconfig`) embedding the
-     * PulseMesh Local Root CA (`com.apple.security.root`) for 1-tap iPhone Safari installation.
+     * Returns the uppercase colon-separated SHA-256 fingerprint of the current short-lived leaf
+     * certificate (e.g. `AA:BB:CC:...`) for out-of-band pinning in pairing QR codes.
      */
+    fun getLeafCertificateSha256Fingerprint(context: Context): String {
+        val der = getLeafCertificateDer(context) ?: return ""
+        return computeSha256Fingerprint(der)
+    }
+
+    fun computeSha256Fingerprint(certDer: ByteArray): String {
+        if (certDer.isEmpty()) return ""
+        return runCatching {
+            val digest = MessageDigest.getInstance("SHA-256").digest(certDer)
+            digest.joinToString(":") { "%02X".format(it) }
+        }.getOrDefault("")
+    }
+
+    /**
+     * Unconstrained iOS Root CA `.mobileconfig` installation has been removed in v2.1.8 Task 1.
+     * Clients verify the short-lived leaf certificate via its SHA-256 fingerprint in the pairing QR.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun buildIosMobileConfigXml(context: Context, hostIp: String = "192.168.43.1"): ByteArray? {
-        val rootDer = getRootCaCertificateDer(context) ?: return null
-        val b64Cert = Base64.encodeToString(rootDer, Base64.NO_WRAP)
-        val xml = """<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>PayloadContent</key>
-    <array>
-        <dict>
-            <key>PayloadCertificateFileName</key>
-            <string>PulseMesh-Root-CA.cer</string>
-            <key>PayloadContent</key>
-            <data>$b64Cert</data>
-            <key>PayloadDescription</key>
-            <string>Installs the PulseMesh Local Root Certificate Authority for zero-warning offline HTTPS (:8443) voice calling and GPS.</string>
-            <key>PayloadDisplayName</key>
-            <string>PulseMesh Local Root CA</string>
-            <key>PayloadIdentifier</key>
-            <string>org.pulsemesh.local.rootca.cert</string>
-            <key>PayloadType</key>
-            <string>com.apple.security.root</string>
-            <key>PayloadUUID</key>
-            <string>7A4F9E21-5B1D-4C8E-9A32-112233445566</string>
-            <key>PayloadVersion</key>
-            <integer>1</integer>
-        </dict>
-    </array>
-    <key>PayloadDescription</key>
-    <string>Trusts the local PulseMesh Hotspot SSL Root CA ($hostIp:8443) so Safari and Chrome open with a verified padlock and full microphone/GPS permissions.</string>
-    <key>PayloadDisplayName</key>
-    <string>PulseMesh Offline SSL Root CA</string>
-    <key>PayloadIdentifier</key>
-    <string>org.pulsemesh.local.rootca.profile</string>
-    <key>PayloadOrganization</key>
-    <string>PulseMesh Tactical Mesh</string>
-    <key>PayloadRemovalDisallowed</key>
-    <false/>
-    <key>PayloadType</key>
-    <string>Configuration</string>
-    <key>PayloadUUID</key>
-    <string>9B8E7C12-4F3A-4D9E-8C11-665544332211</string>
-    <key>PayloadVersion</key>
-    <integer>1</integer>
-</dict>
-</plist>
-"""
-        return xml.toByteArray(Charsets.UTF_8)
+        purgeLegacyRootCaFiles(File(context.filesDir, DIR_NAME))
+        return null
+    }
+
+    private fun purgeLegacyRootCaFiles(dir: File) {
+        if (!dir.exists()) return
+        runCatching { File(dir, LEGACY_ROOT_CA_KEY_FILE).takeIf { it.exists() }?.delete() }
+        runCatching { File(dir, LEGACY_ROOT_CA_CERT_FILE).takeIf { it.exists() }?.delete() }
+        runCatching { File(dir, LEGACY_RAW_KEY_FILE).takeIf { it.exists() }?.delete() }
     }
 
     private fun buildSocketFactoryFromKeyStore(
         privateKey: PrivateKey,
         certChain: Array<X509Certificate>
     ): SSLServerSocketFactory {
-        val password = "pulsemesh".toCharArray()
+        val password = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            .joinToString("") { "%02x".format(it) }
+            .toCharArray()
         val storeTypes = listOf("PKCS12", KeyStore.getDefaultType(), "BKS").distinct()
         var lastErr: Exception? = null
         for (ksType in storeTypes) {
@@ -221,15 +206,15 @@ object LocalSelfSignedTlsFactory {
         return out.sorted()
     }
 
-    private fun loadOrGenerateTwoTierPki(
+    private fun loadOrGenerateLeafMaterial(
         context: Context,
         sanIps: List<String>,
         useRsa: Boolean
-    ): TlsPkiMaterial {
+    ): TlsLeafMaterial {
         val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
-        val rootKeyFile = File(dir, ROOT_CA_KEY_FILE)
-        val rootCertFile = File(dir, ROOT_CA_CERT_FILE)
-        val keyFile = File(dir, KEY_FILE)
+        purgeLegacyRootCaFiles(dir)
+
+        val wrappedKeyFile = File(dir, WRAPPED_KEY_FILE)
         val certFile = File(dir, CERT_FILE)
         val algFile = File(dir, ALG_FILE)
         val sansFile = File(dir, SANS_FILE)
@@ -237,80 +222,49 @@ object LocalSelfSignedTlsFactory {
         val wantSans = sanIps.joinToString(",")
         val cf = CertificateFactory.getInstance("X.509")
 
-        // 1. Load or generate persistent 10-year PulseMesh Local Root CA (`CA:TRUE`)
-        var rootPriv: PrivateKey? = null
-        var rootCert: X509Certificate? = null
-        if (rootKeyFile.exists() && rootCertFile.exists() && rootKeyFile.length() > 32 && rootCertFile.length() > 100) {
+        if (wrappedKeyFile.exists() && certFile.exists() && certFile.length() > 100) {
             runCatching {
                 val savedAlg = if (algFile.exists()) algFile.readText().trim() else wantAlg
-                if (savedAlg == wantAlg) {
+                val savedSans = if (sansFile.exists()) sansFile.readText().trim() else ""
+                val wrappedStr = wrappedKeyFile.readText(Charsets.UTF_8).trim()
+                val rawPrivBytes = KeystoreMasterKeyManager.unwrapSecret(context, wrappedStr)
+                if (rawPrivBytes != null && savedAlg == wantAlg && savedSans == wantSans) {
                     val kf = KeyFactory.getInstance(savedAlg)
-                    val loadedPriv = kf.generatePrivate(PKCS8EncodedKeySpec(rootKeyFile.readBytes()))
-                    val loadedCert = cf.generateCertificate(ByteArrayInputStream(rootCertFile.readBytes())) as X509Certificate
-                    loadedCert.checkValidity()
-                    if (loadedCert.basicConstraints >= 0) {
-                        rootPriv = loadedPriv
-                        rootCert = loadedCert
+                    val priv = kf.generatePrivate(PKCS8EncodedKeySpec(rawPrivBytes))
+                    val cert = cf.generateCertificate(ByteArrayInputStream(certFile.readBytes())) as X509Certificate
+                    cert.checkValidity()
+                    cert.verify(cert.publicKey)
+                    val now = System.currentTimeMillis()
+                    val remainingMs = cert.notAfter.time - now
+                    val totalValidityMs = cert.notAfter.time - cert.notBefore.time
+                    val maxAllowedTotalMs = (MAX_LEAF_CERT_DAYS + 1L) * 86_400_000L
+                    val minRefreshMs = MIN_REFRESH_REMAINING_DAYS * 86_400_000L
+                    if (cert.basicConstraints == -1 &&
+                        totalValidityMs <= maxAllowedTotalMs &&
+                        remainingMs >= minRefreshMs
+                    ) {
+                        return TlsLeafMaterial(priv, cert)
                     }
                 }
             }
         }
 
-        if (rootPriv == null || rootCert == null) {
-            val rootKp = generateKeyPair(useRsa)
-            val rootDer = buildRootCaX509Der(rootKp, useRsa)
-            val parsedRoot = cf.generateCertificate(ByteArrayInputStream(rootDer)) as X509Certificate
-            rootPriv = rootKp.private
-            rootCert = parsedRoot
-            runCatching {
-                rootKeyFile.writeBytes(rootKp.private.encoded)
-                rootCertFile.writeBytes(rootDer)
-                algFile.writeText(wantAlg)
-            }
-        }
-
-        val activeRootPriv = rootPriv!!
-        val activeRootCert = rootCert!!
-
-        // 2. Load or generate 365-day Server Leaf Certificate signed by Root CA
-        if (keyFile.exists() && certFile.exists() && keyFile.length() > 32 && certFile.length() > 100) {
-            runCatching {
-                val savedAlg = if (algFile.exists()) algFile.readText().trim() else wantAlg
-                val savedSans = if (sansFile.exists()) sansFile.readText().trim() else ""
-                val kf = KeyFactory.getInstance(savedAlg)
-                val priv = kf.generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
-                val cert = cf.generateCertificate(ByteArrayInputStream(certFile.readBytes())) as X509Certificate
-                cert.checkValidity()
-                cert.verify(activeRootCert.publicKey)
-                val now = System.currentTimeMillis()
-                val remainingMs = cert.notAfter.time - now
-                val maxAllowedMs = MAX_BROWSER_CERT_DAYS * 86_400_000L
-                val minRefreshMs = 7L * 86_400_000L
-                if (savedAlg == wantAlg &&
-                    savedSans == wantSans &&
-                    remainingMs in minRefreshMs..maxAllowedMs
-                ) {
-                    return TlsPkiMaterial(priv, cert, activeRootCert)
-                }
-            }
-        }
-
         val leafKp = generateKeyPair(useRsa)
-        val leafDer = buildSignedLeafX509Der(
+        val leafDer = buildSelfSignedLeafX509Der(
             leafKeyPair = leafKp,
-            issuerPrivateKey = activeRootPriv,
             sanIps = sanIps,
             useRsa = useRsa
         )
         val leafCert = cf.generateCertificate(ByteArrayInputStream(leafDer)) as X509Certificate
 
         runCatching {
-            keyFile.writeBytes(leafKp.private.encoded)
+            val wrapped = KeystoreMasterKeyManager.wrapSecret(context, leafKp.private.encoded)
+            wrappedKeyFile.writeText(wrapped, Charsets.UTF_8)
             certFile.writeBytes(leafDer)
             algFile.writeText(wantAlg)
             sansFile.writeText(wantSans)
         }
-        return TlsPkiMaterial(leafKp.private, leafCert, activeRootCert)
+        return TlsLeafMaterial(leafKp.private, leafCert)
     }
 
     private fun generateKeyPair(useRsa: Boolean): KeyPair {
@@ -325,116 +279,37 @@ object LocalSelfSignedTlsFactory {
         }
     }
 
-    internal fun buildTwoTierPkiDer(
-        rootKeyPair: KeyPair,
-        leafKeyPair: KeyPair,
-        extraIps: List<String> = emptyList(),
-        useRsa: Boolean = false
-    ): Pair<ByteArray, ByteArray> {
-        val sanIps = normalizeSanIps(extraIps)
-        val rootDer = buildRootCaX509Der(rootKeyPair, useRsa = useRsa)
-        val leafDer = buildSignedLeafX509Der(leafKeyPair, rootKeyPair.private, sanIps, useRsa = useRsa)
-        return Pair(rootDer, leafDer)
-    }
-
     internal fun buildSelfSignedEcX509Der(
         keyPair: KeyPair,
         extraIps: List<String> = emptyList()
-    ): ByteArray = buildSignedLeafX509Der(keyPair, keyPair.private, normalizeSanIps(extraIps), useRsa = false)
-
-    internal fun buildRootCaX509Der(
-        rootKeyPair: KeyPair,
-        useRsa: Boolean = false
-    ): ByteArray {
-        val now = System.currentTimeMillis()
-        val notBefore = Date(now - 24L * 60 * 60 * 1000)
-        val notAfter = Date(now + ROOT_CA_VALIDITY_DAYS * 24L * 60 * 60 * 1000)
-        val serial = BigInteger(63, SecureRandom()).abs().max(BigInteger.ONE)
-
-        val sigAlgId = if (useRsa) {
-            derSeq(derOid(intArrayOf(1, 2, 840, 113549, 1, 1, 11)), derNull())
-        } else {
-            derSeq(derOid(intArrayOf(1, 2, 840, 10045, 4, 3, 2)))
-        }
-
-        val rootDn = buildRootCaDn()
-        val validity = derSeq(derUtcTime(notBefore), derUtcTime(notAfter))
-        val spki = rootKeyPair.public.encoded
-
-        // 1. BasicConstraints: CA=TRUE, pathLenConstraint=0 (critical)
-        val basicConstraints = derSeq(
-            derOid(intArrayOf(2, 5, 29, 19)),
-            derBooleanTrue(),
-            derOctetString(derSeq(derBooleanTrue(), derInt(BigInteger.ZERO)))
-        )
-        // 2. KeyUsage: keyCertSign (bit 5) | cRLSign (bit 6) = 0x06, unusedBits=1 (critical)
-        val keyUsage = derSeq(
-            derOid(intArrayOf(2, 5, 29, 15)),
-            derBooleanTrue(),
-            derOctetString(byteArrayOf(0x03, 0x02, 0x01, 0x06))
-        )
-        // 3. SubjectKeyIdentifier (2.5.29.14)
-        val skiHash = java.security.MessageDigest.getInstance("SHA-1").digest(spki)
-        val subjectKeyId = derSeq(
-            derOid(intArrayOf(2, 5, 29, 14)),
-            derOctetString(derOctetString(skiHash))
-        )
-        val extensions = derContextConstructed(3, derSeq(basicConstraints, keyUsage, subjectKeyId))
-
-        val tbs = derSeq(
-            derContextConstructed(0, derInt(BigInteger.valueOf(2))),
-            derInt(serial),
-            sigAlgId,
-            rootDn,
-            validity,
-            rootDn,
-            spki,
-            extensions
-        )
-
-        val signer = Signature.getInstance(if (useRsa) "SHA256withRSA" else "SHA256withECDSA").apply {
-            initSign(rootKeyPair.private)
-            update(tbs)
-        }
-        return derSeq(tbs, sigAlgId, derBitString(signer.sign()))
-    }
-
-    private fun buildRootCaDn(): ByteArray = derSeq(
-        derSet(derSeq(derOid(intArrayOf(2, 5, 4, 3)), derUtf8("PulseMesh Local Root CA"))),
-        derSet(derSeq(derOid(intArrayOf(2, 5, 4, 10)), derUtf8("PulseMesh")))
-    )
+    ): ByteArray = buildSelfSignedLeafX509Der(keyPair, normalizeSanIps(extraIps), useRsa = false)
 
     private fun buildLeafDn(): ByteArray = derSeq(
         derSet(derSeq(derOid(intArrayOf(2, 5, 4, 3)), derUtf8("PulseMesh Local Portal"))),
         derSet(derSeq(derOid(intArrayOf(2, 5, 4, 10)), derUtf8("PulseMesh")))
     )
 
-    private fun buildSignedLeafX509Der(
+    private fun buildSelfSignedLeafX509Der(
         leafKeyPair: KeyPair,
-        issuerPrivateKey: PrivateKey,
         sanIps: List<String>,
         useRsa: Boolean
     ): ByteArray {
         val now = System.currentTimeMillis()
-        val notBefore = Date(now - 24L * 60 * 60 * 1000)
-        val notAfter = Date(now + CERT_VALIDITY_DAYS * 24L * 60 * 60 * 1000)
+        // Strictly <= 30 days total lifetime (1 hour clock-skew backdate, 29d 23h forward)
+        val notBefore = Date(now - 60L * 60L * 1000L)
+        val notAfter = Date(now + (CERT_VALIDITY_DAYS * 24L - 1L) * 60L * 60L * 1000L)
         val serial = BigInteger(63, SecureRandom()).abs().max(BigInteger.ONE)
 
         val sigAlgId = if (useRsa) {
-            // OID 1.2.840.113549.1.1.11 = sha256WithRSAEncryption + NULL
             derSeq(derOid(intArrayOf(1, 2, 840, 113549, 1, 1, 11)), derNull())
         } else {
-            // OID 1.2.840.10045.4.3.2 = ecdsa-with-SHA256
             derSeq(derOid(intArrayOf(1, 2, 840, 10045, 4, 3, 2)))
         }
 
-        val issuerDn = buildRootCaDn()
-        val subjectDn = buildLeafDn()
-
+        val dn = buildLeafDn()
         val validity = derSeq(derUtcTime(notBefore), derUtcTime(notAfter))
         val spki = leafKeyPair.public.encoded
 
-        // v3 Extensions compliant with Chrome, Android WebView & iOS Safari:
         // 1. BasicConstraints: CA=FALSE (critical)
         val basicConstraints = derSeq(
             derOid(intArrayOf(2, 5, 29, 19)),
@@ -452,7 +327,7 @@ object LocalSelfSignedTlsFactory {
             derOid(intArrayOf(2, 5, 29, 37)),
             derOctetString(derSeq(derOid(intArrayOf(1, 3, 6, 1, 5, 5, 7, 3, 1))))
         )
-        // 4. SubjectAlternativeName: DNS + all live IPv4 addresses
+        // 4. SubjectAlternativeName: local DNS + live private IPv4 addresses
         val sanItems = mutableListOf<ByteArray>()
         sanItems += derContextPrimitive(2, "pulsemesh.local".toByteArray(Charsets.US_ASCII))
         sanItems += derContextPrimitive(2, "localhost".toByteArray(Charsets.US_ASCII))
@@ -469,18 +344,18 @@ object LocalSelfSignedTlsFactory {
         val extensions = derContextConstructed(3, derSeq(basicConstraints, keyUsage, extKeyUsage, sanExt))
 
         val tbs = derSeq(
-            derContextConstructed(0, derInt(BigInteger.valueOf(2))), // version v3 (2)
+            derContextConstructed(0, derInt(BigInteger.valueOf(2))),
             derInt(serial),
             sigAlgId,
-            issuerDn,
+            dn,
             validity,
-            subjectDn,
+            dn,
             spki,
             extensions
         )
 
         val signer = Signature.getInstance(if (useRsa) "SHA256withRSA" else "SHA256withECDSA").apply {
-            initSign(issuerPrivateKey)
+            initSign(leafKeyPair.private)
             update(tbs)
         }
         val sigBytes = signer.sign()

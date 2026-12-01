@@ -15,6 +15,7 @@ import {
   ecdhSharedBits,
   encryptChannelPayload,
   generateIdentityKeyPair,
+  generatePairLinkSecretBase64,
   generateSignedPreKey,
   initDoubleRatchetInitiator,
   initDoubleRatchetResponder,
@@ -509,9 +510,44 @@ async function boot() {
 
   // Local Android Hotspot Transport (/api/info, /api/register, /api/send, /ws, /api/apk/info)
   let localWs = null;
+  let localWsAuthed = false;
+  let portalAuthToken = "";
+  let expectedPortalTlsFp = "";
+
+  function bootstrapPortalAuthFromUrl() {
+    try {
+      const hashStr = String(location.hash || "").replace(/^#/, "");
+      const hashParams = new URLSearchParams(hashStr);
+      const searchParams = new URLSearchParams(location.search || "");
+      const urlTok = (hashParams.get("token") || searchParams.get("token") || "").trim();
+      const urlFp = (hashParams.get("fp") || searchParams.get("fp") || "").trim();
+      if (urlTok) {
+        sessionStorage.setItem("pm_portal_token", urlTok);
+      }
+      if (urlFp) {
+        sessionStorage.setItem("pm_portal_tls_fp", urlFp);
+      }
+      if (urlTok || urlFp) {
+        history.replaceState(null, "", location.pathname);
+      }
+      portalAuthToken = (sessionStorage.getItem("pm_portal_token") || "").trim();
+      expectedPortalTlsFp = (sessionStorage.getItem("pm_portal_tls_fp") || "").trim();
+    } catch {
+      portalAuthToken = "";
+    }
+  }
+  bootstrapPortalAuthFromUrl();
+
+  function getPortalAuthHeaders(extra = {}) {
+    const hdrs = { ...extra };
+    if (portalAuthToken) {
+      hdrs["Authorization"] = `Bearer ${portalAuthToken}`;
+    }
+    return hdrs;
+  }
 
   async function sendLocalHostPacket(pkt) {
-    if (!state.isLocalHost) return false;
+    if (!state.isLocalHost || !portalAuthToken) return false;
     const body = {
       srcNodeId: state.nodeId,
       srcCallsign: state.callsign,
@@ -522,14 +558,14 @@ async function boot() {
       lng: pkt.lng ?? state.userLon,
       timestamp: Date.now()
     };
-    if (localWs && localWs.readyState === WebSocket.OPEN) {
-      localWs.send(JSON.stringify(body));
+    if (localWs && localWs.readyState === WebSocket.OPEN && localWsAuthed) {
+      localWs.send(JSON.stringify({ action: "send", data: body }));
       return true;
     }
     try {
       const res = await fetch("/api/send", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getPortalAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(body)
       });
       return res.ok;
@@ -809,6 +845,84 @@ async function boot() {
     }
   }
 
+  async function connectAuthenticatedPortalSession() {
+    if (!state.isLocalHost) return;
+    const tokenStatusEl = document.getElementById("portalTokenStatus");
+    if (!portalAuthToken) {
+      transportPill.textContent = "HOTSPOT PORTAL (TOKEN REQUIRED)";
+      if (tokenStatusEl) {
+        tokenStatusEl.textContent = "Scan the host Portal QR or paste the session token below to unlock local API & WebSocket.";
+      }
+      return;
+    }
+    try {
+      const regRes = await fetch("/api/register", {
+        method: "POST",
+        headers: getPortalAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          nodeId: state.nodeId,
+          callsign: state.callsign,
+          publicKeyBase64: state.pubKeyB64,
+          username: state.claimedUsername
+        })
+      });
+      if (regRes.status === 401 || regRes.status === 403) {
+        transportPill.textContent = "HOTSPOT PORTAL (INVALID TOKEN)";
+        if (tokenStatusEl) {
+          tokenStatusEl.textContent = "Session token rejected (401). Rescan the Android host's Portal QR code.";
+        }
+        return;
+      }
+      if (regRes.ok) {
+        const regData = await regRes.json().catch(() => null);
+        if (regData?.clientToken) {
+          portalAuthToken = String(regData.clientToken);
+          try {
+            sessionStorage.setItem("pm_portal_token", portalAuthToken);
+          } catch {}
+        }
+        if (tokenStatusEl) {
+          tokenStatusEl.textContent = `Session authenticated and bound to ${state.nodeId}.`;
+        }
+      }
+    } catch {}
+
+    // Authenticate WebSocket via first-message auth (never pass tokens in ws:// URL query parameters)
+    const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+    if (localWs) {
+      try {
+        localWs.close();
+      } catch {}
+    }
+    localWsAuthed = false;
+    localWs = new WebSocket(`${wsProto}//${location.host}/ws`);
+    localWs.onopen = () => {
+      try {
+        localWs.send(JSON.stringify({
+          action: "auth",
+          token: portalAuthToken,
+          clientNodeId: state.nodeId
+        }));
+      } catch {}
+    };
+    localWs.onclose = () => {
+      localWsAuthed = false;
+    };
+    localWs.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg?.event === "auth_ok") {
+          localWsAuthed = true;
+          return;
+        }
+        if (msg?.event === "auth_required" || msg?.event === "error") {
+          return;
+        }
+        handleIncomingWirePacket(msg, "HOTSPOT WS");
+      } catch {}
+    };
+  }
+
   async function probeAndroidHotspotHost() {
     try {
       const infoRes = await fetch("/api/info", { cache: "no-store" });
@@ -818,16 +932,14 @@ async function boot() {
       state.isLocalHost = true;
       transportPill.textContent = `HOTSPOT HOST (${info.callsign || "Android"})`;
 
-      await fetch("/api/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nodeId: state.nodeId,
-          callsign: state.callsign,
-          publicKeyBase64: state.pubKeyB64,
-          username: state.claimedUsername
-        })
-      }).catch(() => {});
+      const tlsFpEl = document.getElementById("portalTlsFpBox");
+      if (tlsFpEl && info.tlsFingerprintSha256) {
+        const hostFp = String(info.tlsFingerprintSha256).trim();
+        const matchesExpected = !expectedPortalTlsFp || hostFp.toUpperCase() === expectedPortalTlsFp.toUpperCase();
+        tlsFpEl.textContent = matchesExpected
+          ? `30-Day Leaf TLS SHA-256: ${hostFp}`
+          : `WARNING: Host TLS fingerprint mismatch! Host=${hostFp}`;
+      }
 
       // Probe Offline P2P APK Beaming metadata
       const apkBox = document.getElementById("apkBeamInfoBox");
@@ -841,18 +953,23 @@ async function boot() {
         })
         .catch(() => {});
 
-      const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
-      localWs = new WebSocket(`${wsProto}//${location.host}/ws?clientNodeId=${encodeURIComponent(state.nodeId)}`);
-      localWs.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          handleIncomingWirePacket(msg, "HOTSPOT WS");
-        } catch {}
-      };
+      await connectAuthenticatedPortalSession();
     } catch {
       // Running online on GitHub Pages or standalone PWA
     }
   }
+
+  document.getElementById("applyPortalTokenBtn")?.addEventListener("click", async () => {
+    const inp = document.getElementById("portalTokenInput");
+    const val = String(inp?.value || "").trim();
+    if (!val) return;
+    portalAuthToken = val;
+    try {
+      sessionStorage.setItem("pm_portal_token", val);
+    } catch {}
+    if (inp) inp.value = "";
+    await connectAuthenticatedPortalSession();
+  });
 
   // Cloudflare Durable Objects Realtime WebSocket Client
   const cfRealtime = createCloudflareRealtimeClient({
@@ -1194,7 +1311,9 @@ async function boot() {
         publicKeyBase64: parsed.publicKey || "",
         spkId: parsed.spkId || "",
         spkPub: parsed.spkPub || "",
-        spkSig: parsed.spkSig || ""
+        spkSig: parsed.spkSig || "",
+        pairLinkSecret: parsed.pairLinkSecret || "",
+        tlsCertFingerprint: parsed.tlsCertFingerprint || ""
       });
       state.activeThreadId = `dm_${id}`;
       renderPeersAndThreads();
@@ -1217,10 +1336,17 @@ async function boot() {
   });
   document.getElementById("copyMyInviteBtn")?.addEventListener("click", async () => {
     const spk = await ensureActiveSignedPreKey(false);
+    const saved = loadConfig();
+    const pairLinkSecret = saved.pairLinkSecret || (() => {
+      const fresh = generatePairLinkSecretBase64();
+      saveConfig({ pairLinkSecret: fresh });
+      return fresh;
+    })();
     const u = state.claimedUsername ? `&user=${encodeURIComponent(state.claimedUsername)}` : "";
     const k = state.pubKeyB64 ? `&pub=${encodeURIComponent(state.pubKeyB64)}` : "";
     const spkPart = spk ? `&spkid=${encodeURIComponent(spk.spkId)}&spk=${encodeURIComponent(spk.publicKeyBase64)}&spksig=${encodeURIComponent(spk.signatureBase64)}` : "";
-    const uri = `pulsemesh://join?id=${encodeURIComponent(state.nodeId)}&name=${encodeURIComponent(state.callsign)}${u}${k}${spkPart}`;
+    const wsPart = `&ws=${encodeURIComponent(pairLinkSecret)}`;
+    const uri = `pulsemesh://join?id=${encodeURIComponent(state.nodeId)}&name=${encodeURIComponent(state.callsign)}${u}${k}${spkPart}${wsPart}`;
     try {
       await navigator.clipboard.writeText(uri);
       qrStatus.textContent = "Copied your PulseMesh invite URI to clipboard.";

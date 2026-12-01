@@ -142,7 +142,9 @@ fun ConnectShareSheetContent(
         state.ecPublicKey,
         state.signedPreKeyId,
         state.signedPreKeyPublicKey,
-        state.signedPreKeySignature
+        state.signedPreKeySignature,
+        state.localPairLinkSecret,
+        state.webPortalStatus.tlsCertFingerprintSha256
     ) {
         val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
         val userPart = if (state.claimedUsername.isNotBlank()) "&user=${enc(state.claimedUsername)}" else ""
@@ -152,17 +154,26 @@ fun ConnectShareSheetContent(
         } else {
             ""
         }
-        "pulsemesh://join?id=${enc(state.localNodeId)}&name=${enc(state.operatorCallsign)}$userPart$keyPart$spkPart"
+        val wsPart = if (state.localPairLinkSecret.isNotBlank()) "&ws=${enc(state.localPairLinkSecret)}" else ""
+        val fpPart = if (state.webPortalStatus.tlsCertFingerprintSha256.isNotBlank()) {
+            "&tlsfp=${enc(state.webPortalStatus.tlsCertFingerprintSha256)}"
+        } else {
+            ""
+        }
+        "pulsemesh://join?id=${enc(state.localNodeId)}&name=${enc(state.operatorCallsign)}$userPart$keyPart$spkPart$wsPart$fpPart"
     }
     val inviteQrBitmap: Bitmap? = remember(inviteUri) {
         runCatching { QrCodeGenerator.generateBitmap(inviteUri, 380) }.getOrNull()
     }
 
-    val portalBaseUrl = state.webPortalStatus.portalUrl.ifBlank { "http://192.168.43.1:8080" }
-    val apkDownloadUrl = "$portalBaseUrl/download/pulsemesh.apk"
-    val iosProfileUrl = "$portalBaseUrl/ca.mobileconfig"
-    val portalQrBitmap: Bitmap? = remember(portalBaseUrl) {
-        runCatching { QrCodeGenerator.generateBitmap(portalBaseUrl, 340) }.getOrNull()
+    val portalBaseUrl = state.webPortalStatus.httpsPortalUrl.ifBlank {
+        state.webPortalStatus.portalUrl.ifBlank { "http://192.168.43.1:8080" }
+    }
+    val portalQrUrl = state.webPortalStatus.portalAccessUrl.ifBlank { portalBaseUrl }
+    val apkDownloadUrl = "${state.webPortalStatus.portalUrl.ifBlank { "http://192.168.43.1:8080" }}/download/pulsemesh.apk"
+    val leafTlsFpShort = state.webPortalStatus.tlsCertFingerprintSha256.take(23)
+    val portalQrBitmap: Bitmap? = remember(portalQrUrl) {
+        runCatching { QrCodeGenerator.generateBitmap(portalQrUrl, 340) }.getOrNull()
     }
 
     Column(
@@ -430,7 +441,11 @@ fun ConnectShareSheetContent(
                         Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = tokens.accentSecondary, modifier = Modifier.size(18.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "iPhone / Safari 1-Tap Root CA: $iosProfileUrl",
+                                text = if (leafTlsFpShort.isNotBlank()) {
+                                    "30-Day TLS Leaf SHA-256: $leafTlsFpShort..."
+                                } else {
+                                    "Session Token Required (Scan QR above)"
+                                },
                                 color = p.textPrimary,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp

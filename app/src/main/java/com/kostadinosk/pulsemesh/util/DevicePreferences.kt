@@ -449,6 +449,60 @@ class DevicePreferences(context: Context) {
         return nextEpoch
     }
 
+    /**
+     * Local 256-bit CSPRNG link secret wrapped in Android Keystore.
+     * Carried in `pulsemesh://join` / `pulsemesh://peer` QR & NFC payloads and expanded with HKDF
+     * per Wi-Fi Aware / Wi-Fi Direct link and session. Never derived from beacons or node IDs.
+     */
+    fun getOrCreateLocalPairLinkSecret(): String {
+        val wrapped = prefs.getString("ks_local_pair_link_secret_v1", null)
+        if (!wrapped.isNullOrBlank()) {
+            val plain = KeystoreMasterKeyManager.unwrapString(appContext, wrapped)
+            if (!plain.isNullOrBlank() && TacticalE2eeManager.isValidPairLinkSecret(plain)) {
+                return plain
+            }
+        }
+        val fresh = TacticalE2eeManager.generatePairLinkSecretBase64()
+        prefs.edit()
+            .putString("ks_local_pair_link_secret_v1", KeystoreMasterKeyManager.wrapString(appContext, fresh))
+            .apply()
+        return fresh
+    }
+
+    fun rotateLocalPairLinkSecret(): String {
+        val fresh = TacticalE2eeManager.generatePairLinkSecretBase64()
+        prefs.edit()
+            .putString("ks_local_pair_link_secret_v1", KeystoreMasterKeyManager.wrapString(appContext, fresh))
+            .apply()
+        return fresh
+    }
+
+    fun savePeerLinkSecret(nodeId: String, secretB64: String): Boolean {
+        val clean = secretB64.trim()
+        if (!TacticalE2eeManager.isValidPairLinkSecret(clean)) return false
+        val norm = normalizePeerKeyId(nodeId)
+        val wrapped = KeystoreMasterKeyManager.wrapString(appContext, clean)
+        prefs.edit().putString("ks_peer_link_secret_v1_$norm", wrapped).apply()
+        return true
+    }
+
+    fun getPeerLinkSecret(nodeId: String): String? {
+        val norm = normalizePeerKeyId(nodeId)
+        val wrapped = prefs.getString("ks_peer_link_secret_v1_$norm", null)
+            ?: if (norm.length > 4) prefs.getString("ks_peer_link_secret_v1_${norm.takeLast(4)}", null) else null
+        if (wrapped.isNullOrBlank()) return null
+        return KeystoreMasterKeyManager.unwrapString(appContext, wrapped)
+            ?.takeIf { TacticalE2eeManager.isValidPairLinkSecret(it) }
+    }
+
+    /**
+     * One-release compatibility flag (OFF by default): when false, unauthenticated cleartext
+     * HOTSPOT_AUTO_JOIN / HOTSPOT_INFO passphrases over BLE or DNS-SD are rejected.
+     */
+    var legacyAcceptCleartextHotspotJoin: Boolean
+        get() = prefs.getBoolean("legacy_accept_cleartext_hotspot_join", false)
+        set(value) = prefs.edit().putBoolean("legacy_accept_cleartext_hotspot_join", value).apply()
+
     private fun normalizePeerKeyId(nodeId: String): String {
         val clean = nodeId.trim().uppercase().removePrefix("0X")
         return when {

@@ -188,18 +188,22 @@
           </div>
 
           <div class="card">
-            <h2 data-i18n="iosCaTitle">Guided 1-Tap iOS .mobileconfig Root CA (Hotspot HTTPS Mic)</h2>
+            <h2 data-i18n="iosCaTitle">Pinned 30-Day Local TLS Leaf Certificate &amp; Portal Token</h2>
+            <p class="status-note" id="portalTlsFpBox">Connect to an Android Hotspot host to verify its 30-day leaf TLS SHA-256 fingerprint.</p>
             <div class="row-wrap">
-              <a class="btn btn-emerald" href="/ca.mobileconfig" download="PulseMesh-Root-CA.mobileconfig" data-i18n="downloadCaBtn">Download PulseMesh Root CA (.mobileconfig)</a>
-              <a class="btn" href="/api/ca.crt" download="PulseMesh-Root-CA.crt">Download .CRT</a>
+              <a class="btn" href="/api/cert.der" download="PulseMesh-Portal-Leaf.der" data-i18n="downloadCaBtn">Inspect Leaf Cert (.DER)</a>
             </div>
+            <div class="row-wrap" style="margin-top:8px;">
+              <input type="password" id="portalTokenInput" placeholder="Paste Portal Session Token..." autocomplete="off" style="flex:1;" />
+              <button type="button" class="btn btn-primary" id="applyPortalTokenBtn">Unlock Portal</button>
+            </div>
+            <p class="status-note" id="portalTokenStatus">Scan the Android host Portal QR to auto-authenticate without typing a token.</p>
             <details>
-              <summary data-i18n="iosCaSummary">Step-by-step trust guide for green padlock &amp; Safari microphone on :8443</summary>
+              <summary data-i18n="iosCaSummary">Why PulseMesh uses a short-lived pinned leaf certificate</summary>
               <ol style="padding-left:18px;font-size:12px;line-height:1.6;color:var(--text-sec);">
-                <li>Tap <strong>Download PulseMesh Root CA (.mobileconfig)</strong> above and tap <strong>Allow</strong> on iPhone/iPad.</li>
-                <li>Open iOS <strong>Settings &gt; Profile Downloaded</strong> (or <strong>General &gt; VPN &amp; Device Management</strong>) and tap <strong>Install</strong>.</li>
-                <li>Open <strong>Settings &gt; General &gt; About &gt; Certificate Trust Settings</strong> and toggle ON full trust for <strong>PulseMesh Local Root CA</strong>.</li>
-                <li>Open <code>https://192.168.43.1:8443</code> for trusted WebRTC Opus &amp; Acoustic 2.0 microphone streaming with zero internet.</li>
+                <li>PulseMesh never asks you to install a persistent unconstrained Root CA on your phone.</li>
+                <li>Compare the 30-day leaf certificate SHA-256 fingerprint above with the host device's Connect &amp; Share screen before accepting the local HTTPS prompt on <code>:8443</code>.</li>
+                <li>All local API calls and WebSocket sessions require the host's per-session random token from the Portal QR.</li>
               </ol>
             </details>
           </div>

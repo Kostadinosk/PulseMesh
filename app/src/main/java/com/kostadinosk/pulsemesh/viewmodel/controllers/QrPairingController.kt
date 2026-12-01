@@ -58,6 +58,14 @@ class QrPairingController(
             sb.append("&spk=").append(URLEncoder.encode(activeSpk.publicKeyBase64, "UTF-8"))
             sb.append("&spksig=").append(URLEncoder.encode(activeSpk.signatureBase64, "UTF-8"))
         }
+        val pairSecret = prefs.getOrCreateLocalPairLinkSecret()
+        if (pairSecret.isNotBlank()) {
+            sb.append("&ws=").append(URLEncoder.encode(pairSecret, "UTF-8"))
+        }
+        val tlsFp = state.webPortalStatus.tlsCertFingerprintSha256
+        if (tlsFp.isNotBlank()) {
+            sb.append("&tlsfp=").append(URLEncoder.encode(tlsFp, "UTF-8"))
+        }
         if (!groupId.isNullOrBlank()) {
             val grp = state.meshGroups.firstOrNull { it.groupId == groupId }
             if (grp != null) {
@@ -93,8 +101,12 @@ class QrPairingController(
         val peerSpkId = (params["spkid"].orEmpty().ifBlank { params["spkId"].orEmpty() }).trim()
         val peerSpkPub = (params["spk"].orEmpty().ifBlank { params["spkPub"].orEmpty() }).trim()
         val peerSpkSig = (params["spksig"].orEmpty().ifBlank { params["spkSig"].orEmpty() }).trim()
+        val peerLinkSecret = (params["ws"].orEmpty().ifBlank { params["linkSecret"].orEmpty() }).trim()
         if (peerId.isBlank() || normalizeId(peerId) == normalizeId(state.localNodeId)) {
             return Pair(false, "QR link does not contain a valid remote peer Node ID.")
+        }
+        if (peerLinkSecret.isNotBlank()) {
+            prefs.savePeerLinkSecret(peerId, peerLinkSecret)
         }
         if (peerPk.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(peerPk)) {
             val rotated = prefs.trustAndUpdatePeerPublicKey(peerId, peerPk)
@@ -160,6 +172,9 @@ class QrPairingController(
                 } else {
                     val peerCs = action.callsign.trim().ifBlank { peerId }
                     val peerUser = TacticalE2eeManager.normalizeUsername(action.username)
+                    if (action.pairLinkSecret.isNotBlank()) {
+                        prefs.savePeerLinkSecret(peerId, action.pairLinkSecret)
+                    }
                     if (action.publicKeyBase64.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(action.publicKeyBase64)) {
                         val rotated = prefs.trustAndUpdatePeerPublicKey(peerId, action.publicKeyBase64)
                         if (rotated) {

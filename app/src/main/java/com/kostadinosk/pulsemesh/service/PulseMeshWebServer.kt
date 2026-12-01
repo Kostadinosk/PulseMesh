@@ -48,6 +48,9 @@ data class WebPortalStatus(
     val hostIp: String = "",
     val portalUrl: String = "",
     val httpsPortalUrl: String = "",
+    val portalAccessUrl: String = "",
+    val sessionToken: String = "",
+    val tlsCertFingerprintSha256: String = "",
     val allReachableUrls: List<String> = emptyList(),
     val labeledReachableUrls: List<Pair<String, String>> = emptyList(),
     val activeClientCount: Int = 0,
@@ -200,6 +203,84 @@ class PulseMeshWebServer(
     private val activeClients = ConcurrentHashMap<String, Long>()
     private val sseStreams = CopyOnWriteArrayList<SseConnection>()
     private val wsConnections = CopyOnWriteArrayList<WsConnection>()
+    private val secureRandom = java.security.SecureRandom()
+    @Volatile
+    private var sessionToken: String = ""
+    private val clientTokenBindings = ConcurrentHashMap<String, String>()
+
+    fun getCurrentSessionToken(): String = sessionToken
+
+    private fun generateRandomToken(): String {
+        val raw = ByteArray(32)
+        secureRandom.nextBytes(raw)
+        return android.util.Base64.encodeToString(
+            raw,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+        )
+    }
+
+    private fun constantTimeEquals(a: String, b: String): Boolean {
+        if (a.isEmpty() || b.isEmpty()) return false
+        return java.security.MessageDigest.isEqual(
+            a.toByteArray(Charsets.UTF_8),
+            b.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    private data class RequestAuth(
+        val authenticated: Boolean,
+        val boundClientNodeId: String = "",
+        val isBootstrapToken: Boolean = false
+    )
+
+    private fun extractBearerOrHeaderToken(headers: Map<String, String>): String {
+        val authHeader = headers["authorization"].orEmpty().trim()
+        if (authHeader.startsWith("Bearer ", ignoreCase = true)) {
+            return authHeader.substring(7).trim()
+        }
+        return headers["x-pulsemesh-token"].orEmpty().trim()
+    }
+
+    private fun authenticateToken(candidate: String): RequestAuth {
+        val clean = candidate.trim()
+        if (clean.isEmpty()) return RequestAuth(authenticated = false)
+        for ((tok, boundNodeId) in clientTokenBindings) {
+            if (constantTimeEquals(clean, tok)) {
+                return RequestAuth(authenticated = true, boundClientNodeId = boundNodeId, isBootstrapToken = false)
+            }
+        }
+        val activeSessionTok = sessionToken
+        if (activeSessionTok.isNotEmpty() && constantTimeEquals(clean, activeSessionTok)) {
+            return RequestAuth(authenticated = true, boundClientNodeId = "", isBootstrapToken = true)
+        }
+        return RequestAuth(authenticated = false)
+    }
+
+    private fun isAllowedPortalOrigin(origin: String?): Boolean {
+        val clean = origin?.trim().orEmpty()
+        if (clean.isEmpty()) return false
+        val allowedHosts = LinkedHashSet<String>().apply {
+            add("127.0.0.1")
+            add("localhost")
+            add("pulsemesh.local")
+            val hostIp = _status.value.hostIp.trim()
+            if (hostIp.isNotEmpty()) add(hostIp)
+            for ((ip, _) in resolveRankedLabeledIpv4s()) {
+                if (ip.isNotBlank()) add(ip)
+            }
+        }
+        val httpPort = boundPort
+        val httpsPort = boundHttpsPort
+        for (h in allowedHosts) {
+            if (clean == "http://$h:$httpPort" || clean == "https://$h:$httpsPort") {
+                return true
+            }
+            if ((httpPort == 80 && clean == "http://$h") || (httpsPort == 443 && clean == "https://$h")) {
+                return true
+            }
+        }
+        return false
+    }
 
     private var nsdManager: NsdManager? = null
     private var nsdRegistrationListener: NsdManager.RegistrationListener? = null
@@ -253,7 +334,8 @@ class PulseMeshWebServer(
     private class WsConnection(
         val socket: Socket,
         val output: OutputStream,
-        @Volatile var clientNodeId: String
+        @Volatile var clientNodeId: String,
+        @Volatile var authenticated: Boolean = false
     )
 
     fun start(hostIpHint: String = "") {
@@ -292,6 +374,8 @@ class PulseMeshWebServer(
 
                 serverSocket = ss
                 boundPort = ss.localPort
+                sessionToken = generateRandomToken()
+                clientTokenBindings.clear()
                 running.set(true)
                 selfTestPassed.set(false)
                 lanSelfTestPassed.set(false)
@@ -424,6 +508,8 @@ class PulseMeshWebServer(
         }
         wsConnections.clear()
         activeClients.clear()
+        clientTokenBindings.clear()
+        sessionToken = ""
         recentCallSignals.clear()
         sslSanSignature = ""
         httpsSelfTestPassed.set(false)
@@ -675,14 +761,13 @@ class PulseMeshWebServer(
     private fun runHttpsSelfTest(host: String, port: Int): Boolean {
         if (host != "127.0.0.1" && host != "localhost") return false
         return runCatching {
-            val caDer = LocalSelfSignedTlsFactory.getRootCaCertificateDer(context)
-                ?: LocalSelfSignedTlsFactory.getLeafCertificateDer(context)
+            val leafDer = LocalSelfSignedTlsFactory.getLeafCertificateDer(context)
                 ?: return@runCatching false
             val certFactory = java.security.cert.CertificateFactory.getInstance("X.509")
-            val pinnedCert = certFactory.generateCertificate(java.io.ByteArrayInputStream(caDer))
+            val pinnedCert = certFactory.generateCertificate(java.io.ByteArrayInputStream(leafDer))
             val trustStore = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()).apply {
                 load(null, null)
-                setCertificateEntry("pulsemesh-local-ca", pinnedCert)
+                setCertificateEntry("pulsemesh-local-leaf", pinnedCert)
             }
             val tmf = javax.net.ssl.TrustManagerFactory.getInstance(
                 javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
@@ -768,6 +853,15 @@ class PulseMeshWebServer(
         val primaryUrl = "http://$bestIp:$boundPort"
         val sslActive = sslServerSocket?.isClosed == false
         val httpsUrl = if (sslActive) "https://$bestIp:$boundHttpsPort" else ""
+        val leafFp = LocalSelfSignedTlsFactory.getLeafCertificateSha256Fingerprint(context)
+        val activeToken = sessionToken
+        val baseAccess = if (sslActive && httpsUrl.isNotBlank()) httpsUrl else primaryUrl
+        val accessUrl = if (activeToken.isNotBlank()) {
+            val fpParam = if (leafFp.isNotBlank()) "&fp=${java.net.URLEncoder.encode(leafFp, "UTF-8")}" else ""
+            "$baseAccess/#token=$activeToken$fpParam"
+        } else {
+            baseAccess
+        }
         val labeledUrls = if (rankedLabeled.isNotEmpty()) {
             rankedLabeled.map { (ip, ifaceName) -> "http://$ip:$boundPort" to ifaceName }
         } else {
@@ -783,6 +877,9 @@ class PulseMeshWebServer(
         val wsCount = wsConnections.size
         if (cur.portalUrl != primaryUrl ||
             cur.httpsPortalUrl != httpsUrl ||
+            cur.portalAccessUrl != accessUrl ||
+            cur.sessionToken != activeToken ||
+            cur.tlsCertFingerprintSha256 != leafFp ||
             cur.sslEnabled != sslActive ||
             cur.httpsSelfTestPassed != httpsOk ||
             cur.sslError != lastSslError ||
@@ -806,6 +903,9 @@ class PulseMeshWebServer(
                 hostIp = bestIp,
                 portalUrl = primaryUrl,
                 httpsPortalUrl = httpsUrl,
+                portalAccessUrl = accessUrl,
+                sessionToken = activeToken,
+                tlsCertFingerprintSha256 = leafFp,
                 allReachableUrls = allUrls,
                 labeledReachableUrls = labeledUrls,
                 activeClientCount = activeClients.size,
@@ -893,6 +993,7 @@ class PulseMeshWebServer(
         val frame = buildWsFrameBytes(opcode, payload)
         val dead = mutableListOf<WsConnection>()
         for (conn in wsConnections) {
+            if (!conn.authenticated) continue
             try {
                 synchronized(conn.output) {
                     conn.output.write(frame)
@@ -971,14 +1072,13 @@ class PulseMeshWebServer(
         return nodeId
     }
 
-    private fun handleSendJson(obj: JSONObject): WebSubmittedPacket {
-        val clientId = obj.optString("clientNodeId").trim()
-        if (clientId.isNotBlank()) {
-            activeClients[clientId] = System.currentTimeMillis()
-        }
+    private fun handleSendJson(obj: JSONObject, boundClientNodeId: String): WebSubmittedPacket {
+        val authoritativeClientId = boundClientNodeId.trim()
+        require(authoritativeClientId.isNotBlank()) { "Authenticated session must be bound to a clientNodeId" }
+        activeClients[authoritativeClientId] = System.currentTimeMillis()
         val submitted = WebSubmittedPacket(
             packetId = obj.optString("packetId").ifBlank { "web_${System.currentTimeMillis()}" },
-            clientNodeId = clientId.ifBlank { "0xWEB0" },
+            clientNodeId = authoritativeClientId,
             callsign = obj.optString("callsign").ifBlank { "WebNode" },
             publicKeyBase64 = obj.optString("publicKeyBase64", ""),
             threadId = obj.optString("threadId", "channel_primary"),
@@ -1122,11 +1222,48 @@ class PulseMeshWebServer(
     private fun handleWebSocketTextMessage(conn: WsConnection, text: String) {
         val obj = runCatching { JSONObject(text) }.getOrNull() ?: return
         val action = obj.optString("action").ifBlank { obj.optString("cmd") }.lowercase()
+
+        // First-message WebSocket authentication when not already authenticated via Authorization header
+        if (!conn.authenticated) {
+            if (action == "auth") {
+                val tok = obj.optString("token").trim()
+                val authRes = authenticateToken(tok)
+                if (!authRes.authenticated) {
+                    val err = JSONObject().put("event", "error").put("error", "unauthorized").toString()
+                    runCatching { sendWsFrame(conn, 0x1, err.toByteArray(Charsets.UTF_8)) }
+                    runCatching { sendWsFrame(conn, 0x8, byteArrayOf(0x03, 0xF0.toByte())) } // 1008 Policy Violation
+                    runCatching { conn.socket.close() }
+                    return
+                }
+                conn.authenticated = true
+                runCatching { conn.socket.soTimeout = 0 }
+                if (authRes.boundClientNodeId.isNotBlank()) {
+                    conn.clientNodeId = authRes.boundClientNodeId
+                } else {
+                    val requestedId = obj.optString("clientNodeId").trim()
+                    if (requestedId.isNotBlank()) {
+                        conn.clientNodeId = requestedId
+                        activeClients[requestedId] = System.currentTimeMillis()
+                    }
+                }
+                val okMsg = JSONObject()
+                    .put("event", "auth_ok")
+                    .put("boundNodeId", conn.clientNodeId)
+                    .toString()
+                runCatching { sendWsFrame(conn, 0x1, okMsg.toByteArray(Charsets.UTF_8)) }
+                return
+            }
+            val err = JSONObject().put("event", "error").put("error", "auth_required").toString()
+            runCatching { sendWsFrame(conn, 0x1, err.toByteArray(Charsets.UTF_8)) }
+            runCatching { sendWsFrame(conn, 0x8, byteArrayOf(0x03, 0xF0.toByte())) }
+            runCatching { conn.socket.close() }
+            return
+        }
+
         when (action) {
             "ping" -> {
-                val cid = obj.optString("clientNodeId", conn.clientNodeId).trim()
+                val cid = conn.clientNodeId
                 if (cid.isNotBlank()) {
-                    conn.clientNodeId = cid
                     activeClients[cid] = System.currentTimeMillis()
                 }
                 val pong = JSONObject().put("event", "pong").put("ts", System.currentTimeMillis()).toString()
@@ -1134,19 +1271,31 @@ class PulseMeshWebServer(
             }
             "register" -> {
                 val payloadObj = obj.optJSONObject("data") ?: obj
+                if (conn.clientNodeId.isNotBlank()) {
+                    // Session already bound: prevent rebinding to a different clientNodeId
+                    payloadObj.put("nodeId", conn.clientNodeId)
+                }
                 val registeredId = handleRegisterJson(payloadObj)
-                if (registeredId.isNotBlank()) {
+                if (conn.clientNodeId.isBlank() && registeredId.isNotBlank()) {
                     conn.clientNodeId = registeredId
                 }
-                val ack = JSONObject().put("event", "ack").put("action", "register").put("ok", true).toString()
+                val ack = JSONObject()
+                    .put("event", "ack")
+                    .put("action", "register")
+                    .put("boundNodeId", conn.clientNodeId)
+                    .put("ok", true)
+                    .toString()
                 runCatching { sendWsFrame(conn, 0x1, ack.toByteArray(Charsets.UTF_8)) }
             }
             "send" -> {
-                val payloadObj = obj.optJSONObject("data") ?: obj
-                val submitted = handleSendJson(payloadObj)
-                if (submitted.clientNodeId.isNotBlank()) {
-                    conn.clientNodeId = submitted.clientNodeId
+                val boundId = conn.clientNodeId.trim()
+                if (boundId.isBlank()) {
+                    val err = JSONObject().put("event", "error").put("action", "send").put("error", "session_not_registered").toString()
+                    runCatching { sendWsFrame(conn, 0x1, err.toByteArray(Charsets.UTF_8)) }
+                    return
                 }
+                val payloadObj = obj.optJSONObject("data") ?: obj
+                val submitted = handleSendJson(payloadObj, boundId)
                 val ack = JSONObject()
                     .put("event", "ack")
                     .put("action", "send")
@@ -1156,9 +1305,8 @@ class PulseMeshWebServer(
                 runCatching { sendWsFrame(conn, 0x1, ack.toByteArray(Charsets.UTF_8)) }
             }
             "state" -> {
-                val cid = obj.optString("clientNodeId", conn.clientNodeId).trim()
+                val cid = conn.clientNodeId
                 if (cid.isNotBlank()) {
-                    conn.clientNodeId = cid
                     activeClients[cid] = System.currentTimeMillis()
                 }
                 val snap = buildStateJson(cid)
@@ -1229,9 +1377,16 @@ class PulseMeshWebServer(
                 val keepAlive = (httpVersion == "HTTP/1.1" && !connHeader.contains("close")) ||
                     (httpVersion == "HTTP/1.0" && connHeader.contains("keep-alive"))
                 val acceptsGzip = headers["accept-encoding"]?.contains("gzip", ignoreCase = true) == true
+                val requestOrigin = headers["origin"]?.trim()
+                val allowedOrigin = requestOrigin?.takeIf { isAllowedPortalOrigin(it) }
+                val isTlsSocket = socket is javax.net.ssl.SSLSocket
 
                 if (method == "OPTIONS") {
-                    writeResponse(output, 204, "No Content", "text/plain", ByteArray(0), keepAlive = keepAlive)
+                    if (!requestOrigin.isNullOrBlank() && allowedOrigin == null) {
+                        writeResponse(output, 403, "Forbidden", "text/plain", ByteArray(0), keepAlive = keepAlive, allowedOrigin = null)
+                    } else {
+                        writeResponse(output, 204, "No Content", "text/plain", ByteArray(0), keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                    }
                     if (!keepAlive) break else continue
                 }
 
@@ -1289,78 +1444,60 @@ class PulseMeshWebServer(
                             put("httpsPortalUrl", _status.value.httpsPortalUrl)
                             put("httpsPort", _status.value.httpsPort)
                             put("sslEnabled", _status.value.sslEnabled)
-                            put("caCertUrl", "/api/ca.crt")
-                            put("iosProfileUrl", "/api/ca.mobileconfig")
+                            put("authRequired", true)
+                            put("leafCertUrl", "/api/cert.der")
+                            put("tlsFingerprintSha256", LocalSelfSignedTlsFactory.getLeafCertificateSha256Fingerprint(context))
                             put("wsSupported", true)
                             put("wsPath", "/ws")
-                            put("wsClients", wsConnections.size)
+                            put("wsClients", wsConnections.count { it.authenticated })
                         }
-                        writeJson(output, 200, info.toString(), headOnly = isHead, keepAlive = keepAlive)
+                        writeJson(output, 200, info.toString(), headOnly = isHead, keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                     }
 
                     (method == "GET" || isHead) && path == "/api/cert.der" -> {
-                        val der = LocalSelfSignedTlsFactory.getCurrentCertificateDer(context)
+                        val der = LocalSelfSignedTlsFactory.getLeafCertificateDer(context)
                         if (der != null && der.isNotEmpty()) {
-                            writeResponse(output, 200, "OK", "application/x-x509-ca-cert", der, headOnly = isHead, keepAlive = keepAlive)
+                            writeResponse(output, 200, "OK", "application/pkix-cert", der, headOnly = isHead, keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                         } else {
-                            writeResponse(output, 404, "Not Found", "text/plain", ByteArray(0), headOnly = isHead, keepAlive = keepAlive)
+                            writeResponse(output, 404, "Not Found", "text/plain", ByteArray(0), headOnly = isHead, keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                         }
                     }
 
-                    (method == "GET" || isHead) && (path == "/api/ca.crt" || path == "/api/ca.cer") -> {
-                        val der = LocalSelfSignedTlsFactory.getRootCaCertificateDer(context)
-                        if (der != null && der.isNotEmpty()) {
-                            writeResponse(
-                                output = output,
-                                code = 200,
-                                reason = "OK",
-                                contentType = "application/x-x509-ca-cert",
-                                body = der,
-                                headOnly = isHead,
-                                keepAlive = keepAlive,
-                                contentDisposition = "attachment; filename=\"PulseMesh-Root-CA.crt\""
-                            )
-                        } else {
-                            writeResponse(output, 404, "Not Found", "text/plain", ByteArray(0), headOnly = isHead, keepAlive = keepAlive)
-                        }
-                    }
-
-                    (method == "GET" || isHead) && path == "/api/ca.pem" -> {
-                        val pem = LocalSelfSignedTlsFactory.getRootCaCertificatePem(context)
-                        if (!pem.isNullOrBlank()) {
-                            writeResponse(
-                                output = output,
-                                code = 200,
-                                reason = "OK",
-                                contentType = "application/x-pem-file",
-                                body = pem.toByteArray(Charsets.UTF_8),
-                                headOnly = isHead,
-                                keepAlive = keepAlive,
-                                contentDisposition = "attachment; filename=\"PulseMesh-Root-CA.pem\""
-                            )
-                        } else {
-                            writeResponse(output, 404, "Not Found", "text/plain", ByteArray(0), headOnly = isHead, keepAlive = keepAlive)
-                        }
+                    (method == "GET" || isHead) && (path == "/api/ca.crt" || path == "/api/ca.cer" || path == "/api/ca.pem") -> {
+                        writeJson(
+                            output = output,
+                            code = 410,
+                            json = """{"ok":false,"error":"root_ca_removed_use_pinned_leaf_cert","leafCertUrl":"/api/cert.der"}""",
+                            headOnly = isHead,
+                            keepAlive = keepAlive,
+                            allowedOrigin = allowedOrigin
+                        )
                     }
 
                     (method == "GET" || isHead) && (path == "/api/ca.mobileconfig" || path == "/ca.mobileconfig") -> {
-                        val profileBytes = LocalSelfSignedTlsFactory.buildIosMobileConfigXml(
-                            context,
-                            _status.value.hostIp.ifBlank { "192.168.43.1" }
-                        )
-                        if (profileBytes != null && profileBytes.isNotEmpty()) {
-                            writeResponse(
+                        if (!isTlsSocket) {
+                            writeJson(
                                 output = output,
-                                code = 200,
-                                reason = "OK",
-                                contentType = "application/x-apple-aspen-config",
-                                body = profileBytes,
+                                code = 403,
+                                json = """{"ok":false,"error":"mobileconfig_disabled_over_http"}""",
                                 headOnly = isHead,
                                 keepAlive = keepAlive,
-                                contentDisposition = "attachment; filename=\"PulseMesh-Root-CA.mobileconfig\""
+                                allowedOrigin = allowedOrigin
                             )
                         } else {
-                            writeResponse(output, 404, "Not Found", "text/plain", ByteArray(0), headOnly = isHead, keepAlive = keepAlive)
+                            val fp = LocalSelfSignedTlsFactory.getLeafCertificateSha256Fingerprint(context)
+                            writeJson(
+                                output = output,
+                                code = 410,
+                                json = JSONObject()
+                                    .put("ok", false)
+                                    .put("error", "root_ca_profile_removed_use_pinned_leaf_cert")
+                                    .put("tlsFingerprintSha256", fp)
+                                    .toString(),
+                                headOnly = isHead,
+                                keepAlive = keepAlive,
+                                allowedOrigin = allowedOrigin
+                            )
                         }
                     }
 
@@ -1391,8 +1528,12 @@ class PulseMeshWebServer(
                                 append("Content-Type: application/vnd.android.package-archive\r\n")
                                 append("Content-Disposition: attachment; filename=\"$name\"\r\n")
                                 append("X-PulseMesh-SHA256: $sha\r\n")
+                                append("X-Content-Type-Options: nosniff\r\n")
                                 append("Content-Length: ${apkFile.length()}\r\n")
-                                append("Access-Control-Allow-Origin: *\r\n")
+                                if (!allowedOrigin.isNullOrBlank()) {
+                                    append("Access-Control-Allow-Origin: $allowedOrigin\r\n")
+                                    append("Vary: Origin\r\n")
+                                }
                                 append("Connection: ${if (keepAlive) "keep-alive" else "close"}\r\n\r\n")
                             }
                             output.write(header.toByteArray(Charsets.UTF_8))
@@ -1421,50 +1562,87 @@ class PulseMeshWebServer(
                     }
 
                     method == "GET" && path == "/api/state" -> {
-                        val clientId = query["clientNodeId"].orEmpty()
+                        val auth = authenticateToken(extractBearerOrHeaderToken(headers))
+                        if (!auth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
+                        val clientId = auth.boundClientNodeId.ifBlank { query["clientNodeId"].orEmpty().trim() }
                         if (clientId.isNotBlank()) {
                             activeClients[clientId] = System.currentTimeMillis()
                         }
                         val snap = buildStateJson(clientId)
-                        writeJson(output, 200, snap.toString(), keepAlive = keepAlive)
+                        writeJson(output, 200, snap.toString(), keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                     }
 
                     method == "GET" && (path == "/ws" || path == "/api/ws") -> {
-                        val wsKey = headers["sec-websocket-key"].orEmpty().trim()
-                        if (wsKey.isBlank()) {
-                            writeResponse(output, 400, "Bad Request", "text/plain", "Missing Sec-WebSocket-Key".toByteArray(Charsets.UTF_8), keepAlive = false)
+                        if (!requestOrigin.isNullOrBlank() && allowedOrigin == null) {
+                            writeResponse(output, 403, "Forbidden", "text/plain", "Forbidden WebSocket Origin".toByteArray(Charsets.UTF_8), keepAlive = false, allowedOrigin = null)
                             break
                         }
-                        val acceptKey = computeWebSocketAcceptKey(wsKey)
-                        val clientId = query["clientNodeId"].orEmpty().trim()
-                        if (clientId.isNotBlank()) {
-                            activeClients[clientId] = System.currentTimeMillis()
+                        val wsKey = headers["sec-websocket-key"].orEmpty().trim()
+                        if (wsKey.isBlank()) {
+                            writeResponse(output, 400, "Bad Request", "text/plain", "Missing Sec-WebSocket-Key".toByteArray(Charsets.UTF_8), keepAlive = false, allowedOrigin = allowedOrigin)
+                            break
                         }
-                        socket.soTimeout = 0
+                        // Require either valid Authorization/X-PulseMesh-Token header on upgrade OR first-message auth within 3s.
+                        // Reject tokens in query params per modern web security guidance (prevents token leakage in URLs/logs).
+                        if (!query["token"].isNullOrBlank()) {
+                            writeJson(output, 400, """{"ok":false,"error":"ws_token_must_not_use_query_string"}""", keepAlive = false, allowedOrigin = allowedOrigin)
+                            break
+                        }
+                        val headerToken = extractBearerOrHeaderToken(headers)
+                        val headerAuth = if (headerToken.isNotBlank()) authenticateToken(headerToken) else RequestAuth(false)
+                        if (headerToken.isNotBlank() && !headerAuth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = false, allowedOrigin = allowedOrigin)
+                            break
+                        }
+
+                        val acceptKey = computeWebSocketAcceptKey(wsKey)
+                        val initialClientId = headerAuth.boundClientNodeId
+                        if (initialClientId.isNotBlank()) {
+                            activeClients[initialClientId] = System.currentTimeMillis()
+                        }
+                        socket.soTimeout = if (headerAuth.authenticated) 0 else 3_000
                         val upgradeResp = buildString {
                             append("HTTP/1.1 101 Switching Protocols\r\n")
                             append("Upgrade: websocket\r\n")
                             append("Connection: Upgrade\r\n")
                             append("Sec-WebSocket-Accept: $acceptKey\r\n")
-                            append("Access-Control-Allow-Origin: *\r\n\r\n")
+                            if (!allowedOrigin.isNullOrBlank()) {
+                                append("Access-Control-Allow-Origin: $allowedOrigin\r\n")
+                                append("Vary: Origin\r\n")
+                            }
+                            append("\r\n")
                         }
                         output.write(upgradeResp.toByteArray(Charsets.US_ASCII))
                         output.flush()
-                        val wsConn = WsConnection(socket, output, clientId)
+                        val wsConn = WsConnection(socket, output, initialClientId, authenticated = headerAuth.authenticated)
                         wsConnections.add(wsConn)
                         _status.value = _status.value.copy(
                             activeClientCount = activeClients.size,
-                            wsClientCount = wsConnections.size
+                            wsClientCount = wsConnections.count { it.authenticated }
                         )
                         runCatching {
-                            sendWsFrame(wsConn, 0x1, """{"event":"connected","ws":true}""".toByteArray(Charsets.UTF_8))
+                            val initMsg = if (headerAuth.authenticated) {
+                                """{"event":"connected","ws":true,"authenticated":true}"""
+                            } else {
+                                """{"event":"auth_required","ws":true}"""
+                            }
+                            sendWsFrame(wsConn, 0x1, initMsg.toByteArray(Charsets.UTF_8))
                         }
                         serveWebSocketLoop(wsConn, input)
                         break
                     }
 
                     method == "GET" && path == "/api/events" -> {
-                        val clientId = query["clientNodeId"].orEmpty()
+                        val sseToken = extractBearerOrHeaderToken(headers).ifBlank { query["token"].orEmpty().trim() }
+                        val auth = authenticateToken(sseToken)
+                        if (!auth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
+                        val clientId = auth.boundClientNodeId.ifBlank { query["clientNodeId"].orEmpty().trim() }
                         if (clientId.isNotBlank()) {
                             activeClients[clientId] = System.currentTimeMillis()
                         }
@@ -1473,9 +1651,13 @@ class PulseMeshWebServer(
                             append("HTTP/1.1 200 OK\r\n")
                             append("Content-Type: text/event-stream\r\n")
                             append("Cache-Control: no-cache\r\n")
+                            append("X-Content-Type-Options: nosniff\r\n")
                             append("Connection: keep-alive\r\n")
-                            append("Access-Control-Allow-Origin: *\r\n")
-                            append("Access-Control-Allow-Private-Network: true\r\n\r\n")
+                            if (!allowedOrigin.isNullOrBlank()) {
+                                append("Access-Control-Allow-Origin: $allowedOrigin\r\n")
+                                append("Vary: Origin\r\n")
+                            }
+                            append("\r\n")
                             append(": connected\n\n")
                         }
                         output.write(header.toByteArray(Charsets.UTF_8))
@@ -1486,26 +1668,65 @@ class PulseMeshWebServer(
                     }
 
                     method == "POST" && path == "/api/register" -> {
-                        val obj = runCatching { JSONObject(String(bodyBytes, Charsets.UTF_8)) }.getOrNull()
-                        if (obj == null) {
-                            writeJson(output, 400, """{"ok":false,"error":"invalid_json"}""", keepAlive = keepAlive)
+                        val auth = authenticateToken(extractBearerOrHeaderToken(headers))
+                        if (!auth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
-                        handleRegisterJson(obj)
-                        writeJson(output, 200, """{"ok":true}""", keepAlive = keepAlive)
+                        val obj = runCatching { JSONObject(String(bodyBytes, Charsets.UTF_8)) }.getOrNull()
+                        if (obj == null) {
+                            writeJson(output, 400, """{"ok":false,"error":"invalid_json"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
+                        // If caller already has a bound client token, lock registration to that bound nodeId
+                        if (auth.boundClientNodeId.isNotBlank()) {
+                            obj.put("nodeId", auth.boundClientNodeId)
+                        }
+                        val registeredNodeId = handleRegisterJson(obj)
+                        if (registeredNodeId.isBlank()) {
+                            writeJson(output, 400, """{"ok":false,"error":"missing_node_id"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
+                        val issuedClientToken = if (auth.boundClientNodeId.isNotBlank()) {
+                            extractBearerOrHeaderToken(headers)
+                        } else {
+                            generateRandomToken().also { tok ->
+                                clientTokenBindings[tok] = registeredNodeId
+                            }
+                        }
+                        val resp = JSONObject()
+                            .put("ok", true)
+                            .put("clientToken", issuedClientToken)
+                            .put("boundNodeId", registeredNodeId)
+                            .toString()
+                        writeJson(output, 200, resp, keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                     }
 
                     method == "POST" && path == "/api/send" -> {
-                        val obj = runCatching { JSONObject(String(bodyBytes, Charsets.UTF_8)) }.getOrNull()
-                        if (obj == null) {
-                            writeJson(output, 400, """{"ok":false,"error":"invalid_json"}""", keepAlive = keepAlive)
+                        val auth = authenticateToken(extractBearerOrHeaderToken(headers))
+                        if (!auth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
-                        handleSendJson(obj)
-                        writeJson(output, 200, """{"ok":true}""", keepAlive = keepAlive)
+                        if (auth.boundClientNodeId.isBlank()) {
+                            writeJson(output, 403, """{"ok":false,"error":"session_not_registered"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
+                        val obj = runCatching { JSONObject(String(bodyBytes, Charsets.UTF_8)) }.getOrNull()
+                        if (obj == null) {
+                            writeJson(output, 400, """{"ok":false,"error":"invalid_json"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
+                        handleSendJson(obj, auth.boundClientNodeId)
+                        writeJson(output, 200, """{"ok":true}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                     }
 
                     method == "GET" && path == "/api/files" -> {
+                        val auth = authenticateToken(extractBearerOrHeaderToken(headers))
+                        if (!auth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
                         val arr = org.json.JSONArray()
                         for (f in sharedFilesIndex) {
                             arr.put(JSONObject().apply {
@@ -1517,10 +1738,15 @@ class PulseMeshWebServer(
                                 put("timestamp", f.timestamp)
                             })
                         }
-                        writeJson(output, 200, JSONObject().put("files", arr).toString(), keepAlive = keepAlive)
+                        writeJson(output, 200, JSONObject().put("files", arr).toString(), keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                     }
 
                     method == "POST" && path == "/api/files/upload" -> {
+                        val auth = authenticateToken(extractBearerOrHeaderToken(headers))
+                        if (!auth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
                         val contentTypeHdr = headers["content-type"].orEmpty().lowercase(java.util.Locale.US)
                         var fname = query["name"]?.ifBlank { "upload.bin" } ?: "upload.bin"
                         var sender = query["sender"]?.ifBlank { "WebNode" } ?: "WebNode"
@@ -1548,13 +1774,18 @@ class PulseMeshWebServer(
                                 put("sizeBytes", saved.sizeBytes)
                                 put("sha256", saved.sha256)
                             }
-                            writeJson(output, 200, resp.toString(), keepAlive = keepAlive)
+                            writeJson(output, 200, resp.toString(), keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                         } else {
-                            writeJson(output, 400, """{"ok":false,"error":"empty_or_too_large"}""", keepAlive = keepAlive)
+                            writeJson(output, 400, """{"ok":false,"error":"empty_or_too_large"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                         }
                     }
 
                     method == "GET" && path == "/api/files/download" -> {
+                        val auth = authenticateToken(extractBearerOrHeaderToken(headers))
+                        if (!auth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
                         val fid = query["id"].orEmpty().replace(Regex("[^a-zA-Z0-9_-]"), "")
                         val meta = sharedFilesIndex.firstOrNull { it.id == fid }
                         val targetFile = if (fid.isNotBlank()) File(sharedFilesDir, fid) else null
@@ -1565,19 +1796,28 @@ class PulseMeshWebServer(
                                 append("Content-Type: application/octet-stream\r\n")
                                 append("Content-Disposition: attachment; filename=\"${meta.name.replace("\"", "")}\"\r\n")
                                 append("X-SHA256: ${meta.sha256}\r\n")
+                                append("X-Content-Type-Options: nosniff\r\n")
                                 append("Content-Length: ${bytes.size}\r\n")
-                                append("Access-Control-Allow-Origin: *\r\n")
+                                if (!allowedOrigin.isNullOrBlank()) {
+                                    append("Access-Control-Allow-Origin: $allowedOrigin\r\n")
+                                    append("Vary: Origin\r\n")
+                                }
                                 append("Connection: ${if (keepAlive) "keep-alive" else "close"}\r\n\r\n")
                             }
                             output.write(dlHeader.toByteArray(Charsets.UTF_8))
                             output.write(bytes)
                             output.flush()
                         } else {
-                            writeResponse(output, 404, "Not Found", "text/plain", ByteArray(0), keepAlive = keepAlive)
+                            writeResponse(output, 404, "Not Found", "text/plain", ByteArray(0), keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                         }
                     }
 
                     method == "GET" && path.startsWith("/api/tiles/") -> {
+                        val auth = authenticateToken(extractBearerOrHeaderToken(headers))
+                        if (!auth.authenticated) {
+                            writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
                         val match = TILE_PATH_REGEX.matchEntire(path)
                         if (match == null) {
                             writeResponse(output, 404, "Not Found", "text/plain", ByteArray(0), keepAlive = keepAlive)
@@ -1634,9 +1874,17 @@ class PulseMeshWebServer(
         code: Int,
         json: String,
         headOnly: Boolean = false,
-        keepAlive: Boolean = false
+        keepAlive: Boolean = false,
+        allowedOrigin: String? = null
     ) {
-        val reason = if (code == 200) "OK" else "Bad Request"
+        val reason = when (code) {
+            200 -> "OK"
+            401 -> "Unauthorized"
+            403 -> "Forbidden"
+            404 -> "Not Found"
+            410 -> "Gone"
+            else -> "Bad Request"
+        }
         writeResponse(
             output = output,
             code = code,
@@ -1644,7 +1892,8 @@ class PulseMeshWebServer(
             contentType = "application/json; charset=utf-8",
             body = json.toByteArray(Charsets.UTF_8),
             headOnly = headOnly,
-            keepAlive = keepAlive
+            keepAlive = keepAlive,
+            allowedOrigin = allowedOrigin
         )
     }
 
@@ -1658,7 +1907,8 @@ class PulseMeshWebServer(
         headOnly: Boolean = false,
         keepAlive: Boolean = false,
         contentEncoding: String? = null,
-        contentDisposition: String? = null
+        contentDisposition: String? = null,
+        allowedOrigin: String? = null
     ) {
         val header = buildString {
             append("HTTP/1.1 $code $reason\r\n")
@@ -1672,10 +1922,16 @@ class PulseMeshWebServer(
                 append("Vary: Accept-Encoding\r\n")
             }
             append("Cache-Control: $cacheControl\r\n")
-            append("Access-Control-Allow-Origin: *\r\n")
-            append("Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n")
-            append("Access-Control-Allow-Headers: Content-Type\r\n")
-            append("Access-Control-Allow-Private-Network: true\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
+            append("X-Frame-Options: DENY\r\n")
+            append("Referrer-Policy: no-referrer\r\n")
+            append("Cross-Origin-Resource-Policy: same-origin\r\n")
+            if (!allowedOrigin.isNullOrBlank()) {
+                append("Access-Control-Allow-Origin: $allowedOrigin\r\n")
+                append("Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n")
+                append("Access-Control-Allow-Headers: Content-Type, Authorization, X-PulseMesh-Token\r\n")
+                append("Vary: Origin\r\n")
+            }
             if (keepAlive) {
                 append("Connection: keep-alive\r\n")
                 append("Keep-Alive: timeout=10, max=24\r\n\r\n")

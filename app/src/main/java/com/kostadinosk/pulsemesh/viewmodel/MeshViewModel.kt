@@ -79,6 +79,7 @@ data class MeshUiState(
     val signedPreKeyId: String = "",
     val signedPreKeyPublicKey: String = "",
     val signedPreKeySignature: String = "",
+    val localPairLinkSecret: String = "",
     val showSetupWizard: Boolean = false,
     val isSimpleMode: Boolean = true,
     val appTheme: com.kostadinosk.pulsemesh.util.AppTheme = com.kostadinosk.pulsemesh.util.AppTheme.LIQUID_GLASS_DARK,
@@ -331,6 +332,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             signedPreKeyId = prefs.getActiveSignedPreKey()?.spkId.orEmpty(),
             signedPreKeyPublicKey = prefs.getActiveSignedPreKey()?.publicKeyBase64.orEmpty(),
             signedPreKeySignature = prefs.getActiveSignedPreKey()?.signatureBase64.orEmpty(),
+            localPairLinkSecret = prefs.getOrCreateLocalPairLinkSecret(),
             showSetupWizard = run {
                 if (!prefs.isFirstLaunchCompleted && prefs.claimedUsername.isNotBlank()) {
                     prefs.isFirstLaunchCompleted = true
@@ -719,6 +721,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
         com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.isInternetEnabled = prefs.isInternetEnabled
         autoHotspotNegotiator.setAutoHotspotPopupEnabled(prefs.isHotspotAutoPopupEnabled)
+        autoHotspotNegotiator.getLocalPairLinkSecret = { prefs.getOrCreateLocalPairLinkSecret() }
+        autoHotspotNegotiator.getPeerLinkSecret = { peerId -> prefs.getPeerLinkSecret(peerId) }
+        autoHotspotNegotiator.onEncryptedHotspotCredentialsReady = { ssid, passphrase, hostIp ->
+            shareHotspotCredentialsWithPairedPeers(ssid, passphrase, hostIp)
+        }
         if (prefs.autoCheckInIntervalMin > 0) {
             scheduleAutoCheckInLoop(prefs.autoCheckInIntervalMin)
         }
@@ -6208,13 +6215,16 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             "HOTSPOT_INFO", "HOTSPOT_AUTO_JOIN", "HOTSPOT_CREDENTIALS" -> {
                 val inner = runCatching { org.json.JSONObject(packet.payload) }.getOrNull()
                 if (inner != null) {
-                    val ssid = inner.optString("ssid")
-                    val pass = inner.optString("passphrase").ifBlank { inner.optString("pass") }
                     val hostIp = inner.optString("hostIp").ifBlank { inner.optString("ip", "192.168.49.1") }
+                    val allowLegacyCleartext = prefs.legacyAcceptCleartextHotspotJoin
+                    val ssid = if (allowLegacyCleartext) inner.optString("ssid") else ""
+                    val pass = if (allowLegacyCleartext) {
+                        inner.optString("passphrase").ifBlank { inner.optString("pass") }
+                    } else ""
                     peersBackingMap[normSrc]?.let { existing ->
                         peersBackingMap[normSrc] = existing.copy(
-                            hotspotSsid = ssid.ifBlank { existing.hotspotSsid },
-                            hotspotPass = pass.ifBlank { existing.hotspotPass },
+                            hotspotSsid = if (allowLegacyCleartext && ssid.isNotBlank()) ssid else existing.hotspotSsid,
+                            hotspotPass = if (allowLegacyCleartext && pass.isNotBlank()) pass else existing.hotspotPass,
                             ipAddress = hostIp.ifBlank { existing.ipAddress },
                             isHotspotHost = true
                         )
@@ -6222,7 +6232,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { cur ->
                         cur.copy(nodes = buildMergedNodesList(cur.nodes))
                     }
-                    autoHotspotNegotiator.handleHotspotAutoJoin(canonicalSrcId, ssid, pass, hostIp)
+                    if (allowLegacyCleartext && ssid.isNotBlank() && pass.isNotBlank()) {
+                        autoHotspotNegotiator.handleHotspotAutoJoin(canonicalSrcId, ssid, pass, hostIp)
+                    }
                 }
             }
             "GROUP_LEAVE" -> {
@@ -6382,7 +6394,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     var isLegacyNoForwardSecrecy = false
                     val displayContent = when {
-                        packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) -> {
+                        packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX_V3) ||
+                            packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) -> {
                             val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
                                 ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
                                 ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
@@ -6415,6 +6428,33 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         else -> packet.payload
+                    }
+
+                    // Authenticated Double-Ratchet encrypted hotspot credential share (replaces cleartext BLE broadcast)
+                    if (packet.type == "E2EE_DM" &&
+                        (packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX_V3) ||
+                            packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX)) &&
+                        displayContent.trim().startsWith("{")
+                    ) {
+                        val credJson = runCatching { org.json.JSONObject(displayContent) }.getOrNull()
+                        if (credJson != null && credJson.optString("pmType") == "HOTSPOT_CRED_V2") {
+                            val ssid = credJson.optString("ssid").trim()
+                            val pass = credJson.optString("passphrase").trim()
+                            val hostIp = credJson.optString("hostIp").ifBlank { "192.168.49.1" }
+                            if (ssid.isNotBlank() && pass.isNotBlank()) {
+                                peersBackingMap[normSrc]?.let { existing ->
+                                    peersBackingMap[normSrc] = existing.copy(
+                                        hotspotSsid = ssid,
+                                        hotspotPass = pass,
+                                        ipAddress = hostIp,
+                                        isHotspotHost = true
+                                    )
+                                }
+                                _uiState.update { cur -> cur.copy(nodes = buildMergedNodesList(cur.nodes)) }
+                                autoHotspotNegotiator.handleHotspotAutoJoin(canonicalSrcId, ssid, pass, hostIp)
+                            }
+                            return
+                        }
                     }
 
                     // If an encrypted DM could not be decrypted because the sender still used our old keypair
@@ -9708,6 +9748,50 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun exitDecoyMode() {
         _uiState.update { it.copy(isDecoyModeActive = false) }
         triggerHaptic(30)
+    }
+
+    /**
+     * Shares active hotspot / Wi-Fi Direct credentials ONLY with authenticated, paired peers
+     * over a Double-Ratchet (`PMDR3:` / `PMDR2:`) encrypted DM session. Fails closed for peers
+     * without an established keypair and never broadcasts credentials in cleartext.
+     */
+    fun shareHotspotCredentialsWithPairedPeers(ssid: String, passphrase: String, hostIp: String): Int {
+        if (ssid.isBlank() || passphrase.isBlank()) return 0
+        val state = _uiState.value
+        val normSelf = normalizeId(state.localNodeId)
+        val credPayload = org.json.JSONObject().apply {
+            put("pmType", "HOTSPOT_CRED_V2")
+            put("ssid", ssid)
+            put("passphrase", passphrase)
+            put("hostIp", hostIp.ifBlank { "192.168.49.1" })
+            val tok = pulseMeshWebServer.getCurrentSessionToken()
+            if (tok.isNotBlank()) put("portalToken", tok)
+            val fp = state.webPortalStatus.tlsCertFingerprintSha256
+            if (fp.isNotBlank()) put("tlsFingerprint", fp)
+        }.toString()
+
+        var sentCount = 0
+        for (peer in peersBackingMap.values) {
+            val normPeer = normalizeId(peer.id)
+            if (normPeer.isBlank() || normPeer == normSelf) continue
+            val peerPub = prefs.getPeerPublicKey(peer.id)?.takeIf { it.isNotBlank() } ?: continue
+            val enc = securityController.encryptDmResult(peer.id, peerPub, credPayload)
+            if (enc is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success) {
+                val dmPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                    packetId = "hscred_${normSelf}_${normPeer}_${System.currentTimeMillis() and 0xFFFFF}",
+                    srcNodeId = state.localNodeId,
+                    srcCallsign = state.operatorCallsign,
+                    dstNodeId = peer.id,
+                    type = "E2EE_DM",
+                    payload = enc.wirePayload,
+                    senderPubKey = state.ecPublicKey,
+                    srcUsername = state.claimedUsername
+                )
+                sendMeshPacket(dmPkt)
+                sentCount++
+            }
+        }
+        return sentCount
     }
 
     private fun buildWebPortalInfoJson(portalUrl: String, webClientCount: Int): org.json.JSONObject {

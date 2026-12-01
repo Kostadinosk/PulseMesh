@@ -187,6 +187,33 @@ class AutoHotspotNegotiator(
     private val retiredPeerNormIds = ConcurrentHashMap<String, Long>()
     var isIdentitySetupInProgress: () -> Boolean = { false }
     var onPeerNodeReplacedByP2pMac: ((oldNodeId: String, newNodeId: String) -> Unit)? = null
+    var getLocalPairLinkSecret: () -> String = { com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generatePairLinkSecretBase64() }
+    var getPeerLinkSecret: (peerNodeId: String) -> String? = { null }
+    var onEncryptedHotspotCredentialsReady: ((ssid: String, passphrase: String, hostIp: String) -> Unit)? = null
+    private val nanPeerNodeIds = ConcurrentHashMap<Int, String>()
+
+    internal fun generateSessionWifiDirectCredentials(
+        groupSecretB64: String = getLocalPairLinkSecret(),
+        sessionSalt: String = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateLinkSessionSalt()
+    ): Pair<String, String> {
+        val secret = if (com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidPairLinkSecret(groupSecretB64)) {
+            groupSecretB64
+        } else {
+            com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generatePairLinkSecretBase64()
+        }
+        return com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveWifiDirectGroupCredentials(secret, sessionSalt)
+    }
+
+    internal fun resolveWifiAwarePskForPeer(peerNodeId: String, sessionSalt: String = ""): String? {
+        if (peerNodeId.isBlank()) return null
+        val pairSecret = getPeerLinkSecret(peerNodeId)?.trim().orEmpty()
+        if (!com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidPairLinkSecret(pairSecret)) {
+            return null
+        }
+        return runCatching {
+            com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveWifiAwarePassphrase(pairSecret, sessionSalt)
+        }.getOrNull()
+    }
 
     fun isPeerRetired(nodeId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         val norm = OffGridBleMeshEngine.normalizeId(nodeId)
@@ -217,7 +244,6 @@ class AutoHotspotNegotiator(
         .asCoroutineDispatcher()
     private var p2pGroupKeepaliveJob: Job? = null
     private var gatewayDiscoveryLoopJob: Job? = null
-    private var hotspotAutoJoinBeaconJob: Job? = null
 
     private val wifiP2pManager by lazy {
         context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
@@ -734,12 +760,12 @@ class AutoHotspotNegotiator(
                                     }
                                 }
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    val nodeShort = OffGridBleMeshEngine.normalizeId(localNodeId()).ifBlank { "4F2A" }
+                                    val (derivedSsid, derivedPassphrase) = generateSessionWifiDirectCredentials()
                                     val customConfig = runCatching {
                                         WifiP2pConfig.Builder()
-                                            .setNetworkName("DIRECT-PM-$nodeShort")
-                                            .setPassphrase("pulsemesh$nodeShort")
-                                            .enablePersistentMode(true)
+                                            .setNetworkName(derivedSsid)
+                                            .setPassphrase(derivedPassphrase)
+                                            .enablePersistentMode(false)
                                             .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ)
                                             .build()
                                     }.getOrNull()
@@ -828,8 +854,8 @@ class AutoHotspotNegotiator(
         onHotspotButtonStateChanged?.invoke(btnText)
         onLocalHotspotCredentialsUpdated?.invoke(ssid, passphrase)
         acquireWifiMulticastLockIfNeeded()
-        registerWifiP2pDnsSdService(ssid, passphrase, effectiveHostIp)
-        startHotspotInfoBleBeacon(ssid, passphrase, effectiveHostIp)
+        registerWifiP2pDnsSdService(effectiveHostIp)
+        onEncryptedHotspotCredentialsReady?.invoke(ssid, passphrase, effectiveHostIp)
         startP2pGroupOwnerKeepaliveLoop()
     }
 
@@ -858,39 +884,6 @@ class AutoHotspotNegotiator(
         }
     }
 
-    private fun startHotspotInfoBleBeacon(ssid: String, passphrase: String, hostIp: String) {
-        hotspotAutoJoinBeaconJob?.cancel()
-        hotspotAutoJoinBeaconJob = scope.launch(Dispatchers.IO) {
-            while (isActive && _status.value.ssid == ssid) {
-                val liveIp = getBestHotspotHostIpv4Address(_status.value.role).ifBlank { hostIp }
-                val payloadJson = JSONObject().apply {
-                    put("ssid", ssid)
-                    put("passphrase", passphrase)
-                    put("hostIp", liveIp)
-                }.toString()
-                val packetJson = JSONObject().apply {
-                    val pktId = "hs_${localNodeId()}_${System.currentTimeMillis() and 0xFFFFF}"
-                    put("id", pktId)
-                    put("packetId", pktId)
-                    put("type", "HOTSPOT_AUTO_JOIN")
-                    put("t", "HOTSPOT_AUTO_JOIN")
-                    put("srcId", localNodeId())
-                    put("src", localNodeId())
-                    put("srcName", localCallsign())
-                    put("cs", localCallsign())
-                    put("dstId", "ALL")
-                    put("dst", "ALL")
-                    put("ttl", 7)
-                    put("hops", 0)
-                    put("payload", payloadJson)
-                    put("p", payloadJson)
-                }.toString()
-                onSendBleGattPacket(packetJson)
-                delay(2500L)
-            }
-        }
-    }
-
     fun onExternalLocalHotspotStarted(ssid: String, passphrase: String, hostIp: String = LOCAL_HOTSPOT_IP) {
         val detectedIp = getBestHotspotHostIpv4Address("HOST_AP").ifBlank { hostIp.ifBlank { LOCAL_HOTSPOT_IP } }
         val btnText = "HOTSPOT: HOSTING ($ssid)"
@@ -908,9 +901,9 @@ class AutoHotspotNegotiator(
         }
         onHotspotButtonStateChanged?.invoke(btnText)
         onLocalHotspotCredentialsUpdated?.invoke(ssid, passphrase)
-        registerWifiP2pDnsSdService(ssid, passphrase, detectedIp)
+        registerWifiP2pDnsSdService(detectedIp)
         startPassiveSubnetSockets()
-        startHotspotInfoBleBeacon(ssid, passphrase, detectedIp)
+        onEncryptedHotspotCredentialsReady?.invoke(ssid, passphrase, detectedIp)
         broadcastUdpHeartbeatNow()
     }
 
@@ -1229,24 +1222,22 @@ class AutoHotspotNegotiator(
     }
 
     /**
-     * Registers a Wi-Fi Direct DNS-SD Bonjour service so nearby devices scanning over Wi-Fi P2P
-     * immediately discover our Node ID, Callsign, and Hotspot credentials (`ssid`, `pass`, `ip`)
-     * even before any BLE GATT connection is established.
+     * Registers a Wi-Fi Direct DNS-SD Bonjour service for peer presence discovery only.
+     * NEVER advertises Wi-Fi SSID or passphrase in cleartext DNS-SD TXT records (v2.1.8 Task 1);
+     * hotspot credentials are shared exclusively via QR/NFC or authenticated E2EE peer sessions.
      */
     @SuppressLint("MissingPermission")
-    private fun registerWifiP2pDnsSdService(ssid: String = "", passphrase: String = "", hostIp: String = "") {
+    private fun registerWifiP2pDnsSdService(hostIp: String = "") {
         runCatching {
             val mgr = wifiP2pManager ?: return@runCatching
             val ch = wifiP2pChannel ?: mgr.initialize(context, Looper.getMainLooper(), null).also {
                 wifiP2pChannel = it
             } ?: return@runCatching
 
-            val record = mapOf(
-                "nodeId" to localNodeId(),
-                "cs" to localCallsign().take(12),
-                "ssid" to ssid,
-                "pass" to passphrase,
-                "ip" to hostIp.ifBlank { getBestLocalIpv4Address().ifBlank { P2P_GO_IP } }
+            val record = buildWifiP2pDnsSdTxtRecord(
+                nodeId = localNodeId(),
+                callsign = localCallsign(),
+                hostIp = hostIp.ifBlank { getBestLocalIpv4Address().ifBlank { P2P_GO_IP } }
             )
             val serviceInfo = WifiP2pDnsSdServiceInfo.newInstance(
                 "pulsemesh_${OffGridBleMeshEngine.normalizeId(localNodeId())}",
@@ -1264,8 +1255,14 @@ class AutoHotspotNegotiator(
         }
     }
 
+    internal fun buildWifiP2pDnsSdTxtRecord(nodeId: String, callsign: String, hostIp: String): Map<String, String> = mapOf(
+        "nodeId" to nodeId,
+        "cs" to callsign.take(12),
+        "ip" to hostIp
+    )
+
     /**
-     * Continuously discovers nearby PulseMesh peers and Hotspot credentials over Wi-Fi Direct DNS-SD.
+     * Continuously discovers nearby PulseMesh peers over Wi-Fi Direct DNS-SD (presence only, no cleartext credentials).
      */
     @SuppressLint("MissingPermission")
     private fun startWifiP2pDnsSdAutoDiscovery() {
@@ -1279,19 +1276,13 @@ class AutoHotspotNegotiator(
                 } ?: return@runCatching
 
                 if (!isIdentitySetupInProgress()) {
-                    registerWifiP2pDnsSdService(
-                        ssid = _status.value.ssid,
-                        passphrase = _status.value.passphrase,
-                        hostIp = _status.value.hostIp
-                    )
+                    registerWifiP2pDnsSdService(hostIp = _status.value.hostIp)
                 }
 
                 val txtListener = WifiP2pManager.DnsSdTxtRecordListener { fullDomain, record, p2pDevice ->
                     if (!fullDomain.contains("_pulsemesh", ignoreCase = true)) return@DnsSdTxtRecordListener
                     val peerId = record["nodeId"].orEmpty()
                     val peerCs = record["cs"].orEmpty()
-                    val ssid = record["ssid"].orEmpty()
-                    val pass = record["pass"].orEmpty()
                     val hostIp = record["ip"].orEmpty().ifBlank { P2P_GO_IP }
 
                     if (peerCs.isNotBlank() && OffGridBleMeshEngine.isBlockedFakeCallsign(peerCs)) {
@@ -1318,11 +1309,7 @@ class AutoHotspotNegotiator(
                             null,
                             "WIFI DIRECT"
                         )
-                        if (ssid.isNotBlank() && pass.isNotBlank()) {
-                            handleHotspotAutoJoin(peerId, ssid, pass, hostIp)
-                        } else {
-                            onPeerDiscovered(peerId, peerIsHost = false)
-                        }
+                        onPeerDiscovered(peerId, peerIsHost = false)
                     }
                 }
                 val servListener = WifiP2pManager.DnsSdServiceResponseListener { _, _, _ -> }
@@ -1688,8 +1675,8 @@ class AutoHotspotNegotiator(
             if (oldNorm.isNotBlank() && oldNorm != newNorm && (st.role == "P2P_GO" || st.ssid.startsWith("DIRECT-PM-", ignoreCase = true))) {
                 startHostP2pGroup(manualTrigger = true, forceRecreateGroup = true)
             } else {
-                registerWifiP2pDnsSdService(st.ssid, st.passphrase, hostIp)
-                startHotspotInfoBleBeacon(st.ssid, st.passphrase, hostIp)
+                registerWifiP2pDnsSdService(hostIp)
+                onEncryptedHotspotCredentialsReady?.invoke(st.ssid, st.passphrase, hostIp)
             }
         }
         broadcastUdpHeartbeatNow()
@@ -1793,7 +1780,7 @@ class AutoHotspotNegotiator(
                         }
                         override fun onMessageReceived(peerHandle: PeerHandle, message: ByteArray) {
                             if (!wifiAwarePeers.contains(peerHandle)) wifiAwarePeers.add(peerHandle)
-                            ingestNanMessage(message)
+                            ingestNanMessage(message, peerHandle)
                             wifiAwarePublishSession?.let { requestNanDataPathIfSupported(it, peerHandle, isServer = true) }
                         }
                     }, null)
@@ -1812,7 +1799,7 @@ class AutoHotspotNegotiator(
                         ) {
                             if (!wifiAwarePeers.contains(peerHandle)) wifiAwarePeers.add(peerHandle)
                             if (serviceSpecificInfo != null && serviceSpecificInfo.isNotEmpty()) {
-                                ingestNanMessage(serviceSpecificInfo)
+                                ingestNanMessage(serviceSpecificInfo, peerHandle)
                             }
                             runCatching {
                                 wifiAwareSubscribeSession?.sendMessage(
@@ -1825,7 +1812,7 @@ class AutoHotspotNegotiator(
                         }
                         override fun onMessageReceived(peerHandle: PeerHandle, message: ByteArray) {
                             if (!wifiAwarePeers.contains(peerHandle)) wifiAwarePeers.add(peerHandle)
-                            ingestNanMessage(message)
+                            ingestNanMessage(message, peerHandle)
                         }
                     }, null)
                 }
@@ -1833,9 +1820,12 @@ class AutoHotspotNegotiator(
         }
     }
 
-    private fun ingestNanMessage(message: ByteArray) {
+    private fun ingestNanMessage(message: ByteArray, peerHandle: PeerHandle? = null) {
         if (CompactMeshProtocol.isCompactBinary(message)) {
             CompactMeshProtocol.decodeCompact(message, "NAN (PMB2)")?.let { pkt ->
+                if (peerHandle != null && pkt.srcNodeId.isNotBlank()) {
+                    nanPeerNodeIds[peerHandle.hashCode()] = pkt.srcNodeId
+                }
                 handleIncomingJsonLine(CompactMeshProtocol.toCanonicalJson(pkt), "", "NAN (PMB2)")
             }
             return
@@ -1843,17 +1833,28 @@ class AutoHotspotNegotiator(
         val str = String(message, Charsets.UTF_8).trim()
         if (CompactMeshProtocol.isCompactLine(str)) {
             CompactMeshProtocol.decodeLineAuto(str, "NAN (PMB2)")?.let { pkt ->
+                if (peerHandle != null && pkt.srcNodeId.isNotBlank()) {
+                    nanPeerNodeIds[peerHandle.hashCode()] = pkt.srcNodeId
+                }
                 handleIncomingJsonLine(CompactMeshProtocol.toCanonicalJson(pkt), "", "NAN (PMB2)")
             }
         } else if (str.startsWith("{")) {
+            if (peerHandle != null) {
+                runCatching {
+                    val obj = JSONObject(str)
+                    val src = obj.optString("srcId").ifBlank { obj.optString("src").ifBlank { obj.optString("nodeId") } }.trim()
+                    if (src.isNotBlank()) nanPeerNodeIds[peerHandle.hashCode()] = src
+                }
+            }
             handleIncomingJsonLine(str, "", "NAN")
         }
     }
 
     /**
      * Android 10+ (API 29+) Wi-Fi Aware IPv6 Data-Path:
-     * Establishes a direct high-speed peer-to-peer Wi-Fi link without disconnecting the user's
-     * regular Wi-Fi router or enabling Personal Hotspot.
+     * Establishes a direct high-speed peer-to-peer Wi-Fi link using a per-pair HKDF-derived PSK
+     * (never a hardcoded global passphrase). Unpaired peers without a shared QR/NFC link secret
+     * fail closed and do not establish an Aware data path.
      */
     @SuppressLint("MissingPermission")
     private fun requestNanDataPathIfSupported(
@@ -1863,13 +1864,15 @@ class AutoHotspotNegotiator(
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         if (nanPausedForHotspot || isCurrentlyHotspotHost()) return
+        val peerNodeId = nanPeerNodeIds[peerHandle.hashCode()].orEmpty()
+        val pairPsk = resolveWifiAwarePskForPeer(peerNodeId) ?: return
         if (!nanRequestedPeers.add(peerHandle.hashCode())) return
 
         runCatching {
             val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return@runCatching
             val specBuilder = android.net.wifi.aware.WifiAwareNetworkSpecifier.Builder(discoverySession, peerHandle)
-                .setPskPassphrase("pulsemesh-nan-v14")
+                .setPskPassphrase(pairPsk)
             if (isServer) {
                 specBuilder.setPort(P2P_TCP_PORT)
             }
@@ -2563,8 +2566,6 @@ class AutoHotspotNegotiator(
 
     @SuppressLint("MissingPermission")
     fun stopHotspotGroup() {
-        hotspotAutoJoinBeaconJob?.cancel()
-        hotspotAutoJoinBeaconJob = null
         joinedHotspotSsid = ""
         isSpecifierRequestInFlight = false
         inFlightPassphrase = ""
@@ -2643,11 +2644,11 @@ class AutoHotspotNegotiator(
             "Re-joining Hotspot ${ssid.ifBlank { "DIRECT-*" }} ($ip)..."
         } else if (isCurrentlyHotspotHost() && _status.value.ssid.isNotBlank()) {
             val hostIp = getBestHotspotHostIpv4Address(_status.value.role)
-            startHotspotInfoBleBeacon(_status.value.ssid, _status.value.passphrase, hostIp)
+            onEncryptedHotspotCredentialsReady?.invoke(_status.value.ssid, _status.value.passphrase, hostIp)
             lastGatewayProbeMs.clear()
             probePersonalHotspotGatewaysNow()
             broadcastUdpHeartbeatNow()
-            "Re-broadcasting Hotspot ${_status.value.ssid} ($hostIp) & probing peers..."
+            "Sharing Hotspot ${_status.value.ssid} ($hostIp) with paired peers & probing subnet..."
         } else {
             lastGatewayProbeMs.clear()
             probePersonalHotspotGatewaysNow()
@@ -2672,7 +2673,6 @@ class AutoHotspotNegotiator(
     fun release() {
         p2pDnsSdDiscoveryJob?.cancel()
         p2pGroupKeepaliveJob?.cancel()
-        hotspotAutoJoinBeaconJob?.cancel()
         gatewayDiscoveryLoopJob?.cancel()
         tcpServerJob?.cancel()
         udpListenerJob?.cancel()

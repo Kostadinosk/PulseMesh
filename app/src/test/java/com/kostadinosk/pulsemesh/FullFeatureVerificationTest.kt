@@ -110,26 +110,31 @@ class FullFeatureVerificationTest {
             assertTrue(infoJson.getBoolean("pulsemeshHost"))
             assertEquals("1.2.9", infoJson.getString("version"))
 
-            // 3. POST /api/register
+            // 3. POST /api/register (authenticated with portal session token)
+            val sessionToken = server.getCurrentSessionToken()
             val regConn = (URL("http://127.0.0.1:$port/api/register").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $sessionToken")
             }
             regConn.outputStream.use {
                 it.write("""{"nodeId":"0xWEB9","callsign":"ScoutWeb"}""".toByteArray(Charsets.UTF_8))
             }
             assertEquals(200, regConn.responseCode)
+            val regResp = JSONObject(regConn.inputStream.bufferedReader().use { it.readText() })
+            val clientToken = regResp.getString("clientToken")
             regConn.disconnect()
             assertEquals(1, registered.size)
             assertEquals("0xWEB9", registered[0].nodeId)
             assertEquals("ScoutWeb", registered[0].callsign)
 
-            // 4. POST /api/send
+            // 4. POST /api/send (authenticated with bound clientToken)
             val sendConn = (URL("http://127.0.0.1:$port/api/send").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $clientToken")
             }
             sendConn.outputStream.use {
                 it.write("""{"clientNodeId":"0xWEB9","callsign":"ScoutWeb","threadId":"channel_primary","type":"CHAT","text":"Hello from Web"}""".toByteArray(Charsets.UTF_8))
@@ -166,8 +171,8 @@ class FullFeatureVerificationTest {
                 }
                 assertTrue(String(buf1).contains("pulsemeshHost"))
 
-                // Request 2 on the SAME socket (Connection: close)
-                out.write("GET /api/state?clientNodeId=0xWEB9 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".toByteArray())
+                // Request 2 on the SAME socket (Connection: close, authenticated)
+                out.write("GET /api/state?clientNodeId=0xWEB9 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer $clientToken\r\nConnection: close\r\n\r\n".toByteArray())
                 out.flush()
                 val status2 = reader.readLine()
                 assertNotNull(status2)
@@ -460,13 +465,15 @@ class FullFeatureVerificationTest {
         assertTrue("HTTPS port must be bound", status.httpsPort > 0)
 
         try {
-            // 1. Verify Offline File Transfer upload + list + download SHA-256 over HTTP
+            // 1. Verify Offline File Transfer upload + list + download SHA-256 over HTTP (authenticated)
+            val sessionToken = server.getCurrentSessionToken()
             val payloadBytes = "PulseMesh v1.3.1 field briefing checklist".toByteArray(Charsets.UTF_8)
             val b64 = android.util.Base64.encodeToString(payloadBytes, android.util.Base64.NO_WRAP)
             val uploadConn = (URL("http://127.0.0.1:${status.port}/api/files/upload").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $sessionToken")
                 outputStream.use {
                     it.write("""{"fileName":"briefing.txt","mimeType":"text/plain","senderCallsign":"Alpha","base64Data":"$b64"}""".toByteArray())
                 }
@@ -479,7 +486,9 @@ class FullFeatureVerificationTest {
             val sha256 = uploadJson.getString("sha256")
             assertEquals(64, sha256.length)
 
-            val dlConn = (URL("http://127.0.0.1:${status.port}/api/files/download?id=$fileId").openConnection() as HttpURLConnection)
+            val dlConn = (URL("http://127.0.0.1:${status.port}/api/files/download?id=$fileId").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("Authorization", "Bearer $sessionToken")
+            }
             assertEquals(200, dlConn.responseCode)
             assertEquals(sha256, dlConn.getHeaderField("X-SHA256"))
             val downloaded = dlConn.inputStream.readBytes()
@@ -705,11 +714,23 @@ class FullFeatureVerificationTest {
             assertEquals("CALL_RING", signals.getJSONObject(signals.length() - 1).getString("type"))
 
             val port = server.status.value.port
+            val sessionToken = server.getCurrentSessionToken()
+            val regConn = (URL("http://127.0.0.1:$port/api/register").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $sessionToken")
+                outputStream.use { it.write("""{"nodeId":"0xW222","callsign":"WebOp"}""".toByteArray()) }
+            }
+            assertEquals(200, regConn.responseCode)
+            val clientToken = JSONObject(regConn.inputStream.bufferedReader().readText()).getString("clientToken")
+
             for (pktType in listOf("CHAT_ACK", "SOS_CLEAR", "QUICK_STATUS", "REACTION")) {
                 val conn = (URL("http://127.0.0.1:$port/api/send").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer $clientToken")
                     outputStream.use {
                         it.write("""{"packetId":"wp_${pktType}","clientNodeId":"0xW222","callsign":"WebOp","dstNodeId":"ALL","type":"$pktType","text":"payload","payload":"payload"}""".toByteArray())
                     }
@@ -745,28 +766,25 @@ class FullFeatureVerificationTest {
             context = app,
             extraIps = listOf("192.168.43.1", "192.168.49.1")
         )
-        assertNotNull("2-Tier SSLServerSocketFactory must succeed: $err", factory)
+        assertNotNull("Short-lived leaf SSLServerSocketFactory must succeed: $err", factory)
 
+        // Task 1 hardening: unconstrained 10-year Root CA & .mobileconfig are removed in favor of <= 30-day pinned leaf cert
         val rootDer = com.kostadinosk.pulsemesh.service.LocalSelfSignedTlsFactory.getRootCaCertificateDer(app)
         val leafDer = com.kostadinosk.pulsemesh.service.LocalSelfSignedTlsFactory.getLeafCertificateDer(app)
-        assertNotNull("Root CA DER must exist", rootDer)
-        assertNotNull("Leaf Cert DER must exist", leafDer)
+        assertNull("Unconstrained Root CA DER must not exist", rootDer)
+        assertNotNull("Short-lived Leaf Cert DER must exist", leafDer)
 
         val cf = java.security.cert.CertificateFactory.getInstance("X.509")
-        val rootCert = cf.generateCertificate(rootDer!!.inputStream()) as java.security.cert.X509Certificate
         val leafCert = cf.generateCertificate(leafDer!!.inputStream()) as java.security.cert.X509Certificate
 
-        assertTrue("Root CA must have BasicConstraints CA=TRUE (pathLen >= 0)", rootCert.basicConstraints >= 0)
         assertEquals("Leaf certificate must have BasicConstraints CA=FALSE (-1)", -1, leafCert.basicConstraints)
-        // Cryptographically verify that the Server Leaf Certificate is signed by the PulseMesh Root CA!
-        leafCert.verify(rootCert.publicKey)
-        rootCert.verify(rootCert.publicKey)
-
-        val mobileConfigBytes = com.kostadinosk.pulsemesh.service.LocalSelfSignedTlsFactory.buildIosMobileConfigXml(app, "192.168.43.1")
-        assertNotNull("iOS .mobileconfig profile must be generated", mobileConfigBytes)
-        val mobileConfigXml = String(mobileConfigBytes!!, Charsets.UTF_8)
-        assertTrue(mobileConfigXml.contains("com.apple.security.root"))
-        assertTrue(mobileConfigXml.contains("PulseMesh Local Root CA"))
+        leafCert.verify(leafCert.publicKey)
+        val daysValid = (leafCert.notAfter.time - leafCert.notBefore.time) / 86_400_000L
+        assertTrue("Leaf cert must be <= 30 days, was $daysValid", daysValid in 1L..30L)
+        assertNull(
+            "Unconstrained Root CA .mobileconfig must not be generated",
+            com.kostadinosk.pulsemesh.service.LocalSelfSignedTlsFactory.buildIosMobileConfigXml(app, "192.168.43.1")
+        )
     }
 
     @Test
@@ -942,13 +960,26 @@ class FullFeatureVerificationTest {
         }
         try {
             val port = server.status.value.port
+            val sessionToken = server.getCurrentSessionToken()
+            val regConn = (URL("http://127.0.0.1:$port/api/register").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $sessionToken")
+                outputStream.use { it.write("""{"nodeId":"0xWS01","callsign":"WsUser"}""".toByteArray()) }
+            }
+            assertEquals(200, regConn.responseCode)
+            val clientToken = JSONObject(regConn.inputStream.bufferedReader().readText()).getString("clientToken")
+
             java.net.Socket("127.0.0.1", port).use { sock ->
                 sock.soTimeout = 3000
                 val out = sock.getOutputStream()
                 val inp = java.io.BufferedInputStream(sock.getInputStream())
                 val handshake = buildString {
-                    append("GET /ws?clientNodeId=0xWS01 HTTP/1.1\r\n")
+                    append("GET /ws HTTP/1.1\r\n")
                     append("Host: 127.0.0.1:$port\r\n")
+                    append("Origin: http://127.0.0.1:$port\r\n")
+                    append("Authorization: Bearer $clientToken\r\n")
                     append("Upgrade: websocket\r\n")
                     append("Connection: Upgrade\r\n")
                     append("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n")
@@ -1089,10 +1120,22 @@ class FullFeatureVerificationTest {
         }
         try {
             val port = server.status.value.port
+            val sessionToken = server.getCurrentSessionToken()
+            val regConn = (URL("http://127.0.0.1:$port/api/register").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $sessionToken")
+                outputStream.use { it.write("""{"nodeId":"0xW1","callsign":"iPhone1"}""".toByteArray()) }
+            }
+            assertEquals(200, regConn.responseCode)
+            val clientToken = JSONObject(regConn.inputStream.bufferedReader().readText()).getString("clientToken")
+
             val conn = (URL("http://127.0.0.1:$port/api/send").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $clientToken")
                 outputStream.use {
                     it.write("""{"packetId":"rtc_1","clientNodeId":"0xW1","callsign":"iPhone1","dstNodeId":"0xW2","type":"WEBRTC_OFFER","payload":"{\"type\":\"offer\",\"sdp\":\"v=0\"}"}""".toByteArray())
                 }

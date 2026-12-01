@@ -262,10 +262,9 @@ class V155MapQrAndPermissionsTest {
             assertEquals(BuildConfig.VERSION_NAME, infoObj.getString("versionName"))
             assertEquals(BuildConfig.FLAVOR_TIER, infoObj.getString("flavor"))
 
+            // Task 1: /ca.mobileconfig must never be served over plain HTTP (403 Forbidden)
             val cfgConn = URL("http://127.0.0.1:$port/ca.mobileconfig").openConnection() as HttpURLConnection
-            assertEquals(200, cfgConn.responseCode)
-            val plist = cfgConn.inputStream.bufferedReader().readText()
-            assertTrue(plist.contains("com.apple.security.root"))
+            assertEquals(403, cfgConn.responseCode)
         } finally {
             server.stop()
             scope.cancel()

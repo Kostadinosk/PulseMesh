@@ -945,3 +945,69 @@ export async function tryHealResponderAndDecrypt(
     return null;
   }
 }
+
+// =========================================================================
+// PER-PAIR LOCAL LINK SECRETS & HKDF WI-FI KEY EXPANSION (v2.1.8 Task 1)
+// Byte-compatible with Android TacticalE2eeManager.kt
+// =========================================================================
+
+const LINK_SALT_PREFIX_V1 = "PM_LINK_SALT_V1|";
+const WIFI_AWARE_PSK_INFO_V1 = "PULSEMESH_WIFI_AWARE_PSK_V1";
+const WIFI_DIRECT_SSID_INFO_V1 = "PULSEMESH_WIFI_DIRECT_SSID_V1";
+const WIFI_DIRECT_PASS_INFO_V1 = "PULSEMESH_WIFI_DIRECT_PASS_V1";
+
+function bytesToB64UrlNoPad(bytes) {
+  return bytesToB64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export function generatePairLinkSecretBase64() {
+  const raw = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  return bytesToB64UrlNoPad(raw);
+}
+
+export function decodePairLinkSecretBytes(secretB64) {
+  const clean = String(secretB64 || "").trim();
+  if (clean.length < 40 || clean.length > 128) return null;
+  let std = clean.replace(/-/g, "+").replace(/_/g, "/");
+  const rem = std.length % 4;
+  if (rem !== 0) std += "=".repeat(4 - rem);
+  try {
+    const raw = b64ToBytes(std);
+    return raw.length >= 32 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isValidPairLinkSecret(secretB64) {
+  return decodePairLinkSecretBytes(secretB64) !== null;
+}
+
+export async function deriveWifiAwarePassphrase(pairSecretB64, sessionSalt = "") {
+  const ikm = decodePairLinkSecretBytes(pairSecretB64);
+  if (!ikm) {
+    throw new Error("Valid 256-bit per-pair link secret required for Wi-Fi Aware PSK");
+  }
+  const salt = encUtf8(`${LINK_SALT_PREFIX_V1}${String(sessionSalt || "").trim()}`);
+  const out = await hkdfDeriveBytes(ikm, salt, encUtf8(WIFI_AWARE_PSK_INFO_V1), 24);
+  return bytesToB64UrlNoPad(out);
+}
+
+export async function deriveWifiDirectGroupCredentials(groupSecretB64, sessionSalt) {
+  const ikm = decodePairLinkSecretBytes(groupSecretB64);
+  if (!ikm) {
+    throw new Error("Valid 256-bit link secret required for Wi-Fi Direct credentials");
+  }
+  const cleanSalt = String(sessionSalt || "").trim();
+  if (!cleanSalt) {
+    throw new Error("Per-session salt required for Wi-Fi Direct credentials");
+  }
+  const salt = encUtf8(`${LINK_SALT_PREFIX_V1}${cleanSalt}`);
+  const ssidBytes = await hkdfDeriveBytes(ikm, salt, encUtf8(WIFI_DIRECT_SSID_INFO_V1), 6);
+  const passBytes = await hkdfDeriveBytes(ikm, salt, encUtf8(WIFI_DIRECT_PASS_INFO_V1), 18);
+  const hex = Array.from(ssidBytes, (b) => b.toString(16).padStart(2, "0").toUpperCase()).join("").slice(0, 8);
+  return {
+    ssid: `DIRECT-PM-${hex}`,
+    passphrase: bytesToB64UrlNoPad(passBytes)
+  };
+}

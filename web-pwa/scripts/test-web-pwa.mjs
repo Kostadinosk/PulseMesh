@@ -26,6 +26,8 @@ import {
   deriveHashedNtfyTopic,
   deriveLegacy100kVaultUnlockProof,
   deriveVaultUnlockProof,
+  deriveWifiAwarePassphrase,
+  deriveWifiDirectGroupCredentials,
   deriveX3dhRootKeyInitiator,
   deriveX3dhRootKeyResponder,
   doubleRatchetDecrypt,
@@ -38,11 +40,13 @@ import {
   encryptLegacyV2ChannelForTest,
   encryptLegacyV2VaultForTest,
   generateIdentityKeyPair,
+  generatePairLinkSecretBase64,
   generateRandomChannelKey,
   generateSignedPreKey,
   initDoubleRatchetInitiator,
   initDoubleRatchetResponder,
   initDoubleRatchetV3Initiator,
+  isValidPairLinkSecret,
   isValidChannelSecret,
   tryHealResponderAndDecrypt,
   verifySignedPreKey
@@ -218,7 +222,38 @@ function testCompiledBundleParity() {
   const htmlStr = bufA.toString("utf8");
   assert.ok(htmlStr.includes("PulseMesh"), "Bundle must contain PulseMesh");
   assert.ok(!htmlStr.includes("PLAINTEXT:"), "Zero plaintext downgrade strings allowed in bundle");
+  assert.ok(!htmlStr.includes("/ca.mobileconfig"), "Unconstrained Root CA .mobileconfig link must not exist in bundle");
   console.log(`PASS testCompiledBundleParity (SHA-256=${hashA.slice(0, 16)}..., ${(bufA.length / 1024).toFixed(1)} KB)`);
+}
+
+async function testTask1LinkSecretHkdfAndQr() {
+  // Golden deterministic vector shared byte-for-byte with Android Task1LocalSecretsHardeningTest.kt
+  const fixedSecret = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+  assert.equal(isValidPairLinkSecret(fixedSecret), true);
+  assert.equal(isValidPairLinkSecret("short"), false);
+  assert.equal(
+    await deriveWifiAwarePassphrase(fixedSecret, "SESSION_01"),
+    "nMcUDRl3YfWqf_LRK2-3UlUudV79gG5h"
+  );
+  const p2p = await deriveWifiDirectGroupCredentials(fixedSecret, "SESSION_01");
+  assert.equal(p2p.ssid, "DIRECT-PM-8A7DA1F9");
+  assert.equal(p2p.passphrase, "xakWvcWOR5MMHxjU7rpSHti6");
+
+  // Fresh CSPRNG secret produces distinct credentials per session salt
+  const randSecret = generatePairLinkSecretBase64();
+  assert.equal(isValidPairLinkSecret(randSecret), true);
+  const p2pA = await deriveWifiDirectGroupCredentials(randSecret, "SALT_A");
+  const p2pB = await deriveWifiDirectGroupCredentials(randSecret, "SALT_B");
+  assert.notEqual(p2pA.ssid, p2pB.ssid);
+  assert.notEqual(p2pA.passphrase, p2pB.passphrase);
+
+  const parsedPeer = parsePulseMeshQrUri(
+    `pulsemesh://peer?id=0x4F2A&callsign=Scout&ws=${encodeURIComponent(fixedSecret)}&tlsfp=AA:BB:CC`
+  );
+  assert.equal(parsedPeer.kind, "peer");
+  assert.equal(parsedPeer.pairLinkSecret, fixedSecret);
+  assert.equal(parsedPeer.tlsCertFingerprint, "AA:BB:CC");
+  console.log("PASS testTask1LinkSecretHkdfAndQr");
 }
 
 async function testSafetyNumberAndBackup() {
@@ -441,5 +476,6 @@ await testSafetyNumberAndBackup();
 await testUniversalUsernameSecretAndVault();
 await testPmdr3SignedPrekeyHandshakeAndInterop();
 await testStretchedChannelKeysAndTopics();
+await testTask1LinkSecretHkdfAndQr();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

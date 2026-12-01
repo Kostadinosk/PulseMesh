@@ -1478,6 +1478,87 @@ object TacticalE2eeManager {
     private val HEX_CHARS_UPPER = "0123456789ABCDEF".toCharArray()
     private val HEX_CHARS_LOWER = "0123456789abcdef".toCharArray()
 
+    // =========================================================================
+    // PER-PAIR LOCAL LINK SECRETS & HKDF WI-FI KEY EXPANSION (v2.1.8 Task 1)
+    // =========================================================================
+
+    private const val LINK_SALT_PREFIX_V1 = "PM_LINK_SALT_V1|"
+    private const val WIFI_AWARE_PSK_INFO_V1 = "PULSEMESH_WIFI_AWARE_PSK_V1"
+    private const val WIFI_DIRECT_SSID_INFO_V1 = "PULSEMESH_WIFI_DIRECT_SSID_V1"
+    private const val WIFI_DIRECT_PASS_INFO_V1 = "PULSEMESH_WIFI_DIRECT_PASS_V1"
+
+    /** Generates a 256-bit CSPRNG per-pair link secret (URL-safe Base64 without padding, 43 chars). */
+    fun generatePairLinkSecretBase64(): String {
+        val raw = ByteArray(32)
+        secureRandom.nextBytes(raw)
+        return Base64.encodeToString(raw, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    /** Generates a fresh 128-bit CSPRNG session salt/nonce (32 uppercase hex chars) for per-session HKDF expansion. */
+    fun generateLinkSessionSalt(): String {
+        val raw = ByteArray(16)
+        secureRandom.nextBytes(raw)
+        return bytesToHex(raw)
+    }
+
+    fun decodePairLinkSecretBytes(secretB64: String): ByteArray? {
+        val clean = secretB64.trim()
+        if (clean.length < 40 || clean.length > 128) return null
+        val standard = clean.replace('-', '+').replace('_', '/').let { s ->
+            val rem = s.length % 4
+            if (rem == 0) s else s + "=".repeat(4 - rem)
+        }
+        val decoded = runCatching { Base64.decode(standard, Base64.DEFAULT) }.getOrNull() ?: return null
+        return if (decoded.size >= 32) decoded else null
+    }
+
+    fun isValidPairLinkSecret(secretB64: String): Boolean = decodePairLinkSecretBytes(secretB64) != null
+
+    /**
+     * Expands a 256-bit per-pair link secret into a 32-character URL-safe WPA2/WPA3-PSK passphrase
+     * for Wi-Fi Aware (NAN) data-path negotiation. Never uses hardcoded or beacon-derived secrets.
+     */
+    fun deriveWifiAwarePassphrase(pairSecretB64: String, sessionSalt: String = ""): String {
+        val ikm = decodePairLinkSecretBytes(pairSecretB64)
+            ?: throw IllegalArgumentException("Valid 256-bit per-pair link secret required for Wi-Fi Aware PSK")
+        val salt = "$LINK_SALT_PREFIX_V1${sessionSalt.trim()}".toByteArray(Charsets.UTF_8)
+        val out = DoubleRatchetEngine.hkdfDeriveKey(
+            ikm = ikm,
+            salt = salt,
+            info = WIFI_AWARE_PSK_INFO_V1.toByteArray(Charsets.UTF_8),
+            length = 24
+        )
+        return Base64.encodeToString(out, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    /**
+     * Expands a 256-bit host/pair link secret and per-session salt into an unpredictable Wi-Fi Direct
+     * group name (`DIRECT-PM-<8HEX>`) and 24-character high-entropy passphrase.
+     * Never derives credentials from `nodeId` or any beacon field.
+     */
+    fun deriveWifiDirectGroupCredentials(groupSecretB64: String, sessionSalt: String): Pair<String, String> {
+        val ikm = decodePairLinkSecretBytes(groupSecretB64)
+            ?: throw IllegalArgumentException("Valid 256-bit link secret required for Wi-Fi Direct credentials")
+        val cleanSalt = sessionSalt.trim()
+        require(cleanSalt.isNotEmpty()) { "Per-session salt required for Wi-Fi Direct credentials" }
+        val salt = "$LINK_SALT_PREFIX_V1$cleanSalt".toByteArray(Charsets.UTF_8)
+        val ssidBytes = DoubleRatchetEngine.hkdfDeriveKey(
+            ikm = ikm,
+            salt = salt,
+            info = WIFI_DIRECT_SSID_INFO_V1.toByteArray(Charsets.UTF_8),
+            length = 6
+        )
+        val passBytes = DoubleRatchetEngine.hkdfDeriveKey(
+            ikm = ikm,
+            salt = salt,
+            info = WIFI_DIRECT_PASS_INFO_V1.toByteArray(Charsets.UTF_8),
+            length = 18
+        )
+        val ssid = "DIRECT-PM-${bytesToHex(ssidBytes).take(8)}"
+        val passphrase = Base64.encodeToString(passBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        return Pair(ssid, passphrase)
+    }
+
     private fun bytesToHex(bytes: ByteArray): String {
         val out = CharArray(bytes.size * 2)
         for (i in bytes.indices) {

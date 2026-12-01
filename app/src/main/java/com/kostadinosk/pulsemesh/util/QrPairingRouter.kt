@@ -19,7 +19,9 @@ sealed class QrPairingAction {
         val username: String = "",
         val spkId: String = "",
         val spkPublicKeyBase64: String = "",
-        val spkSignatureBase64: String = ""
+        val spkSignatureBase64: String = "",
+        val pairLinkSecret: String = "",
+        val tlsCertFingerprint: String = ""
     ) : QrPairingAction()
 
     data class VerifySafetyNumber(
@@ -45,7 +47,9 @@ sealed class QrPairingAction {
     data class JoinWifiHotspot(
         val ssid: String,
         val passphrase: String,
-        val portalUrl: String = ""
+        val portalUrl: String = "",
+        val portalToken: String = "",
+        val tlsCertFingerprint: String = ""
     ) : QrPairingAction()
 
     data class JoinChannelKey(
@@ -124,6 +128,8 @@ object QrPairingRouter {
                     val spkId = (uri.getQueryParameter("spkid") ?: uri.getQueryParameter("spkId")).orEmpty().trim()
                     val spkPub = (uri.getQueryParameter("spk") ?: uri.getQueryParameter("spkPub")).orEmpty().trim()
                     val spkSig = (uri.getQueryParameter("spksig") ?: uri.getQueryParameter("spkSig")).orEmpty().trim()
+                    val pairSecret = (uri.getQueryParameter("ws") ?: uri.getQueryParameter("linkSecret")).orEmpty().trim()
+                    val tlsFp = (uri.getQueryParameter("tlsfp") ?: uri.getQueryParameter("fp")).orEmpty().trim()
                     val gid = uri.getQueryParameter("gid").orEmpty().trim()
                     val gn = uri.getQueryParameter("gn").orEmpty().trim().ifBlank { if (gid.isNotBlank()) "Group $gid" else "" }
                     val gk = uri.getQueryParameter("gk").orEmpty().trim()
@@ -148,7 +154,9 @@ object QrPairingRouter {
                             username = user,
                             spkId = spkId,
                             spkPublicKeyBase64 = spkPub,
-                            spkSignatureBase64 = spkSig
+                            spkSignatureBase64 = spkSig,
+                            pairLinkSecret = pairSecret,
+                            tlsCertFingerprint = tlsFp
                         )
                         else -> null
                     }
@@ -163,7 +171,9 @@ object QrPairingRouter {
                         username = uri.getQueryParameter("user").orEmpty(),
                         spkId = (uri.getQueryParameter("spkid") ?: uri.getQueryParameter("spkId")).orEmpty().trim(),
                         spkPublicKeyBase64 = (uri.getQueryParameter("spk") ?: uri.getQueryParameter("spkPub")).orEmpty().trim(),
-                        spkSignatureBase64 = (uri.getQueryParameter("spksig") ?: uri.getQueryParameter("spkSig")).orEmpty().trim()
+                        spkSignatureBase64 = (uri.getQueryParameter("spksig") ?: uri.getQueryParameter("spkSig")).orEmpty().trim(),
+                        pairLinkSecret = (uri.getQueryParameter("ws") ?: uri.getQueryParameter("linkSecret")).orEmpty().trim(),
+                        tlsCertFingerprint = (uri.getQueryParameter("tlsfp") ?: uri.getQueryParameter("fp")).orEmpty().trim()
                     )
                 }
                 "verify" -> {
@@ -178,7 +188,9 @@ object QrPairingRouter {
                     else QrPairingAction.JoinWifiHotspot(
                         ssid = ssid,
                         passphrase = uri.getQueryParameter("pass").orEmpty(),
-                        portalUrl = uri.getQueryParameter("url").orEmpty()
+                        portalUrl = uri.getQueryParameter("url").orEmpty(),
+                        portalToken = (uri.getQueryParameter("tok") ?: uri.getQueryParameter("token")).orEmpty().trim(),
+                        tlsCertFingerprint = (uri.getQueryParameter("tlsfp") ?: uri.getQueryParameter("fp")).orEmpty().trim()
                     )
                 }
                 "channel" -> {
