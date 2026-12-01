@@ -42,27 +42,11 @@ object NativeTileMapManager {
     @Volatile
     var gatewayMeshTileRequester: ((z: Int, x: Int, y: Int) -> Boolean)? = null
 
-    private val TILE_SERVERS = listOf(
-        "https://tile.openstreetmap.org",
-        "https://a.tile.openstreetmap.fr/hot",
-        "https://b.tile.openstreetmap.fr/hot"
-    )
-
-    fun buildTileUrlsForStyle(style: MapLayerStyle, z: Int, x: Int, y: Int): List<String> = when (style) {
-        MapLayerStyle.STANDARD -> listOf(
-            "https://tile.openstreetmap.org/$z/$x/$y.png",
-            "https://a.tile.openstreetmap.fr/hot/$z/$x/$y.png",
-            "https://b.tile.openstreetmap.fr/hot/$z/$x/$y.png"
-        )
-        MapLayerStyle.TOPO -> listOf(
-            "https://a.tile.opentopomap.org/$z/$x/$y.png",
-            "https://b.tile.opentopomap.org/$z/$x/$y.png",
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/$z/$y/$x"
-        )
-        MapLayerStyle.SATELLITE -> listOf(
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
-        )
-        MapLayerStyle.RADAR -> emptyList()
+    fun buildTileUrlsForStyle(style: MapLayerStyle, z: Int, x: Int, y: Int): List<String> {
+        if (style == MapLayerStyle.RADAR) return emptyList()
+        val custom = com.kostadinosk.pulsemesh.map.TileSourceRegistry.customTileSource ?: return emptyList()
+        val url = custom.buildTileUrl(z, x, y) ?: return emptyList()
+        return listOf(url)
     }
 
     private fun hasActiveDeviceInternet(context: Context): Boolean = runCatching {
@@ -90,12 +74,13 @@ object NativeTileMapManager {
             runCatching { return legacyFile.readBytes() }
         }
 
-        for (server in TILE_SERVERS) {
+        val urls = buildTileUrlsForStyle(MapLayerStyle.STANDARD, z, x, y)
+        for (tileUrl in urls) {
             var conn: HttpURLConnection? = null
             try {
-                val url = URL("$server/$z/$x/$y.png")
+                val url = URL(tileUrl)
                 conn = (url.openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("User-Agent", "PulseMesh-Tactical-Android/1.2.7")
+                    setRequestProperty("User-Agent", "PulseMesh-Android/2.2")
                     setRequestProperty("Accept", "image/png,image/*;q=0.8")
                     connectTimeout = 4500
                     readTimeout = 5000
@@ -112,7 +97,7 @@ object NativeTileMapManager {
                     }
                 }
             } catch (_: Exception) {
-                // Try next OSM mirror
+                // Try next user-configured tile URL
             } finally {
                 runCatching { conn?.disconnect() }
             }

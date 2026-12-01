@@ -319,11 +319,16 @@ object OfflineRegionDownloader {
                 )
             )
 
-            val tileServers = listOf(
-                "https://tile.openstreetmap.org",
-                "https://a.tile.openstreetmap.fr/hot",
-                "https://b.tile.openstreetmap.fr/hot"
-            )
+            val bulkTileSource = com.kostadinosk.pulsemesh.map.TileSourceRegistry.activeBulkDownloadSource()
+            if (useDirectInternet && bulkTileSource == null) {
+                _downloadState.value = DownloadProgress(
+                    isRunning = false,
+                    regionName = region.name,
+                    statusMessage = "Bulk download requires a custom TileSource with accepted terms. Import an offline .mbtiles or .pmtiles pack instead (see docs/OFFLINE_MAPS.md).",
+                    error = "NO_BULK_TILE_SOURCE"
+                )
+                return@launch
+            }
 
             var downloadedCount = 0
 
@@ -371,7 +376,7 @@ object OfflineRegionDownloader {
                     }
                 } else {
                     val candidateUrls = if (useDirectInternet) {
-                        tileServers.map { "$it/$z/$x/$y.png" }
+                        listOfNotNull(bulkTileSource?.buildTileUrl(z, x, y))
                     } else {
                         listOf("$gwProxyBase/api/tiles/$z/$x/$y.png?fetch=1")
                     }

@@ -1026,6 +1026,20 @@ fun TacticalMap(
                 }
 
                 Surface(
+                    color = DeepCarbon.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.testTag("map_osm_attribution")
+                ) {
+                    Text(
+                        text = com.kostadinosk.pulsemesh.map.TileSourceRegistry.activeAttribution(),
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
+
+                Surface(
                     color = if (isRulerMode) AmberRootBoost else DeepCarbon.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(6.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, AmberRootBoost.copy(alpha = 0.8f)),
