@@ -531,9 +531,10 @@ class FullFeatureVerificationTest {
     fun `verify field safety features - barometer storm, geofence, quick status, reactions, QR join, decoy, Cloudflare default`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val prefs = DevicePreferences(app)
-        assertTrue(
-            "Default username relay URL must point to live Cloudflare Workers D1",
-            prefs.usernameRelayUrl.contains("pulsemesh-username-relay.pulsemesh.workers.dev")
+        assertEquals(
+            "Fresh installs must have zero silent default relay operator",
+            "",
+            prefs.usernameRelayUrl
         )
 
         // Barometric storm trend detection

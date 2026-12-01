@@ -1041,6 +1041,11 @@ class DevicePreferences(context: Context) {
         get() = prefs.getString("unified_push_distributor", "")?.trim() ?: ""
         set(value) = prefs.edit().putString("unified_push_distributor", value.trim()).apply()
 
+    /** Optional custom HTTPS JSON update feed URL for sideloaded builds (empty = default GitHub Releases feed). */
+    var customUpdateFeedUrl: String
+        get() = prefs.getString("custom_update_feed_url", "")?.trim() ?: ""
+        set(value) = prefs.edit().putString("custom_update_feed_url", value.trim()).apply()
+
     // PulseMesh Field Preferences: Language (en/el), ICE Medical, Dead-Man's Switch, Geofence, Expedition, Decoy PIN, Per-Chat Burn TTL
     var appLanguage: String
         get() = prefs.getString("app_language", "en")?.takeIf { it == "el" || it == "en" } ?: "en"

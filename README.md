@@ -116,6 +116,18 @@ PulseMesh requests runtime permissions strictly per active capability and gates 
 
 ---
 
+## Distribution, F-Droid & Signing Verification
+
+- **Primary Channel (Recommended)**: **F-Droid** (`fdroid` build type: `:app:assembleFullFdroid` / `:app:assembleLiteFdroid`, built without the in-app self-updater and without `REQUEST_INSTALL_PACKAGES`).
+- **Sideloaded Builds (GitHub / Codeberg / Custom Mirror)**: Include the verified SHA-256 + signing-certificate in-app updater with a configurable update feed JSON URL (defaulting to GitHub Releases, or any HTTPS URL serving the same JSON/checksum schema).
+- **Official Release Signing Certificate SHA-256**:
+  ```text
+  d50c0a5f22027b7e44f79f53f7775f38887e4b531de58a078d174aae0845e0f6
+  ```
+- **Self-Hosted F-Droid Repo, Codeberg Mirror & Static PWA Hosting**: See **[docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)**.
+
+---
+
 ## Bug Reports, Security & Contact
 
 - **Security Vulnerability Reporting**: See **[SECURITY.md](SECURITY.md)** (private GitHub Security Advisories)

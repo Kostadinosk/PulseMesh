@@ -65,8 +65,22 @@ data class AppUpdateInfo(
  */
 object AppUpdateChecker {
 
-    private const val LATEST_RELEASE_API = "https://api.github.com/repos/Kostadinosk/PulseMesh/releases/latest"
+    const val DEFAULT_UPDATE_FEED_URL = "https://api.github.com/repos/Kostadinosk/PulseMesh/releases/latest"
     private const val RELEASES_FALLBACK_URL = "https://github.com/Kostadinosk/PulseMesh/releases/latest"
+
+    /**
+     * Resolves the effective update feed URL. Accepts any HTTPS URL (or loopback HTTP for tests)
+     * serving the standard GitHub Releases JSON + `.sha256` sidecar format.
+     */
+    fun resolveUpdateFeedUrl(customFeedUrl: String?): String {
+        val clean = customFeedUrl?.trim().orEmpty()
+        if (clean.isEmpty()) return DEFAULT_UPDATE_FEED_URL
+        return if (clean.startsWith("https://") || clean.startsWith("http://127.0.0.1") || clean.startsWith("http://localhost")) {
+            clean
+        } else {
+            DEFAULT_UPDATE_FEED_URL
+        }
+    }
 
     /**
      * Pure semantic version comparison (`isNewerVersion("v1.4.1", "1.4.0") == true`).
@@ -92,14 +106,19 @@ object AppUpdateChecker {
 
     suspend fun checkForUpdate(
         currentVersion: String,
-        flavorTier: String = com.kostadinosk.pulsemesh.BuildConfig.FLAVOR_TIER
+        flavorTier: String = com.kostadinosk.pulsemesh.BuildConfig.FLAVOR_TIER,
+        customFeedUrl: String? = null
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
+        if (!com.kostadinosk.pulsemesh.BuildConfig.SELF_UPDATER_ENABLED) {
+            return@withContext Result.success(null)
+        }
         runCatching {
-            val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+            val feedUrl = resolveUpdateFeedUrl(customFeedUrl)
+            val conn = (URL(feedUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 4_000
                 readTimeout = 4_000
-                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("Accept", "application/vnd.github+json, application/json")
                 setRequestProperty("User-Agent", "PulseMesh-Android/$currentVersion")
             }
             try {

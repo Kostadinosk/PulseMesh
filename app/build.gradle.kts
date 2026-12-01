@@ -74,12 +74,19 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       isDebuggable = false
+      buildConfigField("boolean", "SELF_UPDATER_ENABLED", "true")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       if (hasReleaseSigning) {
         signingConfig = signingConfigs.getByName("release")
       }
     }
+    create("fdroid") {
+      initWith(getByName("release"))
+      buildConfigField("boolean", "SELF_UPDATER_ENABLED", "false")
+      matchingFallbacks += listOf("release")
+    }
     debug {
+      buildConfigField("boolean", "SELF_UPDATER_ENABLED", "true")
       if (debugKeystoreFile.exists()) {
         signingConfig = signingConfigs.getByName("debugConfig")
       }

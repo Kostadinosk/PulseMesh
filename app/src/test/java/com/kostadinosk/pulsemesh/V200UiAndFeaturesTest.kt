@@ -312,9 +312,9 @@ class V200UiAndFeaturesTest {
         val radarUrls = com.kostadinosk.pulsemesh.util.NativeTileMapManager.buildTileUrlsForStyle(
             com.kostadinosk.pulsemesh.map.MapLayerStyle.RADAR, 12, 2318, 1580
         )
-        assertTrue(standardUrls.first().contains("openstreetmap.org"))
-        assertTrue(topoUrls.first().contains("opentopomap"))
-        assertTrue(satUrls.first().contains("World_Imagery"))
+        assertTrue("No hardcoded OSM URLs without user TileSource", standardUrls.isEmpty())
+        assertTrue("No hardcoded Topo URLs without user TileSource", topoUrls.isEmpty())
+        assertTrue("No hardcoded ArcGIS URLs without user TileSource", satUrls.isEmpty())
         assertTrue("Radar mode must not fetch raster tiles", radarUrls.isEmpty())
 
         val standardFile = com.kostadinosk.pulsemesh.util.NativeTileMapManager.getTileFile(app, 12, 1, 2, com.kostadinosk.pulsemesh.map.MapLayerStyle.STANDARD)
