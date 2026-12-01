@@ -200,7 +200,7 @@ fun RootBoosterScreen(
                     HorizontalDivider(color = p.border.copy(alpha = 0.5f))
 
                     RealRadioToggleRow(
-                        title = "Bell 202 Acoustic AFSK RX (1200 / 2200 Hz)",
+                        title = "Acoustic 50-baud FSK RX (Experimental, 1200/2200 Hz, ~6 B/s)",
                         subtitle = "Air-gap speaker/mic modem compatible with Android, iPhone & Web PWA (CRC-16)",
                         checked = state.bell202ModemEnabled,
                         enabled = true,
@@ -281,7 +281,7 @@ fun RootBoosterScreen(
                         text = if (state.isRootGranted) {
                             "Superuser uid=0 verified. PulseMesh disables Wi-Fi power_save when rooted; legal RF TX power remains governed by your chipset firmware."
                         } else {
-                            "Standard Unrooted Android Mode. All PulseMesh transports (BLE, L2CAP, Wi-Fi Aware, Hotspot WebSocket, Bell 202) work at full capability without root."
+                            "Standard Unrooted Android Mode. All PulseMesh transports (BLE, L2CAP, Wi-Fi Aware, Hotspot WebSocket, Acoustic 50-baud FSK) work at full capability without root."
                         },
                         color = p.textSecondary,
                         fontSize = 12.sp

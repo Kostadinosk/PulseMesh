@@ -737,6 +737,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         offGridBleEngine.getPairedPeerBeaconKeys = { prefs.getAllPairedPeerLinkSecretBytes() }
         offGridBleEngine.allowLegacyCafeBeaconParsing = { prefs.legacyBleCafeBeaconEnabled }
+        autoHotspotNegotiator.experimentalTransportsEnabledProvider = { prefs.experimentalTransportsEnabled }
         if (prefs.autoCheckInIntervalMin > 0) {
             scheduleAutoCheckInLoop(prefs.autoCheckInIntervalMin)
         }

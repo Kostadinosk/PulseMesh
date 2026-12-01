@@ -217,7 +217,7 @@ fun TacticalDeviceWizardScreen(
                                         fontSize = 13.sp
                                     )
                                     Text(
-                                        text = "Android API ${Build.VERSION.SDK_INT} • BLE, L2CAP, Wi-Fi Aware & Bell 202 ready",
+                                        text = "Android API ${Build.VERSION.SDK_INT} • BLE, L2CAP, Wi-Fi Aware & 50-baud FSK ready",
                                         color = p.textSecondary,
                                         fontSize = 11.sp
                                     )
@@ -437,7 +437,7 @@ fun TacticalDeviceWizardScreen(
                     item {
                         TransportPostureCard(
                             title = "Pure Off-Grid Mesh (Zero Internet)",
-                            subtitle = "100% local BLE, L2CAP, Wi-Fi Aware NAN, Hotspot WebSocket & Bell 202 Acoustic. Zero outbound internet requests or update pings.",
+                            subtitle = "100% local BLE, L2CAP, Wi-Fi Aware NAN, Hotspot WebSocket & Experimental 50-baud FSK. Zero outbound internet requests or update pings.",
                             selected = isPureOffGrid,
                             accent = p.emerald,
                             icon = Icons.Default.BluetoothSearching,

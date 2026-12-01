@@ -131,6 +131,22 @@ async function testAcousticV2() {
   assert.equal(lenOk.text, secret);
 
   assert.equal(await decodeV2EncryptedFrameBytes(frame, "wrong-pass"), null);
+  assert.equal(await decodeV2EncryptedFrameBytes(frame, "pulsemesh-tactical"), null);
+  assert.equal(await decodeV2EncryptedFrameBytes(frame, ""), null);
+
+  // Reject blank or legacy default "pulsemesh-tactical" passphrase on encode
+  let rejectedDefault = false;
+  try {
+    await encodeV2EncryptedFrameBytes(TYPE_CHAT, "0x4F2A", secret, "pulsemesh-tactical");
+  } catch {
+    rejectedDefault = true;
+  }
+  assert.equal(rejectedDefault, true);
+
+  // Per-message salt: same passphrase + different nonces produce different ciphertexts
+  const f1 = await encodeV2EncryptedFrameBytes(TYPE_CHAT, "0x4F2A", secret, pass, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+  const f2 = await encodeV2EncryptedFrameBytes(TYPE_CHAT, "0x4F2A", secret, pass, new Uint8Array([8, 7, 6, 5, 4, 3, 2, 1]));
+  assert.notDeepEqual(f1, f2);
 
   // Full Float32 PCM modulation -> Goertzel demodulation round-trip
   const pcmV2 = modulateFrameToFloat32(frame, 44100);

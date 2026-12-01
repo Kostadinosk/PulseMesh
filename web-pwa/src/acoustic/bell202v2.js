@@ -5,9 +5,10 @@ import { DEFAULT_ECC_BYTES, rsDecodeWithStats, rsEncode } from "./reedSolomon.js
 import { sha256Bytes } from "../crypto/doubleRatchet.js";
 
 /**
- * Acoustic Modem 2.0 (Bell 202 AFSK + Reed-Solomon GF(2^8) + AES-256-GCM).
- * Wire-compatible byte-for-byte with Android `Bell202AcousticModem.kt` for both:
- * - `"P2"` v2 frames (RS FEC + AES-256-GCM)
+ * Experimental 50-baud FSK Acoustic Air-Gap Modem (1200/2200 Hz, 20 ms symbols, ~6 B/s, ~40 s/frame).
+ * Scoped to near-field air-gap pairing and key verification; NOT 1200-baud Bell 202.
+ * Wire-compatible byte-for-byte with Android `Bell202AcousticModem.kt` (`AcousticFsk50Modem`) for:
+ * - `"P2"` v2 frames (RS FEC + PBKDF2-HMAC-SHA256 210k per-message salt + AES-256-GCM)
  * - `"PM"` v1 legacy frames (CRC-16/CCITT-FALSE)
  */
 
@@ -56,9 +57,28 @@ export function crc16Ccitt(bytes, offset = 0, length = bytes.length - offset) {
   return crc & 0xffff;
 }
 
-export async function deriveAcousticV2KeyBytes(passphrase) {
-  const clean = String(passphrase || "").trim() || "pulsemesh-tactical";
-  return sha256Bytes(`PULSEMESH_ACOUSTIC_V2:${clean}`);
+export const ACOUSTIC_KDF_ITERATIONS = 210000;
+const DISALLOWED_DEFAULT_PASSPHRASE = "pulsemesh-tactical";
+
+export async function deriveAcousticV2KeyBytes(passphrase, perMessageSalt) {
+  const clean = String(passphrase || "").trim();
+  if (!clean || clean.toLowerCase() === DISALLOWED_DEFAULT_PASSPHRASE) {
+    throw new Error("Acoustic FSK encryption requires a non-default team passphrase");
+  }
+  if (!(perMessageSalt instanceof Uint8Array) || perMessageSalt.length < 8) {
+    throw new Error("Per-message acoustic KDF salt must be at least 8 bytes");
+  }
+  const domain = encUtf8("PULSEMESH_ACOUSTIC_V2:");
+  const fullSalt = new Uint8Array(domain.length + perMessageSalt.length);
+  fullSalt.set(domain, 0);
+  fullSalt.set(perMessageSalt, domain.length);
+  const keyMat = await SUBTLE.importKey("raw", encUtf8(clean), { name: "PBKDF2" }, false, ["deriveBits"]);
+  const bits = await SUBTLE.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: fullSalt, iterations: ACOUSTIC_KDF_ITERATIONS },
+    keyMat,
+    256
+  );
+  return new Uint8Array(bits);
 }
 
 function buildV2GcmIv(nonce8) {
@@ -77,7 +97,7 @@ export async function encodeV2EncryptedFrameBytes(
   typeByte,
   srcNodeIdHex,
   text,
-  passphrase = "pulsemesh-tactical",
+  passphrase,
   nonceOverride = null
 ) {
   let plain = encUtf8(text);
@@ -92,7 +112,7 @@ export async function encodeV2EncryptedFrameBytes(
     ? nonceOverride.slice(0, 8)
     : globalThis.crypto.getRandomValues(new Uint8Array(8));
 
-  const keyBytes = await deriveAcousticV2KeyBytes(passphrase);
+  const keyBytes = await deriveAcousticV2KeyBytes(passphrase, nonce8);
   const key = await SUBTLE.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt"]);
   const ciphertext = new Uint8Array(
     await SUBTLE.encrypt(
@@ -120,9 +140,11 @@ export async function encodeV2EncryptedFrameBytes(
   return out;
 }
 
-export async function decodeV2EncryptedFrameBytes(frame, passphrase = "pulsemesh-tactical") {
+export async function decodeV2EncryptedFrameBytes(frame, passphrase) {
   if (!(frame instanceof Uint8Array) || frame.length < 4 + MIN_V2_CODEWORD_BYTES) return null;
   if (frame[0] !== SYNC_0 || frame[1] !== SYNC_V2_1) return null;
+  const cleanPass = String(passphrase || "").trim();
+  if (!cleanPass || cleanPass.toLowerCase() === DISALLOWED_DEFAULT_PASSPHRASE) return null;
 
   const lenA = frame[2] & 0xff;
   const lenB = (frame[3] & 0xff) ^ 0xff;
@@ -133,9 +155,6 @@ export async function decodeV2EncryptedFrameBytes(frame, passphrase = "pulsemesh
     }
   }
   if (!candidates.length) return null;
-
-  const keyBytes = await deriveAcousticV2KeyBytes(passphrase);
-  const key = await SUBTLE.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["decrypt"]);
 
   for (const cwLen of candidates) {
     const codeword = frame.subarray(4, 4 + cwLen);
@@ -152,6 +171,8 @@ export async function decodeV2EncryptedFrameBytes(frame, passphrase = "pulsemesh
     const srcShort = (srcHi << 8) | srcLo;
     const nonce8 = block.subarray(3, 11);
     const ciphertext = block.subarray(11);
+    const keyBytes = await deriveAcousticV2KeyBytes(cleanPass, nonce8);
+    const key = await SUBTLE.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["decrypt"]);
 
     try {
       const plain = new Uint8Array(
@@ -265,7 +286,7 @@ export function modulateFrameToFloat32(frameBytes, sampleRate = SAMPLE_RATE_DEFA
   return out;
 }
 
-export async function demodulateSamples(samples, sampleRate = SAMPLE_RATE_DEFAULT, passphrase = "pulsemesh-tactical") {
+export async function demodulateSamples(samples, sampleRate = SAMPLE_RATE_DEFAULT, passphrase = "") {
   const symSamples = Math.floor((sampleRate * SYMBOL_DURATION_MS) / 1000);
   if (samples.length < symSamples * (PREAMBLE_SYMBOLS + 64)) return null;
 

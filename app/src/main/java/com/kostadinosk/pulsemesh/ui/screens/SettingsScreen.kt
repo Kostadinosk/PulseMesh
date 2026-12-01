@@ -3595,7 +3595,7 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Bell 202 Key Chirp", fontSize = 11.sp, maxLines = 1)
+                        Text("50-baud FSK Key Chirp (Exp.)", fontSize = 11.sp, maxLines = 1)
                     }
                 }
 

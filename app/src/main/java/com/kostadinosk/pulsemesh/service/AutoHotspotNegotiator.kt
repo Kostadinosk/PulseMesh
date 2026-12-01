@@ -224,6 +224,9 @@ class AutoHotspotNegotiator(
         }
     }
 
+    @Volatile
+    var experimentalTransportsEnabledProvider: () -> Boolean = { false }
+
     internal fun handleWifiAwareStateChanged(availableNow: Boolean) {
         val previous = isWifiAwareRuntimeAvailable
         isWifiAwareRuntimeAvailable = availableNow
@@ -2304,11 +2307,14 @@ class AutoHotspotNegotiator(
         targets.add("192.168.49.255")
         targets.add("255.255.255.255")
         targets.add(IPV4_MESH_MULTICAST_GROUP)
-        // Layer 7: IPv6 Link-Local All-Nodes Multicast (ff02::1)
-        targets.add(IPV6_LINK_LOCAL_MULTICAST)
+        val allowExperimental = experimentalTransportsEnabledProvider()
+        // Layer 7: IPv6 Link-Local All-Nodes Multicast (ff02::1) - gated behind Experimental transports
+        if (allowExperimental) {
+            targets.add(IPV6_LINK_LOCAL_MULTICAST)
+        }
 
         // 1. Dynamic NetworkInterface broadcast addresses, .1/.2 gateways, .255 broadcasts
-        // across wlan0, ap0, swlan0, p2p-wlan0-0, AND Layer 8 USB-C / Ethernet (usb0, rndis0, ncm0, eth0)
+        // across wlan0, ap0, swlan0, p2p-wlan0-0, AND (when experimental enabled) USB-C / Ethernet
         runCatching {
             val interfaces = NetworkInterface.getNetworkInterfaces()
             if (interfaces != null) {
@@ -2316,6 +2322,7 @@ class AutoHotspotNegotiator(
                     val iface = interfaces.nextElement()
                     if (!iface.isUp || iface.isLoopback) continue
                     val ifaceName = iface.name ?: ""
+                    if (!allowExperimental && isUsbOrEthernetInterfaceName(ifaceName)) continue
                     val isWiredOrMeshIface = isTargetMeshInterfaceName(ifaceName)
                     for (ifAddr in iface.interfaceAddresses) {
                         val inet = ifAddr.address
@@ -2339,13 +2346,13 @@ class AutoHotspotNegotiator(
             }
         }
 
-        // 2. ConnectivityManager LinkProperties routes (detects arbitrary vendor Wi-Fi / Hotspot / USB / Ethernet gateways)
+        // 2. ConnectivityManager LinkProperties routes (detects arbitrary vendor Wi-Fi / Hotspot / experimental USB / Ethernet gateways)
         runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.allNetworks?.forEach { net ->
                 val lp = cm.getLinkProperties(net)
                 val ifaceName = lp?.interfaceName ?: ""
-                val isUsbOrEth = isUsbOrEthernetInterfaceName(ifaceName)
+                val isUsbOrEth = allowExperimental && isUsbOrEthernetInterfaceName(ifaceName)
                 lp?.routes?.forEach { route ->
                     val gw = route.gateway
                     if (gw is Inet4Address && !gw.isLoopbackAddress) {

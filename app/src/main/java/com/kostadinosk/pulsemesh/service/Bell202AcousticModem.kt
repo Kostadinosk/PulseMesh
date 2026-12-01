@@ -28,31 +28,37 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Audible Bell 202 Acoustic AFSK Air-Gap Modem (PulseMesh v1.4.1 -> v1.5.5 Acoustic 2.0).
+ * Experimental 50-baud FSK Acoustic Air-Gap Modem (1200/2200 Hz tones, ~6 B/s).
  *
- * Byte-for-byte compatible with the PulseMesh Web/iPhone PWA Web Audio API Bell 202 modem so
- * Android phones, iPhones, laptops, and handheld FM radios can exchange short UTF-8 messages
- * and SOS beacons over speaker + microphone with zero Wi-Fi, zero Bluetooth, and zero cellular.
+ * NOTE: This modem operates at 50 baud (20 ms symbols, ~6 bytes/s raw, 72-byte max plaintext,
+ * ~40 seconds per frame) for room-reverb robustness. It is NOT 1200-baud Bell 202 and is scoped
+ * as an experimental near-field air-gap channel for pairing and key verification.
+ *
+ * Byte-for-byte compatible with the PulseMesh Web/iPhone PWA Web Audio API 50-baud FSK modem.
  *
  * Wire specification:
  * - Sample rate: 44,100 Hz mono 16-bit PCM (Goertzel adapts cleanly to any sample rate).
- * - Symbol duration: 20 ms (50 baud, 882 samples @ 44.1 kHz) for high reliability over room reverb.
+ * - Symbol duration: 20 ms (50 baud, 882 samples @ 44.1 kHz, ~6 B/s, ~40 s per full 72B frame).
  * - Frequencies:
  *   - Preamble pilot: 1650 Hz (4 symbols = 80 ms)
- *   - Mark (bit 1):   1200 Hz (Bell 202 standard)
- *   - Space (bit 0):  2200 Hz (Bell 202 standard)
+ *   - Mark (bit 1):   1200 Hz
+ *   - Space (bit 0):  2200 Hz
  * - Legacy v1 Frame (`"PM"`):
  *   `[0x50, 0x4D, typeByte, srcHi, srcLo, payloadLen, ...utf8Payload, crcHi, crcLo]`
- * - Acoustic Modem 2.0 Frame (`"P2"` = Reed-Solomon GF(2^8) + AES-256-GCM):
+ * - Acoustic Modem 2.0 Frame (`"P2"` = Reed-Solomon GF(2^8) + PBKDF2-HMAC-SHA256 + AES-256-GCM):
  *   `[0x50, 0x32, codewordLen, (codewordLen xor 0xFF), ...rsCodeword(payloadBlock + 8 ECC bytes)]`
  *   where `payloadBlock = [flagsByte, srcHi, srcLo, nonce8(8B), aesGcmCiphertext+16BTag]`.
+ *   `nonce8` serves as both the per-message KDF salt (`PBKDF2-HMAC-SHA256`, 210,000 iterations)
+ *   and the AES-256-GCM IV suffix.
  */
+typealias AcousticFsk50Modem = Bell202AcousticModem
+
 class Bell202AcousticModem(
     private val context: Context,
     private val scope: CoroutineScope,
     private val isVoiceMicBusy: () -> Boolean,
     private val onBell202FrameDecoded: (frame: DecodedBell202Frame) -> Unit,
-    private val channelPassphraseProvider: () -> String = { "pulsemesh-tactical" }
+    private val channelPassphraseProvider: () -> String = { "" }
 ) {
     data class DecodedBell202Frame(
         val typeByte: Int,
@@ -124,10 +130,25 @@ class Bell202AcousticModem(
 
         private val acousticRandom = SecureRandom()
 
-        fun deriveAcousticV2Key(passphrase: String): ByteArray {
-            val clean = passphrase.trim().ifBlank { "pulsemesh-tactical" }
-            return MessageDigest.getInstance("SHA-256")
-                .digest("PULSEMESH_ACOUSTIC_V2:$clean".toByteArray(Charsets.UTF_8))
+        const val ACOUSTIC_KDF_ITERATIONS = 210_000
+        private const val DISALLOWED_DEFAULT_PASSPHRASE = "pulsemesh-tactical"
+
+        fun deriveAcousticV2Key(passphrase: String, perMessageSalt: ByteArray): ByteArray {
+            val clean = passphrase.trim()
+            require(clean.isNotEmpty() && !clean.equals(DISALLOWED_DEFAULT_PASSPHRASE, ignoreCase = true)) {
+                "Acoustic FSK encryption requires a non-default team passphrase"
+            }
+            require(perMessageSalt.size >= 8) { "Per-message acoustic KDF salt must be at least 8 bytes" }
+            val domain = "PULSEMESH_ACOUSTIC_V2:".toByteArray(Charsets.UTF_8)
+            val fullSalt = ByteArray(domain.size + perMessageSalt.size)
+            System.arraycopy(domain, 0, fullSalt, 0, domain.size)
+            System.arraycopy(perMessageSalt, 0, fullSalt, domain.size, perMessageSalt.size)
+            return com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.pbkdf2HmacSha256(
+                password = clean.toByteArray(Charsets.UTF_8),
+                salt = fullSalt,
+                iterations = ACOUSTIC_KDF_ITERATIONS,
+                keyLengthBytes = 32
+            )
         }
 
         private fun buildV2GcmIv(nonce8: ByteArray): ByteArray = byteArrayOf(
@@ -152,7 +173,7 @@ class Bell202AcousticModem(
             typeByte: Int,
             srcNodeIdHex: String,
             text: String,
-            passphrase: String = "pulsemesh-tactical",
+            passphrase: String,
             nonceOverride: ByteArray? = null
         ): ByteArray {
             val rawPlain = text.toByteArray(Charsets.UTF_8)
@@ -168,7 +189,7 @@ class Bell202AcousticModem(
                 ByteArray(8).also { acousticRandom.nextBytes(it) }
             }
 
-            val keySpec = SecretKeySpec(deriveAcousticV2Key(passphrase), "AES")
+            val keySpec = SecretKeySpec(deriveAcousticV2Key(passphrase, nonce8), "AES")
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(128, buildV2GcmIv(nonce8)))
             cipher.updateAAD(buildV2Aad(flagsByte, srcHi, srcLo))
@@ -193,15 +214,20 @@ class Bell202AcousticModem(
         }
 
         /**
-         * Decodes and verifies an Acoustic Modem 2.0 `"P2"` frame: repairs up to 4 corrupted bytes
-         * inside the RS codeword (and single-byte length header corruption), then enforces AES-256-GCM.
+         * Decodes and verifies an Acoustic 50-baud FSK `"P2"` frame: repairs up to 4 corrupted bytes
+         * inside the RS codeword (and single-byte length header corruption), derives the per-message
+         * stretched key from `nonce8`, and enforces AES-256-GCM.
          */
         fun decodeV2EncryptedFrameBytes(
             frame: ByteArray,
-            passphrase: String = "pulsemesh-tactical"
+            passphrase: String
         ): DecodedBell202Frame? {
             if (frame.size < 4 + MIN_V2_CODEWORD_BYTES) return null
             if (frame[0] != SYNC_V2_0 || frame[1] != SYNC_V2_1) return null
+            val cleanPass = passphrase.trim()
+            if (cleanPass.isEmpty() || cleanPass.equals(DISALLOWED_DEFAULT_PASSPHRASE, ignoreCase = true)) {
+                return null
+            }
 
             val lenA = frame[2].toInt() and 0xFF
             val lenB = (frame[3].toInt() and 0xFF) xor 0xFF
@@ -210,7 +236,6 @@ class Bell202AcousticModem(
                 .filter { it in MIN_V2_CODEWORD_BYTES..MAX_V2_CODEWORD_BYTES && 4 + it <= frame.size }
             if (candidates.isEmpty()) return null
 
-            val keySpec = SecretKeySpec(deriveAcousticV2Key(passphrase), "AES")
             for (cwLen in candidates) {
                 val codeword = frame.copyOfRange(4, 4 + cwLen)
                 val rs = ReedSolomonFec.decodeWithStats(codeword, V2_ECC_BYTES) ?: continue
@@ -225,6 +250,7 @@ class Bell202AcousticModem(
                 val srcShort = (srcHi shl 8) or srcLo
                 val nonce8 = block.copyOfRange(3, 11)
                 val ciphertext = block.copyOfRange(11, block.size)
+                val keySpec = SecretKeySpec(deriveAcousticV2Key(cleanPass, nonce8), "AES")
 
                 val plain = runCatching {
                     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -347,7 +373,7 @@ class Bell202AcousticModem(
         fun demodulatePcm(
             samples: ShortArray,
             sampleRate: Int = SAMPLE_RATE,
-            passphrase: String = "pulsemesh-tactical"
+            passphrase: String = ""
         ): DecodedBell202Frame? {
             val symSamples = (sampleRate * SYMBOL_DURATION_MS) / 1000
             if (samples.size < symSamples * (PREAMBLE_SYMBOLS + 64)) return null

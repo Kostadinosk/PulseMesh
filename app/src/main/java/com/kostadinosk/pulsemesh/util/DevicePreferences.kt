@@ -238,6 +238,11 @@ class DevicePreferences(context: Context) {
         get() = prefs.getBoolean("legacy_ble_cafe_beacon_enabled", false)
         set(value) = prefs.edit().putBoolean("legacy_ble_cafe_beacon_enabled", value).apply()
 
+    /** Gates experimental transports (IPv6 link-local multicast, USB/Ethernet tethering, 50-baud FSK acoustic). OFF by default. */
+    var experimentalTransportsEnabled: Boolean
+        get() = prefs.getBoolean("experimental_transports_enabled", false)
+        set(value) = prefs.edit().putBoolean("experimental_transports_enabled", value).apply()
+
     var broadcastCoarseLocationInBle: Boolean
         get() = prefs.getBoolean("broadcast_coarse_location_ble", false)
         set(value) = prefs.edit().putBoolean("broadcast_coarse_location_ble", value).apply()
