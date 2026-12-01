@@ -1046,6 +1046,34 @@ class DevicePreferences(context: Context) {
         get() = prefs.getString("custom_update_feed_url", "")?.trim() ?: ""
         set(value) = prefs.edit().putString("custom_update_feed_url", value.trim()).apply()
 
+    /** Accessibility: disables backdrop blur & glass translucency in favor of solid high-contrast surfaces. */
+    var reduceTransparency: Boolean
+        get() = prefs.getBoolean("ui_reduce_transparency", false)
+        set(value) = prefs.edit().putBoolean("ui_reduce_transparency", value).apply()
+
+    /**
+     * Accessibility: explicit Reduce Motion override.
+     * Stored as -1 (follow system ANIMATOR_DURATION_SCALE == 0), 0 (off), or 1 (on).
+     */
+    var reduceMotionOverride: Boolean?
+        get() = when (prefs.getInt("ui_reduce_motion_mode", -1)) {
+            1 -> true
+            0 -> false
+            else -> null
+        }
+        set(value) {
+            val encoded = when (value) {
+                true -> 1
+                false -> 0
+                null -> -1
+            }
+            prefs.edit().putInt("ui_reduce_motion_mode", encoded).apply()
+        }
+
+    fun isReduceMotionEffective(context: Context): Boolean {
+        return reduceMotionOverride ?: com.kostadinosk.pulsemesh.ui.theme.GlassTokens.isSystemReduceMotionEnabled(context)
+    }
+
     // PulseMesh Field Preferences: Language (en/el), ICE Medical, Dead-Man's Switch, Geofence, Expedition, Decoy PIN, Per-Chat Burn TTL
     var appLanguage: String
         get() = prefs.getString("app_language", "en")?.takeIf { it == "el" || it == "en" } ?: "en"

@@ -84,4 +84,10 @@
     <string name="username_optional_recommended">Προαιρετικό (Προτείνεται): Κατοχύρωση ή Σύνδεση @username</string>
     <string name="radio_diagnostics_tab">ΔΙΑΓΝΩΣΤΙΚΑ ΡΑΔΙΟΥ</string>
     <string name="settings_tab_upper">ΡΥΘΜΙΣΕΙΣ</string>
+    <string name="ui_sos_label">SOS</string>
+    <string name="ui_search_settings_short">Αναζήτηση ρυθμίσεων…</string>
+    <string name="ui_reduce_transparency">Μείωση διαφάνειας</string>
+    <string name="ui_reduce_motion">Μείωση κίνησης</string>
+    <string name="ui_permissions_active">Άδειες Ενεργές</string>
+    <string name="ui_skip">Παράλειψη</string>
 </resources>

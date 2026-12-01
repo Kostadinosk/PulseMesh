@@ -84,4 +84,10 @@
     <string name="username_optional_recommended">Optional (Recommended): Reserve or Sign In with @username</string>
     <string name="radio_diagnostics_tab">RADIO DIAGNOSTICS</string>
     <string name="settings_tab_upper">SETTINGS</string>
+    <string name="ui_sos_label">SOS</string>
+    <string name="ui_search_settings_short">Search settings…</string>
+    <string name="ui_reduce_transparency">Reduce transparency</string>
+    <string name="ui_reduce_motion">Reduce motion</string>
+    <string name="ui_permissions_active">Permissions Active</string>
+    <string name="ui_skip">Skip</string>
 </resources>

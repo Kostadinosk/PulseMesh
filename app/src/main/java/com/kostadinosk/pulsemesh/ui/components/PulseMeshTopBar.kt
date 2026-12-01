@@ -74,6 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.kostadinosk.pulsemesh.R
+import com.kostadinosk.pulsemesh.ui.theme.LocalGlassTokens
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
 import com.kostadinosk.pulsemesh.util.AppStrings
@@ -106,16 +109,17 @@ fun PulseMeshTopBar(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalPulseTokens.current
+    val glass = LocalGlassTokens.current
     val p = tokens.palette
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (p.isLiquidGlass) {
-                    val topGloss = if (tokens.isDark) Color(0x26FFFFFF) else Color(0xF2FFFFFF)
+                if (p.isLiquidGlass && !glass.reduceTransparency) {
+                    val topGloss = glass.specularHighlight
                     val baseGlass = p.topBarBg
-                    val rimLine = if (tokens.isDark) Color(0x45E2F1FF) else Color(0xCCFFFFFF)
+                    val rimLine = glass.glassBorderLight
                     Modifier
                         .background(Brush.verticalGradient(listOf(topGloss, baseGlass)))
                         .drawBehind {
@@ -338,11 +342,11 @@ fun PulseMeshTopBar(
                 val holdProgress = remember { Animatable(0f) }
                 val holdScope = rememberCoroutineScope()
                 val haptics = LocalHapticFeedback.current
-                val sosSolidRed = Color(0xFFB71C1C)
+                val sosSolidRed = glass.emergencySolidRed
                 Surface(
                     color = sosSolidRed,
                     shape = tokens.pillShape,
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
+                    border = BorderStroke(1.5.dp, glass.emergencyOnRed.copy(alpha = 0.85f)),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .clip(tokens.pillShape)
@@ -401,8 +405,8 @@ fun PulseMeshTopBar(
                             )
                         }
                         Text(
-                            text = "SOS",
-                            color = Color.White,
+                            text = stringResource(R.string.ui_sos_label),
+                            color = glass.emergencyOnRed,
                             fontFamily = tokens.labelFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.sp

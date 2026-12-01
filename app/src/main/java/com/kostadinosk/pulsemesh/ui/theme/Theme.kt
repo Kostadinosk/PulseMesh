@@ -438,6 +438,8 @@ fun PulseMeshTheme(
     appTheme: AppTheme = AppTheme.TACTICAL_DARK,
     themePreset: ThemePreset? = null,
     themeBrightness: ThemeBrightness? = null,
+    reduceTransparency: Boolean? = null,
+    reduceMotion: Boolean? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -480,9 +482,19 @@ fun PulseMeshTheme(
         tokens
     }
 
+    val prefs = runCatching { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }.getOrNull()
+    val effectiveReduceTransparency = reduceTransparency ?: (prefs?.reduceTransparency ?: false)
+    val effectiveReduceMotion = reduceMotion ?: (prefs?.isReduceMotionEffective(context) ?: GlassTokens.isSystemReduceMotionEnabled(context))
+    val glassTokens = GlassTokens.forPalette(
+        palette = effectiveTokens.palette,
+        reduceTransparency = effectiveReduceTransparency,
+        reduceMotion = effectiveReduceMotion
+    )
+
     CompositionLocalProvider(
         LocalPulseTokens provides effectiveTokens,
-        LocalPulsePalette provides effectiveTokens.palette
+        LocalPulsePalette provides effectiveTokens.palette,
+        LocalGlassTokens provides glassTokens
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
