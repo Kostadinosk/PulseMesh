@@ -1695,6 +1695,33 @@ private fun ConversationThreadView(
             }
         }
 
+        if (state.dmSecurityErrorBanner.isNotBlank()) {
+            Surface(
+                color = p.red.copy(alpha = 0.16f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, p.red),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("dm_security_error_banner"),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = p.red, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = state.dmSecurityErrorBanner,
+                        color = p.red,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
         if (showDeleteThreadDialog) {
             val isBuiltInChannel = currentConvo?.isChannel == true
             AlertDialog(
@@ -3037,15 +3064,49 @@ private fun MessageBubble(
                     }
                 }
 
-                if (packet.transport == "ECDH KEY PENDING" || packet.rawHexBadge.contains("KEY EXCHANGE PENDING")) {
+                if (packet.transport == "SESSION FAILED" || packet.rawHexBadge.contains("SECURE SESSION COULD NOT BE ESTABLISHED", ignoreCase = true)) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Key exchange pending — queued locally", "Εκκρεμεί ανταλλαγή κλειδιού — σε τοπική ουρά"),
+                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                            appLanguage,
+                            "secure session could not be established",
+                            "δεν ήταν δυνατή η δημιουργία ασφαλούς συνεδρίας"
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = p.red
+                        ),
+                        modifier = Modifier.testTag("bubble_session_failed_${packet.id}")
+                    )
+                } else if (packet.transport == "ECDH KEY PENDING" || packet.rawHexBadge.contains("KEY EXCHANGE PENDING")) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Key exchange pending: queued locally", "Εκκρεμεί ανταλλαγή κλειδιού: σε τοπική ουρά"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.sp,
                             fontFamily = FontFamily.Monospace,
                             color = p.amber
                         )
+                    )
+                }
+
+                if (!isOutgoing && packet.rawHexBadge.contains("LEGACY_NO_FS")) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                            appLanguage,
+                            "legacy, no forward secrecy",
+                            "παλαιό πρωτόκολλο, χωρίς εμπρόσθια μυστικότητα"
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = p.amber
+                        ),
+                        modifier = Modifier.testTag("bubble_legacy_no_fs_${packet.id}")
                     )
                 }
 

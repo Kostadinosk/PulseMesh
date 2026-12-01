@@ -165,6 +165,11 @@ async function testDoubleRatchetAndZeroTrustDm() {
   sAlice = d2.session;
   assert.equal(d2.plaintext, "Reply from Bob");
 
+  // Double Ratchet failure (blank cks and blank dhrPub) must return null and never silently downgrade
+  const brokenSess = { ...sAlice, cks: "", dhrPub: "" };
+  const brokenOut = await doubleRatchetEncrypt(brokenSess, "Must fail closed");
+  assert.equal(brokenOut, null, "Broken ratchet session must return null rather than static ECDH");
+
   // v2.1.2 Dual-initiator glare & reinstall responder self-healing verification
   const glareAlice = await initDoubleRatchetInitiator("BOB", rootAlice, bob.pubKeyB64);
   const glareBob = await initDoubleRatchetInitiator("ALICE", rootBob, alice.pubKeyB64);

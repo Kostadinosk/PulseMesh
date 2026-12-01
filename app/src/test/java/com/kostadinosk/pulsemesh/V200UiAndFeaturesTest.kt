@@ -1265,4 +1265,89 @@ class V200UiAndFeaturesTest {
         assertEquals(true, capturedIsLoginMode)
         composeTestRule.onNodeWithTag("onboarding_auth_error").assertExists()
     }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h915dp")
+    fun `task2 ratchet failure never downgrades to static ecdh and legacy dm shows no forward secrecy warning`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = MeshViewModel(app)
+        vm.closeSetupWizard()
+        vm.toggleInternetEnabled(false)
+
+        val peerKp = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        vm.registerOrUpdatePeerInstant(peerNodeId = "0xF001", callsign = "StrictPeer", sourceTransport = "BLE GATT")
+        vm.processIncomingPeerPublicKey("0xF001", peerKp.publicKeyBase64)
+
+        // Inject a broken ratchet session (blank cks and blank dhrPub) so DoubleRatchetEngine.encrypt returns null
+        com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine.importSessionStateJson(
+            "F001",
+            """{"peerId":"F001","rk":"AAAA","cks":"","ckr":"","dhsPriv":"AAAA","dhsPub":"AAAA","dhrPub":""}"""
+        )
+
+        val rawOut = vm.encryptDmWithRatchetOrEcdh("0xF001", peerKp.publicKeyBase64, "Must never downgrade")
+        assertNull("Ratchet failure must NEVER fall back to static ECDH", rawOut)
+
+        val typedRes = vm.securityController.encryptDmResult("0xF001", peerKp.publicKeyBase64, "Must never downgrade")
+        assertTrue(typedRes is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.SessionFailed)
+        val failRes = typedRes as com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.SessionFailed
+        assertEquals("secure session could not be established", failRes.userMessage)
+        assertTrue(failRes.exceptionClassName.isNotBlank())
+
+        vm.sendMessageInThread("dm_0xF001", "Blocked when ratchet broken")
+        assertTrue(
+            "UI state must surface secure session error banner",
+            vm.uiState.value.dmSecurityErrorBanner.contains("secure session could not be established", ignoreCase = true)
+        )
+        val failedBubble = vm.persistentChatManager.getPacketsForThread("dm_0xF001")
+            .first { it.content == "Blocked when ratchet broken" }
+        assertEquals("SESSION FAILED", failedBubble.transport)
+        assertEquals("FAILED", failedBubble.deliveryStatus)
+        assertTrue(
+            "DTN outbox must NOT enqueue any static ECDH fallback packet",
+            vm.dtnController.activeBundles().none { it.packetId == failedBubble.id }
+        )
+
+        // Reset broken session and verify incoming legacy static-ECDH message still decrypts AND is marked legacy, no forward secrecy
+        vm.securityController.resetPeerRatchetSession("0xF001")
+        val legacyCt = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptDmWithEcdh(
+            plaintext = "Hello from legacy v1.3 peer",
+            myPrivateKeyBase64 = peerKp.privateKeyBase64,
+            peerPublicKeyBase64 = vm.prefs.x25519PublicKey
+        )!!
+        assertTrue(legacyCt.startsWith("E2EE_ECDH_V2:"))
+
+        vm.handleIncomingMeshPacket(
+            com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                packetId = "legacy_dm_1",
+                srcNodeId = "0xF001",
+                srcCallsign = "StrictPeer",
+                dstNodeId = vm.uiState.value.localNodeId,
+                type = "E2EE_DM",
+                payload = legacyCt,
+                senderPubKey = peerKp.publicKeyBase64,
+                sourceTransport = "BLE GATT"
+            )
+        )
+        val legacySaved = vm.persistentChatManager.getPacketsForThread("dm_0xF001").first { it.id == "legacy_dm_1" }
+        assertEquals("Hello from legacy v1.3 peer", legacySaved.content)
+        assertTrue("Legacy DM must carry LEGACY_NO_FS marker", legacySaved.rawHexBadge.contains("LEGACY_NO_FS"))
+
+        vm.selectThread("dm_0xF001")
+        val chatState = vm.uiState.value
+        vm.meshNetworkService.stop()
+
+        composeTestRule.setContent {
+            PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
+                com.kostadinosk.pulsemesh.ui.screens.MeshChatScreen(
+                    state = chatState,
+                    onSendMessage = {},
+                    onBroadcastGpsPin = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dm_security_error_banner", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("bubble_session_failed_${failedBubble.id}", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("bubble_legacy_no_fs_legacy_dm_1", useUnmergedTree = true).assertExists()
+    }
 }

@@ -291,6 +291,7 @@ data class MeshUiState(
     val acousticV2EncryptedEnabled: Boolean = true,
 
     val backupStatusMessage: String = "",
+    val dmSecurityErrorBanner: String = "",
 
     // Active Navigation Tab (1: Chats [default start], 0: Map, 2: Voice, 3: Settings)
     val selectedTabIndex: Int = 1
@@ -4051,6 +4052,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val badge: String
         var canTransmitWire = true
         var inboxOnlyWithoutEcdh = false
+        var dmSessionFailed = false
 
         if (isGroupChat) {
             val groupKeyB64 = groupObj?.groupKeyBase64?.takeIf { TacticalE2eeManager.isValidGroupAesKeyBase64(it) }
@@ -4070,26 +4072,33 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 val peerPubKey = prefs.getPeerPublicKey(targetDest)
                     ?: peersBackingMap[normalizeId(targetDest)]?.publicKeyBase64
                     ?: recipientClaim?.publicKeyBase64?.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
-                val ecdhCiphertext = if (!peerPubKey.isNullOrBlank()) {
-                    encryptDmWithRatchetOrEcdh(targetDest, peerPubKey, trimmed)
-                } else {
-                    null
-                }
-                if (ecdhCiphertext != null) {
-                    wirePayload = ecdhCiphertext
-                    val protoLabel = if (ecdhCiphertext.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX)) {
-                        "DOUBLE RATCHET FS + AES-256-GCM"
-                    } else {
-                        "ECDH P-256 + AES-256-GCM"
+                    ?: ""
+                when (val dmRes = securityController.encryptDmResult(targetDest, peerPubKey, trimmed)) {
+                    is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success -> {
+                        wirePayload = dmRes.wirePayload
+                        badge = "[$pktId | ${state.localNodeId}->$targetDest | DOUBLE RATCHET FS + AES-256-GCM]"
+                        if (_uiState.value.dmSecurityErrorBanner.isNotEmpty()) {
+                            _uiState.update { it.copy(dmSecurityErrorBanner = "") }
+                        }
                     }
-                    badge = "[$pktId | ${state.localNodeId}->$targetDest | $protoLabel]"
-                } else {
-                    wirePayload = ""
-                    canTransmitWire = false
-                    inboxOnlyWithoutEcdh = false
-                    badge = "[$pktId | ECDH KEY EXCHANGE PENDING]"
-                    announcePublicKey(force = true)
-                    requestPeerPublicKey(targetDest)
+                    is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.MissingKeys -> {
+                        wirePayload = ""
+                        canTransmitWire = false
+                        inboxOnlyWithoutEcdh = false
+                        badge = "[$pktId | ECDH KEY EXCHANGE PENDING]"
+                        announcePublicKey(force = true)
+                        requestPeerPublicKey(targetDest)
+                    }
+                    is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.SessionFailed -> {
+                        wirePayload = ""
+                        canTransmitWire = false
+                        inboxOnlyWithoutEcdh = false
+                        dmSessionFailed = true
+                        badge = "[$pktId | SECURE SESSION COULD NOT BE ESTABLISHED (${dmRes.exceptionClassName})]"
+                        _uiState.update {
+                            it.copy(dmSecurityErrorBanner = "${dmRes.userMessage} (${dmRes.exceptionClassName})")
+                        }
+                    }
                 }
             } else {
                 val sharedSecret = "TACNET_SHARED_SECRET_KEY_001"
@@ -4126,11 +4135,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             content = trimmed,
             hops = 0,
             rssiDbm = realOutboundRssi,
-            transport = if (canTransmitWire) realOutboundTransport else "ECDH KEY PENDING",
+            transport = when {
+                dmSessionFailed -> "SESSION FAILED"
+                canTransmitWire -> realOutboundTransport
+                else -> "ECDH KEY PENDING"
+            },
             rawHexBadge = badge,
             isIncoming = false,
             isDelivered = false,
-            deliveryStatus = if (hasOutboundPath) "SENT" else "NOT_SENT",
+            deliveryStatus = when {
+                dmSessionFailed -> "FAILED"
+                hasOutboundPath -> "SENT"
+                else -> "NOT_SENT"
+            },
             timestamp = nowMs,
             expiresAtMs = burnExpMs,
             replyToId = replyTarget?.id.orEmpty(),
@@ -4327,11 +4344,24 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 val peerPubKey = prefs.getPeerPublicKey(targetDest)
                     ?: peersBackingMap[normalizeId(targetDest)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
                     ?: prefs.findUsernameClaimByNodeId(targetDest)?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                if (!peerPubKey.isNullOrBlank()) {
-                    encryptDmWithRatchetOrEcdh(targetDest, peerPubKey, packet.content)
-                } else {
-                    announcePublicKey(force = true)
-                    null
+                    ?: ""
+                when (val dmRes = securityController.encryptDmResult(targetDest, peerPubKey, packet.content)) {
+                    is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success -> {
+                        if (_uiState.value.dmSecurityErrorBanner.isNotEmpty()) {
+                            _uiState.update { it.copy(dmSecurityErrorBanner = "") }
+                        }
+                        dmRes.wirePayload
+                    }
+                    is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.MissingKeys -> {
+                        announcePublicKey(force = true)
+                        null
+                    }
+                    is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.SessionFailed -> {
+                        _uiState.update {
+                            it.copy(dmSecurityErrorBanner = "${dmRes.userMessage} (${dmRes.exceptionClassName})")
+                        }
+                        null
+                    }
                 }
             }
             threadId == "channel_encrypted" -> {
@@ -6389,20 +6419,23 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     val fallbackKey = packet.senderPubKey.ifBlank {
                         prefs.getPendingChangedPeerPublicKey(canonicalSrcId).orEmpty()
                     }
+                    var isLegacyNoForwardSecrecy = false
                     val displayContent = when {
                         packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) -> {
                             val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
                                 ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
                                 ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
                                 ?: fallbackKey
-                            decryptDmWithRatchetOrEcdh(canonicalSrcId, peerPubKey, packet.payload, fallbackKey)
+                            securityController.decryptDmResult(canonicalSrcId, peerPubKey, packet.payload, fallbackKey).plaintext
                         }
                         packet.payload.startsWith("E2EE_ECDH_V2:") -> {
                             val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
                                 ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
                                 ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
                                 ?: fallbackKey
-                            decryptDmWithRatchetOrEcdh(canonicalSrcId, peerPubKey, packet.payload, fallbackKey)
+                            val legacyRes = securityController.decryptDmResult(canonicalSrcId, peerPubKey, packet.payload, fallbackKey)
+                            isLegacyNoForwardSecrecy = legacyRes.isLegacyStaticEcdh
+                            legacyRes.plaintext
                         }
                         packet.payload.startsWith("ENC:") -> {
                             val parts = packet.payload.split(":")
@@ -6482,6 +6515,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
+                    val legacySuffix = if (isLegacyNoForwardSecrecy) " | LEGACY_NO_FS" else ""
                     val chatPkt = MeshPacket(
                         id = packet.packetId,
                         sourceId = peerNode?.id ?: canonicalSrcId,
@@ -6492,7 +6526,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         hops = receivedHops,
                         rssiDbm = resolvedRssiDbm,
                         transport = resolvedTransport,
-                        rawHexBadge = "[${packet.packetId} | $canonicalSrcId->${packet.dstNodeId} | Hop $receivedHops]",
+                        rawHexBadge = "[${packet.packetId} | $canonicalSrcId->${packet.dstNodeId} | Hop $receivedHops$legacySuffix]",
                         isIncoming = true,
                         timestamp = packet.timestamp
                     )

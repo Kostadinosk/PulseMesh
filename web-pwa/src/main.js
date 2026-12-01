@@ -11,7 +11,6 @@ import {
   doubleRatchetEncrypt,
   ecdhSharedBits,
   encryptChannelPayload,
-  encryptDmEcdh,
   generateIdentityKeyPair,
   initDoubleRatchetInitiator,
   initDoubleRatchetResponder,
@@ -692,6 +691,7 @@ async function boot() {
           cfRealtime.send(resync);
           return;
         }
+        transportHint = `${transportHint} • legacy, no forward secrecy`;
       } else {
         return;
       }
@@ -907,24 +907,33 @@ async function boot() {
         });
         return;
       }
-      let sess = state.ratchetSessions.get(normId(dstNodeId));
-      if (!sess) {
-        const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
-        sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
-      }
-      let enc = await doubleRatchetEncrypt(sess, text);
-      if (!enc) {
-        const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
-        sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
+      let enc = null;
+      let errName = "IllegalStateError";
+      try {
+        let sess = state.ratchetSessions.get(normId(dstNodeId));
+        if (!sess) {
+          const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
+          sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
+        }
         enc = await doubleRatchetEncrypt(sess, text);
+        if (enc) {
+          state.ratchetSessions.set(normId(dstNodeId), enc.session);
+          wirePayload = enc.payload;
+        }
+      } catch (err) {
+        errName = err?.name || err?.constructor?.name || "CryptoError";
+        console.error("DoubleRatchet encrypt failed:", errName);
       }
-      if (enc) {
-        state.ratchetSessions.set(normId(dstNodeId), enc.session);
-        wirePayload = enc.payload;
-      } else {
-        wirePayload = await encryptDmEcdh(text, state.privKeyB64, peer.publicKeyBase64);
+      if (!enc) {
+        appendMessage({
+          threadId: state.activeThreadId,
+          sender: "Security",
+          text: `secure session could not be established (${errName})`,
+          transport: "SESSION FAILED",
+          isSelf: false
+        });
+        return;
       }
-      if (!wirePayload) return;
     } else if (globalThis.crypto?.subtle) {
       wirePayload = await encryptChannelPayload(text, state.passphrase);
     }
