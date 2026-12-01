@@ -48,7 +48,9 @@ data class WireMeshPacket(
     val encryptedKeysJson: String = "",
     val srcUsername: String = "",
     val dstUsername: String = "",
-    val isGateway: Boolean = false
+    val isGateway: Boolean = false,
+    val srcEphemeralId: String = "",
+    val headerSig: String = ""
 )
 
 /**

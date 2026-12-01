@@ -422,6 +422,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     val pendingChatAcks = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val lastDuplicateAckSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     val linkCostRouter = com.kostadinosk.pulsemesh.service.LinkCostRouter()
+    val floodController = com.kostadinosk.pulsemesh.service.MeshFloodController()
     private val pendingAckFailoverJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val packetPrimaryTierMap = java.util.concurrent.ConcurrentHashMap<String, com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>()
     @Volatile
@@ -4932,13 +4933,26 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val isLocalGateway = state.isInternetEnabled && state.internetGatewayBridgeEnabled && hasValidatedOsInternet()
         val effectiveIsGateway = packet.isGateway || (normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId) && isLocalGateway)
 
-        val filteredPacket = packet.copy(
+        val baseFiltered = packet.copy(
             lat = outLat,
             lng = outLng,
             accuracy = gpsAcc,
             altitude = packet.altitude ?: state.barometricAltitudeMeters,
             isGateway = effectiveIsGateway
         )
+        val filteredPacket = if (
+            baseFiltered.headerSig.isBlank() &&
+            normalizeId(baseFiltered.srcNodeId) == normalizeId(state.localNodeId) &&
+            com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(baseFiltered.type) &&
+            prefs.ecPrivateKey.isNotBlank()
+        ) {
+            com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(
+                packet = baseFiltered,
+                privateKeyB64 = prefs.ecPrivateKey
+            )
+        } else {
+            baseFiltered
+        }
 
         val plan = linkCostRouter.planRoute(
             packet = filteredPacket,
@@ -5669,6 +5683,20 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (normSrc.isBlank() || normSrc == normSelf) return
         if (packet.type != "NODE_REPLACED" && packet.type != "USERNAME_CLAIM" && isPeerNodeRetired(normSrc)) return
         if (packet.srcCallsign.isNotBlank() && isBlockedFakeCallsign(packet.srcCallsign)) return
+
+        // Task 4: Per-source flood rate limiting and cryptographic header verification for SOS, location & call signaling
+        if (packet.type != "VOICE" && packet.type != "CALL_AUDIO" && packet.type != "VOICE_STREAM") {
+            if (!floodController.allowFromSource(normSrc)) return
+        }
+        if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(packet.type)) {
+            val trustedPub = prefs.getPeerPublicKey(packet.srcNodeId)
+                ?: packet.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+            if (packet.headerSig.isNotBlank()) {
+                if (trustedPub.isNullOrBlank() || !com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.verifyPacketHeader(packet, trustedPub)) {
+                    return // Drop forged/tampered SOS, location, or call-signaling packet before UI or rebroadcast
+                }
+            }
+        }
 
         // Update Link-Cost Router peer health & PMB2 capability auto-negotiation
         linkCostRouter.recordPeerObserved(
