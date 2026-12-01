@@ -43,4 +43,18 @@ class Task5GlassBlurBudgetTest {
         assertTrue(GlassRuntimeBudget.isFpsDegraded)
         assertFalse("Degraded FPS must block new blur acquisitions", GlassRuntimeBudget.tryAcquireBlurSlot())
     }
+
+    @Test
+    fun glassModifier_neverAppliesRenderEffectBlurToForegroundContent() {
+        val file = java.io.File("src/main/java/com/kostadinosk/pulsemesh/ui/theme/GlassModifier.kt")
+        if (!file.exists()) return
+        val src = file.readText()
+        val glassFnStart = src.indexOf("fun Modifier.glass(")
+        assertTrue("Modifier.glass must exist", glassFnStart >= 0)
+        val glassFnBody = src.substring(glassFnStart)
+        assertFalse(
+            "Modifier.glass must NEVER apply createBlurEffect on the foreground container itself",
+            glassFnBody.contains("createBlurEffect")
+        )
+    }
 }
