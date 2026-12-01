@@ -14,7 +14,131 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
- * 256-byte (2048-bit, 3 SHA-256 sub-hashes) Bloom Filter for Epidemic DTN Reconciliation.
+ * Windowed Time-Bucket DTN Reconciliation Summary (v2.1.8 Task 6).
+ *
+ * Replaces the saturating 256-byte Bloom filter (~45% FP at 1,000 bundles, ~96% FP at 3,000 bundles)
+ * with order-independent per-bucket SHA-256 XOR digests:
+ * 1) Peers exchange compact bucket digests (`{"v":2,"buckets":[{"b":<bucket>,"c":<count>,"h":<hex>}]}`).
+ * 2) Only buckets whose digest differs exchange exact bundle IDs -> 0% false positives and guaranteed
+ *    100% convergence even when nodes hold 3,000 and 4,000+ bundles.
+ */
+object DtnWindowedSummary {
+    const val VERSION = 2
+    const val DEFAULT_BUCKET_MS = 10L * 60L * 1000L // 10-minute time buckets
+
+    data class BucketDigest(
+        val bucketId: Long,
+        val count: Int,
+        val digestHex: String
+    )
+
+    data class BundleSummaryItem(
+        val packetId: String,
+        val createdAtMs: Long
+    )
+
+    fun bucketForTimestamp(createdAtMs: Long, bucketMs: Long = DEFAULT_BUCKET_MS): Long =
+        (createdAtMs.coerceAtLeast(0L)) / bucketMs.coerceAtLeast(1L)
+
+    fun computeBucketDigests(
+        items: Collection<BundleSummaryItem>,
+        bucketMs: Long = DEFAULT_BUCKET_MS
+    ): Map<Long, BucketDigest> {
+        val xorByBucket = HashMap<Long, ByteArray>()
+        val countByBucket = HashMap<Long, Int>()
+        val md = MessageDigest.getInstance("SHA-256")
+
+        for (item in items) {
+            val id = item.packetId.trim()
+            if (id.isEmpty()) continue
+            val b = bucketForTimestamp(item.createdAtMs, bucketMs)
+            val hash16 = md.digest(id.toByteArray(Charsets.UTF_8)).copyOf(16)
+            val acc = xorByBucket.getOrPut(b) { ByteArray(16) }
+            for (i in 0 until 16) {
+                acc[i] = (acc[i].toInt() xor hash16[i].toInt()).toByte()
+            }
+            countByBucket[b] = (countByBucket[b] ?: 0) + 1
+        }
+
+        val out = LinkedHashMap<Long, BucketDigest>()
+        for (b in xorByBucket.keys.sorted()) {
+            val hex = xorByBucket[b]!!.joinToString("") { "%02x".format(it) }
+            out[b] = BucketDigest(b, countByBucket[b] ?: 0, hex)
+        }
+        return out
+    }
+
+    fun toWireJson(digests: Map<Long, BucketDigest>): String {
+        val arr = org.json.JSONArray()
+        for (d in digests.values) {
+            arr.put(JSONObject().apply {
+                put("b", d.bucketId)
+                put("c", d.count)
+                put("h", d.digestHex)
+            })
+        }
+        return JSONObject().apply {
+            put("v", VERSION)
+            put("buckets", arr)
+        }.toString()
+    }
+
+    fun fromWireJson(jsonStr: String): Map<Long, BucketDigest>? {
+        return runCatching {
+            val root = JSONObject(jsonStr)
+            if (root.optInt("v", 0) != VERSION) return@runCatching null
+            val arr = root.optJSONArray("buckets") ?: return@runCatching emptyMap()
+            val out = LinkedHashMap<Long, BucketDigest>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val b = obj.optLong("b", -1L)
+                val c = obj.optInt("c", 0)
+                val h = obj.optString("h", "")
+                if (b >= 0L && h.isNotBlank()) {
+                    out[b] = BucketDigest(b, c, h)
+                }
+            }
+            out
+        }.getOrNull()
+    }
+
+    /** Returns bucket IDs present locally that are missing or mismatched on the remote peer. */
+    fun findMismatchedBuckets(
+        localDigests: Map<Long, BucketDigest>,
+        remoteDigests: Map<Long, BucketDigest>
+    ): Set<Long> {
+        val diff = LinkedHashSet<Long>()
+        for ((b, localD) in localDigests) {
+            val remoteD = remoteDigests[b]
+            if (remoteD == null || remoteD.count != localD.count || remoteD.digestHex != localD.digestHex) {
+                diff.add(b)
+            }
+        }
+        return diff
+    }
+
+    /** Returns exact packet IDs in `mismatchedBuckets` that are held locally but absent from `remoteIdsInBuckets`. */
+    fun computeMissingIds(
+        localItems: Collection<BundleSummaryItem>,
+        mismatchedBuckets: Set<Long>,
+        remoteIdsInBuckets: Set<String>,
+        bucketMs: Long = DEFAULT_BUCKET_MS
+    ): List<String> {
+        if (mismatchedBuckets.isEmpty()) return emptyList()
+        val missing = ArrayList<String>()
+        for (item in localItems) {
+            val b = bucketForTimestamp(item.createdAtMs, bucketMs)
+            if (b in mismatchedBuckets && item.packetId !in remoteIdsInBuckets) {
+                missing.add(item.packetId)
+            }
+        }
+        return missing
+    }
+}
+
+/**
+ * Legacy 256-byte (2048-bit, 3 SHA-256 sub-hashes) Bloom Filter retained ONLY for 1-release
+ * compatibility with pre-v2.1.8 peers. New sync uses [DtnWindowedSummary].
  */
 class DtnBloomFilter(private val bits: ByteArray = ByteArray(BLOOM_BYTES)) {
 
@@ -136,6 +260,18 @@ class DtnCourierEngine(context: Context) {
     fun getActiveBundles(nowMs: Long = System.currentTimeMillis()): List<WireMeshPacket> {
         dtnDao.pruneExpiredOrAcked(nowMs)
         return dtnDao.getActiveBundlesPrioritized(nowMs).mapNotNull { decryptEntity(it) }
+    }
+
+    @Synchronized
+    fun buildWindowedSummaryJson(
+        nowMs: Long = System.currentTimeMillis(),
+        bucketMs: Long = DtnWindowedSummary.DEFAULT_BUCKET_MS
+    ): String {
+        dtnDao.pruneExpiredOrAcked(nowMs)
+        val items = dtnDao.getActiveBundlesPrioritized(nowMs).map {
+            DtnWindowedSummary.BundleSummaryItem(it.packetId, it.createdAtMs)
+        }
+        return DtnWindowedSummary.toWireJson(DtnWindowedSummary.computeBucketDigests(items, bucketMs))
     }
 
     @Synchronized
