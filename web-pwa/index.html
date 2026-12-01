@@ -289,13 +289,13 @@
         <div id="accountUsernameError" class="field-error-msg"><span role="img" aria-label="Error">!</span> Enter a 3 to 24 character @username using letters, numbers, hyphens, or underscores.</div>
       </div>
       <div class="field">
-        <label for="accountSecretInput" data-i18n="pinInputLabel">Password (6+ chars), 4-8 Digit PIN, or PMRK-... Key</label>
-        <span id="accountSecretHint" class="status-note" style="display:block;font-size:0.8rem;margin-bottom:4px;">Use a 6+ character password or a 4-8 digit PIN.</span>
+        <label for="accountSecretInput" data-i18n="pinInputLabel">Strong Passphrase (12+ chars) or PMRK-... Key</label>
+        <span id="accountSecretHint" class="status-note" style="display:block;font-size:0.8rem;margin-bottom:4px;">Create a 12+ character non-numeric passphrase (short PINs are never used for vaults).</span>
         <div class="row-wrap" style="gap:6px;align-items:center;">
-          <input type="password" id="accountSecretInput" name="password" placeholder="Password, 4-8 digit PIN, or PMRK-..." minlength="4" maxlength="64" pattern="^([0-9]{4,8}|.{6,64})$" autocomplete="new-password" enterkeyhint="done" aria-describedby="accountSecretHint" data-error="accountSecretError" aria-invalid="false" required style="flex:1;" />
+          <input type="password" id="accountSecretInput" name="password" placeholder="12+ char passphrase or PMRK-..." minlength="12" maxlength="128" pattern="^(?!\d+$).{12,128}$" autocomplete="new-password" enterkeyhint="done" aria-describedby="accountSecretHint" data-error="accountSecretError" aria-invalid="false" required style="flex:1;" />
           <button type="button" class="btn" id="toggleAccountSecretBtn" aria-pressed="false" aria-label="Show password" style="min-height:48px;padding:0 12px;">Show</button>
         </div>
-        <div id="accountSecretError" class="field-error-msg"><span role="img" aria-label="Error">!</span> Enter a password (6+ characters) or a 4 to 8 digit PIN.</div>
+        <div id="accountSecretError" class="field-error-msg"><span role="img" aria-label="Error">!</span> Enter a non-numeric passphrase of at least 12 characters.</div>
       </div>
       <p class="status-note" id="accountStatusBox" role="status" aria-live="polite">Mode: Sign Up for a new @username</p>
       <div class="row-wrap">

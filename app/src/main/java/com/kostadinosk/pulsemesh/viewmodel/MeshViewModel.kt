@@ -2866,14 +2866,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val cleanPin = pin.trim()
         val cleanRecovery = recoveryKeyInput.trim()
 
-        // Strictly REQUIRE a valid Password (6-64 chars) or 4-8 digit PIN (or PMRK-... Recovery Key in recovery mode)
-        val hasValidPasswordOrPin = TacticalE2eeManager.isValidUniversalAccountSecret(cleanPin)
+        // Sign Up strictly requires a strong passphrase (>= 12 chars, non-numeric; short PINs are restricted to local App Lock).
+        // Log In allows legacy account secrets (for pre-PV3 migration) or a 128-bit PMRK-... Recovery Key.
+        val hasValidSecret = if (isRecoveryMode) {
+            TacticalE2eeManager.isValidLegacyAccountSecret(cleanPin)
+        } else {
+            TacticalE2eeManager.isValidVaultPassphrase(cleanPin)
+        }
         val hasRecoveryKey = isRecoveryMode && cleanRecovery.isNotBlank()
-        if (!hasValidPasswordOrPin && !hasRecoveryKey) {
+        if (!hasValidSecret && !hasRecoveryKey) {
             val err = if (isRecoveryMode) {
-                "Password (6+ chars), 4-8 digit PIN, or PMRK-... Recovery Key is required to sign in to @$norm."
+                "Enter your account passphrase (or legacy PIN / PMRK-... Recovery Key) to log in to @$norm."
             } else {
-                "Password (6+ chars) or 4-8 digit PIN is required to reserve @$norm."
+                "Vault security requires a strong passphrase of at least 12 characters (short numeric PINs are only allowed for local App Lock)."
             }
             _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
             onResult?.invoke(false, err)
@@ -2971,7 +2976,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     return
                 }
 
-                val pinVaultDecrypted = if (existingClaim.pinVault.isNotBlank() && TacticalE2eeManager.isValidAccountPin(cleanPin)) {
+                val pinVaultDecrypted = if (existingClaim.pinVault.isNotBlank() && TacticalE2eeManager.isValidLegacyAccountSecret(cleanPin)) {
                     TacticalE2eeManager.decryptAccountVault(norm, existingClaim.saltHex, cleanPin, existingClaim.pinVault)
                 } else null
                 val recoveryVaultDecrypted = if (existingClaim.recoveryVault.isNotBlank() && cleanRecovery.isNotBlank()) {
@@ -2991,7 +2996,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 val unlockedVault = pinVaultDecrypted ?: recoveryVaultDecrypted
                 val pinMatches = pinVaultDecrypted != null || (
                     existingClaim.pinHash.isNotBlank() &&
-                        TacticalE2eeManager.isValidAccountPin(cleanPin) &&
+                        TacticalE2eeManager.isValidLegacyAccountSecret(cleanPin) &&
                         TacticalE2eeManager.hashAccountPin(norm, existingClaim.saltHex, cleanPin) == existingClaim.pinHash
                     )
                 val recoveryMatches = recoveryVaultDecrypted != null || (
@@ -3148,8 +3153,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
 
-            if (!TacticalE2eeManager.isValidUniversalAccountSecret(cleanPin)) {
-                val err = "Enter a 4-8 digit PIN or a password (6+ characters) to protect @$norm."
+            if (!TacticalE2eeManager.isValidVaultPassphrase(cleanPin)) {
+                val err = "Enter a strong passphrase of at least 12 characters (non-numeric) to protect @$norm."
                 _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
                 onResult?.invoke(false, err)
                 return
@@ -3289,7 +3294,23 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isReservingUsername = true, usernameAuthStatus = "Checking @$norm...") }
             viewModelScope.launch {
                 val lookup = meshNetworkService.pollUsernameClaimWithStatus(norm, allowDirectLookup = true)
-                completeWithResolvedClaim(remoteClaim = lookup.claim, isOnlineReachable = lookup.reachable)
+                val resolvedClaim = if (
+                    isRecoveryMode &&
+                    lookup.claim != null &&
+                    lookup.claim.pinVault.isBlank() &&
+                    lookup.claim.recoveryVault.isBlank()
+                ) {
+                    val unlockSecret = if (cleanRecovery.isNotBlank()) {
+                        TacticalE2eeManager.normalizeRecoveryKey(cleanRecovery)
+                    } else {
+                        cleanPin
+                    }
+                    val proof = TacticalE2eeManager.deriveVaultUnlockProof(norm, unlockSecret)
+                    meshNetworkService.fetchVaultWithUnlockProof(norm, unlockProof = proof) ?: lookup.claim
+                } else {
+                    lookup.claim
+                }
+                completeWithResolvedClaim(remoteClaim = resolvedClaim, isOnlineReachable = lookup.reachable)
             }
         }
     }
@@ -9258,7 +9279,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             val pinVaultOk = matchingClaim.pinVault.isNotBlank() &&
                 TacticalE2eeManager.decryptAccountVault(effectiveUser, salt, cleanPin, matchingClaim.pinVault) != null
             val pinHashOk = matchingClaim.pinHash.isNotBlank() &&
-                TacticalE2eeManager.isValidAccountPin(cleanPin) &&
+                TacticalE2eeManager.isValidLegacyAccountSecret(cleanPin) &&
                 TacticalE2eeManager.hashAccountPin(effectiveUser, salt, cleanPin) == matchingClaim.pinHash
             val pinValid = pinVaultOk || pinHashOk
 

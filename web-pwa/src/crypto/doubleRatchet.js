@@ -16,8 +16,33 @@ const decUtf8 = (b) => new TextDecoder().decode(b);
 export const DM_PREFIX_ECDH = "E2EE_ECDH_V2:";
 export const DR_PREFIX = "PMDR2:";
 export const CHANNEL_PREFIX = "PM2:";
+export const VAULT_PREFIX_V3 = "PV3:";
 export const VAULT_PREFIX = "PV2:";
 export const VAULT_PREFIX_LEGACY = "PV1:";
+export const MIN_VAULT_PASSPHRASE_LENGTH = 12;
+
+const WEAK_COMMON_PASSPHRASES = new Set([
+  "password1234", "password12345", "1234567890ab", "qwertyuiop12",
+  "pulsemesh123", "letmein12345", "changeme1234", "admin1234567"
+]);
+
+export function isValidVaultPassphrase(raw) {
+  const s = String(raw || "").trim();
+  if (s.length < MIN_VAULT_PASSPHRASE_LENGTH || s.length > 128) return false;
+  if (/^\d+$/.test(s)) return false;
+  if (new Set(s).size < 4) return false;
+  if (WEAK_COMMON_PASSPHRASES.has(s.toLowerCase())) return false;
+  return true;
+}
+
+export function isValidRecoveryKey(raw) {
+  const norm = String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return norm.startsWith("PMRK") && norm.length === 36 && /^[0-9A-F]{32}$/.test(norm.slice(4));
+}
+
+export function isStrongVaultDerivationSecret(raw) {
+  return isValidVaultPassphrase(raw) || isValidRecoveryKey(raw);
+}
 
 const ECDH_KDF_INFO = "PULSEMESH_ECDH_HKDF_V2";
 const DEFAULT_DM_AAD = encUtf8("PM_DM_V2");
@@ -128,9 +153,9 @@ export async function decryptChannelPayload(envelope, passphrase) {
   }
 }
 
-export async function derivePbkdf2VaultKey(username, saltHex, secret, iterations = PBKDF2_ITERATIONS) {
+export async function derivePbkdf2VaultKeyWithDomain(domainPrefix, username, saltHex, secret, iterations = PBKDF2_ITERATIONS) {
   const norm = String(username || "").trim().replace(/^@/, "").toLowerCase();
-  const saltBytes = encUtf8(`PM_VAULT_V2:${norm}:${saltHex}`);
+  const saltBytes = encUtf8(`${domainPrefix}:${norm}:${saltHex}`);
   const baseKey = await SUBTLE.importKey("raw", encUtf8(secret), "PBKDF2", false, ["deriveKey"]);
   return SUBTLE.deriveKey(
     { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
@@ -139,6 +164,10 @@ export async function derivePbkdf2VaultKey(username, saltHex, secret, iterations
     true,
     ["encrypt", "decrypt"]
   );
+}
+
+export async function derivePbkdf2VaultKey(username, saltHex, secret, iterations = PBKDF2_ITERATIONS) {
+  return derivePbkdf2VaultKeyWithDomain("PM_VAULT_V2", username, saltHex, secret, iterations);
 }
 
 export async function deriveVaultUnlockProof(username, secret) {
@@ -177,8 +206,19 @@ export async function signMessageWithEcKey(privKeyB64, message) {
 }
 
 export async function encryptAccountVault(username, saltHex, secret, payloadObj) {
+  const cleanSecret = String(secret || "").trim();
+  if (!isStrongVaultDerivationSecret(cleanSecret)) {
+    throw new Error(`Vault key derivation requires a strong passphrase (${MIN_VAULT_PASSPHRASE_LENGTH}+ chars, non-numeric) or a 128-bit Recovery Key`);
+  }
   const norm = String(username || "").trim().replace(/^@/, "").toLowerCase();
-  const key = await derivePbkdf2VaultKey(norm, saltHex, secret, PBKDF2_ITERATIONS);
+  const key = await derivePbkdf2VaultKeyWithDomain("PM_VAULT_V3", norm, saltHex, cleanSecret, PBKDF2_ITERATIONS);
+  const aad = encUtf8(`PM_VAULT_AAD_V3:${norm}:${saltHex}`);
+  return VAULT_PREFIX_V3 + (await aesGcmEncryptB64(encUtf8(JSON.stringify(payloadObj)), key, aad));
+}
+
+export async function encryptLegacyV2VaultForTest(username, saltHex, legacySecret, payloadObj) {
+  const norm = String(username || "").trim().replace(/^@/, "").toLowerCase();
+  const key = await derivePbkdf2VaultKeyWithDomain("PM_VAULT_V2", norm, saltHex, String(legacySecret || "").trim(), PBKDF2_ITERATIONS);
   const aad = encUtf8(`PM_VAULT_V3:${norm}:${saltHex}`);
   return VAULT_PREFIX + (await aesGcmEncryptB64(encUtf8(JSON.stringify(payloadObj)), key, aad));
 }
@@ -186,15 +226,22 @@ export async function encryptAccountVault(username, saltHex, secret, payloadObj)
 export async function decryptAccountVault(username, saltHex, secret, encVault) {
   const trimmed = String(encVault || "").trim();
   const norm = String(username || "").trim().replace(/^@/, "").toLowerCase();
-  if (!saltHex || !secret) return null;
+  const cleanSecret = String(secret || "").trim();
+  if (!saltHex || !cleanSecret) return null;
+  const isV3 = trimmed.startsWith(VAULT_PREFIX_V3);
   const isV2 = trimmed.startsWith(VAULT_PREFIX);
   const isV1 = trimmed.startsWith(VAULT_PREFIX_LEGACY);
-  if (!isV2 && !isV1) return null;
+  if (!isV3 && !isV2 && !isV1) return null;
   try {
-    const iters = isV2 ? PBKDF2_ITERATIONS : PBKDF2_LEGACY_ITERATIONS;
-    const prefix = isV2 ? VAULT_PREFIX : VAULT_PREFIX_LEGACY;
-    const aad = isV2 ? encUtf8(`PM_VAULT_V3:${norm}:${saltHex}`) : null;
-    const key = await derivePbkdf2VaultKey(norm, saltHex, secret, iters);
+    const iters = isV1 ? PBKDF2_LEGACY_ITERATIONS : PBKDF2_ITERATIONS;
+    const saltDomain = isV3 ? "PM_VAULT_V3" : "PM_VAULT_V2";
+    const prefix = isV3 ? VAULT_PREFIX_V3 : isV2 ? VAULT_PREFIX : VAULT_PREFIX_LEGACY;
+    const aad = isV3
+      ? encUtf8(`PM_VAULT_AAD_V3:${norm}:${saltHex}`)
+      : isV2
+        ? encUtf8(`PM_VAULT_V3:${norm}:${saltHex}`)
+        : null;
+    const key = await derivePbkdf2VaultKeyWithDomain(saltDomain, norm, saltHex, cleanSecret, iters);
     const plain = await aesGcmDecryptBytes(trimmed.slice(prefix.length), key, aad);
     const obj = JSON.parse(decUtf8(plain));
     if (!obj.priv || !obj.pub || !obj.nid) return null;

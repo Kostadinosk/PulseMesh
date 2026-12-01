@@ -307,8 +307,8 @@ fun TacticalDeviceWizardScreen(
                                     )
                                     OutlinedTextField(
                                         value = pinInput,
-                                        onValueChange = { if (it.length <= 64) pinInput = it },
-                                        label = { Text("Password (6+ chars) or 4-8 Digit PIN") },
+                                        onValueChange = { if (it.length <= 128) pinInput = it },
+                                        label = { Text(if (isRecoveryMode) "Passphrase or Legacy Secret" else "Passphrase (12+ chars, non-numeric)") },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -342,8 +342,13 @@ fun TacticalDeviceWizardScreen(
                                             Text("LOG IN", color = if (isRecoveryMode) p.cyan else p.textSecondary, fontSize = 11.sp)
                                         }
                                     }
+                                    val wizardSecretReady = if (isRecoveryMode) {
+                                        TacticalE2eeManager.isValidLegacyAccountSecret(pinInput) || recoveryKeyInput.isNotBlank()
+                                    } else {
+                                        TacticalE2eeManager.isValidVaultPassphrase(pinInput)
+                                    }
                                     Button(
-                                        enabled = !isReservingUsername && usernameInput.length >= 3 && (TacticalE2eeManager.isValidUniversalAccountSecret(pinInput) || (isRecoveryMode && recoveryKeyInput.isNotBlank())),
+                                        enabled = !isReservingUsername && usernameInput.length >= 3 && wizardSecretReady,
                                         onClick = {
                                             onClaimOrRecoverUsername(usernameInput, pinInput, recoveryKeyInput, isRecoveryMode) { ok, msg ->
                                                 accountFeedback = msg

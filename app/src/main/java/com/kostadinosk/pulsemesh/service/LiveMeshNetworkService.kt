@@ -941,7 +941,11 @@ class LiveMeshNetworkService(
                                     (rec.claimVersion < 2 || rec.signatureBase64.isBlank() ||
                                         com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.verifyUsernameClaimSignature(rec))
                                 ) {
-                                    UsernameClaimLookupResult(true, rec)
+                                    // Public GET /v1/users/:username must never carry vault blobs; strip defensively
+                                    UsernameClaimLookupResult(
+                                        true,
+                                        rec.copy(pinVault = "", recoveryVault = "", saltHex = "", authVerifierHash = "", unlockVerifierHash = "")
+                                    )
                                 } else {
                                     UsernameClaimLookupResult(true, null)
                                 }
@@ -986,24 +990,27 @@ class LiveMeshNetworkService(
                                 ) {
                                     return@runCatching
                                 }
+                                // Never accept or merge pinVault/recoveryVault from unauthenticated public ntfy.sh topics
+                                val sanitizedRec = rec.copy(
+                                    pinVault = "",
+                                    recoveryVault = "",
+                                    saltHex = "",
+                                    authVerifierHash = "",
+                                    unlockVerifierHash = ""
+                                )
                                 val currentAuth = authoritative
                                 if (currentAuth == null) {
-                                    authoritative = rec
+                                    authoritative = sanitizedRec
                                 } else {
                                     val sameOwnerProof =
-                                        (currentAuth.authVerifierHash.isNotBlank() && currentAuth.authVerifierHash == rec.authVerifierHash) ||
-                                            (currentAuth.publicKeyBase64.isNotBlank() && currentAuth.publicKeyBase64 == rec.publicKeyBase64) ||
-                                            (currentAuth.pinHash.isNotBlank() && currentAuth.pinHash == rec.pinHash) ||
-                                            (currentAuth.recoveryHash.isNotBlank() && currentAuth.recoveryHash == rec.recoveryHash)
+                                        (currentAuth.publicKeyBase64.isNotBlank() && currentAuth.publicKeyBase64 == sanitizedRec.publicKeyBase64)
                                     if (sameOwnerProof) {
-                                        val useRecSig = rec.signatureBase64.isNotBlank()
+                                        val useRecSig = sanitizedRec.signatureBase64.isNotBlank()
                                         authoritative = currentAuth.copy(
-                                            displayName = rec.displayName,
-                                            publicKeyBase64 = rec.publicKeyBase64.ifBlank { currentAuth.publicKeyBase64 },
-                                            pinVault = rec.pinVault.ifBlank { currentAuth.pinVault },
-                                            recoveryVault = rec.recoveryVault.ifBlank { currentAuth.recoveryVault },
-                                            claimedAt = if (useRecSig) rec.claimedAt else currentAuth.claimedAt,
-                                            signatureBase64 = if (useRecSig) rec.signatureBase64 else currentAuth.signatureBase64
+                                            displayName = sanitizedRec.displayName,
+                                            publicKeyBase64 = sanitizedRec.publicKeyBase64.ifBlank { currentAuth.publicKeyBase64 },
+                                            claimedAt = if (useRecSig) sanitizedRec.claimedAt else currentAuth.claimedAt,
+                                            signatureBase64 = if (useRecSig) sanitizedRec.signatureBase64 else currentAuth.signatureBase64
                                         )
                                     }
                                 }
@@ -1032,9 +1039,10 @@ class LiveMeshNetworkService(
         val norm = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(record.username)
         if (norm.length < 3) return@withContext UsernameClaimPublishResult(false, false, false)
 
-        val wireJson = record.copy(username = norm).toPublicWireJson().toString()
+        val normalizedRecord = record.copy(username = norm)
         val customBase = activeUsernameRelayBaseUrl()
         if (customBase.isNotEmpty()) {
+            val relayJson = normalizedRecord.toRelayClaimJson().toString()
             return@withContext try {
                 val url = if (isUpdate) URL("$customBase/v1/users/$norm") else URL("$customBase/v1/users/claim")
                 withRelayConnectionFallback(url) { conn ->
@@ -1051,7 +1059,7 @@ class LiveMeshNetworkService(
                         }
                     }
                     OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                        writer.write(wireJson)
+                        writer.write(relayJson)
                         writer.flush()
                     }
                     val code = conn.responseCode
@@ -1066,6 +1074,8 @@ class LiveMeshNetworkService(
             }
         }
 
+        // Public topic fallback: strictly publish ONLY public identity fields (NEVER pinVault, recoveryVault, or saltHex)
+        val publicOnlyJson = normalizedRecord.toPublicWireJson().toString()
         val topic = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveUsernameClaimTopic(norm)
         try {
             val url = URL("$RELAY_BASE_URL/$topic")
@@ -1078,7 +1088,7 @@ class LiveMeshNetworkService(
                     setRequestProperty("Content-Type", "text/plain; charset=utf-8")
                 }
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                    writer.write(wireJson)
+                    writer.write(publicOnlyJson)
                     writer.flush()
                 }
                 val ok = conn.responseCode in 200..299

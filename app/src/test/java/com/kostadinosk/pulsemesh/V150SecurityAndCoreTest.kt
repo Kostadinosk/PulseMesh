@@ -142,9 +142,13 @@ class V150SecurityAndCoreTest {
         // 3. Reject legacy PMU1: username inbox envelopes
         assertNull(TacticalE2eeManager.decryptUsernameInboxEnvelope("PMU1:legacy_plaintext_blob", kpBob.privateKeyBase64, "bob_zero"))
 
-        // 4. Vault passphrase strength >= 8 chars & 128-bit 8x4 recovery keys
+        // 4. Vault passphrase strength >= 12 chars (non-numeric, non-trivial) & 128-bit 8x4 recovery keys
         assertFalse(TacticalE2eeManager.isValidVaultPassphrase("1234"))
-        assertTrue(TacticalE2eeManager.isValidVaultPassphrase("tactical8"))
+        assertFalse(TacticalE2eeManager.isValidVaultPassphrase("tactical8"))
+        assertFalse(TacticalE2eeManager.isValidVaultPassphrase("123456789012"))
+        assertFalse(TacticalE2eeManager.isValidVaultPassphrase("aaaaaaaaaaaa"))
+        assertTrue(TacticalE2eeManager.isValidVaultPassphrase("TacticalMesh!2026"))
+        assertTrue(TacticalE2eeManager.isValidLocalAppLockPin("4829"))
 
         val rk = TacticalE2eeManager.generateRecoveryKey()
         assertTrue(Regex("^PMRK-([0-9A-F]{4}-){7}[0-9A-F]{4}$").matches(rk))

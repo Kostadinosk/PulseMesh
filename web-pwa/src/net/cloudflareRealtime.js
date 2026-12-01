@@ -6,6 +6,8 @@ import {
   deriveVaultUnlockProof,
   encryptAccountVault,
   hashVaultUnlockProof,
+  isValidRecoveryKey,
+  isValidVaultPassphrase,
   sha256LowerHex,
   signMessageWithEcKey
 } from "../crypto/doubleRatchet.js";
@@ -26,12 +28,16 @@ export function normalizeRecoveryKey(raw) {
 }
 
 /**
- * Universal account secret validator shared identically with Android TacticalE2eeManager:
- * accepts either a 4-8 digit numeric PIN OR a 6-64 character password.
+ * Strong account passphrase validator shared identically with Android TacticalE2eeManager:
+ * requires at least 12 characters (non-numeric, non-trivial). Short numeric PINs are rejected.
  */
 export function isValidUniversalAccountSecret(raw) {
+  return isValidVaultPassphrase(raw);
+}
+
+export function isValidLegacyAccountSecret(raw) {
   const s = String(raw || "").trim();
-  return /^\d{4,8}$/.test(s) || (s.length >= 6 && s.length <= 64);
+  return isValidVaultPassphrase(s) || isValidRecoveryKey(s) || /^\d{4,8}$/.test(s) || (s.length >= 6 && s.length <= 128);
 }
 
 export function randomHex(byteCount = 16) {
@@ -69,8 +75,8 @@ export async function claimUsernameAccount({
   const norm = normalizeUsername(username);
   if (norm.length < 3) throw new Error("Username must be 3-24 characters");
   const cleanPin = String(pin || "").trim();
-  if (!isValidUniversalAccountSecret(cleanPin)) {
-    throw new Error("Enter a 4-8 digit PIN or a password (6-64 characters)");
+  if (!isValidVaultPassphrase(cleanPin)) {
+    throw new Error("Enter a strong passphrase of at least 12 characters (non-numeric; short PINs are not allowed for vaults)");
   }
 
   const saltHex = randomHex(16);
@@ -128,8 +134,8 @@ export async function recoverUsernameAccount({
   if (norm.length < 3) throw new Error("Username must be 3-24 characters");
   const cleanSecret = String(secret || "").trim();
   const isRecoveryKey = /^PMRK-/i.test(cleanSecret);
-  if (!cleanSecret || (!isRecoveryKey && !isValidUniversalAccountSecret(cleanSecret))) {
-    throw new Error("Password (6+ chars), 4-8 digit PIN, or PMRK-... Recovery Key is required");
+  if (!cleanSecret || (!isRecoveryKey && !isValidLegacyAccountSecret(cleanSecret))) {
+    throw new Error("Account passphrase (12+ chars), legacy secret, or PMRK-... Recovery Key is required");
   }
   const unlockSecret = isRecoveryKey ? normalizeRecoveryKey(cleanSecret) : cleanSecret;
   const unlockProof = await deriveVaultUnlockProof(norm, unlockSecret);

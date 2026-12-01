@@ -216,24 +216,32 @@ fun ProfileSettingsScreen(
             OutlinedTextField(
                 value = pinDraft,
                 onValueChange = {
-                    pinDraft = it.take(64)
+                    pinDraft = it.take(128)
                     statusFeedback = ""
                 },
-                label = { Text(if (isRecoverMode) "Password, PIN, or PMRK-... Key" else "Password (6+ chars) or 4-8 Digit PIN") },
+                label = { Text(if (isRecoverMode) "Passphrase, Legacy Secret, or PMRK-... Key" else "Strong Passphrase (12+ chars, non-numeric)") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("profile_username_secret_input")
             )
             Text(
-                text = AppStrings.tr(lang, "Works identically across Android, iPhone, and Web with either a password or a 4-8 digit PIN.", "Λειτουργεί παντού (Android, iPhone, Web) με κωδικό ή PIN 4-8 ψηφίων."),
+                text = AppStrings.tr(
+                    lang,
+                    "Vault keys require a 12+ character passphrase (short numeric PINs are used only for local App Lock).",
+                    "Τα κλειδιά vault απαιτούν κωδικό 12+ χαρακτήρων (τα σύντομα PIN ισχύουν μόνο για τοπικό κλείδωμα)."
+                ),
                 color = p.textSecondary,
                 fontSize = 11.sp
             )
             if (statusFeedback.isNotBlank()) {
                 Text(statusFeedback, color = tokens.accentSecondary, fontSize = 11.sp)
             }
-            val secretReady = (isRecoverMode && pinDraft.startsWith("PMRK-", ignoreCase = true)) ||
-                com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(pinDraft)
+            val secretReady = if (isRecoverMode) {
+                pinDraft.startsWith("PMRK-", ignoreCase = true) ||
+                    com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidLegacyAccountSecret(pinDraft)
+            } else {
+                com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidVaultPassphrase(pinDraft)
+            }
             Button(
                 onClick = {
                     val isKey = isRecoverMode && pinDraft.startsWith("PMRK-", ignoreCase = true)

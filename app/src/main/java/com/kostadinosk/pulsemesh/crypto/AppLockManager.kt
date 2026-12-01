@@ -97,7 +97,9 @@ class AppLockManager(private val prefs: DevicePreferences) {
 
     fun setAppLockPin(pin: String) {
         val clean = pin.trim()
-        require(clean.length >= 4) { "App Lock PIN must be at least 4 characters" }
+        require(TacticalE2eeManager.isValidLocalAppLockPin(clean)) {
+            "App Lock PIN must be between 4 and 32 characters"
+        }
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val saltHex = salt.joinToString("") { "%02x".format(it) }
         val hash = hashAppLockPin(clean, saltHex)

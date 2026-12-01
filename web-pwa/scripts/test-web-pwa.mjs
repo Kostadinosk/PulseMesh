@@ -25,6 +25,7 @@ import {
   ecdhSharedBits,
   encryptAccountVault,
   encryptDmEcdh,
+  encryptLegacyV2VaultForTest,
   generateIdentityKeyPair,
   initDoubleRatchetInitiator,
   initDoubleRatchetResponder,
@@ -234,10 +235,12 @@ async function testSafetyNumberAndBackup() {
 }
 
 async function testUniversalUsernameSecretAndVault() {
-  assert.equal(isValidUniversalAccountSecret("1234"), true);
-  assert.equal(isValidUniversalAccountSecret("202601"), true);
-  assert.equal(isValidUniversalAccountSecret("12345678"), true);
-  assert.equal(isValidUniversalAccountSecret("myPass"), true);
+  assert.equal(isValidUniversalAccountSecret("1234"), false);
+  assert.equal(isValidUniversalAccountSecret("202601"), false);
+  assert.equal(isValidUniversalAccountSecret("12345678"), false);
+  assert.equal(isValidUniversalAccountSecret("123456789012"), false);
+  assert.equal(isValidUniversalAccountSecret("myPass"), false);
+  assert.equal(isValidUniversalAccountSecret("password1234"), false);
   assert.equal(isValidUniversalAccountSecret("PulseMesh!2026"), true);
   assert.equal(isValidUniversalAccountSecret("123"), false);
   assert.equal(isValidUniversalAccountSecret("short"), false);
@@ -246,11 +249,22 @@ async function testUniversalUsernameSecretAndVault() {
   const payload = { priv: kp.privKeyB64, pub: kp.pubKeyB64, nid: "0xABCD1234", dn: "@kostas", tok: "tok123", ep: 1 };
   const saltHex = "0123456789abcdef0123456789abcdef";
 
-  const pinVault = await encryptAccountVault("kostas", saltHex, "2026", payload);
-  const decPin = await decryptAccountVault("kostas", saltHex, "2026", pinVault);
-  assert.equal(decPin.nid, "0xABCD1234");
+  let rejectedWeak = false;
+  try {
+    await encryptAccountVault("kostas", saltHex, "2026", payload);
+  } catch {
+    rejectedWeak = true;
+  }
+  assert.equal(rejectedWeak, true, "Weak 4-digit PIN must be rejected for vault creation");
+
+  // Legacy PV2: vault encrypted with older PIN must still decrypt for migration
+  const legacyVault = await encryptLegacyV2VaultForTest("kostas", saltHex, "2026", payload);
+  assert.ok(legacyVault.startsWith("PV2:"));
+  const decLegacy = await decryptAccountVault("kostas", saltHex, "2026", legacyVault);
+  assert.equal(decLegacy.nid, "0xABCD1234");
 
   const passVault = await encryptAccountVault("kostas", saltHex, "StrongPass!2026", payload);
+  assert.ok(passVault.startsWith("PV3:"));
   const decPass = await decryptAccountVault("kostas", saltHex, "StrongPass!2026", passVault);
   assert.equal(decPass.nid, "0xABCD1234");
   assert.equal(await decryptAccountVault("kostas", saltHex, "wrong", passVault), null);

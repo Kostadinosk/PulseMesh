@@ -1331,10 +1331,12 @@ async function boot() {
     if (modeReserveRadio) modeReserveRadio.checked = !accountRecoverMode;
     if (modeRecoverRadio) modeRecoverRadio.checked = accountRecoverMode;
     accountSecretInput.setAttribute("autocomplete", accountRecoverMode ? "current-password" : "new-password");
+    accountSecretInput.setAttribute("minlength", accountRecoverMode ? "4" : "12");
+    accountSecretInput.setAttribute("pattern", accountRecoverMode ? "^.{4,128}$" : "^(?!\\d+$).{12,128}$");
     if (accountSecretHint) {
       accountSecretHint.textContent = accountRecoverMode
-        ? "Enter your existing password, 4-8 digit PIN, or PMRK-... Recovery Key."
-        : "Create a 6+ character password or a 4-8 digit PIN.";
+        ? "Enter your 12+ character passphrase, legacy secret, or PMRK-... Recovery Key."
+        : "Create a 12+ character non-numeric passphrase (short PINs are never used for vaults).";
     }
     accountSubmitBtn.textContent = accountRecoverMode ? t("signInSubmitBtn") : t("claimSubmitBtn");
     accountStatusBox.textContent = accountRecoverMode

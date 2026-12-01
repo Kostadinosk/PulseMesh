@@ -401,12 +401,15 @@ class V200UiAndFeaturesTest {
 
     @Test
     fun `v202 universal username secret accepts both PIN and password and compact map hides clutter`() {
-        // Universal secret accepts 4-8 digit PINs OR 6-64 char passwords
-        assertTrue(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("1234"))
-        assertTrue(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("202601"))
-        assertTrue(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("12345678"))
-        assertTrue(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("myPass"))
+        // Vault secrets strictly reject short PINs and <12 char passwords, while local AppLock accepts PINs
+        assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("1234"))
+        assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("202601"))
+        assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("12345678"))
+        assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("123456789012"))
+        assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("myPass"))
+        assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("password1234"))
         assertTrue(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("PulseMesh!2026"))
+        assertTrue(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidLocalAppLockPin("1234"))
         assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("123"))
         assertFalse(com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret("abc"))
 
@@ -1028,8 +1031,12 @@ class V200UiAndFeaturesTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsNotEnabled()
 
-        // Entering valid 4-digit PIN -> Continue enabled
+        // Entering valid 12+ char passphrase -> Sign Up enabled (4-digit PIN stays disabled!)
         composeTestRule.onNodeWithTag("onboarding_username_secret_input").performTextInput("4829")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("onboarding_username_secret_input").performTextClearance()
+        composeTestRule.onNodeWithTag("onboarding_username_secret_input").performTextInput("KostasMesh!2026")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsEnabled()
 
@@ -1184,15 +1191,21 @@ class V200UiAndFeaturesTest {
         // 3. Strict Sign Up vs Log In separation (backend + Onboarding UI)
         var loginNonExistentOk = true
         var loginNonExistentMsg = ""
-        vm.claimOrRecoverUsername("never_created_u", pin = "secret123", isRecoveryMode = true) { ok, msg ->
+        vm.claimOrRecoverUsername("never_created_u", pin = "SecretPass!2026", isRecoveryMode = true) { ok, msg ->
             loginNonExistentOk = ok
             loginNonExistentMsg = msg
         }
         assertFalse("Log In mode must reject non-existent account", loginNonExistentOk)
         assertTrue(loginNonExistentMsg.contains("Sign Up", ignoreCase = true))
 
+        var weakSignUpOk = true
+        vm.claimOrRecoverUsername("strict_acct", pin = "4829", isRecoveryMode = false) { ok, _ ->
+            weakSignUpOk = ok
+        }
+        assertFalse("Sign Up mode must reject 4-digit numeric PIN for vault creation", weakSignUpOk)
+
         var signUpOk = false
-        vm.claimOrRecoverUsername("strict_acct", pin = "pass7890", isRecoveryMode = false) { ok, _ ->
+        vm.claimOrRecoverUsername("strict_acct", pin = "StrictPass!7890", isRecoveryMode = false) { ok, _ ->
             signUpOk = ok
         }
         assertTrue("Sign Up mode must create a new account offline on hold", signUpOk)
@@ -1203,7 +1216,7 @@ class V200UiAndFeaturesTest {
         vm.prefs.pendingUsernameHold = ""
         var dupSignUpOk = true
         var dupSignUpMsg = ""
-        vm.claimOrRecoverUsername("strict_acct", pin = "pass7890", isRecoveryMode = false) { ok, msg ->
+        vm.claimOrRecoverUsername("strict_acct", pin = "StrictPass!7890", isRecoveryMode = false) { ok, msg ->
             dupSignUpOk = ok
             dupSignUpMsg = msg
         }
@@ -1212,7 +1225,7 @@ class V200UiAndFeaturesTest {
         assertTrue(dupSignUpMsg.contains("Log In", ignoreCase = true))
 
         var properLoginOk = false
-        vm.claimOrRecoverUsername("strict_acct", pin = "pass7890", isRecoveryMode = true) { ok, _ ->
+        vm.claimOrRecoverUsername("strict_acct", pin = "StrictPass!7890", isRecoveryMode = true) { ok, _ ->
             properLoginOk = ok
         }
         assertTrue("Log In mode must unlock existing account with valid password", properLoginOk)

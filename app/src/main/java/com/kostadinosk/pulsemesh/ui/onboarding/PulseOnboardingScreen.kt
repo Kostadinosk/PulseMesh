@@ -330,7 +330,7 @@ fun PulseOnboardingScreen(
                             OutlinedTextField(
                                 value = passphraseInput,
                                 onValueChange = {
-                                    passphraseInput = it.take(64)
+                                    passphraseInput = it.take(128)
                                     authErrorMsg = ""
                                 },
                                 label = {
@@ -338,14 +338,14 @@ fun PulseOnboardingScreen(
                                         if (isLoginMode) {
                                             AppStrings.tr(
                                                 lang,
-                                                "Password, 4-8 Digit PIN, or PMRK-... Key",
-                                                "Κωδικός, PIN 4-8 ψηφίων ή κλειδί PMRK-..."
+                                                "Passphrase (12+ chars), Legacy Secret, or PMRK-... Key",
+                                                "Κωδικός (12+ χαρ.) ή κλειδί PMRK-..."
                                             )
                                         } else {
                                             AppStrings.tr(
                                                 lang,
-                                                "Required: Password (6+ chars) or 4-8 Digit PIN",
-                                                "Απαιτείται: Κωδικός (6+ χαρ.) ή PIN 4-8 ψηφίων"
+                                                "Required: Strong Passphrase (12+ chars, non-numeric)",
+                                                "Απαιτείται: Ισχυρός Κωδικός (12+ χαρ., όχι μόνο αριθμοί)"
                                             )
                                         }
                                     )
@@ -354,14 +354,18 @@ fun PulseOnboardingScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("onboarding_username_secret_input")
                             )
-                            val secretValid = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput) ||
-                                (isLoginMode && passphraseInput.trim().startsWith("PMRK-", ignoreCase = true))
+                            val secretValid = if (isLoginMode) {
+                                com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidLegacyAccountSecret(passphraseInput) ||
+                                    passphraseInput.trim().startsWith("PMRK-", ignoreCase = true)
+                            } else {
+                                com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidVaultPassphrase(passphraseInput)
+                            }
                             if (cleanTypedUser.isNotEmpty() && cleanTypedUser.length < 3) {
                                 Text(
                                     text = AppStrings.tr(
                                         lang,
-                                        "Username must be at least 3 characters AND protected with a password (6+ chars) or 4-8 digit PIN.",
-                                        "Το @username πρέπει να έχει τουλάχιστον 3 χαρακτήρες και κωδικό (6+ χαρ.) ή PIN 4-8 ψηφίων."
+                                        "Username must be at least 3 characters AND protected with a 12+ character passphrase.",
+                                        "Το @username πρέπει να έχει τουλάχιστον 3 χαρακτήρες και κωδικό 12+ χαρακτήρων."
                                     ),
                                     color = tokens.statusWarning,
                                     fontSize = 11.sp
@@ -371,14 +375,14 @@ fun PulseOnboardingScreen(
                                     text = if (isLoginMode) {
                                         AppStrings.tr(
                                             lang,
-                                            "Enter your password, 4-8 digit PIN, or PMRK-... Recovery Key to log in to @$cleanTypedUser.",
-                                            "Εισάγετε τον κωδικό, το PIN ή το κλειδί PMRK-... για σύνδεση στο @$cleanTypedUser."
+                                            "Enter your passphrase or PMRK-... Recovery Key to log in to @$cleanTypedUser.",
+                                            "Εισάγετε τον κωδικό ή το κλειδί PMRK-... για σύνδεση στο @$cleanTypedUser."
                                         )
                                     } else {
                                         AppStrings.tr(
                                             lang,
-                                            "Create a password (6+ chars) or 4-8 digit PIN to sign up @$cleanTypedUser (or clear @username to continue off-grid).",
-                                            "Ορίστε κωδικό (6+ χαρ.) ή PIN 4-8 ψηφίων για εγγραφή του @$cleanTypedUser."
+                                            "Create a strong passphrase of at least 12 characters (not only digits) to sign up @$cleanTypedUser, or clear @username to continue off-grid.",
+                                            "Ορίστε ισχυρό κωδικό τουλάχιστον 12 χαρακτήρων για εγγραφή του @$cleanTypedUser."
                                         )
                                     },
                                     color = tokens.statusWarning,
@@ -599,8 +603,12 @@ fun PulseOnboardingScreen(
                         cleanStep1Username.equals(state.claimedUsername, ignoreCase = true) &&
                         state.hasAccountPin &&
                         passphraseInput.isEmpty()
-                    val step1SecretReady = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidUniversalAccountSecret(passphraseInput) ||
-                        (isLoginMode && passphraseInput.trim().startsWith("PMRK-", ignoreCase = true))
+                    val step1SecretReady = if (isLoginMode) {
+                        com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidLegacyAccountSecret(passphraseInput) ||
+                            passphraseInput.trim().startsWith("PMRK-", ignoreCase = true)
+                    } else {
+                        com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidVaultPassphrase(passphraseInput)
+                    }
                     val step1NeedsAuth = stepIndex == 1 && !unchangedExistingUser && (isLoginMode || cleanStep1Username.isNotEmpty())
                     val step1CanAdvance = if (stepIndex != 1) {
                         true

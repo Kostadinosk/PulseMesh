@@ -940,10 +940,10 @@ class VoiceCallAndResponsiveUiTest {
 
         val vm = MeshViewModel(app)
 
-        // 1. Reserve unique @alpha_op first-come-first-serve with >=8-char passphrase
+        // 1. Reserve unique @alpha_op first-come-first-serve with >=12-char strong passphrase
         var claimOk = false
         var claimMsg = ""
-        vm.claimOrRecoverUsername("alpha_op", pin = "alpha2468", isRecoveryMode = false) { ok, msg ->
+        vm.claimOrRecoverUsername("alpha_op", pin = "AlphaOperator!2468", isRecoveryMode = false) { ok, msg ->
             claimOk = ok
             claimMsg = msg
         }
@@ -956,7 +956,7 @@ class VoiceCallAndResponsiveUiTest {
         // 2. Duplicate claim with wrong passphrase must fail
         var dupOk = true
         var dupMsg = ""
-        vm.claimOrRecoverUsername("alpha_op", pin = "wrong9999", isRecoveryMode = false) { ok, msg ->
+        vm.claimOrRecoverUsername("alpha_op", pin = "WrongPassphrase!9999", isRecoveryMode = false) { ok, msg ->
             dupOk = ok
             dupMsg = msg
         }
@@ -966,7 +966,7 @@ class VoiceCallAndResponsiveUiTest {
         // 3. Recovery on another session with passphrase succeeds
         prefs.claimedUsername = ""
         var pinRecoverOk = false
-        vm.claimOrRecoverUsername("alpha_op", pin = "alpha2468", isRecoveryMode = true) { ok, _ ->
+        vm.claimOrRecoverUsername("alpha_op", pin = "AlphaOperator!2468", isRecoveryMode = true) { ok, _ ->
             pinRecoverOk = ok
         }
         assertTrue(pinRecoverOk)
@@ -1050,7 +1050,7 @@ class VoiceCallAndResponsiveUiTest {
         val vm = MeshViewModel(app)
         var holdOk = false
         var holdMsg = ""
-        vm.claimOrRecoverUsername("offline_op", pin = "offl1357", isRecoveryMode = false) { ok, msg ->
+        vm.claimOrRecoverUsername("offline_op", pin = "OfflineMesh!1357", isRecoveryMode = false) { ok, msg ->
             holdOk = ok
             holdMsg = msg
         }
@@ -1483,17 +1483,37 @@ class VoiceCallAndResponsiveUiTest {
             displayName = "Alice-1",
             authToken = authTok,
         )
-        val pinVault = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptAccountVault("alice_v2", salt, "7391", vaultPayload)
+        // Weak 4-digit PIN must be rejected for new vault encryption
+        var rejectedWeakPin = false
+        try {
+            com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptAccountVault("alice_v2", salt, "7391", vaultPayload)
+        } catch (_: IllegalArgumentException) {
+            rejectedWeakPin = true
+        }
+        assertTrue("encryptAccountVault must reject 4-digit PINs", rejectedWeakPin)
+
+        // Legacy PV2: vault encrypted with older 4-digit PIN must still decrypt for user migration
+        val legacyPinVault = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptLegacyV2VaultForMigrationTest("alice_v2", salt, "7391", vaultPayload)
+        assertTrue(legacyPinVault.startsWith("PV2:"))
+        assertEquals(
+            kpAlice.privateKeyBase64,
+            com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.decryptAccountVault("alice_v2", salt, "7391", legacyPinVault)?.privateKeyBase64
+        )
+
+        // Strong 12+ char passphrase creates PV3: vault
+        val pinVault = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptAccountVault("alice_v2", salt, "AliceStrong!7391", vaultPayload)
+        assertTrue(pinVault.startsWith("PV3:"))
         val recoveryVault = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptAccountVault(
             "alice_v2",
             salt,
             com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeRecoveryKey(recoveryKey),
             vaultPayload,
         )
+        assertTrue(recoveryVault.startsWith("PV3:"))
 
-        // Wrong PIN must return null; right PIN and Recovery Key must restore exact EC keypair & authToken
+        // Wrong secret must return null; right passphrase and Recovery Key must restore exact EC keypair & authToken
         assertEquals(null, com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.decryptAccountVault("alice_v2", salt, "0000", pinVault))
-        val unlockedPin = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.decryptAccountVault("alice_v2", salt, "7391", pinVault)
+        val unlockedPin = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.decryptAccountVault("alice_v2", salt, "AliceStrong!7391", pinVault)
         assertEquals(kpAlice.privateKeyBase64, unlockedPin?.privateKeyBase64)
         assertEquals(authTok, unlockedPin?.authToken)
 
@@ -1516,7 +1536,7 @@ class VoiceCallAndResponsiveUiTest {
                 pinHash = "local_only_must_never_leak",
                 recoveryHash = "local_only_must_never_leak",
                 claimedAt = 1700000001000L,
-                claimVersion = 2,
+                claimVersion = 3,
                 pinVault = pinVault,
                 recoveryVault = recoveryVault,
                 authVerifierHash = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.hashAuthToken(authTok),
@@ -1532,6 +1552,15 @@ class VoiceCallAndResponsiveUiTest {
         val wireJson = signedClaim.toPublicWireJson()
         assertFalse("Public wire JSON must NEVER leak pinHash", wireJson.has("pinHash"))
         assertFalse("Public wire JSON must NEVER leak recoveryHash", wireJson.has("recoveryHash"))
+        assertFalse("Public wire JSON must NEVER leak pinVault", wireJson.has("pinVault"))
+        assertFalse("Public wire JSON must NEVER leak recoveryVault", wireJson.has("recoveryVault"))
+        assertFalse("Public wire JSON must NEVER leak saltHex", wireJson.has("saltHex"))
+        assertFalse("Public wire JSON must NEVER leak authVerifierHash", wireJson.has("authVerifierHash"))
+        assertFalse("Public wire JSON must NEVER leak unlockVerifierHash", wireJson.has("unlockVerifierHash"))
+        val relayJson = signedClaim.toRelayClaimJson()
+        assertTrue("Cloudflare Worker relay payload retains encrypted pinVault", relayJson.has("pinVault"))
+        assertTrue("Cloudflare Worker relay payload retains encrypted recoveryVault", relayJson.has("recoveryVault"))
+        assertFalse("Cloudflare Worker relay payload never includes local pinHash", relayJson.has("pinHash"))
 
         // PMU2 Ephemeral-Static ECDH inbox envelope: only Alice's private key can decrypt
         val envelope = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptUsernameInboxEnvelope(
@@ -1875,7 +1904,7 @@ class VoiceCallAndResponsiveUiTest {
             )
 
             var claimedOk = false
-            vmA.claimOrRecoverUsername("alice_mig", pin = "alice7391", isRecoveryMode = false) { ok, _ ->
+            vmA.claimOrRecoverUsername("alice_mig", pin = "AliceMigrate!7391", isRecoveryMode = false) { ok, _ ->
                 claimedOk = ok
             }
             val deadlineA = System.currentTimeMillis() + 8000L
@@ -1913,7 +1942,7 @@ class VoiceCallAndResponsiveUiTest {
             var pinLoginDone = false
             var pinLoginOk = false
             var pinLoginMsg = ""
-            vmB.claimOrRecoverUsername("alice_mig", pin = "alice7391", recoveryKeyInput = "", isRecoveryMode = true) { ok, msg ->
+            vmB.claimOrRecoverUsername("alice_mig", pin = "AliceMigrate!7391", recoveryKeyInput = "", isRecoveryMode = true) { ok, msg ->
                 pinLoginOk = ok
                 pinLoginMsg = msg
                 pinLoginDone = true

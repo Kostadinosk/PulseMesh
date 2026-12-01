@@ -85,16 +85,32 @@ data class UsernameClaimRecord(
     }
 
     /**
-     * Public wire representation that NEVER transmits raw pinHash or recoveryHash.
+     * Public wire representation for mesh broadcasts, Web Portal state, and public topics.
+     * NEVER transmits pinVault, recoveryVault, saltHex, authVerifierHash, unlockVerifierHash, pinHash, or recoveryHash.
      */
     fun toPublicWireJson(): org.json.JSONObject = org.json.JSONObject().apply {
         put("username", username)
         put("displayName", displayName)
         put("nodeId", nodeId)
         put("publicKeyBase64", publicKeyBase64)
+        put("claimedAt", claimedAt)
+        put("v", claimVersion.coerceAtLeast(3))
+        if (signatureBase64.isNotBlank()) put("sig", signatureBase64)
+    }
+
+    /**
+     * Relay registration/update representation transmitted ONLY over HTTPS to the lockout-protected
+     * Cloudflare Worker (/v1/users/claim and authenticated PUT /v1/users/:username).
+     * Never exposes raw local pinHash or recoveryHash.
+     */
+    fun toRelayClaimJson(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("username", username)
+        put("displayName", displayName)
+        put("nodeId", nodeId)
+        put("publicKeyBase64", publicKeyBase64)
         put("saltHex", saltHex)
         put("claimedAt", claimedAt)
-        put("v", claimVersion.coerceAtLeast(2))
+        put("v", claimVersion.coerceAtLeast(3))
         if (pinVault.isNotBlank()) put("pinVault", pinVault)
         if (recoveryVault.isNotBlank()) put("recoveryVault", recoveryVault)
         if (authVerifierHash.isNotBlank()) put("authVerifierHash", authVerifierHash)
@@ -142,11 +158,13 @@ object TacticalE2eeManager {
     private const val GROUP_MSG_PREFIX = "GRP_AES_V2:"
     private const val CHANNEL_PREFIX = "PM2:"
     private const val USER_INBOX_ECDH_PREFIX = "PMU2:"
+    private const val VAULT_PREFIX_V3 = "PV3:"
     private const val VAULT_PREFIX_V2 = "PV2:"
     private const val VAULT_PREFIX_LEGACY = "PV1:"
     private const val BACKUP_PREFIX = "PMB1:"
     private const val BACKUP_CHUNK_PREFIX = "PMB1C:"
 
+    const val MIN_VAULT_PASSPHRASE_LENGTH = 12
     const val PBKDF2_ITERATIONS = 600_000
     private const val PBKDF2_LEGACY_ITERATIONS = 65_536
 
@@ -558,21 +576,66 @@ object TacticalE2eeManager {
         return norm.length in 3..24
     }
 
+    private val WEAK_COMMON_PASSPHRASES = setOf(
+        "password1234", "password12345", "1234567890ab", "qwertyuiop12",
+        "pulsemesh123", "letmein12345", "changeme1234", "admin1234567"
+    )
+
+    /**
+     * Strong vault passphrase check required whenever deriving a key that protects an identity private key:
+     * - Minimum 12 characters (up to 128)
+     * - Never purely numeric (numeric PINs are restricted strictly to local device AppLockManager)
+     * - At least 4 distinct characters and not a trivial common passphrase
+     */
     fun isValidVaultPassphrase(raw: String): Boolean {
-        return raw.trim().length >= 8
+        val trimmed = raw.trim()
+        if (trimmed.length !in MIN_VAULT_PASSPHRASE_LENGTH..128) return false
+        if (trimmed.all { it.isDigit() }) return false
+        if (trimmed.toSet().size < 4) return false
+        if (WEAK_COMMON_PASSPHRASES.contains(trimmed.lowercase())) return false
+        return true
+    }
+
+    fun isValidRecoveryKey(raw: String): Boolean {
+        val norm = normalizeRecoveryKey(raw)
+        return norm.startsWith("PMRK") && norm.length == 36 &&
+            norm.removePrefix("PMRK").all { it.isDigit() || it in 'A'..'F' }
+    }
+
+    fun isStrongVaultDerivationSecret(raw: String): Boolean {
+        return isValidVaultPassphrase(raw) || isValidRecoveryKey(raw)
     }
 
     /**
-     * Universal account secret validator shared across Android, Web/iPhone PWA, and Relay recovery:
-     * accepts either a 4-8 digit numeric PIN OR a 6-64 character password.
+     * Account vault secret validator for new Sign Up / vault creation across Android, Web/iPhone PWA, and Relay:
+     * strictly requires a strong passphrase (>= 12 characters, non-numeric). Short PINs are rejected.
      */
     fun isValidUniversalAccountSecret(raw: String): Boolean {
+        return isValidVaultPassphrase(raw)
+    }
+
+    /**
+     * Legacy unlock validator used ONLY when unlocking an existing pre-PV3 account during Log In / migration,
+     * so users who previously created PV1:/PV2: vaults with 4-8 digit PINs or 6-11 char passwords can unlock and migrate.
+     */
+    fun isValidLegacyAccountSecret(raw: String): Boolean {
         val trimmed = raw.trim()
-        return trimmed.matches(Regex("^\\d{4,8}$")) || trimmed.length in 6..64
+        return isValidVaultPassphrase(trimmed) ||
+            isValidRecoveryKey(trimmed) ||
+            trimmed.matches(Regex("^\\d{4,8}$")) ||
+            trimmed.length in 6..128
+    }
+
+    /**
+     * Local-only App Lock PIN validator (strictly for AppLockManager local screen unlock; NEVER used for vault KDF).
+     */
+    fun isValidLocalAppLockPin(raw: String): Boolean {
+        val trimmed = raw.trim()
+        return trimmed.length in 4..32
     }
 
     fun isValidAccountPin(raw: String): Boolean {
-        return isValidUniversalAccountSecret(raw)
+        return isValidVaultPassphrase(raw)
     }
 
     fun generateAccountSaltHex(): String {
@@ -649,14 +712,15 @@ object TacticalE2eeManager {
         return bytesToLowerHex(digest)
     }
 
-    private fun derivePbkdf2AesKey(
+    private fun derivePbkdf2AesKeyWithDomain(
+        domainPrefix: String,
         username: String,
         saltHex: String,
         secret: String,
         iterations: Int = PBKDF2_ITERATIONS
     ): SecretKey {
         val norm = normalizeUsername(username)
-        val saltBytes = "PM_VAULT_V2:$norm:$saltHex".toByteArray(Charsets.UTF_8)
+        val saltBytes = "$domainPrefix:$norm:$saltHex".toByteArray(Charsets.UTF_8)
         val chars = secret.toCharArray()
         val keyBytes = try {
             val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
@@ -670,14 +734,50 @@ object TacticalE2eeManager {
         return SecretKeySpec(keyBytes, "AES")
     }
 
+    private fun derivePbkdf2AesKey(
+        username: String,
+        saltHex: String,
+        secret: String,
+        iterations: Int = PBKDF2_ITERATIONS
+    ): SecretKey = derivePbkdf2AesKeyWithDomain("PM_VAULT_V2", username, saltHex, secret, iterations)
+
     fun encryptAccountVault(
         username: String,
         saltHex: String,
         secret: String,
         payload: AccountVaultPayload
     ): String {
+        val cleanSecret = secret.trim()
+        require(isStrongVaultDerivationSecret(cleanSecret)) {
+            "Vault key derivation requires a passphrase of at least $MIN_VAULT_PASSPHRASE_LENGTH characters (non-numeric) or a 128-bit Recovery Key"
+        }
         val norm = normalizeUsername(username)
-        val key = derivePbkdf2AesKey(norm, saltHex, secret, PBKDF2_ITERATIONS)
+        val key = derivePbkdf2AesKeyWithDomain("PM_VAULT_V3", norm, saltHex, cleanSecret, PBKDF2_ITERATIONS)
+        val json = org.json.JSONObject().apply {
+            put("priv", payload.privateKeyBase64)
+            put("pub", payload.publicKeyBase64)
+            put("nid", payload.nodeId)
+            put("dn", payload.displayName)
+            put("tok", payload.authToken)
+            if (payload.recoveryKey.isNotBlank()) put("rk", payload.recoveryKey)
+            put("ep", payload.encryptionKeyEpoch.coerceAtLeast(1))
+        }.toString()
+        val aad = "PM_VAULT_AAD_V3:$norm:$saltHex".toByteArray(Charsets.UTF_8)
+        return VAULT_PREFIX_V3 + encryptAesGcmBase64(json.toByteArray(Charsets.UTF_8), key, aad)
+    }
+
+    /**
+     * Test-only helper to generate a legacy PV2: vault vector so automated regression suites can verify
+     * backward-compatible decryption for pre-PV3 users migrating from older short secrets.
+     */
+    internal fun encryptLegacyV2VaultForMigrationTest(
+        username: String,
+        saltHex: String,
+        legacySecret: String,
+        payload: AccountVaultPayload
+    ): String {
+        val norm = normalizeUsername(username)
+        val key = derivePbkdf2AesKeyWithDomain("PM_VAULT_V2", norm, saltHex, legacySecret.trim(), PBKDF2_ITERATIONS)
         val json = org.json.JSONObject().apply {
             put("priv", payload.privateKeyBase64)
             put("pub", payload.publicKeyBase64)
@@ -699,17 +799,28 @@ object TacticalE2eeManager {
     ): AccountVaultPayload? {
         val trimmed = encryptedVault.trim()
         val norm = normalizeUsername(username)
-        if (saltHex.isBlank() || secret.isBlank()) return null
+        val cleanSecret = secret.trim()
+        if (saltHex.isBlank() || cleanSecret.isBlank()) return null
 
+        val isV3 = trimmed.startsWith(VAULT_PREFIX_V3)
         val isV2 = trimmed.startsWith(VAULT_PREFIX_V2)
         val isLegacyV1 = trimmed.startsWith(VAULT_PREFIX_LEGACY)
-        if (!isV2 && !isLegacyV1) return null
+        if (!isV3 && !isV2 && !isLegacyV1) return null
 
         return runCatching {
-            val iterations = if (isV2) PBKDF2_ITERATIONS else PBKDF2_LEGACY_ITERATIONS
-            val aad = if (isV2) "PM_VAULT_V3:$norm:$saltHex".toByteArray(Charsets.UTF_8) else ByteArray(0)
-            val prefix = if (isV2) VAULT_PREFIX_V2 else VAULT_PREFIX_LEGACY
-            val key = derivePbkdf2AesKey(norm, saltHex, secret, iterations)
+            val iterations = if (isLegacyV1) PBKDF2_LEGACY_ITERATIONS else PBKDF2_ITERATIONS
+            val saltDomain = if (isV3) "PM_VAULT_V3" else "PM_VAULT_V2"
+            val aad = when {
+                isV3 -> "PM_VAULT_AAD_V3:$norm:$saltHex".toByteArray(Charsets.UTF_8)
+                isV2 -> "PM_VAULT_V3:$norm:$saltHex".toByteArray(Charsets.UTF_8)
+                else -> ByteArray(0)
+            }
+            val prefix = when {
+                isV3 -> VAULT_PREFIX_V3
+                isV2 -> VAULT_PREFIX_V2
+                else -> VAULT_PREFIX_LEGACY
+            }
+            val key = derivePbkdf2AesKeyWithDomain(saltDomain, norm, saltHex, cleanSecret, iterations)
             val plainBytes = decryptAesGcmBase64(trimmed.removePrefix(prefix), key, aad)
             val obj = org.json.JSONObject(String(plainBytes, Charsets.UTF_8))
             val priv = obj.optString("priv")
