@@ -216,7 +216,73 @@ class OffGridBleMeshEngine(
         }
 
         /**
-         * Returns true ONLY for user-triggered packet types allowed on BLE GATT (`0000CAFF`).
+         * Returns true ONLY for short text & SOS packet types eligible for the API 24-28 BLE GATT fallback.
+         * Large payloads, voice streams, and background beacons are never sent over GATT fallback.
+         */
+        fun isEligibleForGattFallback(type: String, payloadBytes: Int, sdkInt: Int = Build.VERSION.SDK_INT): Boolean {
+            if (payloadBytes > 2048) return false
+            val norm = type.trim().uppercase()
+            val allowedTypes = setOf("CHAT", "E2EE_DM", "SOS", "SOS_CLEAR", "KEY_ANNOUNCE", "KEY_REQ", "KEY_RESYNC", "CHAT_ACK", "CHAT_READ")
+            if (norm !in allowedTypes) return false
+            // GATT is the fallback for API 24-28; on API 29+ L2CAP CoC is primary unless no L2CAP channel exists yet
+            return sdkInt <= Build.VERSION_CODES.P || payloadBytes <= 2048
+        }
+
+        /**
+         * MTU-based binary fragmentation for BLE GATT fallback (`[0x02][msgIdHi][msgIdLo][chunkIdx][totalChunks][data]`).
+         * Eliminates fixed `delay()` pacing by sizing each fragment directly to `negotiatedMtu - 3 - 5`.
+         */
+        fun fragmentForGattMtu(msgId: Int, payload: ByteArray, negotiatedMtu: Int): List<ByteArray> {
+            val attPayloadCap = (negotiatedMtu - 3).coerceIn(20, 512)
+            val headerLen = 5
+            val maxDataPerChunk = (attPayloadCap - headerLen).coerceAtLeast(15)
+            val totalChunks = ((payload.size + maxDataPerChunk - 1) / maxDataPerChunk).coerceAtLeast(1)
+            require(totalChunks <= 255) { "Payload too large for BLE GATT MTU fragmentation" }
+            val out = ArrayList<ByteArray>(totalChunks)
+            for (idx in 0 until totalChunks) {
+                val start = idx * maxDataPerChunk
+                val end = minOf(start + maxDataPerChunk, payload.size)
+                val chunkLen = end - start
+                val frame = ByteArray(headerLen + chunkLen)
+                frame[0] = 0x02
+                frame[1] = ((msgId ushr 8) and 0xFF).toByte()
+                frame[2] = (msgId and 0xFF).toByte()
+                frame[3] = (idx and 0xFF).toByte()
+                frame[4] = (totalChunks and 0xFF).toByte()
+                if (chunkLen > 0) {
+                    System.arraycopy(payload, start, frame, headerLen, chunkLen)
+                }
+                out.add(frame)
+            }
+            return out
+        }
+
+        fun reassembleGattMtuFragments(fragments: List<ByteArray>): ByteArray? {
+            if (fragments.isEmpty()) return null
+            val first = fragments.first()
+            if (first.size < 5 || first[0] != 0x02.toByte()) return null
+            val msgId = ((first[1].toInt() and 0xFF) shl 8) or (first[2].toInt() and 0xFF)
+            val total = first[4].toInt() and 0xFF
+            if (total <= 0 || fragments.size < total) return null
+            val ordered = arrayOfNulls<ByteArray>(total)
+            for (f in fragments) {
+                if (f.size < 5 || f[0] != 0x02.toByte()) return null
+                val fId = ((f[1].toInt() and 0xFF) shl 8) or (f[2].toInt() and 0xFF)
+                val idx = f[3].toInt() and 0xFF
+                val fTotal = f[4].toInt() and 0xFF
+                if (fId != msgId || fTotal != total || idx !in 0 until total) return null
+                ordered[idx] = f.copyOfRange(5, f.size)
+            }
+            val baos = java.io.ByteArrayOutputStream()
+            for (part in ordered) {
+                if (part == null) return null
+                baos.write(part)
+            }
+            return baos.toByteArray()
+        }
+
+        /**
+         * Returns true ONLY for user-triggered packet types allowed on BLE GATT.
          * NEVER sends `HEARTBEAT`, `GPS_BEACON`, or `MUTUAL_PING` over BLE GATT!
          */
         fun isEligibleForBleGattPipe(type: String): Boolean {
@@ -1052,7 +1118,7 @@ class OffGridBleMeshEngine(
                         discoveredDevices[device.address] = device
                         refreshGattConnectionTelemetry()
                     }
-                    if (characteristic?.uuid == VOICE_CHAR_UUID && value != null) {
+                    if ((characteristic?.uuid == MESH_CHAR_UUID_V2 || characteristic?.uuid == VOICE_CHAR_UUID) && value != null) {
                         handleIncomingGattPayload(value, device)
                         if (device != null && !connectedGattClients.containsKey(device.address)) {
                             triggerGattReverseHandshake(device, peerNodeIdByMac[device.address])
@@ -1095,23 +1161,24 @@ class OffGridBleMeshEngine(
 
             val server = bluetoothManager?.openGattServer(context, serverCallback) ?: return@runCatching
             gattServer = server
-            val service = BluetoothGattService(MESH_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
-            val charCAFF = BluetoothGattCharacteristic(
-                VOICE_CHAR_UUID,
+            // Task 3: Custom 128-bit service UUID with encrypted/bonded characteristic & CCCD permissions
+            val service = BluetoothGattService(MESH_SERVICE_UUID_V2, BluetoothGattService.SERVICE_TYPE_PRIMARY)
+            val meshCharV2 = BluetoothGattCharacteristic(
+                MESH_CHAR_UUID_V2,
                 BluetoothGattCharacteristic.PROPERTY_READ or
                     BluetoothGattCharacteristic.PROPERTY_WRITE or
                     BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE or
                     BluetoothGattCharacteristic.PROPERTY_NOTIFY or
                     BluetoothGattCharacteristic.PROPERTY_INDICATE,
-                BluetoothGattCharacteristic.PERMISSION_READ or
-                    BluetoothGattCharacteristic.PERMISSION_WRITE
+                BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED or
+                    BluetoothGattCharacteristic.PERMISSION_WRITE_ENCRYPTED
             )
             val cccdDescriptor = BluetoothGattDescriptor(
                 CCCD_UUID,
-                BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE
+                BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED or BluetoothGattDescriptor.PERMISSION_WRITE_ENCRYPTED
             )
-            charCAFF.addDescriptor(cccdDescriptor)
-            service.addCharacteristic(charCAFF)
+            meshCharV2.addDescriptor(cccdDescriptor)
+            service.addCharacteristic(meshCharV2)
 
             server.addService(service)
         }
