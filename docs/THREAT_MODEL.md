@@ -1,0 +1,74 @@
+# PulseMesh Threat Model (`docs/THREAT_MODEL.md`)
+
+> **Audit Status**: **Not independently audited.** PulseMesh combines standard platform cryptographic primitives (Android JCA/BoringSSL and W3C WebCrypto) in a custom protocol (`PMDR3:`, `PM3:`, `PV3:`). Treat this software as experimental and evaluate these threat boundaries before using it in high-risk environments.
+
+---
+
+## 1. Summary: What IS and IS NOT Protected
+
+| Threat / Property | Protected? | Technical Mechanism / Limitation |
+| :--- | :---: | :--- |
+| **Passive eavesdropping on 1-to-1 DM content** | **Yes** | `PMDR3:` Double Ratchet (`P-256` X3DH signed prekeys + `HKDF-SHA256` + `AES-256-GCM`) with fail-closed send policy. |
+| **First-message forward secrecy on `PMDR3:` DMs** | **Yes (after SPK rotation)** | Initiator destroys `EK_A_priv` immediately; once responder rotates/purges `SPK_B_priv`, compromising both `(IK_A_priv, IK_B_priv)` cannot decrypt Message 0. |
+| **Post-compromise recovery on active DM sessions** | **Yes** | Each reply performs a fresh `P-256` DH ratchet step (`PULSEMESH_DR_RK_V3`). |
+| **Team channel content over internet/mesh (`PM3:`)** | **Yes (against non-members)** | `AES-256-GCM` with 210k-iteration `PBKDF2-HMAC-SHA256` (or 256-bit random `PMCK3:` key) and no default shared passphrase. |
+| **Identity vault confidentiality at Cloudflare Worker (`PV3:`)** | **Yes (subject to passphrase strength)** | `PV3:` vaults require `>= 12` char non-numeric passphrases (`600,000` PBKDF2-HMAC-SHA256 iterations), are never published to public topics, and sit behind a 5-failure Worker lockout. |
+| **Hiding BLE/Wi-Fi/LoRa physical presence or callsign** | **No** | BLE `0xCAFE`/`0xCAFF` beacons and Wi-Fi Direct SSIDs broadcast unencrypted node IDs, callsigns, battery, and optional GPS coordinates. |
+| **Hiding Double Ratchet message headers & traffic patterns** | **No** | `PMDR3:` headers (`dh`, `n`, `pn`, and handshake `ik`/`ek`/`spkId`), message sizes, and timestamps are visible to relays and local mesh forwarders. |
+| **Hiding IP addresses from `ntfy.sh` or Cloudflare relays** | **No** | When Hybrid Internet Mode is enabled, relays see client IPs, `pm3_` topic subscriptions, `@username` inbox fetches, and timing correlation. |
+| **Defense against a compromised OS, malware, or live unlocked seizure** | **No** | Malware with root/accessibility access or an adversary who seizes an unlocked device can read active chat history and session keys. |
+| **Post-quantum confidentiality ("harvest now, decrypt later")** | **No** | `PMDR3:` uses classical NIST `P-256` ECDH/ECDSA (no ML-KEM / hybrid PQ layer yet). |
+
+---
+
+## 2. Metadata Leakage
+
+### 2.1 Local Radio Beacons (BLE, Wi-Fi Direct, LoRa)
+- **BLE Advertising (`0xCAFE` / `0xCAFF`)**: Nearby BLE scanners within radio range can observe your 64-bit `nodeId`, operator callsign, battery percentage, SOS flag, and (unless Location Share Mode is set to `OFF`) exact or coarse (`~1 km`) GPS coordinates.
+- **Wi-Fi Direct / Local Hotspot**: Hosting a hotspot advertises a `DIRECT-PM-...` SSID and serves local mDNS/UDP discovery packets on the LAN.
+- **Mitigation**: Set Location Share Mode to `OFF (Stealth)` and use a non-identifying callsign when physical privacy matters.
+
+### 2.2 Unencrypted Double Ratchet Headers
+- `PMDR3:` envelopes authenticate headers via `AES-256-GCM` AAD, but the header fields themselves (`dh`, `n`, `pn`, and on pre-reply messages `ik`, `ek`, `spkId`) are Base64-encoded JSON, **not** encrypted with a header-encryption key.
+- Mesh forwarders and internet relays can therefore correlate which public keys are communicating, how many messages were sent in a chain, and when a session reset occurred.
+
+### 2.3 Internet Relay Metadata (`ntfy.sh` & Cloudflare Worker)
+- **Off-Grid Mode**: Hard-blocks all outbound internet sockets (`ntfy.sh`, Cloudflare Worker, map tile fetches).
+- **Hybrid Internet Mode**:
+  - **`ntfy.sh` (Third-Party Public Relay)**: Observes your IP address, the `pm3_<24hex>` topic you subscribe/publish to, ciphertext sizes, and exact timestamps. While `pm3_` topics are derived with 210,000-iteration `PBKDF2-HMAC-SHA256` and an independent salt (preventing fast offline guessing of the channel AES key), anyone who already knows the team passphrase can subscribe to the same topic.
+  - **Cloudflare Worker (`pulsemesh-username-relay`)**: Observes client IPs, `@username` lookups, public identity keys, signed prekeys, inbox queue counts, and WebRTC signaling timestamps.
+
+---
+
+## 3. Malicious or Compromised Relays
+
+If `ntfy.sh` or the Cloudflare Worker is compromised or operated by an adversary:
+
+- **What a malicious relay CAN do**:
+  - Drop, delay, reorder, or deny delivery of messages and `@username` lookups (availability attack).
+  - Log IP addresses, connection times, social graph edges (`srcUsername` -> `dstUsername`), and payload sizes.
+  - Attempt a key-substitution MitM attack on first contact if users never verify 60-digit Safety Numbers or pair via QR/NFC.
+- **What a malicious relay CANNOT do**:
+  - Read `PMDR3:` DM plaintexts, `PM3:` channel plaintexts, or `PV3:` vault contents.
+  - Forge an ECDSA `P-256` `PM_CLAIM_V2` claim signature or a `PM_SPK_V3` signed prekey signature for an identity key it does not control.
+  - Silently downgrade a `v2.1.6+` sender to static ECDH (`E2EE_ECDH_V2:`) or plaintext (senders fail closed on invalid prekeys or broken ratchet state).
+
+---
+
+## 4. Physical Device Seizure
+
+- **Private Keys at Rest**: `ecPrivateKey`, active `SPK_priv`, up to 3 retained historical `SPK` private keys, and account auth tokens are wrapped with `AES-256-GCM` under an Android Keystore master key (`KeystoreMasterKeyManager`).
+- **Message Database at Rest**:
+  - **`Full` Edition**: SQLCipher full-database encryption backed by an Android Keystore-wrapped passphrase.
+  - **`Lite` Edition**: Standard Room SQLite with Android Keystore field-level `AES-256-GCM` wrapping on sensitive columns (`ratchet_sessions`, messages).
+- **Active Prekey Window**: Up to 3 recently rotated `SPK` private keys are retained so delayed DTN / offline inbox `PMDR3:` packets can still decrypt. If a device is seized and its Keystore unlocked before those prekeys rotate out, an attacker with recorded wire traffic for those `spkId`s could decrypt Message 0 for those sessions.
+- **App Lock vs Account Vault**: A short 4-8 digit numeric App Lock PIN (`100,000` PBKDF2-HMAC-SHA256 iterations) only gates the local app UI and does **not** protect against offline forensic extraction if the OS lockscreen/Keystore is already bypassed. Always rely on a strong Android device passcode plus a `>= 12` character `PV3:` account passphrase.
+- **Duress Wipe**: Duress mode purges local chat history, account credentials, identity keys, and retained signed prekeys, generating a fresh anonymous identity.
+
+---
+
+## 5. Legacy Interoperability Risks
+
+- **Legacy `PMDR2:` Peers (`v2.1.4` and earlier)**: When messaging a peer that has not yet advertised a `PMDR3:` signed prekey, PulseMesh marks the bubble `"legacy PMDR2: peer has no signed prekey"`. In `PMDR2:`, Message 0 lacks forward secrecy against responder identity-key compromise until the responder replies.
+- **Incoming `E2EE_ECDH_V2:` DMs (`v1.x`)**: Decrypted read-only and explicitly labeled `"legacy, no forward secrecy"`. Outgoing DMs never emit `E2EE_ECDH_V2:`.
+- **Legacy `PV2:` / `PV1:` Vaults**: Accounts created before `v2.1.5` with short PINs can still log in during recovery so users are not locked out; users should rotate to a 12+ character `PV3:` passphrase.
