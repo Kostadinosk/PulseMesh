@@ -14,10 +14,10 @@ import org.json.JSONObject
 import java.security.SecureRandom
 
 enum class ThemePreset(val displayName: String, val subtitle: String) {
-    LIQUID_GLASS("Liquid Glass", "Frosted translucent glass, specular rims & ambient glow"),
+    LIQUID_GLASS("Glass", "Translucent layered glass, specular rims & adaptive tint"),
     PRACTICAL_TACTICAL("Practical Tactical", "Modern Material 3 Expressive tactical"),
-    CLEAN_MESSENGER("Clean Messenger", "Minimal everyday Signal/WhatsApp clarity"),
-    FIELD_OPS_HUD("Field Ops HUD", "High-density ATAK console & telemetry"),
+    CLEAN_MESSENGER("Clean Messenger", "Minimal everyday messaging clarity"),
+    FIELD_OPS_HUD("Field Ops HUD", "High-density tactical console & telemetry"),
     FRUTIGER_AERO("Frutiger Aero", "Luminous crystal glass & aqua highlights")
 }
 
@@ -28,11 +28,11 @@ enum class ThemeBrightness(val displayName: String) {
 }
 
 enum class AppTheme(val displayName: String) {
-    LIQUID_GLASS("Liquid Glass"),
-    LIQUID_GLASS_DARK("Liquid Glass Dark"),
+    LIQUID_GLASS("Glass Light"),
+    LIQUID_GLASS_DARK("Glass Dark"),
     ORIGINAL("Original Classic"),
     FRUTIGER_AERO("Frutiger Aero"),
-    FRUTIGER_AERO_DARK("Frutiger Aero Dark"),
+    FRUTIGER_AERO_DARK("Aero Night"),
     MATERIAL3("Material 3"),
     TACTICAL_DARK("Tactical Dark"),
     TACTICAL_LIGHT("Daylight Light");
