@@ -30,7 +30,8 @@ import {
   createCloudflareRealtimeClient,
   lookupPublicUser,
   normalizeUsername,
-  recoverUsernameAccount
+  recoverUsernameAccount,
+  updateAccountVaultPassphrase
 } from "./net/cloudflareRealtime.js";
 import {
   disableWebPush,
@@ -1714,7 +1715,8 @@ async function boot() {
           callsign: state.callsign,
           authToken: state.authToken,
           privKeyB64: state.privKeyB64,
-          pubKeyB64: state.pubKeyB64
+          pubKeyB64: state.pubKeyB64,
+          vaultPassphraseV3Upgraded: secret.length >= 12 && !/^\d+$/.test(secret)
         });
         accountStatusBox.textContent = `Logged in as @${username}!`;
       } else {
@@ -1728,7 +1730,7 @@ async function boot() {
         });
         state.claimedUsername = res.username;
         state.authToken = res.authToken;
-        saveConfig({ claimedUsername: state.claimedUsername, authToken: state.authToken });
+        saveConfig({ claimedUsername: state.claimedUsername, authToken: state.authToken, vaultPassphraseV3Upgraded: true });
         accountStatusBox.textContent = `Signed up @${res.username}! Save Recovery Key: ${res.recoveryKey}`;
       }
       refreshHeaderIdentity();
@@ -1768,6 +1770,37 @@ async function boot() {
   await probeAndroidHotspotHost();
   if (state.claimedUsername && state.authToken) {
     cfRealtime.connect();
+    const savedCfg = loadConfig();
+    const vaultUpgradeDialog = document.getElementById("vaultUpgradeDialog");
+    const vaultUpgradeForm = document.getElementById("vaultUpgradeForm");
+    const vaultUpgradeInput = document.getElementById("vaultUpgradeInput");
+    const vaultUpgradeStatus = document.getElementById("vaultUpgradeStatus");
+    document.getElementById("vaultUpgradeLaterBtn")?.addEventListener("click", () => vaultUpgradeDialog?.close());
+    vaultUpgradeForm?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const nextPass = String(vaultUpgradeInput?.value || "").trim();
+      if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = "Re-encrypting PV3 vault...";
+      try {
+        const upRes = await updateAccountVaultPassphrase({
+          relayBase: DEFAULT_CLOUDFLARE_RELAY,
+          username: state.claimedUsername,
+          authToken: state.authToken,
+          nodeId: state.nodeId,
+          displayName: state.callsign,
+          privKeyB64: state.privKeyB64,
+          pubKeyB64: state.pubKeyB64,
+          newPassphrase: nextPass
+        });
+        saveConfig({ vaultPassphraseV3Upgraded: true });
+        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = `Upgraded @${upRes.username}! New Recovery Key: ${upRes.recoveryKey}`;
+        setTimeout(() => vaultUpgradeDialog?.close(), 1200);
+      } catch (err) {
+        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = `Error: ${err?.message || "Update failed"}`;
+      }
+    });
+    if (!savedCfg.vaultPassphraseV3Upgraded && vaultUpgradeDialog && !vaultUpgradeDialog.open) {
+      vaultUpgradeDialog.showModal();
+    }
   }
 }
 

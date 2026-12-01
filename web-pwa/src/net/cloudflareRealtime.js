@@ -126,6 +126,65 @@ export async function claimUsernameAccount({
   return { username: norm, recoveryKey, authToken };
 }
 
+export async function updateAccountVaultPassphrase({
+  relayBase = DEFAULT_CLOUDFLARE_RELAY,
+  username,
+  authToken,
+  nodeId,
+  displayName,
+  privKeyB64,
+  pubKeyB64,
+  newPassphrase,
+  claimedAt = Date.now()
+}) {
+  const norm = normalizeUsername(username);
+  if (norm.length < 3) throw new Error("Username must be 3-24 characters");
+  const cleanPass = String(newPassphrase || "").trim();
+  if (!isValidUniversalAccountSecret(cleanPass)) {
+    throw new Error("Passphrase must be at least 12 non-numeric characters");
+  }
+  const saltBytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const saltHex = Array.from(saltBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const recoveryKey = generateRecoveryKey();
+  const unlockProof = await deriveVaultUnlockProof(norm, cleanPass);
+  const unlockVerifierHash = await sha256LowerHex(`PM_VAULT_PROOF_V3:${unlockProof}`);
+  const vaultPayload = {
+    priv: privKeyB64,
+    pub: pubKeyB64,
+    nid: nodeId,
+    dn: displayName || `@${norm}`,
+    tok: authToken || "",
+    rk: recoveryKey,
+    ep: 1
+  };
+  const pinVault = await encryptAccountVault(norm, saltHex, cleanPass, vaultPayload);
+  const recoveryVault = await encryptAccountVault(norm, saltHex, normalizeRecoveryKey(recoveryKey), vaultPayload);
+  const canonical = `PM_CLAIM_V2|${norm}|${nodeId}|${pubKeyB64}|${claimedAt}`;
+  const sig = await signMessageWithEcKey(privKeyB64, canonical);
+
+  const res = await fetch(`${relayBase}/v1/users/${encodeURIComponent(norm)}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "X-PulseMesh-Auth": String(authToken || "")
+    },
+    body: JSON.stringify({
+      nodeId,
+      displayName: displayName || `@${norm}`,
+      publicKeyBase64: pubKeyB64,
+      pinVault,
+      recoveryVault,
+      unlockVerifierHash,
+      sig
+    })
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  return { ok: true, username: norm, recoveryKey };
+}
+
 export async function recoverUsernameAccount({
   relayBase = DEFAULT_CLOUDFLARE_RELAY,
   username,

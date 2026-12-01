@@ -94,4 +94,20 @@ class Task2PrivacyAndBeaconsTest {
         assertEquals(0, cache.size(2000L))
         assertTrue(cache.markIfNew("p4", 2000L))
     }
+
+    @Test
+    fun `verify v2_1_8 existing claimed account passphrase upgrade prompt flag triggers once until upgraded`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val rawPrefs = app.getSharedPreferences("pulsemesh_production_v11", Context.MODE_PRIVATE)
+        rawPrefs.edit().clear().commit()
+
+        val prefs = DevicePreferences(app)
+        assertFalse("Unclaimed account must not be prompted", prefs.needsVaultPassphraseUpgradePrompt)
+
+        prefs.claimedUsername = "legacy_op"
+        assertTrue("Existing claimed account without v3 upgrade flag must be prompted", prefs.needsVaultPassphraseUpgradePrompt)
+
+        prefs.vaultPassphraseV3Upgraded = true
+        assertFalse("Completed 12-char upgrade must not re-prompt", prefs.needsVaultPassphraseUpgradePrompt)
+    }
 }

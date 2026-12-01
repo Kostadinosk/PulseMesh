@@ -860,6 +860,17 @@ class DevicePreferences(context: Context) {
         get() = prefs.getBoolean("is_username_on_hold", false)
         set(value) = prefs.edit().putBoolean("is_username_on_hold", value).apply()
 
+    /**
+     * Tracks whether an existing claimed account has confirmed/upgraded to a >= 12-character
+     * PV3 vault passphrase (v2.1.8 upgrade prompt). Never re-prompts once true.
+     */
+    var vaultPassphraseV3Upgraded: Boolean
+        get() = prefs.getBoolean("vault_passphrase_v3_upgraded", false)
+        set(value) = prefs.edit().putBoolean("vault_passphrase_v3_upgraded", value).apply()
+
+    val needsVaultPassphraseUpgradePrompt: Boolean
+        get() = claimedUsername.isNotBlank() && !vaultPassphraseV3Upgraded
+
     companion object {
         const val DEFAULT_CLOUDFLARE_RELAY_URL = "https://pulsemesh-username-relay.pulsemesh.workers.dev"
         private const val SIGNED_PREKEY_ROTATION_MS = 7L * 24L * 60L * 60L * 1000L

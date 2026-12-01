@@ -1483,6 +1483,65 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                // v2.1.8 Existing Claimed Account 12-Character PV3 Vault Passphrase Upgrade Prompt
+                if (state.showVaultPassphraseUpgradePrompt && state.claimedUsername.isNotBlank()) {
+                    var upgradePassInput by remember { mutableStateOf("") }
+                    var upgradeStatus by remember { mutableStateOf("") }
+                    val isPassStrong = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidVaultPassphrase(upgradePassInput)
+                    AlertDialog(
+                        onDismissRequest = { viewModel.dismissVaultPassphraseUpgradePrompt() },
+                        containerColor = p.card,
+                        shape = RoundedCornerShape(16.dp),
+                        title = {
+                            Text(
+                                text = "Upgrade Account Passphrase (v2.1.8)",
+                                color = p.amber,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "PulseMesh 2.1.8 requires a passphrase of at least 12 non-numeric characters to protect @${state.claimedUsername}'s identity key vault.",
+                                    color = p.textPrimary,
+                                    fontSize = 12.sp
+                                )
+                                OutlinedTextField(
+                                    value = upgradePassInput,
+                                    onValueChange = {
+                                        upgradePassInput = it
+                                        upgradeStatus = ""
+                                    },
+                                    label = { Text("New Passphrase (12+ chars)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (upgradeStatus.isNotBlank()) {
+                                    Text(text = upgradeStatus, color = p.amber, fontSize = 11.sp)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                enabled = isPassStrong,
+                                onClick = {
+                                    viewModel.upgradeAccountVaultPassphrase(upgradePassInput) { _, msg ->
+                                        upgradeStatus = msg
+                                    }
+                                }
+                            ) {
+                                Text("Update Passphrase")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.dismissVaultPassphraseUpgradePrompt() }) {
+                                Text("Later")
+                            }
+                        }
+                    )
+                }
+
                 // Offline Username Hold / Online Confirmation / Conflict Popup
                 if (state.showUsernamePopup && state.usernamePopupMessage.isNotBlank()) {
                     val isTakenAlert = state.usernamePopupTitle.contains("TAKEN", ignoreCase = true)

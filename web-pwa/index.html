@@ -332,6 +332,21 @@
     </div>
   </dialog>
 
+  <!-- NATIVE MODAL DIALOG: v2.1.8 EXISTING ACCOUNT 12-CHAR PASSPHRASE UPGRADE PROMPT -->
+  <dialog id="vaultUpgradeDialog" closedby="any" aria-labelledby="vaultUpgradeTitle">
+    <h1 id="vaultUpgradeTitle" style="font-size:1.15rem;margin:0;">Upgrade Account Passphrase (v2.1.8)</h1>
+    <p class="status-note" id="vaultUpgradeNote">PulseMesh 2.1.8 requires a non-numeric passphrase of at least 12 characters for your identity vault.</p>
+    <form id="vaultUpgradeForm" class="field" style="margin:0;">
+      <label for="vaultUpgradeInput">New Strong Passphrase (12+ chars)</label>
+      <input type="password" id="vaultUpgradeInput" name="new_password" placeholder="At least 12 non-numeric characters" minlength="12" maxlength="128" autocomplete="new-password" required />
+      <p class="status-note" id="vaultUpgradeStatus" role="status" aria-live="polite"></p>
+      <div class="row-wrap">
+        <button type="submit" class="btn btn-emerald" id="vaultUpgradeSubmitBtn" style="flex:1;">Update Passphrase</button>
+        <button type="button" class="btn" id="vaultUpgradeLaterBtn">Later</button>
+      </div>
+    </form>
+  </dialog>
+
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

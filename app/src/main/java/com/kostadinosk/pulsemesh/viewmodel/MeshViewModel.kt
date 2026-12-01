@@ -202,6 +202,7 @@ data class MeshUiState(
     val usernamePopupTitle: String = "",
     val usernamePopupMessage: String = "",
     val showUsernamePopup: Boolean = false,
+    val showVaultPassphraseUpgradePrompt: Boolean = false,
     val usernameRelayUrl: String = "",
     val usernameRelayTestStatus: String = "",
     val lastAccountBackupSyncStatus: String = "",
@@ -354,6 +355,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             broadcastCoarseLocationInBle = prefs.locationShareMode == LocationShareMode.COARSE,
             locationShareMode = prefs.locationShareMode,
             showLocationPrivacyUpgradePrompt = prefs.needsLocationPrivacyMigrationPrompt,
+            showVaultPassphraseUpgradePrompt = prefs.needsVaultPassphraseUpgradePrompt,
             meshPassphrase = prefs.meshPassphrase,
             pendingDtnCount = 0,
             meshGroups = prefs.loadMeshGroups(),
@@ -9825,6 +9827,123 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * over a Double-Ratchet (`PMDR3:` / `PMDR2:`) encrypted DM session. Fails closed for peers
      * without an established keypair and never broadcasts credentials in cleartext.
      */
+    fun dismissVaultPassphraseUpgradePrompt() {
+        _uiState.update { it.copy(showVaultPassphraseUpgradePrompt = false) }
+    }
+
+    /**
+     * Upgrades an existing claimed account's vault passphrase to meet the v2.1.8 >= 12-character
+     * PV3 minimum: re-encrypts the local identity key into a fresh PV3 vault, updates the relay
+     * via authenticated `PUT /v1/users/:username`, and persists `vaultPassphraseV3Upgraded = true`.
+     */
+    fun upgradeAccountVaultPassphrase(
+        newPassphrase: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val cleanPass = newPassphrase.trim()
+        if (!TacticalE2eeManager.isValidVaultPassphrase(cleanPass)) {
+            onResult(false, "Passphrase must be at least 12 characters, non-numeric, and not a common password.")
+            return
+        }
+        val username = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
+        if (username.length < 3) {
+            onResult(false, "No claimed @username found on this device.")
+            return
+        }
+        val privKey = prefs.ecPrivateKey
+        val pubKey = prefs.ecPublicKey
+        if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(privKey) || !TacticalE2eeManager.isValidEcPublicKeyBase64(pubKey)) {
+            onResult(false, "Local EC identity keypair unavailable.")
+            return
+        }
+        val existingClaim = prefs.getUsernameClaim(username)
+        val saltHex = existingClaim?.saltHex?.takeIf { it.length >= 16 } ?: TacticalE2eeManager.generateAccountSaltHex()
+        val authToken = prefs.accountAuthToken
+        val recoveryKey = prefs.accountRecoveryKey.ifBlank { TacticalE2eeManager.generateRecoveryKey() }
+        val nodeId = prefs.nodeId
+        val displayName = prefs.operatorCallsign.ifBlank { "@$username" }
+        val claimedAt = existingClaim?.claimedAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
+
+        val payload = com.kostadinosk.pulsemesh.crypto.AccountVaultPayload(
+            privateKeyBase64 = privKey,
+            publicKeyBase64 = pubKey,
+            nodeId = nodeId,
+            displayName = displayName,
+            authToken = authToken,
+            recoveryKey = recoveryKey,
+            encryptionKeyEpoch = prefs.encryptionKeyEpoch
+        )
+        val newPinVault = TacticalE2eeManager.encryptAccountVault(username, saltHex, cleanPass, payload)
+        val newRecoveryVault = TacticalE2eeManager.encryptAccountVault(
+            username,
+            saltHex,
+            TacticalE2eeManager.normalizeRecoveryKey(recoveryKey),
+            payload
+        )
+        val newUnlockProof = TacticalE2eeManager.deriveVaultUnlockProof(username, cleanPass)
+        val newUnlockVerifierHash = TacticalE2eeManager.hashVaultUnlockProof(newUnlockProof)
+        val claimSig = TacticalE2eeManager.signMessageWithEcKey(
+            privKey,
+            "PM_CLAIM_V2|$username|$nodeId|$pubKey|$claimedAt"
+        )
+
+        viewModelScope.launch(Dispatchers.IO) {
+            var relayMsg = ""
+            if (authToken.isNotBlank() && prefs.usernameRelayUrl.startsWith("http")) {
+                runCatching {
+                    val endpoint = "${prefs.usernameRelayUrl.trimEnd('/')}/v1/users/$username"
+                    val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "PUT"
+                        connectTimeout = 6_000
+                        readTimeout = 6_000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("X-PulseMesh-Auth", authToken)
+                    }
+                    val bodyJson = org.json.JSONObject().apply {
+                        put("nodeId", nodeId)
+                        put("displayName", displayName)
+                        put("publicKeyBase64", pubKey)
+                        put("pinVault", newPinVault)
+                        put("recoveryVault", newRecoveryVault)
+                        put("unlockVerifierHash", newUnlockVerifierHash)
+                        put("sig", claimSig)
+                    }.toString()
+                    conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    if (code !in 200..299) {
+                        relayMsg = " (relay returned HTTP $code; saved locally)"
+                    }
+                }.onFailure {
+                    relayMsg = " (offline; saved locally)"
+                }
+            }
+
+            prefs.saveUsernameClaim(
+                com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord(
+                    username = username,
+                    displayName = displayName,
+                    nodeId = nodeId,
+                    publicKeyBase64 = pubKey,
+                    saltHex = saltHex,
+                    claimedAt = claimedAt,
+                    claimVersion = 3,
+                    pinVault = newPinVault,
+                    recoveryVault = newRecoveryVault,
+                    authVerifierHash = existingClaim?.authVerifierHash.orEmpty(),
+                    unlockVerifierHash = newUnlockVerifierHash,
+                    signatureBase64 = claimSig
+                )
+            )
+            prefs.vaultPassphraseV3Upgraded = true
+            _uiState.update { it.copy(showVaultPassphraseUpgradePrompt = false) }
+            withContext(Dispatchers.Main) {
+                onResult(true, "Account vault upgraded to 12+ char PV3 passphrase$relayMsg.")
+            }
+        }
+    }
+
     fun resolveLocationPrivacyUpgradePrompt(selectedMode: LocationShareMode) {
         prefs.acknowledgeLocationPrivacyPrompt(selectedMode)
         _uiState.update {
