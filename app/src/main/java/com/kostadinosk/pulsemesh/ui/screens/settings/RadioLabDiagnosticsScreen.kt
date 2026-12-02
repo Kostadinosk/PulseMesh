@@ -96,6 +96,9 @@ fun RadioLabDiagnosticsScreen(
             .testTag("radio_lab_diagnostics_screen"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Connection Doctor (v2.2.2): per-transport state, active ScanFilters, 60s counters & reason-code log
+        ConnectionDoctorCard()
+
         // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
