@@ -233,10 +233,29 @@ class DevicePreferences(context: Context) {
         locationShareMode = selectedMode
     }
 
-    /** One-release legacy compatibility flag for parsing old 12-byte 0xCAFE BLE beacons (OFF by default). */
+    /**
+     * Mixed-version legacy 0xCAFE/0xCAFF receive compatibility (v2.2.2: ON by default for 2.1.x interop;
+     * legacy peers are marked unauthenticated with no SOS alarm or auto-join).
+     */
     var legacyBleCafeBeaconEnabled: Boolean
-        get() = prefs.getBoolean("legacy_ble_cafe_beacon_enabled", false)
+        get() = prefs.getBoolean("legacy_ble_cafe_beacon_enabled", true)
         set(value) = prefs.edit().putBoolean("legacy_ble_cafe_beacon_enabled", value).apply()
+
+    /**
+     * Compatibility mode: also time-multiplexes the legacy 0xCAFE/0xCAFF advertisement so 2.1.x
+     * devices can discover this 2.2.2 device. Default ON in 2.2.2 (planned default OFF in 2.3.0).
+     * Location remains governed by [locationShareMode] (default OFF).
+     */
+    var compatibilityModeAdvertiseLegacy: Boolean
+        get() = prefs.getBoolean("compat_mode_advertise_legacy_v222", true)
+        set(value) = prefs.edit().putBoolean("compat_mode_advertise_legacy_v222", value).apply()
+
+    var compatibilityModeNoticeAcked: Boolean
+        get() = prefs.getBoolean("compat_mode_notice_acked_v222", false)
+        set(value) = prefs.edit().putBoolean("compat_mode_notice_acked_v222", value).apply()
+
+    val needsCompatibilityModePrivacyNotice: Boolean
+        get() = compatibilityModeAdvertiseLegacy && !compatibilityModeNoticeAcked
 
     /** Gates experimental transports (IPv6 link-local multicast, USB/Ethernet tethering, 50-baud FSK acoustic). OFF by default. */
     var experimentalTransportsEnabled: Boolean

@@ -21,6 +21,7 @@ import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
+import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.DtnCourierEngine
 import com.kostadinosk.pulsemesh.util.PersistentChatManager
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
@@ -181,6 +182,9 @@ data class MeshUiState(
     val broadcastCoarseLocationInBle: Boolean = false,
     val locationShareMode: LocationShareMode = LocationShareMode.OFF,
     val showLocationPrivacyUpgradePrompt: Boolean = false,
+    val showCompatibilityModePrivacyNotice: Boolean = false,
+    val compatibilityModeAdvertiseLegacy: Boolean = true,
+    val legacyBleCafeReceiveEnabled: Boolean = true,
     val meshPassphrase: String = "",
     val isAppInForeground: Boolean = true,
     val isHotspotAutoPopupEnabled: Boolean = true,
@@ -355,6 +359,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             broadcastCoarseLocationInBle = prefs.locationShareMode == LocationShareMode.COARSE,
             locationShareMode = prefs.locationShareMode,
             showLocationPrivacyUpgradePrompt = prefs.needsLocationPrivacyMigrationPrompt,
+            showCompatibilityModePrivacyNotice = prefs.needsCompatibilityModePrivacyNotice,
+            compatibilityModeAdvertiseLegacy = prefs.compatibilityModeAdvertiseLegacy,
+            legacyBleCafeReceiveEnabled = prefs.legacyBleCafeBeaconEnabled,
             showVaultPassphraseUpgradePrompt = prefs.needsVaultPassphraseUpgradePrompt,
             meshPassphrase = prefs.meshPassphrase,
             pendingDtnCount = 0,
@@ -737,6 +744,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         offGridBleEngine.getPairedPeerBeaconKeys = { prefs.getAllPairedPeerLinkSecretBytes() }
         offGridBleEngine.allowLegacyCafeBeaconParsing = { prefs.legacyBleCafeBeaconEnabled }
+        offGridBleEngine.compatibilityModeAdvertiseLegacy = { prefs.compatibilityModeAdvertiseLegacy }
         autoHotspotNegotiator.experimentalTransportsEnabledProvider = { prefs.experimentalTransportsEnabled }
         if (prefs.autoCheckInIntervalMin > 0) {
             scheduleAutoCheckInLoop(prefs.autoCheckInIntervalMin)
@@ -9961,6 +9969,48 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 showLocationPrivacyUpgradePrompt = false
             )
         }
+    }
+
+    fun acknowledgeCompatibilityModeNotice(keepEnabled: Boolean) {
+        prefs.compatibilityModeAdvertiseLegacy = keepEnabled
+        prefs.compatibilityModeNoticeAcked = true
+        _uiState.update {
+            it.copy(
+                compatibilityModeAdvertiseLegacy = keepEnabled,
+                showCompatibilityModePrivacyNotice = false
+            )
+        }
+        ConnectionDoctor.logEvent(
+            ConnectionDoctor.Transport.BLE,
+            if (keepEnabled) "COMPAT_MODE_KEPT" else "COMPAT_MODE_DISABLED_BY_USER",
+            "User acknowledged 2.1.x BLE compatibility privacy notice (advertiseLegacy=$keepEnabled)"
+        )
+    }
+
+    fun setCompatibilityModeAdvertiseLegacy(enabled: Boolean) {
+        prefs.compatibilityModeAdvertiseLegacy = enabled
+        prefs.compatibilityModeNoticeAcked = true
+        _uiState.update {
+            it.copy(
+                compatibilityModeAdvertiseLegacy = enabled,
+                showCompatibilityModePrivacyNotice = false
+            )
+        }
+        ConnectionDoctor.logEvent(
+            ConnectionDoctor.Transport.BLE,
+            if (enabled) "COMPAT_ADVERTISE_ENABLED" else "COMPAT_ADVERTISE_DISABLED",
+            "2.1.x BLE compatibility advertise toggled to $enabled"
+        )
+    }
+
+    fun setLegacyBleCafeReceiveEnabled(enabled: Boolean) {
+        prefs.legacyBleCafeBeaconEnabled = enabled
+        _uiState.update { it.copy(legacyBleCafeReceiveEnabled = enabled) }
+        ConnectionDoctor.logEvent(
+            ConnectionDoctor.Transport.BLE,
+            if (enabled) "LEGACY_RECEIVE_ENABLED" else "LEGACY_RECEIVE_DISABLED",
+            "2.1.x legacy 0xCAFE/0xCAFF receive toggled to $enabled"
+        )
     }
 
     fun shareHotspotCredentialsWithPairedPeers(ssid: String, passphrase: String, hostIp: String): Int {

@@ -1304,6 +1304,54 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                // One-time privacy notice for 2.1.x BLE Compatibility Mode (default ON in 2.2.2, planned OFF in 2.3.0)
+                if (state.showCompatibilityModePrivacyNotice && !state.showSetupWizard) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.acknowledgeCompatibilityModeNotice(keepEnabled = true) },
+                        containerColor = p.card,
+                        shape = RoundedCornerShape(14.dp),
+                        title = {
+                            Text(
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                    state.appLanguage,
+                                    "2.1.x BLE Compatibility Mode Active",
+                                    "Ενεργή Λειτουργία Συμβατότητας BLE 2.1.x"
+                                ),
+                                color = p.amber,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                    state.appLanguage,
+                                    "To let older PulseMesh 2.1.x phones discover you during the 2.2.x transition, Compatibility Mode alternates V2 rotating beacons with the legacy 2.1.x beacon (which includes a static ID). You can turn this off now or anytime in Settings > Radios. Planned default OFF in 2.3.0.",
+                                    "Για να σας εντοπίζουν παλαιότερες συσκευές PulseMesh 2.1.x κατά τη μετάβαση, η Λειτουργία Συμβατότητας εναλλάσσει V2 beacons με το παλιό 2.1.x beacon (με στατικό ID). Μπορείτε να την απενεργοποιήσετε τώρα ή στις Ρυθμίσεις > Ραδιόφωνα."
+                                ),
+                                color = p.textPrimary,
+                                fontSize = 12.sp,
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = { viewModel.acknowledgeCompatibilityModeNotice(keepEnabled = true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
+                            ) {
+                                Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Keep ON", "Διατήρηση"))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.acknowledgeCompatibilityModeNotice(keepEnabled = false) }) {
+                                Text(
+                                    com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Turn OFF (V2 Only)", "Απενεργοποίηση (Μόνο V2)"),
+                                    color = p.textSecondary
+                                )
+                            }
+                        }
+                    )
+                }
+
                 // Hotspot Auto-Join Popup with 1-Tap "Disable Hotspot Popups" Option
                 val hotspotPrompt = state.pendingHotspotPrompt
                 if ((hotspotPrompt != null) && state.isHotspotAutoPopupEnabled) {

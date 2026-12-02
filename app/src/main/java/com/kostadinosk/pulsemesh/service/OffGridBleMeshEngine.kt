@@ -589,7 +589,9 @@ class OffGridBleMeshEngine(
         raw
     }
     var getPairedPeerBeaconKeys: () -> Map<String, ByteArray> = { emptyMap() }
-    var allowLegacyCafeBeaconParsing: () -> Boolean = { false }
+    var allowLegacyCafeBeaconParsing: () -> Boolean = { true }
+    var compatibilityModeAdvertiseLegacy: () -> Boolean = { true }
+    private val compatAdvToggle = java.util.concurrent.atomic.AtomicBoolean(false)
     val discoveredDevices = ConcurrentHashMap<String, BluetoothDevice>()
     val connectedServerDevices = ConcurrentHashMap<String, BluetoothDevice>()
     val knownPeerCallsigns = ConcurrentHashMap<String, String>()
@@ -883,17 +885,41 @@ class OffGridBleMeshEngine(
                     .build()
 
                 val ephemeralPayload = packMinimalEphemeralBeacon(getLocalBeaconKeyBytes())
-                val advData = AdvertiseData.Builder()
-                    .setIncludeDeviceName(false)
-                    .setIncludeTxPowerLevel(false)
-                    .addServiceUuid(MESH_SERVICE_PARCEL_UUID_V2)
-                    .build()
+                val compatTx = compatibilityModeAdvertiseLegacy()
+                val sendLegacySlot = compatTx && safeAdvBytes.size >= 12 && compatAdvToggle.getAndSet(!compatAdvToggle.get())
+                ConnectionDoctor.updateBleState(compatLegacyAdvertise = compatTx)
 
-                val scanRespData = AdvertiseData.Builder()
-                    .setIncludeDeviceName(false)
-                    .setIncludeTxPowerLevel(false)
-                    .addServiceData(MESH_SERVICE_PARCEL_UUID_V2, ephemeralPayload)
-                    .build()
+                val advData: AdvertiseData
+                val scanRespData: AdvertiseData
+                if (sendLegacySlot) {
+                    // Legacy 2.1.x compatibility slot (19B adv + 16B scanResp <= 31B budget; location governed by locationShareMode)
+                    advData = AdvertiseData.Builder()
+                        .setIncludeDeviceName(false)
+                        .setIncludeTxPowerLevel(false)
+                        .addManufacturerData(MANUFACTURER_ID_CAFE, safeAdvBytes)
+                        .build()
+                    scanRespData = AdvertiseData.Builder()
+                        .setIncludeDeviceName(false)
+                        .setIncludeTxPowerLevel(false)
+                        .apply {
+                            if (safeScanRespBytes.isNotEmpty()) {
+                                addManufacturerData(MANUFACTURER_ID_CAFF, safeScanRespBytes)
+                            }
+                        }
+                        .build()
+                } else {
+                    // Primary V2 slot (21B adv + 27B scanResp <= 31B budget)
+                    advData = AdvertiseData.Builder()
+                        .setIncludeDeviceName(false)
+                        .setIncludeTxPowerLevel(false)
+                        .addServiceUuid(MESH_SERVICE_PARCEL_UUID_V2)
+                        .build()
+                    scanRespData = AdvertiseData.Builder()
+                        .setIncludeDeviceName(false)
+                        .setIncludeTxPowerLevel(false)
+                        .addServiceData(MESH_SERVICE_PARCEL_UUID_V2, ephemeralPayload)
+                        .build()
+                }
 
                 bleAdvertiser?.startAdvertising(settings, advData, scanRespData, mainAdvCallback)
 
@@ -1632,11 +1658,8 @@ class OffGridBleMeshEngine(
                     knownPeerHotspotSsids[decoded.nodeIdHex] = ssidPart
                 }
             } else if (scannedStr.startsWith("H:") && scannedStr.length > 2) {
-                val passPart = scannedStr.removePrefix("H:").trim()
-                if (passPart.isNotBlank()) {
-                    val ssidHint = knownPeerHotspotSsids[decoded.nodeIdHex].orEmpty()
-                    onPeerHotspotPassphraseDiscovered?.invoke(decoded.nodeIdHex, ssidHint, passPart)
-                }
+                // Task 2 security invariant: never auto-join from unauthenticated legacy cleartext BLE credentials
+                ConnectionDoctor.record("BLE", "LEGACY_HOTSPOT_CLEARTEXT_IGNORED", ConnectionDoctor.truncateId(decoded.nodeIdHex))
             } else if (scannedStr.any { it.isLetterOrDigit() } && !isBlockedFakeCallsign(scannedStr)) {
                 knownPeerCallsigns[decoded.nodeIdHex] = scannedStr
             }
@@ -1695,18 +1718,22 @@ class OffGridBleMeshEngine(
             }
         }
 
+        // Task 2: Unauthenticated legacy 0xCAFE beacons NEVER trigger SOS alarms or auto-join.
+        if (decoded.isSos) {
+            ConnectionDoctor.record("BLE", "LEGACY_UNSIGNED_SOS_IGNORED", ConnectionDoctor.truncateId(decoded.nodeIdHex))
+        }
         val packet = WireMeshPacket(
             packetId = "ble_${decoded.nodeIdHex}_$now",
             srcNodeId = decoded.nodeIdHex,
             srcCallsign = callsignStr,
             dstNodeId = "BROADCAST",
-            type = if (decoded.isSos) "SOS" else if (decoded.latitude != null && decoded.longitude != null) "GPS_BEACON" else "HEARTBEAT",
-            payload = if (decoded.isHotspotHost) "HOTSPOT_HOST_ACTIVE" else "Offline BLE 0xCAFE Frame",
+            type = if (decoded.latitude != null && decoded.longitude != null) "GPS_BEACON" else "HEARTBEAT",
+            payload = "Legacy peer (unauthenticated)",
             lat = decoded.latitude,
             lng = decoded.longitude,
             battery = decoded.batteryPercent,
             timestamp = now,
-            sourceTransport = blePhy,
+            sourceTransport = "$blePhy (Legacy)",
             rssiDbm = rssi
         )
         _incomingPackets.tryEmit(packet)

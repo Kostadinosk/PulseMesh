@@ -547,6 +547,26 @@ fun RadiosSettingsScreen(
             SettingsToggleRow("Hotspot Web Portal & APK Beaming", state.webPortalStatus.portalUrl.ifBlank { "Serve iPhone PWA & Android APK over LAN" }, state.webPortalStatus.isRunning, onToggleWebPortal)
             SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
             SettingsToggleRow("BLE 5 Coded PHY (Long Range)", "Extended Bluetooth range on supported chipsets", state.bleCodedPhyEnabled, onToggleBleCodedPhy)
+            val prefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
+            var compatModeTx by remember { mutableStateOf(prefs.compatibilityModeAdvertiseLegacy) }
+            var legacyCafeRx by remember { mutableStateOf(prefs.legacyBleCafeBeaconEnabled) }
+            SettingsToggleRow(
+                "2.1.x BLE Compatibility Mode",
+                "Alternates V2 + legacy 0xCAFE beacons so 2.1.x phones can discover you. Broadcasts a static 2.1.x ID until turned off (planned default OFF in 2.3.0).",
+                compatModeTx
+            ) {
+                compatModeTx = !compatModeTx
+                prefs.compatibilityModeAdvertiseLegacy = compatModeTx
+                prefs.compatibilityModeNoticeAcked = true
+            }
+            SettingsToggleRow(
+                "Receive 2.1.x Legacy Beacons",
+                "Shows 2.1.x phones as Legacy peer (unauthenticated). Never triggers SOS alarms or cleartext Wi-Fi auto-join.",
+                legacyCafeRx
+            ) {
+                legacyCafeRx = !legacyCafeRx
+                prefs.legacyBleCafeBeaconEnabled = legacyCafeRx
+            }
             val wifiAwareSupported = state.hardwareReport?.wifiAwareSupported
                 ?: (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
             SettingsToggleRow(
