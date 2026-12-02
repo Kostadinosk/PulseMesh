@@ -4161,6 +4161,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         canTransmitWire = false
                         inboxOnlyWithoutEcdh = false
                         badge = "[$pktId | ECDH KEY EXCHANGE PENDING]"
+                        ConnectionDoctor.logEvent(
+                            ConnectionDoctor.Transport.DM,
+                            "DM_WAITING_KEY_EXCHANGE",
+                            "Queued DM to ${ConnectionDoctor.redactId(targetDest)}: waiting for peer public key exchange"
+                        )
+                        _uiState.update {
+                            it.copy(dmSecurityErrorBanner = "Waiting for key exchange with $targetDest (message queued; sends automatically when keys arrive)")
+                        }
                         announcePublicKey(force = true)
                         requestPeerPublicKey(targetDest)
                     }
@@ -4170,6 +4178,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         inboxOnlyWithoutEcdh = false
                         dmSessionFailed = true
                         badge = "[$pktId | SECURE SESSION COULD NOT BE ESTABLISHED (${dmRes.exceptionClassName})]"
+                        ConnectionDoctor.logEvent(
+                            ConnectionDoctor.Transport.DM,
+                            "DM_SESSION_FAILED",
+                            "DM encryption failed for ${ConnectionDoctor.redactId(targetDest)}: ${dmRes.exceptionClassName}"
+                        )
                         _uiState.update {
                             it.copy(dmSecurityErrorBanner = "${dmRes.userMessage} (${dmRes.exceptionClassName})")
                         }
@@ -4201,6 +4214,22 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 state.activePeerCount > 0 ||
                 offGridBleEngine.isBleHardwareReady()
             )
+        val noRouteReason = if (canTransmitWire && !hasOutboundPath) {
+            if (state.activePeerCount == 0 && !autoHotspotNegotiator.hasHighSpeedLink() && !state.isInternetEnabled) {
+                "Peer offline (queued)"
+            } else {
+                "No route (queued)"
+            }
+        } else {
+            ""
+        }
+        if (noRouteReason.isNotEmpty()) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.DM,
+                "DM_NO_ROUTE_QUEUED",
+                "Message to ${ConnectionDoctor.redactId(targetDest)} queued: $noRouteReason"
+            )
+        }
         val userPacket = MeshPacket(
             id = pktId,
             sourceId = state.localNodeId,
@@ -4212,16 +4241,18 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             rssiDbm = realOutboundRssi,
             transport = when {
                 dmSessionFailed -> "SESSION FAILED"
-                canTransmitWire -> realOutboundTransport
-                else -> "ECDH KEY PENDING"
+                !canTransmitWire -> "Waiting for key exchange"
+                noRouteReason.isNotEmpty() -> noRouteReason
+                else -> realOutboundTransport
             },
             rawHexBadge = badge,
             isIncoming = false,
             isDelivered = false,
             deliveryStatus = when {
                 dmSessionFailed -> "FAILED"
+                !canTransmitWire -> "QUEUED"
                 hasOutboundPath -> "SENT"
-                else -> "NOT_SENT"
+                else -> "QUEUED"
             },
             timestamp = nowMs,
             expiresAtMs = burnExpMs,
@@ -4558,7 +4589,17 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val pending = persistentChatManager.getPacketsForThread(matchingThread).filter { pkt ->
             !pkt.isIncoming &&
                 !pkt.isDelivered &&
-                (pkt.transport == "ECDH KEY PENDING" || pkt.rawHexBadge.contains("KEY EXCHANGE PENDING"))
+                (pkt.transport == "ECDH KEY PENDING" ||
+                    pkt.transport == "Waiting for key exchange" ||
+                    pkt.rawHexBadge.contains("KEY EXCHANGE PENDING"))
+        }
+        if (pending.isNotEmpty()) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.DM,
+                "DM_QUEUE_FLUSHED",
+                "Flushing ${pending.size} queued DM(s) to ${ConnectionDoctor.redactId(peerNodeId)} after key exchange"
+            )
+            _uiState.update { it.copy(dmSecurityErrorBanner = "") }
         }
         for (pkt in pending) {
             retrySendChatPacket(pkt)
@@ -4957,7 +4998,16 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             lng = outLng,
             accuracy = gpsAcc,
             altitude = packet.altitude ?: state.barometricAltitudeMeters,
-            isGateway = effectiveIsGateway
+            isGateway = effectiveIsGateway,
+            senderPubKey = if (
+                packet.senderPubKey.isBlank() &&
+                normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId) &&
+                com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(packet.type)
+            ) {
+                prefs.ecPublicKey
+            } else {
+                packet.senderPubKey
+            }
         )
         val filteredPacket = if (
             baseFiltered.headerSig.isBlank() &&
@@ -5749,12 +5799,30 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             if (!floodController.allowFromSource(normSrc)) return
         }
         if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(packet.type)) {
-            val trustedPub = prefs.getPeerPublicKey(packet.srcNodeId)
-                ?: packet.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+            val cachedPub = prefs.getPeerPublicKey(packet.srcNodeId)
+            val attachedPub = packet.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+            val trustedPub = cachedPub ?: attachedPub
             if (packet.headerSig.isNotBlank()) {
                 if (trustedPub.isNullOrBlank() || !com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.verifyPacketHeader(packet, trustedPub)) {
+                    ConnectionDoctor.logEvent(
+                        ConnectionDoctor.Transport.DM,
+                        "CRITICAL_SIG_INVALID",
+                        "Dropped ${packet.type} from ${ConnectionDoctor.redactId(packet.srcNodeId)}: invalid signature or missing key"
+                    )
                     return // Drop forged/tampered SOS, location, or call-signaling packet before UI or rebroadcast
                 }
+                if (cachedPub.isNullOrBlank() && !attachedPub.isNullOrBlank()) {
+                    // Accept newly handshaken peer identity key once signature verifies
+                    processIncomingPeerPublicKey(packet.srcNodeId, attachedPub)
+                }
+            } else if (packet.type.equals("SOS", ignoreCase = true)) {
+                // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.DM,
+                    "SOS_UNSIGNED_REJECTED",
+                    "Blocked unsigned SOS from ${ConnectionDoctor.redactId(packet.srcNodeId)} before alarm trigger"
+                )
+                return
             }
         }
 
@@ -7915,7 +7983,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         pulseMeshWebServer.notifyCallSignal(type, state.localNodeId, state.operatorCallsign, targetNodeId, payload)
         viewModelScope.launch(Dispatchers.IO) {
             repeat(repeatCount) { idx ->
-                val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                val rawPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
                     packetId = "c_${System.currentTimeMillis() % 100000}_${idx}_${Random.nextInt(10, 99)}",
                     srcNodeId = state.localNodeId,
                     srcCallsign = state.operatorCallsign.take(12),
@@ -7928,6 +7996,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     srcUsername = state.claimedUsername,
                     dstUsername = directPeerUsername
                 )
+                val pkt = if (prefs.ecPrivateKey.isNotBlank() &&
+                    com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(rawPkt.type)
+                ) {
+                    com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(rawPkt, prefs.ecPrivateKey)
+                } else {
+                    rawPkt
+                }
                 val unifiedJson = org.json.JSONObject().apply {
                     put("id", pkt.packetId)
                     put("type", pkt.type)
@@ -7940,8 +8015,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     put("dst", pkt.dstNodeId)
                     put("ttl", pkt.ttl)
                     put("hops", pkt.hops)
+                    put("ts", pkt.timestamp)
                     if (pkt.senderPubKey.isNotBlank()) {
                         put("pk", pkt.senderPubKey)
+                    }
+                    if (pkt.srcEphemeralId.isNotBlank()) {
+                        put("ep", pkt.srcEphemeralId)
+                    }
+                    if (pkt.headerSig.isNotBlank()) {
+                        put("sig", pkt.headerSig)
                     }
                     if (pkt.payload.isNotBlank()) {
                         put("payload", pkt.payload)
@@ -8020,8 +8102,37 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             val peerPub = prefs.getPeerPublicKey(targetId).orEmpty()
             if (myPriv.isNotBlank() && peerPub.isNotBlank()) {
                 voiceCallController.establishPeerVoiceSession(callId, myPriv, peerPub)
+            } else {
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.CALL,
+                    "CALL_KEY_EXCHANGE_REQUESTED",
+                    "Call to ${ConnectionDoctor.redactId(targetId)} missing peer key; requesting KEY_ANNOUNCE"
+                )
+                announcePublicKey(force = true)
+                requestPeerPublicKey(targetId)
             }
             conferenceAudioMixer.addOrUpdatePeer(targetId, node.callsign)
+        }
+        val curCallNetState = _uiState.value
+        val hasAnyCallLink = curCallNetState.isInternetEnabled ||
+            autoHotspotNegotiator.hasHighSpeedLink() ||
+            curCallNetState.activePeerCount > 0 ||
+            offGridBleEngine.isBleHardwareReady()
+        if (!hasAnyCallLink) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.CALL,
+                "CALL_NO_ACTIVE_LINK",
+                "Call to ${ConnectionDoctor.redactId(targetId)} has no active BLE, Wi-Fi, or Relay link"
+            )
+            _uiState.update {
+                it.copy(dmSecurityErrorBanner = "Call signaling has no active link (peer offline or radios disabled)")
+            }
+        } else {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.CALL,
+                "CALL_RING_INITIATED",
+                "Signaling call to ${ConnectionDoctor.redactId(targetId)} over active links (wifi=${autoHotspotNegotiator.hasHighSpeedLink()}, ble=${offGridBleEngine.isBleHardwareReady()}, relay=${curCallNetState.isInternetEnabled})"
+            )
         }
         runCatching {
             com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.reportOutgoingCall(

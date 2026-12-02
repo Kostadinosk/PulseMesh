@@ -1614,6 +1614,8 @@ class OffGridBleMeshEngine(
             if (packet.srcUsername.isNotBlank()) put("su", packet.srcUsername)
             if (packet.dstUsername.isNotBlank()) put("du", packet.dstUsername)
             if (packet.isGateway) put("gw", true)
+            if (packet.srcEphemeralId.isNotBlank()) put("ep", packet.srcEphemeralId)
+            if (packet.headerSig.isNotBlank()) put("sig", packet.headerSig)
             if (packet.type != "VOICE" && l2capTransport.localPsm > 0) {
                 put("l2psm", l2capTransport.localPsm)
             }
@@ -2545,7 +2547,7 @@ class OffGridBleMeshEngine(
                 lng = if (root.has("lng") && !root.isNull("lng")) root.getDouble("lng") else null,
                 accuracy = if (root.has("acc") && !root.isNull("acc")) root.getDouble("acc").toFloat() else null,
                 battery = if (root.has("bat") && !root.isNull("bat")) root.getInt("bat") else null,
-                timestamp = System.currentTimeMillis(),
+                timestamp = root.optLong("ts", root.optLong("timestamp", System.currentTimeMillis())),
                 sourceTransport = sourceTransport,
                 rssiDbm = effectiveRssi,
                 groupId = root.optString("groupId", ""),
@@ -2555,7 +2557,9 @@ class OffGridBleMeshEngine(
                 encryptedKeysJson = root.optString("ekeys", "").ifBlank { root.optString("encryptedKeys", "") },
                 srcUsername = root.optString("su", ""),
                 dstUsername = root.optString("du", ""),
-                isGateway = root.optBoolean("gw", false)
+                isGateway = root.optBoolean("gw", false),
+                srcEphemeralId = root.optString("ep", ""),
+                headerSig = root.optString("sig", "")
             )
             if (effectiveRssi != null) {
                 _telemetry.update { it.copy(rxFramesCount = it.rxFramesCount + 1, lastRssiDbm = effectiveRssi) }

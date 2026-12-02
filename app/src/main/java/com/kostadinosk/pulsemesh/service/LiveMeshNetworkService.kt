@@ -453,6 +453,8 @@ class LiveMeshNetworkService(
                     if (packet.srcUsername.isNotBlank()) put("su", packet.srcUsername)
                     if (packet.dstUsername.isNotBlank()) put("du", packet.dstUsername)
                     if (packet.isGateway) put("gw", true)
+                    if (packet.srcEphemeralId.isNotBlank()) put("ep", packet.srcEphemeralId)
+                    if (packet.headerSig.isNotBlank()) put("sig", packet.headerSig)
                     put("timestamp", packet.timestamp)
                 }
 
@@ -770,7 +772,9 @@ class LiveMeshNetworkService(
                 encryptedKeysJson = inner.optString("ekeys", "").ifBlank { inner.optString("encryptedKeys", "") },
                 srcUsername = inner.optString("su", ""),
                 dstUsername = inner.optString("du", ""),
-                isGateway = inner.optBoolean("gw", false)
+                isGateway = inner.optBoolean("gw", false),
+                srcEphemeralId = inner.optString("ep", ""),
+                headerSig = inner.optString("sig", "")
             )
 
             _incomingPackets.emit(packet)
@@ -1220,6 +1224,8 @@ class LiveMeshNetworkService(
                     if (packet.senderPubKey.isNotBlank()) put("pk", packet.senderPubKey)
                     if (myUname.isNotBlank()) put("su", myUname) else if (packet.srcUsername.isNotBlank()) put("su", packet.srcUsername)
                     put("du", normRecipient)
+                    if (packet.srcEphemeralId.isNotBlank()) put("ep", packet.srcEphemeralId)
+                    if (packet.headerSig.isNotBlank()) put("sig", packet.headerSig)
                     put("timestamp", packet.timestamp)
                 }
                 val recipientPubKey = resolvePeerPublicKeyByUsername(normRecipient)
@@ -1406,7 +1412,9 @@ class LiveMeshNetworkService(
                 rssiDbm = null,
                 senderPubKey = inner.optString("pk", "").ifBlank { inner.optString("senderPubKey", "") },
                 srcUsername = inner.optString("su", ""),
-                dstUsername = inner.optString("du", myUsername)
+                dstUsername = inner.optString("du", myUsername),
+                srcEphemeralId = inner.optString("ep", ""),
+                headerSig = inner.optString("sig", "")
             )
             _incomingPackets.emit(packet)
         } catch (_: Exception) {

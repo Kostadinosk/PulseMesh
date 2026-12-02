@@ -1561,11 +1561,16 @@ private fun ConversationThreadView(
                         )
                     }
 
+                    val dmVerified = remember(currentConvo?.peerNodeId, currentConvo?.safetyFingerprint) {
+                        val pid = currentConvo?.peerNodeId.orEmpty()
+                        if (pid.isBlank()) false else com.kostadinosk.pulsemesh.util.DevicePreferences(context).isPeerExplicitlyVerified(pid)
+                    }
                     Text(
                         text = when {
-                            isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted group · ${currentConvo?.memberIds?.size ?: 0} members · Not independently audited", "Κρυπτογραφημένη ομάδα · ${currentConvo?.memberIds?.size ?: 0} μέλη · Χωρίς ανεξάρτητο έλεγχο")
-                            isDm -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Not independently audited", "Κρυπτογραφημένη συνομιλία · Χωρίς ανεξάρτητο έλεγχο")
-                            isEncrypted -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted channel · Not independently audited", "Κρυπτογραφημένο κανάλι · Χωρίς ανεξάρτητο έλεγχο")
+                            isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted group · ${currentConvo?.memberIds?.size ?: 0} members", "Κρυπτογραφημένη ομάδα · ${currentConvo?.memberIds?.size ?: 0} μέλη")
+                            isDm && dmVerified -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Verified contact", "Κρυπτογραφημένη · Επαληθευμένη επαφή")
+                            isDm -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Unverified contact", "Κρυπτογραφημένη · Μη επαληθευμένη επαφή")
+                            isEncrypted -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted channel", "Κρυπτογραφημένο κανάλι")
                             else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Public mesh channel", "Δημόσιο κανάλι mesh")
                         },
                         style = MaterialTheme.typography.bodySmall.copy(

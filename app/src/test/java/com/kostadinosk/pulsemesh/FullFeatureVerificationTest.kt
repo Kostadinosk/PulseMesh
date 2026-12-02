@@ -396,35 +396,40 @@ class FullFeatureVerificationTest {
             vm.uiState.value.waypoints.any { it.type == WaypointType.SOS }
         )
 
-        // 3. Incoming remote SOS drops remote red pin, then SOS_CLEAR removes it
+        // 3. Incoming remote signed SOS drops remote red pin, then SOS_CLEAR removes it
+        val remoteKp = TacticalE2eeManager.generateEcKeyPair()
+        val rawRemoteSos = WireMeshPacket(
+            packetId = "sos_remote_1",
+            srcNodeId = "0xE123",
+            srcCallsign = "EchoUnit",
+            dstNodeId = "ALL",
+            type = "SOS",
+            payload = "SOS DISTRESS",
+            lat = 37.9850,
+            lng = 23.7290,
+            ttl = 7,
+            hops = 0,
+            senderPubKey = remoteKp.publicKeyBase64
+        )
         vm.handleIncomingPacket(
-            WireMeshPacket(
-                packetId = "sos_remote_1",
-                srcNodeId = "0xE123",
-                srcCallsign = "EchoUnit",
-                dstNodeId = "ALL",
-                type = "SOS",
-                payload = "SOS DISTRESS",
-                lat = 37.9850,
-                lng = 23.7290,
-                ttl = 7,
-                hops = 0
-            )
+            com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(rawRemoteSos, remoteKp.privateKeyBase64)
         )
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(vm.uiState.value.waypoints.any { it.type == WaypointType.SOS && it.id.contains("E123", ignoreCase = true) })
 
+        val rawRemoteSosClear = WireMeshPacket(
+            packetId = "sos_clear_remote_1",
+            srcNodeId = "0xE123",
+            srcCallsign = "EchoUnit",
+            dstNodeId = "ALL",
+            type = "SOS_CLEAR",
+            payload = "SOS CANCELLED",
+            ttl = 7,
+            hops = 0,
+            senderPubKey = remoteKp.publicKeyBase64
+        )
         vm.handleIncomingPacket(
-            WireMeshPacket(
-                packetId = "sos_clear_remote_1",
-                srcNodeId = "0xE123",
-                srcCallsign = "EchoUnit",
-                dstNodeId = "ALL",
-                type = "SOS_CLEAR",
-                payload = "SOS CANCELLED",
-                ttl = 7,
-                hops = 0
-            )
+            com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(rawRemoteSosClear, remoteKp.privateKeyBase64)
         )
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertFalse(

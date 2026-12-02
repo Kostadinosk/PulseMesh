@@ -322,7 +322,9 @@ object CompactMeshProtocol {
                 encryptedKeysJson = obj.optString("ekeys", ""),
                 srcUsername = obj.optString("su", ""),
                 dstUsername = obj.optString("du", ""),
-                isGateway = obj.optBoolean("gw", false)
+                isGateway = obj.optBoolean("gw", false),
+                srcEphemeralId = obj.optString("ep", ""),
+                headerSig = obj.optString("sig", "")
             )
         }.getOrNull()
     }
@@ -354,6 +356,8 @@ object CompactMeshProtocol {
             if (packet.srcUsername.isNotBlank()) put("su", packet.srcUsername)
             if (packet.dstUsername.isNotBlank()) put("du", packet.dstUsername)
             if (packet.isGateway) put("gw", true)
+            if (packet.srcEphemeralId.isNotBlank()) put("ep", packet.srcEphemeralId)
+            if (packet.headerSig.isNotBlank()) put("sig", packet.headerSig)
             put("ts", packet.timestamp)
             put("pmv", 2)
         }.toString()
