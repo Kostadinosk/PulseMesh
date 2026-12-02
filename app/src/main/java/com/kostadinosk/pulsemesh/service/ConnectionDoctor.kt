@@ -57,6 +57,8 @@ data class ConnectionDoctorSnapshot(
  * - Records explicit reason codes for every early/silent return across BLE, Wi-Fi, DM, Call, and Relay paths.
  */
 object ConnectionDoctor {
+    enum class Transport { BLE, WIFI, DM, CALL, RELAY }
+
     private const val MAX_EVENTS = 120
     private const val SCAN_WINDOW_MS = 60_000L
 
@@ -74,6 +76,12 @@ object ConnectionDoctor {
         val clean = raw?.trim().orEmpty()
         if (clean.length <= 6) return clean.ifBlank { "none" }
         return clean.take(6) + "..."
+    }
+
+    fun redactId(raw: String?): String = truncateId(raw)
+
+    fun logEvent(transport: Transport, code: String, detail: String = "", nowMs: Long = System.currentTimeMillis()) {
+        record(transport.name, code, detail, nowMs)
     }
 
     fun record(transport: String, code: String, detail: String = "", nowMs: Long = System.currentTimeMillis()) {
@@ -162,13 +170,15 @@ object ConnectionDoctor {
         awareAvailable: Boolean? = null,
         directState: String? = null,
         lastDirectFailure: String? = null,
-        lastJoinReason: String? = null
+        lastJoinReason: String? = null,
+        wifiDirectState: String? = null,
+        wifiDirectLastFailure: String? = null
     ) {
         _snapshot.update { cur ->
             cur.copy(
                 wifiAwareAvailable = awareAvailable ?: cur.wifiAwareAvailable,
-                wifiDirectState = directState ?: cur.wifiDirectState,
-                lastWifiDirectFailureReason = lastDirectFailure ?: cur.lastWifiDirectFailureReason,
+                wifiDirectState = wifiDirectState ?: directState ?: cur.wifiDirectState,
+                lastWifiDirectFailureReason = wifiDirectLastFailure ?: lastDirectFailure ?: cur.lastWifiDirectFailureReason,
                 lastWifiJoinReason = lastJoinReason ?: cur.lastWifiJoinReason
             )
         }
@@ -177,13 +187,15 @@ object ConnectionDoctor {
     fun updateRelayState(
         internetEnabled: Boolean,
         relayConfigured: Boolean,
-        activeRelayHost: String
+        activeRelayHost: String = "",
+        relayHost: String = ""
     ) {
+        val effHost = activeRelayHost.ifBlank { relayHost }.ifBlank { "Not configured" }
         _snapshot.update { cur ->
             cur.copy(
                 internetModeEnabled = internetEnabled,
                 relayConfigured = relayConfigured,
-                activeRelayHost = activeRelayHost.ifBlank { "Not configured" }
+                activeRelayHost = effHost
             )
         }
     }

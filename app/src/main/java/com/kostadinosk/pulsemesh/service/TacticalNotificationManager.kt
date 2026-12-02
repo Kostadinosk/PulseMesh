@@ -421,7 +421,7 @@ class TacticalNotificationManager(private val context: Context) {
         val title = "Wi-Fi Direct Invite from ${hostCallsign.ifBlank { hostNodeId }}"
         val body = "$trustLabel ($ssid). Open PulseMesh to Join or decline."
         val builder = NotificationCompat.Builder(context, CHANNEL_CHATS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(com.kostadinosk.pulsemesh.R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
