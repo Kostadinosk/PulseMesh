@@ -397,7 +397,7 @@ class FullFeatureVerificationTest {
         )
 
         // 3. Incoming remote signed SOS drops remote red pin, then SOS_CLEAR removes it
-        val remoteKp = TacticalE2eeManager.generateEcKeyPair()
+        val remoteKp = TacticalE2eeManager.generateKeyPair()
         val rawRemoteSos = WireMeshPacket(
             packetId = "sos_remote_1",
             srcNodeId = "0xE123",

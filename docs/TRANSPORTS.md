@@ -144,3 +144,24 @@ Transport security never replaces end-to-end encryption (`PMDR3:` / `PM3:`), and
 
 - **Acoustic 50-baud FSK**: Currently runs at 50 baud (`20 ms` symbols, 1200/2200 Hz tones, ~6 bytes/s raw, 72-byte max plaintext with Reed-Solomon ECC and AES-256-GCM, ~40 seconds per frame). It is **not** 1200-baud Bell 202. In `v2.1.8` it is renamed honestly across code, UI, and docs, marked **Experimental**, scoped to near-field air-gap pairing and key verification, and upgraded so `deriveAcousticV2Key` uses a stretched KDF with a per-message salt (no default `"pulsemesh-tactical"` passphrase).
 - **IPv6 Link-Local & USB/Ethernet**: Moved behind an explicit off-by-default `"Experimental transports"` toggle in Settings so standard mobile deployments keep a minimal local network attack surface.
+
+---
+
+## 9. v2.2.2 Hotfix: Restored BLE V2 Discovery, 2.1.x Compatibility Mode, E2EE Wi-Fi Invites & Connection Doctor
+
+1. **BLE V2 Scan Filters & Unfiltered Software Fallback**:
+   - `OffGridBleMeshEngine.buildScanFilters(legacyEnabled)` always includes `MESH_SERVICE_PARCEL_UUID_V2` (`a7e3f100-5b2c-4d91-9a4e-6c8f2b1d4e90`) in both extended (API 26+) and standard scan paths, adding `0xCAFE` / `0xCAFF` manufacturer filters only when legacy receive is enabled.
+   - If zero matching frames arrive within 15 s while the screen is on, the scanner restarts without hardware filters and filters in software to bypass OEM filter quirks.
+   - All GATT client service lookups, writes, and server notifications prefer `MESH_SERVICE_UUID_V2` / `MESH_CHAR_UUID_V2` with legacy fallback, and handle `GATT_INSUFFICIENT_AUTHENTICATION` / `GATT_INSUFFICIENT_ENCRYPTION` by initiating bonding cleanly.
+2. **Unpaired Nearby-Device Discovery & Rate-Limited Handshake**:
+   - Paired peers resolve immediately via rotating 9-byte HMAC ephemeral beacons.
+   - Unresolved V2 beacons are treated as unknown nearby PulseMesh devices rather than dropped. `BleHandshakeGuard` bounds connection attempts (max 3 concurrent, exponential per-MAC backoff from 5 s to 5 min, 20/min global cap, 10-minute blacklist on failed auth) before completing authenticated `KEY_ANNOUNCE` + signed prekey exchange.
+3. **2.1.x Mixed-Version Compatibility Mode**:
+   - Legacy `0xCAFE` / `0xCAFF` receive is ON by default in `2.2.2`; legacy peers are labeled `Legacy peer (unauthenticated)` and never trigger SOS alarms or cleartext Wi-Fi auto-join.
+   - `2.1.x BLE Compatibility Mode` (default ON in `2.2.2`, planned default OFF in `2.3.0`) time-multiplexes Slot A (V2: 21 B adv + 27 B scan response) and Slot B (legacy `0xCAFE`: 19 B adv + 16 B scan response), keeping every frame within the 31-byte BLE 4.2 legacy packet limit. A one-time privacy notice explains the static-ID tradeoff and lets users switch to V2-only immediately.
+4. **E2EE Wi-Fi Direct Invites, Background Notifications & System Fallback**:
+   - Hosting a Wi-Fi Direct group sends per-session 30-minute expiring `HOTSPOT_CRED_V2` credentials over the peer's Double Ratchet (`PMDR3:` / `PMDR2:`) session (for any handshaken peer, not only QR-paired peers).
+   - Receivers validate expiration and display an in-app **Join / Not now** dialog showing peer callsign and trust state (`Verified contact` vs `Unverified contact`), paired with a high-priority notification for background delivery on Android 10-15 (API 29-35). Silent auto-join runs only for explicitly verified contacts when the user enables `"Auto-join Wi-Fi (Verified contacts only)"` (default OFF).
+   - Every 1-to-1 DM thread includes a manual `"Connect via Wi-Fi"` button, falling back to Android's native `WifiP2pManager.connect` system confirmation dialog for legacy peers or peers without an encrypted session.
+5. **Connection Doctor Diagnostics**:
+   - Available under Settings > Radio Lab (Advanced). Reports per-transport state, active `ScanFilter`s, `onStartFailure` codes, 60-second sliding-window scan counts (`total`, `v2Uuid`, `legacy`, `unresolvedV2`), link counts, Wi-Fi Aware/Direct state, relay configuration, and a privacy-safe text log exporter (no keys, no message bodies, truncated IDs).
