@@ -97,6 +97,46 @@ class OffGridBleMeshEngine(
         const val EPHEMERAL_BEACON_ROTATION_MS: Long = 10L * 60L * 1000L // 10 minutes
         const val EPHEMERAL_BEACON_ID_LEN: Int = 8
         const val EPHEMERAL_BEACON_TOTAL_LEN: Int = 1 + EPHEMERAL_BEACON_ID_LEN // 9 bytes
+        const val SCAN_FALLBACK_TIMEOUT_MS: Long = 15_000L
+        const val MAX_LEGACY_BLE_ADV_BYTES: Int = 31
+
+        /**
+         * Pure production ScanFilter builder (Task 1):
+         * - ALWAYS includes `MESH_SERVICE_PARCEL_UUID_V2` so 2.2.x devices always match each other.
+         * - Includes legacy `0xCAFE` / `0xCAFF` manufacturer filters only when [legacyEnabled] is true.
+         */
+        fun buildScanFilters(legacyEnabled: Boolean): List<ScanFilter> {
+            val filters = mutableListOf(
+                ScanFilter.Builder().setServiceUuid(MESH_SERVICE_PARCEL_UUID_V2).build()
+            )
+            if (legacyEnabled) {
+                filters.add(ScanFilter.Builder().setManufacturerData(MANUFACTURER_ID_CAFE, byteArrayOf()).build())
+                filters.add(ScanFilter.Builder().setManufacturerData(MANUFACTURER_ID_CAFF, byteArrayOf()).build())
+            }
+            return filters
+        }
+
+        fun buildScanFilterSpecs(legacyEnabled: Boolean): List<BleFilterSpec> {
+            val specs = mutableListOf(BleFilterSpec(serviceUuid = MESH_SERVICE_UUID_V2))
+            if (legacyEnabled) {
+                specs.add(BleFilterSpec(manufacturerId = MANUFACTURER_ID_CAFE))
+                specs.add(BleFilterSpec(manufacturerId = MANUFACTURER_ID_CAFF))
+            }
+            return specs
+        }
+
+        fun describeScanFilters(legacyEnabled: Boolean): List<String> =
+            if (legacyEnabled) {
+                listOf("ServiceUUID(V2)", "Mfg(0xCAFE)", "Mfg(0xCAFF)")
+            } else {
+                listOf("ServiceUUID(V2)")
+            }
+
+        /** Computes exact BLE 4.x legacy advertisement payload byte length for size verification. */
+        fun estimateV2AdvPayloadBytes(): Int = 3 + (2 + 16) // Flags (3B) + 128-bit Service UUID (18B) = 21B
+        fun estimateV2ScanResponseBytes(): Int = 2 + 16 + EPHEMERAL_BEACON_TOTAL_LEN // Service Data 128-bit UUID + 9B = 27B
+        fun estimateLegacyCafeAdvBytes(payloadLen: Int = 12): Int = 3 + (2 + 2 + payloadLen) // Flags (3B) + Mfg(0xCAFE) = 19B
+        fun estimateLegacyCaffScanRespBytes(payloadLen: Int = 12): Int = 2 + 2 + payloadLen // Mfg(0xCAFF) = 16B
 
         fun computeEphemeralBeaconEpoch(nowMs: Long = System.currentTimeMillis()): Long =
             nowMs / EPHEMERAL_BEACON_ROTATION_MS
@@ -730,6 +770,12 @@ class OffGridBleMeshEngine(
             "$addr (MTU:$mtu $ready)"
         }
         val symmetric = serverList.isNotEmpty() && connectedGattClients.isNotEmpty()
+        ConnectionDoctor.updateBleState(
+            connectedGattLinks = maxOf(serverList.size, connectedGattClients.size),
+            connectedL2capLinks = if (l2capTransport.hasActiveChannel()) 1 else 0,
+            activeHandshakes = handshakeGuard.activeCount(),
+            blacklistedMacs = handshakeGuard.blacklistedCount()
+        )
         _telemetry.update {
             it.copy(
                 connectedServerDeviceAddresses = serverList,
@@ -747,11 +793,19 @@ class OffGridBleMeshEngine(
     private val mainAdvCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
             isAdvertiserStarted = true
+            ConnectionDoctor.updateBleState(
+                enabled = true,
+                permissionsOk = true,
+                advertising = true,
+                lastAdvFailureCode = 0,
+                lastAdvFailureLabel = "OK"
+            )
+            ConnectionDoctor.record("BLE", "ADV_STARTED", "V2 UUID active")
             _telemetry.update {
                 it.copy(
                     isAdvertising = true,
-                    bleTxStatus = "BLE TX: ACTIVE (12B 0xCAFE)",
-                    statusText = "Broadcasting 12B 0xCAFE (${it.txFramesCount} TX)"
+                    bleTxStatus = "BLE TX: ACTIVE (V2 Ephemeral)",
+                    statusText = "BLE V2 Active (${it.txFramesCount} TX)"
                 )
             }
         }
@@ -759,10 +813,11 @@ class OffGridBleMeshEngine(
         override fun onStartFailure(errorCode: Int) {
             if (errorCode == ADVERTISE_FAILED_ALREADY_STARTED) {
                 isAdvertiserStarted = true
+                ConnectionDoctor.updateBleState(advertising = true, lastAdvFailureCode = errorCode, lastAdvFailureLabel = "ALREADY_STARTED (3)")
                 _telemetry.update {
                     it.copy(
                         isAdvertising = true,
-                        bleTxStatus = "BLE TX: ACTIVE (12B 0xCAFE)"
+                        bleTxStatus = "BLE TX: ACTIVE (V2 Ephemeral)"
                     )
                 }
                 return
@@ -775,6 +830,12 @@ class OffGridBleMeshEngine(
                 ADVERTISE_FAILED_FEATURE_UNSUPPORTED -> "UNSUPPORTED (5)"
                 else -> "CODE $errorCode"
             }
+            ConnectionDoctor.updateBleState(
+                advertising = false,
+                lastAdvFailureCode = errorCode,
+                lastAdvFailureLabel = errDesc
+            )
+            ConnectionDoctor.record("BLE", "ADV_FAILED_$errorCode", errDesc)
             _telemetry.update {
                 it.copy(
                     isAdvertising = false,
@@ -1212,10 +1273,23 @@ class OffGridBleMeshEngine(
         }
     }
 
+    val handshakeGuard: BleHandshakeGuard = BleHandshakeGuard()
+
+    @Volatile
+    private var lastMatchedBleScanMs: Long = 0L
+
+    private var scanFallbackWatchdogJob: Job? = null
+
     @SuppressLint("MissingPermission")
     fun startOffGridScanner() {
-        if (!isBleHardwareReady()) return
+        if (!isBleHardwareReady()) {
+            ConnectionDoctor.updateBleState(enabled = false, scanning = false)
+            ConnectionDoctor.record("BLE", "SCAN_SKIP_HW_NOT_READY", "Bluetooth adapter off or unavailable")
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !checkBtPermission(android.Manifest.permission.BLUETOOTH_SCAN)) {
+            ConnectionDoctor.updateBleState(permissionsOk = false, scanning = false)
+            ConnectionDoctor.record("BLE", "SCAN_SKIP_NO_PERMISSION", "Missing BLUETOOTH_SCAN")
             return
         }
 
@@ -1228,6 +1302,7 @@ class OffGridBleMeshEngine(
         runCatching {
             bleScanner = bluetoothAdapter?.bluetoothLeScanner
             bleScanner?.stopScan(scanCallback)
+            scanFallbackWatchdogJob?.cancel()
 
             val standardSettings = ScanSettings.Builder()
                 .setScanMode(scanMode)
@@ -1235,12 +1310,9 @@ class OffGridBleMeshEngine(
                 .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
                 .build()
 
-            // Hardware-offloaded 0xCAFE / 0xCAFF manufacturer filters keep BLE discovery alive
-            // even when the screen turns off (preventing Android 10-16 unfiltered scan throttling).
-            val hardwareFilters = listOf(
-                ScanFilter.Builder().setManufacturerData(MANUFACTURER_ID_CAFE, byteArrayOf()).build(),
-                ScanFilter.Builder().setManufacturerData(MANUFACTURER_ID_CAFF, byteArrayOf()).build()
-            )
+            val legacyRx = allowLegacyCafeBeaconParsing()
+            val hardwareFilters = buildScanFilters(legacyEnabled = legacyRx)
+            val filterNames = describeScanFilters(legacyEnabled = legacyRx)
             var scanStarted = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 bluetoothAdapter?.isLeExtendedAdvertisingSupported == true
@@ -1255,7 +1327,8 @@ class OffGridBleMeshEngine(
                         .build()
                     bleScanner?.startScan(hardwareFilters, extSettings, scanCallback)
                     scanStarted = true
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    ConnectionDoctor.record("BLE", "SCAN_EXT_FAILED", t.javaClass.simpleName)
                     scanStarted = false
                 }
             }
@@ -1263,8 +1336,42 @@ class OffGridBleMeshEngine(
             if (!scanStarted) {
                 runCatching {
                     bleScanner?.startScan(hardwareFilters, standardSettings, scanCallback)
-                }.onFailure {
+                }.onFailure { err ->
+                    ConnectionDoctor.record("BLE", "SCAN_FILTERED_FAILED", err.javaClass.simpleName)
                     bleScanner?.startScan(emptyList<ScanFilter>(), standardSettings, scanCallback)
+                    ConnectionDoctor.updateBleState(unfilteredFallbackActive = true)
+                }
+            }
+
+            val scanStartMs = System.currentTimeMillis()
+            ConnectionDoctor.updateBleState(
+                enabled = true,
+                permissionsOk = true,
+                scanning = true,
+                activeScanFilters = filterNames,
+                unfilteredFallbackActive = false,
+                compatLegacyReceive = legacyRx
+            )
+            ConnectionDoctor.record("BLE", "SCAN_STARTED", filterNames.joinToString("+"))
+
+            // Task 1: Software-filtered unfiltered fallback if no matching scan arrives in 15s while screen is on
+            scanFallbackWatchdogJob = scope.launch(Dispatchers.IO) {
+                delay(SCAN_FALLBACK_TIMEOUT_MS)
+                if (!isRunning) return@launch
+                if (lastMatchedBleScanMs >= scanStartMs) return@launch
+                val pm = runCatching { context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager }.getOrNull()
+                if (pm != null && !pm.isInteractive) {
+                    ConnectionDoctor.record("BLE", "SCAN_FALLBACK_DEFERRED_SCREEN_OFF", "Screen off at 15s")
+                    return@launch
+                }
+                runCatching {
+                    bleScanner?.stopScan(scanCallback)
+                    bleScanner?.startScan(emptyList<ScanFilter>(), standardSettings, scanCallback)
+                    ConnectionDoctor.updateBleState(
+                        activeScanFilters = listOf("UNFILTERED_SW_FILTER"),
+                        unfilteredFallbackActive = true
+                    )
+                    ConnectionDoctor.record("BLE", "SCAN_FALLBACK_UNFILTERED", "No HW filter match in 15s while screen on")
                 }
             }
 
@@ -1274,8 +1381,11 @@ class OffGridBleMeshEngine(
 
     @SuppressLint("MissingPermission")
     fun stopOffGridScanner() {
+        scanFallbackWatchdogJob?.cancel()
+        scanFallbackWatchdogJob = null
         runCatching {
             bleScanner?.stopScan(scanCallback)
+            ConnectionDoctor.updateBleState(scanning = false, unfilteredFallbackActive = false)
             _telemetry.update { it.copy(isScanning = false) }
         }
     }
@@ -1661,25 +1771,62 @@ class OffGridBleMeshEngine(
         blePhy: String = "BLE 1M",
         nowMs: Long = System.currentTimeMillis()
     ): String? {
-        val resolvedPeerId = resolveEphemeralBeaconPeer(serviceData, getPairedPeerBeaconKeys(), nowMs) ?: return null
-        val normPeerId = normalizeId(resolvedPeerId)
-        if (normPeerId.isBlank() || normPeerId == normalizeId(localNodeId()) || isPeerRetired(normPeerId, nowMs)) {
+        lastMatchedBleScanMs = nowMs
+        val resolvedPeerId = resolveEphemeralBeaconPeer(serviceData, getPairedPeerBeaconKeys(), nowMs)
+        if (resolvedPeerId != null) {
+            val normPeerId = normalizeId(resolvedPeerId)
+            if (normPeerId.isBlank() || normPeerId == normalizeId(localNodeId()) || isPeerRetired(normPeerId, nowMs)) {
+                ConnectionDoctor.record("BLE", "BEACON_SKIP_SELF_OR_RETIRED", ConnectionDoctor.truncateId(normPeerId), nowMs)
+                return null
+            }
+            peerLastRssi[normPeerId] = rssi
+            peerLastRssi[resolvedPeerId] = rssi
+            peerLastBlePhy[normPeerId] = blePhy
+            peerLastBlePhy[resolvedPeerId] = blePhy
+            if (device != null && device.address != null) {
+                recordMacForPeerNode(device.address, resolvedPeerId)
+                peerLastRssiByMac[device.address] = rssi
+                discoveredDevices[device.address] = device
+                triggerGattReverseHandshake(device, resolvedPeerId)
+            }
+            ConnectionDoctor.record("BLE", "V2_PAIRED_FAST_PATH", ConnectionDoctor.truncateId(resolvedPeerId), nowMs)
+            return resolvedPeerId
+        }
+
+        // Task 1: Unresolved V2 beacon = unknown nearby device. Do NOT ignore!
+        // Rate-limit & connect over GATT/L2CAP to perform the authenticated identity handshake.
+        val mac = device?.address?.trim().orEmpty()
+        if (mac.isEmpty()) {
+            ConnectionDoctor.record("BLE", "V2_UNRESOLVED_NO_MAC", "No device MAC for handshake", nowMs)
             return null
         }
-        peerLastRssi[normPeerId] = rssi
-        peerLastRssi[resolvedPeerId] = rssi
-        peerLastBlePhy[normPeerId] = blePhy
-        peerLastBlePhy[resolvedPeerId] = blePhy
-        if (device != null && device.address != null) {
-            recordMacForPeerNode(device.address, resolvedPeerId)
-            peerLastRssiByMac[device.address] = rssi
-            discoveredDevices[device.address] = device
-            triggerGattReverseHandshake(device, resolvedPeerId)
+        peerLastRssiByMac[mac] = rssi
+        discoveredDevices[mac] = device!!
+        if (connectedGattClients.containsKey(mac) || connectedServerDevices.containsKey(mac)) {
+            return null
         }
-        return resolvedPeerId
+        when (val decision = handshakeGuard.tryAcquire(mac, nowMs)) {
+            is BleHandshakeGuard.Decision.Allowed -> {
+                ConnectionDoctor.updateBleState(
+                    activeHandshakes = handshakeGuard.activeCount(),
+                    blacklistedMacs = handshakeGuard.blacklistedCount(nowMs)
+                )
+                ConnectionDoctor.record("BLE", "V2_UNRESOLVED_HANDSHAKE_START", ConnectionDoctor.truncateId(mac), nowMs)
+                triggerGattReverseHandshake(device, null)
+            }
+            is BleHandshakeGuard.Decision.Denied -> {
+                ConnectionDoctor.updateBleState(
+                    activeHandshakes = handshakeGuard.activeCount(),
+                    blacklistedMacs = handshakeGuard.blacklistedCount(nowMs)
+                )
+                ConnectionDoctor.record("BLE", decision.reasonCode, ConnectionDoctor.truncateId(mac), nowMs)
+            }
+        }
+        return null
     }
 
     private fun handleRawScanResult(result: ScanResult) {
+        val nowMs = System.currentTimeMillis()
         val device = result.device
         val scanRecord = result.scanRecord ?: return
         val realRssi = result.rssi
@@ -1689,18 +1836,61 @@ class OffGridBleMeshEngine(
             "BLE 1M"
         }
 
-        // Primary v2.1.8 path: minimal 128-bit UUID + rotating 8-byte HMAC ephemeral beacon
+        // Primary v2.2+ path: 128-bit MESH_SERVICE_PARCEL_UUID_V2 (service data OR service UUID in adv)
         val ephData = scanRecord.getServiceData(MESH_SERVICE_PARCEL_UUID_V2)
+        val hasV2Uuid = scanRecord.serviceUuids?.contains(MESH_SERVICE_PARCEL_UUID_V2) == true
         if (ephData != null && ephData.size >= EPHEMERAL_BEACON_TOTAL_LEN) {
-            handleEphemeralBeaconBytes(ephData, realRssi, device, blePhy)
+            val resolved = handleEphemeralBeaconBytes(ephData, realRssi, device, blePhy, nowMs)
+            ConnectionDoctor.recordScanSample(
+                matchedV2Uuid = true,
+                matchedLegacy = false,
+                unresolvedV2 = resolved == null,
+                nowMs = nowMs
+            )
+            return
+        }
+        if (hasV2Uuid) {
+            lastMatchedBleScanMs = nowMs
+            ConnectionDoctor.recordScanSample(
+                matchedV2Uuid = true,
+                matchedLegacy = false,
+                unresolvedV2 = true,
+                nowMs = nowMs
+            )
+            // Adv matched V2 UUID before scan response arrived; initiate rate-limited unknown-peer handshake
+            val mac = device?.address?.trim().orEmpty()
+            if (mac.isNotEmpty() && !connectedGattClients.containsKey(mac) && !connectedServerDevices.containsKey(mac)) {
+                discoveredDevices[mac] = device
+                peerLastRssiByMac[mac] = realRssi
+                when (val dec = handshakeGuard.tryAcquire(mac, nowMs)) {
+                    is BleHandshakeGuard.Decision.Allowed -> {
+                        ConnectionDoctor.record("BLE", "V2_UUID_ONLY_HANDSHAKE_START", ConnectionDoctor.truncateId(mac), nowMs)
+                        triggerGattReverseHandshake(device, null)
+                    }
+                    is BleHandshakeGuard.Decision.Denied -> {
+                        ConnectionDoctor.record("BLE", dec.reasonCode, ConnectionDoctor.truncateId(mac), nowMs)
+                    }
+                }
+            }
             return
         }
 
-        // 1-release opt-in legacy compatibility path for pre-2.1.8 0xCAFE beacons
-        if (!allowLegacyCafeBeaconParsing()) return
-        val mfgCafe = scanRecord.getManufacturerSpecificData(MANUFACTURER_ID_CAFE) ?: return
-        val mfgCaff = scanRecord.getManufacturerSpecificData(MANUFACTURER_ID_CAFF)
-        handleCafeBeaconBytes(mfgCafe, mfgCaff, realRssi, device, blePhy)
+        // Legacy 0xCAFE / 0xCAFF beacon path (Task 2: receive enabled by default for mixed-version compatibility)
+        val mfgCafe = scanRecord.getManufacturerSpecificData(MANUFACTURER_ID_CAFE)
+        if (mfgCafe != null) {
+            if (!allowLegacyCafeBeaconParsing()) {
+                ConnectionDoctor.recordScanSample(matchedV2Uuid = false, matchedLegacy = true, unresolvedV2 = false, nowMs = nowMs)
+                ConnectionDoctor.record("BLE", "LEGACY_CAFE_IGNORED_DISABLED", "Legacy RX disabled", nowMs)
+                return
+            }
+            lastMatchedBleScanMs = nowMs
+            ConnectionDoctor.recordScanSample(matchedV2Uuid = false, matchedLegacy = true, unresolvedV2 = false, nowMs = nowMs)
+            val mfgCaff = scanRecord.getManufacturerSpecificData(MANUFACTURER_ID_CAFF)
+            handleCafeBeaconBytes(mfgCafe, mfgCaff, realRssi, device, blePhy)
+            return
+        }
+
+        ConnectionDoctor.recordScanSample(matchedV2Uuid = false, matchedLegacy = false, unresolvedV2 = false, nowMs = nowMs)
     }
 
     @SuppressLint("MissingPermission")
@@ -1834,9 +2024,11 @@ class OffGridBleMeshEngine(
                             runCatching {
                                 gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
                             }
-                            val service = gatt.getService(MESH_SERVICE_UUID)
-                            val charCAFF = service?.getCharacteristic(VOICE_CHAR_UUID)
-                            if (charCAFF != null) {
+                            val serviceV2 = gatt.getService(MESH_SERVICE_UUID_V2)
+                            val charV2 = serviceV2?.getCharacteristic(MESH_CHAR_UUID_V2)
+                            val serviceLegacy = if (charV2 == null) gatt.getService(MESH_SERVICE_UUID) else null
+                            val charTarget = charV2 ?: serviceLegacy?.getCharacteristic(VOICE_CHAR_UUID)
+                            if (charTarget != null) {
                                 scope.launch(Dispatchers.IO) {
                                     suspend fun enableCccd(ch: BluetoothGattCharacteristic) {
                                         gatt.setCharacteristicNotification(ch, true)
@@ -1857,21 +2049,29 @@ class OffGridBleMeshEngine(
                                             }
                                         }.getOrDefault(false)
                                         if (wrote) {
-                                            withTimeoutOrNull(300L) { descAck.await() }
+                                            withTimeoutOrNull(500L) { descAck.await() }
                                         } else {
                                             delay(200L)
                                         }
                                         clientDescriptorAckMap.remove(addr)
                                     }
 
-                                    enableCccd(charCAFF)
+                                    enableCccd(charTarget)
                                     gattServicesReadyPeers[addr] = true
+                                    handshakeGuard.recordSuccess(addr)
                                     refreshGattConnectionTelemetry()
                                     val peerIdHint = peerNodeIdByMac[addr]
+                                    ConnectionDoctor.record(
+                                        "BLE",
+                                        if (charV2 != null) "GATT_V2_READY" else "GATT_LEGACY_READY",
+                                        ConnectionDoctor.truncateId(peerIdHint ?: addr)
+                                    )
                                     onGattPeerConnectedForKeyExchange?.invoke(peerIdHint)
-                                    // Do NOT send HEARTBEAT over BLE GATT! Only flush pending DTN messages if any exist.
                                     notifyServerDeviceDtnIfPending(device, peerIdHint)
                                 }
+                            } else {
+                                handshakeGuard.releaseInFlight(addr)
+                                ConnectionDoctor.record("BLE", "GATT_NO_PULSEMESH_SERVICE", ConnectionDoctor.truncateId(addr))
                             }
                         }
                     }
@@ -1882,6 +2082,10 @@ class OffGridBleMeshEngine(
                         status: Int
                     ) {
                         val devAddr = gatt?.device?.address ?: addr
+                        if (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION || status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) {
+                            ConnectionDoctor.record("BLE", "GATT_DESC_BOND_REQUIRED", ConnectionDoctor.truncateId(devAddr))
+                            runCatching { gatt?.device?.createBond() }
+                        }
                         clientDescriptorAckMap.remove(devAddr)?.complete(status == BluetoothGatt.GATT_SUCCESS)
                     }
 
@@ -1891,6 +2095,10 @@ class OffGridBleMeshEngine(
                         status: Int
                     ) {
                         val devAddr = gatt?.device?.address ?: addr
+                        if (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION || status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) {
+                            ConnectionDoctor.record("BLE", "GATT_WRITE_BOND_REQUIRED", ConnectionDoctor.truncateId(devAddr))
+                            runCatching { gatt?.device?.createBond() }
+                        }
                         clientCharWriteAckMap.remove(devAddr)?.complete(status == BluetoothGatt.GATT_SUCCESS)
                     }
 
@@ -1994,8 +2202,10 @@ class OffGridBleMeshEngine(
         gattSendMutex.withLock {
             val clientAckedAddresses = HashSet<String>()
             for ((addr, gatt) in connectedGattClients) {
-                val service = runCatching { gatt.getService(MESH_SERVICE_UUID) }.getOrNull() ?: continue
-                val charCAFF = service.getCharacteristic(VOICE_CHAR_UUID) ?: continue
+                val charCAFF = runCatching {
+                    gatt.getService(MESH_SERVICE_UUID_V2)?.getCharacteristic(MESH_CHAR_UUID_V2)
+                        ?: gatt.getService(MESH_SERVICE_UUID)?.getCharacteristic(VOICE_CHAR_UUID)
+                }.getOrNull() ?: continue
                 val negotiatedMtu = clientNegotiatedMtuMap[addr] ?: 23
                 val maxChunkSize = if (negotiatedMtu < 64) 20 else (negotiatedMtu - 3).coerceIn(20, 509)
 
@@ -2062,8 +2272,8 @@ class OffGridBleMeshEngine(
             }
 
             val srv = gattServer
-            val srvService = srv?.getService(MESH_SERVICE_UUID)
-            val srvCharCAFF = srvService?.getCharacteristic(VOICE_CHAR_UUID)
+            val srvCharCAFF = srv?.getService(MESH_SERVICE_UUID_V2)?.getCharacteristic(MESH_CHAR_UUID_V2)
+                ?: srv?.getService(MESH_SERVICE_UUID)?.getCharacteristic(VOICE_CHAR_UUID)
             if (srv != null && srvCharCAFF != null) {
                 val serverTargets = connectedServerDevices.values
                     .filter { isVoiceFrame || !clientAckedAddresses.contains(it.address) }
