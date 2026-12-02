@@ -214,13 +214,16 @@ fun PulseMeshTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            val relayConfigured = state.usernameRelayUrl.isNotBlank()
             val statusColor = when {
                 state.isSosActive -> tokens.statusDanger
+                state.isInternetEnabled && !relayConfigured -> tokens.statusWarning
                 state.isInternetEnabled -> tokens.statusMesh
                 state.activePeerCount > 0 -> tokens.statusOnline
                 else -> tokens.statusWarning
             }
             val modeLabel = when {
+                state.isInternetEnabled && !relayConfigured -> AppStrings.tr(state.appLanguage, "Relay: Not set", "Relay: Χωρίς ρυθμ.")
                 state.isInternetEnabled -> AppStrings.tr(state.appLanguage, "Hybrid", "Υβριδικό")
                 state.webPortalStatus.isRunning -> AppStrings.tr(state.appLanguage, "Hotspot", "Hotspot")
                 else -> AppStrings.tr(state.appLanguage, "Off-Grid", "Εκτός Δικτ.")

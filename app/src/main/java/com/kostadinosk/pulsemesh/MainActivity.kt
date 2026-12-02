@@ -1355,6 +1355,54 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                // One-time notice when an upgraded 2.1.x user was migrated to the explicit Cloudflare blind relay
+                if (state.showLegacyRelayMigratedNotice && !state.showSetupWizard && !state.showCompatibilityModePrivacyNotice) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.acknowledgeLegacyRelayMigratedNotice(keepMigratedRelay = true) },
+                        containerColor = p.card,
+                        shape = RoundedCornerShape(14.dp),
+                        title = {
+                            Text(
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                    state.appLanguage,
+                                    "Internet Relay Restored (2.1.x Upgrade)",
+                                    "Επαναφορά Internet Relay (Αναβάθμιση 2.1.x)"
+                                ),
+                                color = p.cyan,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                    state.appLanguage,
+                                    "PulseMesh preserved your 2.1.x Hybrid internet relay configuration (${state.usernameRelayUrl}). You can switch to a self-hosted relay or clear it anytime in Settings > Radios.",
+                                    "Το PulseMesh διατήρησε τη ρύθμιση internet relay από την 2.1.x (${state.usernameRelayUrl}). Μπορείτε να την αλλάξετε στις Ρυθμίσεις > Ραδιόφωνα."
+                                ),
+                                color = p.textPrimary,
+                                fontSize = 12.sp,
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = { viewModel.acknowledgeLegacyRelayMigratedNotice(keepMigratedRelay = true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
+                            ) {
+                                Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Keep Relay", "Διατήρηση"))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.acknowledgeLegacyRelayMigratedNotice(keepMigratedRelay = false) }) {
+                                Text(
+                                    com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear Relay", "Αφαίρεση"),
+                                    color = p.textSecondary
+                                )
+                            }
+                        }
+                    )
+                }
+
                 // Hotspot Auto-Join Popup with 1-Tap "Disable Hotspot Popups" Option
                 val hotspotPrompt = state.pendingHotspotPrompt
                 if ((hotspotPrompt != null) && state.isHotspotAutoPopupEnabled) {

@@ -140,12 +140,17 @@ fun TelemetryDrawerContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val relayConfigured = state.usernameRelayUrl.isNotBlank()
             QuickControlTile(
                 title = if (state.isInternetEnabled) AppStrings.tr(lang, "Hybrid Relay", "Υβριδική") else AppStrings.tr(lang, "Pure Off-Grid", "Εκτός Δικτ."),
-                subtitle = if (state.isInternetEnabled) AppStrings.tr(lang, "Cloudflare + Mesh", "Cloudflare + Mesh") else AppStrings.tr(lang, "Local Radios Only", "Μόνο Τοπικά Ράδιο"),
+                subtitle = when {
+                    !state.isInternetEnabled -> AppStrings.tr(lang, "Local Radios Only", "Μόνο Τοπικά Ράδιο")
+                    !relayConfigured -> AppStrings.tr(lang, "Internet relay: not configured", "Relay: μη ρυθμισμένο")
+                    else -> runCatching { java.net.URI(state.usernameRelayUrl).host ?: "Relay Active" }.getOrDefault("Relay Active")
+                },
                 icon = Icons.Default.Public,
-                active = state.isInternetEnabled,
-                accent = tokens.statusMesh,
+                active = state.isInternetEnabled && relayConfigured,
+                accent = if (state.isInternetEnabled && !relayConfigured) tokens.statusWarning else tokens.statusMesh,
                 onClick = onToggleInternetMode,
                 modifier = Modifier.weight(1f).testTag("drawer_toggle_internet")
             )

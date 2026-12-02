@@ -1006,6 +1006,39 @@ class DevicePreferences(context: Context) {
             }
         }
 
+    var legacyRelayMigrationNoticePending: Boolean
+        get() = prefs.getBoolean("legacy_relay_migration_notice_v222", false)
+        set(value) = prefs.edit().putBoolean("legacy_relay_migration_notice_v222", value).apply()
+
+    /**
+     * One-time upgrade migration for 2.1.x users who relied on the implicit Cloudflare relay
+     * (had a claimed @username or completed first launch with Hybrid Internet enabled, and never
+     * saved an explicit username_relay_url). Fresh installs are never touched.
+     */
+    fun migrateLegacyCloudflareRelayIfNeeded(): Boolean {
+        if (prefs.getBoolean("legacy_relay_migrated_v222", false)) return false
+        val hasExplicitRelay = usernameRelayUrl.isNotEmpty() || relayServerList.isNotEmpty()
+        val looksLikeUpgradedUser = claimedUsername.isNotBlank() ||
+            (prefs.getBoolean("first_launch_done", false) && isInternetEnabled)
+        prefs.edit().putBoolean("legacy_relay_migrated_v222", true).apply()
+        if (!hasExplicitRelay && looksLikeUpgradedUser) {
+            addRelayServer(
+                RelayEndpointConfig(
+                    url = LEGACY_CLOUDFLARE_RELAY_URL,
+                    label = "Cloudflare Relay (migrated from 2.1.x)"
+                )
+            )
+            usernameRelayUrl = LEGACY_CLOUDFLARE_RELAY_URL
+            legacyRelayMigrationNoticePending = true
+            return true
+        }
+        return false
+    }
+
+    fun acknowledgeLegacyRelayMigrationNotice() {
+        legacyRelayMigrationNoticePending = false
+    }
+
     var relayServerList: List<RelayEndpointConfig>
         get() {
             val raw = prefs.getString("relay_server_list_json", "")?.trim().orEmpty()

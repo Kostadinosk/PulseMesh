@@ -183,6 +183,7 @@ data class MeshUiState(
     val locationShareMode: LocationShareMode = LocationShareMode.OFF,
     val showLocationPrivacyUpgradePrompt: Boolean = false,
     val showCompatibilityModePrivacyNotice: Boolean = false,
+    val showLegacyRelayMigratedNotice: Boolean = false,
     val compatibilityModeAdvertiseLegacy: Boolean = true,
     val legacyBleCafeReceiveEnabled: Boolean = true,
     val meshPassphrase: String = "",
@@ -316,7 +317,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         const val CALL_POST_ACTION_COOLDOWN_MS = 6_000L
     }
 
-    val prefs = DevicePreferences(application)
+    val prefs = DevicePreferences(application).also { p ->
+        if (p.migrateLegacyCloudflareRelayIfNeeded()) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.RELAY,
+                "RELAY_MIGRATED_FROM_2_1",
+                "Migrated existing 2.1.x user to explicit Cloudflare blind relay endpoint"
+            )
+        }
+    }
     val appLockManager = AppLockManager(prefs)
 
     private val detectedHw = HardwareDetector.detectHardware(application)
@@ -360,6 +369,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             locationShareMode = prefs.locationShareMode,
             showLocationPrivacyUpgradePrompt = prefs.needsLocationPrivacyMigrationPrompt,
             showCompatibilityModePrivacyNotice = prefs.needsCompatibilityModePrivacyNotice,
+            showLegacyRelayMigratedNotice = prefs.legacyRelayMigrationNoticePending,
             compatibilityModeAdvertiseLegacy = prefs.compatibilityModeAdvertiseLegacy,
             legacyBleCafeReceiveEnabled = prefs.legacyBleCafeBeaconEnabled,
             showVaultPassphraseUpgradePrompt = prefs.needsVaultPassphraseUpgradePrompt,
@@ -2359,19 +2369,24 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         prefs.usernameRelayUrl = clean
         prefs.lastUsernameInboxCursor = 0L
+        ConnectionDoctor.updateRelayState(
+            internetEnabled = _uiState.value.isInternetEnabled,
+            relayConfigured = clean.isNotBlank(),
+            relayHost = if (clean.isNotBlank()) runCatching { java.net.URI(clean).host ?: clean }.getOrDefault(clean) else ""
+        )
         _uiState.update {
             it.copy(
                 usernameRelayUrl = clean,
                 usernameRelayTestStatus = if (clean.isBlank()) {
-                    "Switched to Free Built-in E2EE Relay (PBKDF2 + ECDSA + PMU2 ECDH)"
+                    "Internet relay: not configured (off-grid BLE/Wi-Fi mesh remains active)"
                 } else {
                     "Testing $clean..."
                 }
             )
         }
-        meshNetworkService.refreshUsernameInboxListener()
+        meshNetworkService.refreshInternetState()
         if (clean.isBlank()) {
-            onResult?.invoke(true, "Using Free Built-in E2EE Relay")
+            onResult?.invoke(true, "Internet relay cleared (not configured)")
             return
         }
         if (!_uiState.value.isInternetEnabled) {
@@ -10177,6 +10192,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             if (keepEnabled) "COMPAT_MODE_KEPT" else "COMPAT_MODE_DISABLED_BY_USER",
             "User acknowledged 2.1.x BLE compatibility privacy notice (advertiseLegacy=$keepEnabled)"
         )
+    }
+
+    fun acknowledgeLegacyRelayMigratedNotice(keepMigratedRelay: Boolean = true) {
+        prefs.acknowledgeLegacyRelayMigrationNotice()
+        if (!keepMigratedRelay) {
+            setUsernameRelayUrl("")
+        }
+        _uiState.update { it.copy(showLegacyRelayMigratedNotice = false) }
     }
 
     fun setCompatibilityModeAdvertiseLegacy(enabled: Boolean) {

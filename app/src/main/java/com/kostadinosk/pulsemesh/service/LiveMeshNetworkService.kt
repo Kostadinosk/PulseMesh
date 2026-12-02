@@ -294,9 +294,21 @@ class LiveMeshNetworkService(
         }
     }
 
+    private fun reportRelayDoctorState() {
+        val enabled = isInternetEnabled()
+        val base = activeUsernameRelayBaseUrl()
+        val host = if (base.isNotEmpty()) runCatching { java.net.URI(base).host ?: base }.getOrDefault(base) else ""
+        ConnectionDoctor.updateRelayState(
+            internetEnabled = enabled,
+            relayConfigured = base.isNotEmpty(),
+            relayHost = host
+        )
+    }
+
     fun start() {
         if (isRunning) return
         isRunning = true
+        reportRelayDoctorState()
         if (!isInternetEnabled()) {
             ntfyStreamJob?.cancel()
             ntfyStreamJob = null
@@ -308,6 +320,9 @@ class LiveMeshNetworkService(
             activeInboxHttpConnection = null
             realtimeClient.stop()
             _relayStatus.value = "Relay: OFF (Pure BLE)"
+        } else if (activeUsernameRelayBaseUrl().isEmpty()) {
+            _relayStatus.value = "Internet relay: not configured"
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.RELAY, "RELAY_NOT_CONFIGURED", "Hybrid enabled but no relay URL configured")
         } else {
             startStreamingListener()
             refreshUsernameInboxListener()
@@ -334,6 +349,7 @@ class LiveMeshNetworkService(
     }
 
     fun refreshInternetState() {
+        reportRelayDoctorState()
         if (!isInternetEnabled()) {
             ntfyStreamJob?.cancel()
             ntfyStreamJob = null
@@ -346,6 +362,9 @@ class LiveMeshNetworkService(
             activeInboxHttpConnection = null
             releaseCellularNetworkBinding()
             _relayStatus.value = "Relay: OFF (Pure BLE)"
+        } else if (activeUsernameRelayBaseUrl().isEmpty()) {
+            _relayStatus.value = "Internet relay: not configured"
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.RELAY, "RELAY_NOT_CONFIGURED", "Hybrid enabled with no relay server configured")
         } else {
             ensureCellularNetworkBinding()
             if (ntfyStreamJob?.isActive != true) {
@@ -463,8 +482,14 @@ class LiveMeshNetworkService(
                     meshPassphrase()
                 )
                 val topicUrl = currentTopicUrl()
+                if (activeUsernameRelayBaseUrl().isEmpty()) {
+                    _relayStatus.value = "Internet relay: not configured"
+                    reportRelayDoctorState()
+                    return@launch
+                }
                 if (encryptedEnvelope.isBlank() || topicUrl.isBlank()) {
                     _relayStatus.value = "Relay: Set Channel Key in Settings"
+                    ConnectionDoctor.logEvent(ConnectionDoctor.Transport.RELAY, "RELAY_CHANNEL_KEY_MISSING", "Set an 8+ char team channel key to broadcast over relay")
                     return@launch
                 }
 
@@ -538,8 +563,14 @@ class LiveMeshNetworkService(
                     meshPassphrase()
                 )
                 val topicUrl = currentTopicUrl()
+                if (activeUsernameRelayBaseUrl().isEmpty()) {
+                    _relayStatus.value = "Internet relay: not configured"
+                    reportRelayDoctorState()
+                    return@launch
+                }
                 if (encryptedEnvelope.isBlank() || topicUrl.isBlank()) {
                     _relayStatus.value = "Relay: Set Channel Key in Settings"
+                    ConnectionDoctor.logEvent(ConnectionDoctor.Transport.RELAY, "RELAY_CHANNEL_KEY_MISSING", "Set an 8+ char team channel key to broadcast over relay")
                     return@launch
                 }
 
@@ -636,6 +667,12 @@ class LiveMeshNetworkService(
                     _relayStatus.value = "Relay: Connecting..."
                     if (!isInternetEnabled()) break
                     val topicUrl = currentTopicUrl()
+                    if (activeUsernameRelayBaseUrl().isEmpty()) {
+                        _relayStatus.value = "Internet relay: not configured"
+                        reportRelayDoctorState()
+                        delay(5000)
+                        continue
+                    }
                     if (topicUrl.isBlank()) {
                         _relayStatus.value = "Relay: Set Channel Key in Settings"
                         delay(5000)

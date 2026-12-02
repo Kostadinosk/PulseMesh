@@ -543,7 +543,66 @@ fun RadiosSettingsScreen(
                 state.hotspotButtonText.contains("LINKED", ignoreCase = true) ||
                 state.hotspotButtonText.contains("CONNECTED", ignoreCase = true) ||
                 state.hotspotButtonText.contains("STARTING", ignoreCase = true)
-            SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", "Extends local mesh globally when online", state.isInternetEnabled, onToggleInternetMode)
+            SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) "Internet relay: not configured (tap setup below)" else state.usernameRelayUrl.ifBlank { "Extends local mesh globally when configured" }, state.isInternetEnabled, onToggleInternetMode)
+            if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) {
+                val relayPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
+                var quickRelayUrl by remember { mutableStateOf("") }
+                var quickRelaySaved by remember { mutableStateOf("") }
+                Surface(
+                    color = p.surfaceVariant,
+                    shape = tokens.buttonShape,
+                    border = BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Internet relay: not configured",
+                            color = tokens.statusWarning,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "Fresh installs do not connect to a third-party server until you pick one. Enter your self-hosted relay URL or opt into the PulseMesh community blind relay (sees only encrypted ciphertext envelopes).",
+                            color = p.textSecondary,
+                            fontSize = 11.sp
+                        )
+                        OutlinedTextField(
+                            value = quickRelayUrl,
+                            onValueChange = { quickRelayUrl = it.trim() },
+                            label = { Text("Self-hosted relay URL (https://...)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (quickRelayUrl.startsWith("https://") || quickRelayUrl.startsWith("http://")) {
+                                        relayPrefs.usernameRelayUrl = quickRelayUrl
+                                        quickRelaySaved = "Saved $quickRelayUrl"
+                                    }
+                                },
+                                shape = tokens.pillShape,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Save Custom", fontSize = 11.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    relayPrefs.usernameRelayUrl = com.kostadinosk.pulsemesh.util.DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
+                                    quickRelaySaved = "Enabled community blind relay"
+                                },
+                                shape = tokens.pillShape,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Use Community Relay", fontSize = 11.sp)
+                            }
+                        }
+                        if (quickRelaySaved.isNotBlank()) {
+                            Text(quickRelaySaved, color = tokens.statusOnline, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
             SettingsToggleRow("Hotspot Web Portal & APK Beaming", state.webPortalStatus.portalUrl.ifBlank { "Serve iPhone PWA & Android APK over LAN" }, state.webPortalStatus.isRunning, onToggleWebPortal)
             SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
             val wifiPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
