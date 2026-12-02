@@ -546,6 +546,16 @@ fun RadiosSettingsScreen(
             SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", "Extends local mesh globally when online", state.isInternetEnabled, onToggleInternetMode)
             SettingsToggleRow("Hotspot Web Portal & APK Beaming", state.webPortalStatus.portalUrl.ifBlank { "Serve iPhone PWA & Android APK over LAN" }, state.webPortalStatus.isRunning, onToggleWebPortal)
             SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
+            val wifiPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
+            var autoJoinVerifiedWifi by remember { mutableStateOf(wifiPrefs.autoJoinVerifiedWifiEnabled) }
+            SettingsToggleRow(
+                "Auto-join Wi-Fi (Verified contacts only)",
+                "Skip Join popup only when a Safety-Number or QR-verified contact shares encrypted Wi-Fi credentials",
+                autoJoinVerifiedWifi
+            ) {
+                autoJoinVerifiedWifi = !autoJoinVerifiedWifi
+                wifiPrefs.autoJoinVerifiedWifiEnabled = autoJoinVerifiedWifi
+            }
             SettingsToggleRow("BLE 5 Coded PHY (Long Range)", "Extended Bluetooth range on supported chipsets", state.bleCodedPhyEnabled, onToggleBleCodedPhy)
             val prefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
             var compatModeTx by remember { mutableStateOf(prefs.compatibilityModeAdvertiseLegacy) }

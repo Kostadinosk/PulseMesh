@@ -56,7 +56,10 @@ data class HotspotPromptInfo(
     val hostNodeId: String,
     val ssid: String,
     val passphrase: String,
-    val hostIp: String
+    val hostIp: String,
+    val hostCallsign: String = "",
+    val trustLabel: String = "Unverified contact",
+    val expiresAtMs: Long = 0L
 )
 
 data class AutoHotspotStatus(
@@ -261,14 +264,26 @@ class AutoHotspotNegotiator(
         return com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveWifiDirectGroupCredentials(secret, sessionSalt)
     }
 
+    var onWifiInvitePromptReady: ((HotspotPromptInfo) -> Unit)? = null
+
     internal fun resolveWifiAwarePskForPeer(peerNodeId: String, sessionSalt: String = ""): String? {
-        if (peerNodeId.isBlank()) return null
+        if (peerNodeId.isBlank()) {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_AWARE_NO_PEER_ID", "Wi-Fi Aware PSK lookup skipped: blank peerNodeId")
+            return null
+        }
         val pairSecret = getPeerLinkSecret(peerNodeId)?.trim().orEmpty()
         if (!com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidPairLinkSecret(pairSecret)) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.WIFI,
+                "WIFI_AWARE_NO_PAIR_SECRET",
+                "Wi-Fi Aware PSK unavailable for ${ConnectionDoctor.redactId(peerNodeId)} (not QR/NFC paired); use E2EE HOTSPOT_CRED_V2 or system Wi-Fi Direct fallback"
+            )
             return null
         }
         return runCatching {
             com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveWifiAwarePassphrase(pairSecret, sessionSalt)
+        }.onFailure {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_AWARE_PSK_DERIVE_ERR", "PSK derive failed: ${it.message}")
         }.getOrNull()
     }
 
@@ -425,8 +440,28 @@ class AutoHotspotNegotiator(
     }
 
     fun confirmHotspotPromptJoin() {
-        val prompt = _status.value.pendingHotspotPrompt ?: return
+        val prompt = _status.value.pendingHotspotPrompt ?: run {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_JOIN_NO_PROMPT", "confirmHotspotPromptJoin called with no active prompt")
+            return
+        }
         _status.update { it.copy(pendingHotspotPrompt = null) }
+        if (prompt.expiresAtMs > 0L && System.currentTimeMillis() > prompt.expiresAtMs) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.WIFI,
+                "WIFI_CRED_EXPIRED",
+                "Rejected expired Wi-Fi invite from ${ConnectionDoctor.redactId(prompt.hostNodeId)}"
+            )
+            ConnectionDoctor.updateWifiState(
+                wifiDirectState = _status.value.role,
+                wifiDirectLastFailure = "Invite expired; ask peer to re-share"
+            )
+            return
+        }
+        ConnectionDoctor.logEvent(
+            ConnectionDoctor.Transport.WIFI,
+            "WIFI_JOIN_CONFIRMED",
+            "User accepted Wi-Fi invite from ${ConnectionDoctor.redactId(prompt.hostNodeId)} (${prompt.trustLabel})"
+        )
         // Launch manual join after the Compose AlertDialog closes so Android's system
         // WifiNetworkSpecifier device chooser is never cancelled by window-focus or duplicate request transitions.
         handleHotspotAutoJoin(
@@ -434,8 +469,110 @@ class AutoHotspotNegotiator(
             ssid = prompt.ssid,
             passphrase = prompt.passphrase,
             hostIp = prompt.hostIp,
-            isManualJoin = true
+            isManualJoin = true,
+            hostCallsign = prompt.hostCallsign,
+            trustLabel = prompt.trustLabel,
+            expiresAtMs = prompt.expiresAtMs
         )
+    }
+
+    /**
+     * System Wi-Fi Direct fallback (`WifiP2pManager.discoverPeers` + `connect` with PBC)
+     * for legacy peers or peers without an encrypted Double Ratchet session.
+     * Android displays its native system confirmation popup on the receiving device.
+     */
+    @SuppressLint("MissingPermission")
+    fun initiateSystemWifiDirectInvite(peerLabel: String = ""): Boolean {
+        val mgr = wifiP2pManager ?: run {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_P2P_UNAVAILABLE", "WifiP2pManager unavailable on this device")
+            ConnectionDoctor.updateWifiState(wifiDirectState = "UNAVAILABLE", wifiDirectLastFailure = "WifiP2pManager unavailable")
+            return false
+        }
+        val ch = wifiP2pChannel ?: mgr.initialize(context, Looper.getMainLooper(), null).also {
+            wifiP2pChannel = it
+        } ?: run {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_P2P_NO_CHANNEL", "WifiP2pManager channel initialization failed")
+            ConnectionDoctor.updateWifiState(wifiDirectState = "NO_CHANNEL", wifiDirectLastFailure = "P2P channel unavailable")
+            return false
+        }
+        ConnectionDoctor.logEvent(
+            ConnectionDoctor.Transport.WIFI,
+            "WIFI_P2P_SYSTEM_INVITE_START",
+            "Starting Android system Wi-Fi Direct peer discovery/connect fallback${if (peerLabel.isNotBlank()) " for $peerLabel" else ""}"
+        )
+        runCatching {
+            mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    ConnectionDoctor.updateWifiState(wifiDirectState = "DISCOVERING", wifiDirectLastFailure = "")
+                    scope.launch(Dispatchers.Main) {
+                        delay(900L)
+                        runCatching {
+                            mgr.requestPeers(ch) { peerList ->
+                                val candidates = peerList?.deviceList?.toList().orEmpty()
+                                val target = candidates.firstOrNull { dev ->
+                                    peerLabel.isNotBlank() && dev.deviceName.contains(peerLabel, ignoreCase = true)
+                                } ?: candidates.firstOrNull()
+                                if (target == null) {
+                                    ConnectionDoctor.logEvent(
+                                        ConnectionDoctor.Transport.WIFI,
+                                        "WIFI_P2P_NO_PEERS",
+                                        "System Wi-Fi Direct discovery found 0 nearby Wi-Fi Direct peers"
+                                    )
+                                    ConnectionDoctor.updateWifiState(
+                                        wifiDirectState = _status.value.role,
+                                        wifiDirectLastFailure = "No Wi-Fi Direct peers found nearby"
+                                    )
+                                    return@requestPeers
+                                }
+                                val config = android.net.wifi.p2p.WifiP2pConfig().apply {
+                                    deviceAddress = target.deviceAddress
+                                    wps.setup = android.net.wifi.WpsInfo.PBC
+                                }
+                                mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
+                                    override fun onSuccess() {
+                                        ConnectionDoctor.logEvent(
+                                            ConnectionDoctor.Transport.WIFI,
+                                            "WIFI_P2P_CONNECT_REQUESTED",
+                                            "System Wi-Fi Direct invite sent to ${ConnectionDoctor.redactId(target.deviceAddress)}"
+                                        )
+                                        ConnectionDoctor.updateWifiState(wifiDirectState = "INVITE_SENT", wifiDirectLastFailure = "")
+                                    }
+
+                                    override fun onFailure(reason: Int) {
+                                        ConnectionDoctor.logEvent(
+                                            ConnectionDoctor.Transport.WIFI,
+                                            "WIFI_P2P_CONNECT_FAIL_$reason",
+                                            "WifiP2pManager.connect failed with reason=$reason"
+                                        )
+                                        ConnectionDoctor.updateWifiState(
+                                            wifiDirectState = "FAILED",
+                                            wifiDirectLastFailure = "WifiP2pManager.connect reason=$reason"
+                                        )
+                                    }
+                                })
+                            }
+                        }
+                    }
+                }
+
+                override fun onFailure(reason: Int) {
+                    ConnectionDoctor.logEvent(
+                        ConnectionDoctor.Transport.WIFI,
+                        "WIFI_P2P_DISCOVER_FAIL_$reason",
+                        "WifiP2pManager.discoverPeers failed with reason=$reason"
+                    )
+                    ConnectionDoctor.updateWifiState(
+                        wifiDirectState = "DISCOVER_FAILED",
+                        wifiDirectLastFailure = "discoverPeers reason=$reason"
+                    )
+                }
+            })
+        }.onFailure { err ->
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_P2P_EXCEPTION", "System Wi-Fi Direct invite error: ${err.message}")
+            ConnectionDoctor.updateWifiState(wifiDirectState = "ERROR", wifiDirectLastFailure = err.message ?: "P2P exception")
+            return false
+        }
+        return true
     }
 
     @Suppress("DEPRECATION")
@@ -1003,13 +1140,27 @@ class AutoHotspotNegotiator(
         ssid: String,
         passphrase: String,
         hostIp: String,
-        isManualJoin: Boolean = false
+        isManualJoin: Boolean = false,
+        hostCallsign: String = "",
+        trustLabel: String = "Unverified contact",
+        expiresAtMs: Long = 0L,
+        autoJoinVerified: Boolean = false
     ) {
         val normHost = OffGridBleMeshEngine.normalizeId(hostNodeId)
         val targetIp = hostIp.trim().ifBlank { P2P_GO_IP }
         val rawSsid = ssid.trim()
         val fastKey = "${rawSsid.removeSuffix("*").ifBlank { "DIRECT-*" }}:$passphrase"
         val nowMs = System.currentTimeMillis()
+
+        if (expiresAtMs > 0L && nowMs > expiresAtMs) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.WIFI,
+                "WIFI_CRED_EXPIRED",
+                "Dropped expired hotspot credential from ${ConnectionDoctor.redactId(hostNodeId)}"
+            )
+            ConnectionDoctor.updateWifiState(wifiDirectLastFailure = "Hotspot credential expired")
+            return
+        }
 
         // Clear stale in-flight lock if Android never called back after 35s
         if (isSpecifierRequestInFlight && (nowMs - inFlightRequestStartedMs) > 35_000L) {
@@ -1025,6 +1176,7 @@ class AutoHotspotNegotiator(
         ) {
             registerPeerIp(hostNodeId, targetIp)
             markPeerIpVerifiedReachable(targetIp)
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_ALREADY_JOINED", "Already linked to hotspot from ${ConnectionDoctor.redactId(hostNodeId)}")
             return
         }
 
@@ -1037,6 +1189,7 @@ class AutoHotspotNegotiator(
                 peerHotspotCredentials[normHost] = Triple(updatedSsid, passphrase, targetIp)
             }
             registerPeerIp(hostNodeId, targetIp)
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_SPECIFIER_IN_FLIGHT", "Skipped duplicate join while Android Wi-Fi chooser is open")
             return
         }
 
@@ -1051,7 +1204,9 @@ class AutoHotspotNegotiator(
         }
         registerPeerIp(hostNodeId, targetIp)
 
-        if (!isManualJoin && !isAutoHotspotPopupEnabled) {
+        if (!isManualJoin && !autoJoinVerified && !isAutoHotspotPopupEnabled) {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_POPUPS_DISABLED", "Hotspot popups disabled by user preference")
+            ConnectionDoctor.updateWifiState(wifiDirectLastFailure = "Hotspot popups disabled in settings")
             return
         }
 
@@ -1059,32 +1214,34 @@ class AutoHotspotNegotiator(
             val myInt = OffGridBleMeshEngine.normalizeId(localNodeId()).toIntOrNull(16) ?: 0
             val hostInt = normHost.toIntOrNull(16) ?: 0
             if (myInt > hostInt && _status.value.ssid.isNotBlank()) {
+                ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_LOCAL_HOST_WINS", "Kept local hotspot host role (higher node ID)")
                 return
             }
         }
 
         val joinKey = "${resolvedSsid.ifBlank { "DIRECT-*" }}:$passphrase"
-        if (!isManualJoin && (dismissedJoinKeys.contains(joinKey) || dismissedJoinKeys.contains("*:$passphrase"))) {
+        if (!isManualJoin && !autoJoinVerified && (dismissedJoinKeys.contains(joinKey) || dismissedJoinKeys.contains("*:$passphrase"))) {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_PROMPT_DISMISSED", "User previously dismissed invite for this hotspot session")
             return
         }
 
         val displaySsid = (peerHotspotCredentials[normHost]?.first?.takeIf { it.isNotBlank() } ?: resolvedSsid).ifBlank { "DIRECT-*" }
 
         // Crucial UX & Android 10+ Specifier Fix:
-        // When a background BLE beacon arrives (`isManualJoin == false`) on a non-rooted device:
-        // - Show our in-app `pendingHotspotPrompt` ("SWARM HOTSPOT DETECTED" -> "CONNECT NOW" / "DISABLE HOTSPOT POPUPS")
+        // When a background BLE/E2EE credential arrives (`isManualJoin == false` and NOT verified auto-join) on a non-rooted device:
+        // - Show our in-app `pendingHotspotPrompt` ("Join / Not now" with peer name + trust state) AND notify for background delivery
         //   WITHOUT firing `cm.requestNetwork(WifiNetworkSpecifier)` at the exact same time!
-        // - Firing `cm.requestNetwork` both when the popup appears AND when the user clicks "CONNECT NOW"
-        //   (or when the next BLE packet arrives 1s later) cancels the first request and triggers:
-        //   "Something came up. The application has cancelled the request to choose a device."
-        if (!isManualJoin && !isRootedProvider()) {
+        if (!isManualJoin && !autoJoinVerified && !isRootedProvider()) {
             if (!hasHighSpeedLink() && activeWifiMeshNetwork == null && passphrase.isNotBlank()) {
                 val existingPrompt = _status.value.pendingHotspotPrompt
                 val updatedPrompt = HotspotPromptInfo(
                     hostNodeId = if (normHost.isNotBlank()) "0x$normHost" else hostNodeId,
                     ssid = if (existingPrompt != null && existingPrompt.ssid.length > displaySsid.length) existingPrompt.ssid else displaySsid,
                     passphrase = passphrase,
-                    hostIp = targetIp
+                    hostIp = targetIp,
+                    hostCallsign = hostCallsign.ifBlank { existingPrompt?.hostCallsign.orEmpty() },
+                    trustLabel = trustLabel,
+                    expiresAtMs = expiresAtMs
                 )
                 _status.update {
                     it.copy(
@@ -1094,8 +1251,25 @@ class AutoHotspotNegotiator(
                         pendingHotspotPrompt = updatedPrompt
                     )
                 }
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.WIFI,
+                    "WIFI_INVITE_PROMPT_SHOWN",
+                    "Wi-Fi invite ready from ${ConnectionDoctor.redactId(updatedPrompt.hostNodeId)} ($trustLabel)"
+                )
+                ConnectionDoctor.updateWifiState(wifiDirectState = "INVITE_PENDING", wifiDirectLastFailure = "")
+                onWifiInvitePromptReady?.invoke(updatedPrompt)
+            } else {
+                ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_PROMPT_SKIPPED_LINKED", "Skipped invite prompt: high-speed link already active or blank passphrase")
             }
             return
+        }
+
+        if (autoJoinVerified && !isManualJoin) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.WIFI,
+                "WIFI_AUTO_JOIN_VERIFIED",
+                "Auto-joining Verified peer ${ConnectionDoctor.redactId(hostNodeId)} hotspot (user enabled auto-join)"
+            )
         }
 
         if (passphrase.isNotBlank() && (isManualJoin || joinedHotspotSsid != joinKey)) {
@@ -1239,6 +1413,15 @@ class AutoHotspotNegotiator(
                                 super.onUnavailable()
                                 isSpecifierRequestInFlight = false
                                 inFlightPassphrase = ""
+                                ConnectionDoctor.logEvent(
+                                    ConnectionDoctor.Transport.WIFI,
+                                    "WIFI_SPECIFIER_UNAVAILABLE",
+                                    "Android WifiNetworkSpecifier unavailable or user declined join ($displaySsid)"
+                                )
+                                ConnectionDoctor.updateWifiState(
+                                    wifiDirectState = "UNAVAILABLE",
+                                    wifiDirectLastFailure = "WifiNetworkSpecifier unavailable/declined"
+                                )
                                 if (activeWifiMeshNetwork != null) {
                                     activeWifiMeshNetwork = null
                                 }
@@ -1933,11 +2116,20 @@ class AutoHotspotNegotiator(
         peerHandle: PeerHandle,
         isServer: Boolean
     ) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        if (nanPausedForHotspot || isCurrentlyHotspotHost()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_AWARE_API_LT_29", "Wi-Fi Aware data path requires Android 10+ (API 29)")
+            return
+        }
+        if (nanPausedForHotspot || isCurrentlyHotspotHost()) {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_AWARE_PAUSED_FOR_HOTSPOT", "Skipped Wi-Fi Aware data path while hotspot host is active")
+            return
+        }
         val peerNodeId = nanPeerNodeIds[peerHandle.hashCode()].orEmpty()
         val pairPsk = resolveWifiAwarePskForPeer(peerNodeId) ?: return
-        if (!nanRequestedPeers.add(peerHandle.hashCode())) return
+        if (!nanRequestedPeers.add(peerHandle.hashCode())) {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_AWARE_ALREADY_REQUESTED", "Wi-Fi Aware data path already requested for ${ConnectionDoctor.redactId(peerNodeId)}")
+            return
+        }
 
         runCatching {
             val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

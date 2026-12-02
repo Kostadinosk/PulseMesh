@@ -112,6 +112,7 @@ class TacticalNotificationManager(private val context: Context) {
 
         const val NOTIFICATION_ID_CALL = 45880
         const val NOTIFICATION_ID_AUTO_CHECKIN = 45885
+        const val NOTIFICATION_ID_WIFI_INVITE = 45888
         private const val NOTIFICATION_ID_CHAT_BASE = 45900
 
         const val ACTION_ACCEPT_CALL = "com.kostadinosk.pulsemesh.action.ACCEPT_CALL"
@@ -397,6 +398,46 @@ class TacticalNotificationManager(private val context: Context) {
 
     fun clearCallNotification() {
         cancelCallNotification(context)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun showWifiInviteNotification(
+        hostCallsign: String,
+        hostNodeId: String,
+        trustLabel: String,
+        ssid: String
+    ) {
+        if (!hasNotificationPermission()) return
+        ensureChannelsCreated()
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_WIFI_INVITE,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = "Wi-Fi Direct Invite from ${hostCallsign.ifBlank { hostNodeId }}"
+        val body = "$trustLabel ($ssid). Open PulseMesh to Join or decline."
+        val builder = NotificationCompat.Builder(context, CHANNEL_CHATS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_WIFI_INVITE, builder.build())
+        }
+    }
+
+    fun clearWifiInviteNotification() {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_WIFI_INVITE)
+        }
     }
 
     fun cancelChatNotificationForThread(threadId: String) {

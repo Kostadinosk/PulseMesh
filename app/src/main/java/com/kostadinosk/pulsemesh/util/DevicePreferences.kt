@@ -257,6 +257,11 @@ class DevicePreferences(context: Context) {
     val needsCompatibilityModePrivacyNotice: Boolean
         get() = compatibilityModeAdvertiseLegacy && !compatibilityModeNoticeAcked
 
+    /** Auto-join Wi-Fi Direct / hotspot without popup ONLY for explicitly verified contacts (OFF by default). */
+    var autoJoinVerifiedWifiEnabled: Boolean
+        get() = prefs.getBoolean("auto_join_verified_wifi_v222", false)
+        set(value) = prefs.edit().putBoolean("auto_join_verified_wifi_v222", value).apply()
+
     /** Gates experimental transports (IPv6 link-local multicast, USB/Ethernet tethering, 50-baud FSK acoustic). OFF by default. */
     var experimentalTransportsEnabled: Boolean
         get() = prefs.getBoolean("experimental_transports_enabled", false)
@@ -648,12 +653,28 @@ class DevicePreferences(context: Context) {
             prefs.edit()
                 .putString("peer_pubkey_$norm", pending)
                 .putBoolean("peer_key_changed_$norm", false)
+                .putBoolean("peer_verified_$norm", true)
                 .remove("peer_pending_pubkey_$norm")
                 .apply()
             return pending
         }
-        prefs.edit().putBoolean("peer_key_changed_$norm", false).apply()
+        prefs.edit()
+            .putBoolean("peer_key_changed_$norm", false)
+            .putBoolean("peer_verified_$norm", true)
+            .apply()
         return getPeerPublicKey(nodeId)
+    }
+
+    fun isPeerExplicitlyVerified(nodeId: String): Boolean {
+        val norm = normalizePeerKeyId(nodeId)
+        if (norm.isBlank()) return false
+        return prefs.getBoolean("peer_verified_$norm", false) || getPeerLinkSecret(nodeId) != null
+    }
+
+    fun markPeerExplicitlyVerified(nodeId: String, verified: Boolean = true) {
+        val norm = normalizePeerKeyId(nodeId)
+        if (norm.isBlank()) return
+        prefs.edit().putBoolean("peer_verified_$norm", verified).apply()
     }
 
     fun getAllPeerPublicKeys(): Map<String, String> {

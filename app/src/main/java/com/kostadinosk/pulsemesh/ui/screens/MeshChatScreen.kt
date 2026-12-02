@@ -112,6 +112,7 @@ fun MeshChatScreen(
     onSeekVoiceNote: (packetId: String, fraction: Float) -> Unit = { _, _ -> },
     onSetVoiceNoteSpeed: (Float) -> Unit = {},
     onOpenSafetyNumber: (String, String) -> Unit = { _, _ -> },
+    onConnectPeerViaWifi: (String) -> Unit = {},
     onDeleteThread: (String) -> Unit = {},
     onLeaveAndDeleteGroup: (String) -> Unit = {},
     onDeleteMessageForMe: (String) -> Unit = {},
@@ -174,6 +175,7 @@ fun MeshChatScreen(
             onSeekVoiceNote = onSeekVoiceNote,
             onSetVoiceNoteSpeed = onSetVoiceNoteSpeed,
             onOpenSafetyNumber = onOpenSafetyNumber,
+            onConnectPeerViaWifi = onConnectPeerViaWifi,
             onDeleteThread = onDeleteThread,
             onLeaveAndDeleteGroup = onLeaveAndDeleteGroup,
             onDeleteMessageForMe = onDeleteMessageForMe,
@@ -1409,6 +1411,7 @@ private fun ConversationThreadView(
     onSeekVoiceNote: (packetId: String, fraction: Float) -> Unit = { _, _ -> },
     onSetVoiceNoteSpeed: (Float) -> Unit = {},
     onOpenSafetyNumber: (String, String) -> Unit = { _, _ -> },
+    onConnectPeerViaWifi: (String) -> Unit = {},
     onDeleteThread: (String) -> Unit = {},
     onLeaveAndDeleteGroup: (String) -> Unit = {},
     onDeleteMessageForMe: (String) -> Unit = {},
@@ -1574,8 +1577,26 @@ private fun ConversationThreadView(
                     )
                 }
 
-                // Direct Call button for 1-to-1 DMs (Full flavor only; Lite omits Calls & Walkie-Talkie)
+                // Direct Call & Connect via Wi-Fi buttons for 1-to-1 DMs
                 val dmPeerId = currentConvo?.peerNodeId.orEmpty()
+                if (isDm && dmPeerId.isNotBlank()) {
+                    IconButton(
+                        onClick = { onConnectPeerViaWifi(dmPeerId) },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(p.cyanDim)
+                            .testTag("chat_connect_wifi_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WifiTethering,
+                            contentDescription = "Connect via Wi-Fi",
+                            tint = p.cyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR && isDm && dmPeerId.isNotBlank()) {
                     val peerNode = state.nodes.find { it.id == dmPeerId }
                         ?: com.kostadinosk.pulsemesh.model.MeshNode(id = dmPeerId, callsign = currentConvo.title)

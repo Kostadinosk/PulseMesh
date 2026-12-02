@@ -743,6 +743,7 @@ class MainActivity : FragmentActivity() {
                                         onCreateGroup = { groupName, memberIds -> viewModel.createMeshGroup(groupName, memberIds) },
                                         onVerifyFingerprint = { peerId -> viewModel.acceptChangedPeerKey(peerId) },
                                         onOpenSafetyNumber = { peerId, peerName -> safetyNumberPeer = peerId to peerName },
+                                        onConnectPeerViaWifi = { peerId -> viewModel.connectPeerViaWifi(peerId) },
                                         onPlayVoiceClip = { viewModel.audioService.playAudioBase64(it) },
                                         onSendPhoto = { bmp, caption -> viewModel.sendPhotoInChat(bmp, caption) },
                                         onSendTacticalSnap = { viewModel.sendTacticalSnapInChat() },
@@ -778,6 +779,7 @@ class MainActivity : FragmentActivity() {
                                         onCreateGroup = { groupName, memberIds -> viewModel.createMeshGroup(groupName, memberIds) },
                                         onVerifyFingerprint = { peerId -> viewModel.acceptChangedPeerKey(peerId) },
                                         onOpenSafetyNumber = { peerId, peerName -> safetyNumberPeer = peerId to peerName },
+                                        onConnectPeerViaWifi = { peerId -> viewModel.connectPeerViaWifi(peerId) },
                                         onPlayVoiceClip = { viewModel.audioService.playAudioBase64(it) },
                                         onSendPhoto = { bmp, caption -> viewModel.sendPhotoInChat(bmp, caption) },
                                         onSendTacticalSnap = { viewModel.sendTacticalSnapInChat() },
@@ -837,6 +839,7 @@ class MainActivity : FragmentActivity() {
                                     },
                                     onVerifyFingerprint = { peerId -> viewModel.acceptChangedPeerKey(peerId) },
                                         onOpenSafetyNumber = { peerId, peerName -> safetyNumberPeer = peerId to peerName },
+                                        onConnectPeerViaWifi = { peerId -> viewModel.connectPeerViaWifi(peerId) },
                                     onPlayVoiceClip = { viewModel.audioService.playAudioBase64(it) },
                                     onSendPhoto = { bmp, caption -> viewModel.sendPhotoInChat(bmp, caption) },
                                     onSendTacticalSnap = { viewModel.sendTacticalSnapInChat() },
@@ -1379,11 +1382,12 @@ class MainActivity : FragmentActivity() {
                         },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val peerDisplay = hotspotPrompt.hostCallsign.ifBlank { hotspotPrompt.hostNodeId }
                                 Text(
                                     text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
                                         state.appLanguage,
-                                        "Peer ${hotspotPrompt.hostNodeId} is hosting a high-speed off-grid Wi-Fi Direct / Swarm Hotspot (${hotspotPrompt.ssid} @ ${hotspotPrompt.hostIp}).",
-                                        "Ο κόμβος ${hotspotPrompt.hostNodeId} φιλοξενεί γρήγορο Hotspot Wi-Fi Direct (${hotspotPrompt.ssid} @ ${hotspotPrompt.hostIp})."
+                                        "$peerDisplay (${hotspotPrompt.trustLabel}) invited you to a high-speed off-grid Wi-Fi Direct group (${hotspotPrompt.ssid} @ ${hotspotPrompt.hostIp}).",
+                                        "$peerDisplay (${hotspotPrompt.trustLabel}) σας προσκάλεσε σε γρήγορο Wi-Fi Direct (${hotspotPrompt.ssid} @ ${hotspotPrompt.hostIp})."
                                     ),
                                     color = p.textPrimary,
                                     fontSize = 12.sp,

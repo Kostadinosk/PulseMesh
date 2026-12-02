@@ -738,6 +738,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         autoHotspotNegotiator.onEncryptedHotspotCredentialsReady = { ssid, passphrase, hostIp ->
             shareHotspotCredentialsWithPairedPeers(ssid, passphrase, hostIp)
         }
+        autoHotspotNegotiator.onWifiInvitePromptReady = { prompt ->
+            notificationManager.showWifiInviteNotification(
+                hostCallsign = prompt.hostCallsign.ifBlank { prompt.hostNodeId },
+                hostNodeId = prompt.hostNodeId,
+                trustLabel = prompt.trustLabel,
+                ssid = prompt.ssid
+            )
+        }
         offGridBleEngine.getLocalBeaconKeyBytes = {
             TacticalE2eeManager.decodePairLinkSecretBytes(prefs.getOrCreateLocalPairLinkSecret())
                 ?: ByteArray(32)
@@ -6529,7 +6537,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                             val ssid = credJson.optString("ssid").trim()
                             val pass = credJson.optString("passphrase").trim()
                             val hostIp = credJson.optString("hostIp").ifBlank { "192.168.49.1" }
+                            val expiresAtMs = credJson.optLong("expiresAtMs", 0L)
+                            if (expiresAtMs > 0L && System.currentTimeMillis() > expiresAtMs) {
+                                ConnectionDoctor.logEvent(
+                                    ConnectionDoctor.Transport.WIFI,
+                                    "WIFI_CRED_EXPIRED",
+                                    "Ignored expired HOTSPOT_CRED_V2 from ${ConnectionDoctor.redactId(canonicalSrcId)}"
+                                )
+                                return
+                            }
                             if (ssid.isNotBlank() && pass.isNotBlank()) {
+                                val peerCallsign = peersBackingMap[normSrc]?.callsign?.ifBlank { packet.srcCallsign } ?: packet.srcCallsign
+                                val isVerified = prefs.isPeerExplicitlyVerified(canonicalSrcId)
+                                val trustLabel = if (isVerified) "Verified contact" else "Unverified contact"
                                 peersBackingMap[normSrc]?.let { existing ->
                                     peersBackingMap[normSrc] = existing.copy(
                                         hotspotSsid = ssid,
@@ -6539,7 +6559,21 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                                     )
                                 }
                                 _uiState.update { cur -> cur.copy(nodes = buildMergedNodesList(cur.nodes)) }
-                                autoHotspotNegotiator.handleHotspotAutoJoin(canonicalSrcId, ssid, pass, hostIp)
+                                ConnectionDoctor.logEvent(
+                                    ConnectionDoctor.Transport.WIFI,
+                                    "WIFI_CRED_RECEIVED",
+                                    "Received E2EE HOTSPOT_CRED_V2 from ${ConnectionDoctor.redactId(canonicalSrcId)} ($trustLabel)"
+                                )
+                                autoHotspotNegotiator.handleHotspotAutoJoin(
+                                    hostNodeId = canonicalSrcId,
+                                    ssid = ssid,
+                                    passphrase = pass,
+                                    hostIp = hostIp,
+                                    hostCallsign = peerCallsign,
+                                    trustLabel = trustLabel,
+                                    expiresAtMs = expiresAtMs,
+                                    autoJoinVerified = isVerified && prefs.autoJoinVerifiedWifiEnabled
+                                )
                             }
                             return
                         }
@@ -7669,6 +7703,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshConversationsList()
         flushPendingKeyExchangeDmsForPeer(peerNodeId)
+        val hsStatus = autoHotspotNegotiator.status.value
+        if (hsStatus.isHotspotHost && hsStatus.ssid.isNotBlank() && hsStatus.passphrase.isNotBlank()) {
+            shareHotspotCredentialsWithPairedPeers(
+                ssid = hsStatus.ssid,
+                passphrase = hsStatus.passphrase,
+                hostIp = hsStatus.hostIp,
+                targetPeerId = peerNodeId
+            )
+        }
         if (keyRotated) {
             resyncUndeliveredOutgoingDmsForPeer(peerNodeId)
         }
@@ -8699,14 +8742,52 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissHotspotPrompt() {
         autoHotspotNegotiator.dismissHotspotPrompt()
+        notificationManager.clearWifiInviteNotification()
         _uiState.update { it.copy(pendingHotspotPrompt = null) }
         triggerHaptic(20)
     }
 
     fun confirmHotspotPromptJoin() {
         autoHotspotNegotiator.confirmHotspotPromptJoin()
+        notificationManager.clearWifiInviteNotification()
         _uiState.update { it.copy(pendingHotspotPrompt = null) }
         triggerHaptic(40)
+    }
+
+    fun connectPeerViaWifi(peerId: String) {
+        val normPeer = normalizeId(peerId)
+        val peer = peersBackingMap[normPeer]
+        val peerLabel = peer?.callsign?.ifBlank { peerId } ?: peerId
+        ConnectionDoctor.logEvent(
+            ConnectionDoctor.Transport.WIFI,
+            "WIFI_MANUAL_CONNECT_TAP",
+            "User tapped Connect via Wi-Fi for ${ConnectionDoctor.redactId(peerId)}"
+        )
+        if (peer != null && peer.hotspotSsid.isNotBlank() && peer.hotspotPass.isNotBlank()) {
+            autoHotspotNegotiator.handleHotspotAutoJoin(
+                hostNodeId = peer.id,
+                ssid = peer.hotspotSsid,
+                passphrase = peer.hotspotPass,
+                hostIp = peer.ipAddress.ifBlank { "192.168.49.1" },
+                isManualJoin = true,
+                hostCallsign = peerLabel,
+                trustLabel = if (prefs.isPeerExplicitlyVerified(peer.id)) "Verified contact" else "Unverified contact"
+            )
+            return
+        }
+        val peerPub = prefs.getPeerPublicKey(peerId)?.takeIf { it.isNotBlank() }
+        val status = autoHotspotNegotiator.status.value
+        if (peerPub != null && status.isHotspotHost && status.ssid.isNotBlank() && status.passphrase.isNotBlank()) {
+            val sent = shareHotspotCredentialsWithPairedPeers(status.ssid, status.passphrase, status.hostIp, targetPeerId = peerId)
+            if (sent > 0) return
+        }
+        if (peerPub != null) {
+            announcePublicKey(force = true)
+            autoHotspotNegotiator.hostHotspotExplicitly()
+        } else {
+            // Legacy peer or peer without an E2EE session: fall back to Android system Wi-Fi Direct invite
+            autoHotspotNegotiator.initiateSystemWifiDirectInvite(peerLabel)
+        }
     }
 
     fun setAutoCheckInIntervalMin(minutes: Int) {
@@ -10013,33 +10094,59 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun shareHotspotCredentialsWithPairedPeers(ssid: String, passphrase: String, hostIp: String): Int {
-        if (ssid.isBlank() || passphrase.isBlank()) return 0
+    fun shareHotspotCredentialsWithPairedPeers(
+        ssid: String,
+        passphrase: String,
+        hostIp: String,
+        targetPeerId: String? = null
+    ): Int {
+        if (ssid.isBlank() || passphrase.isBlank()) {
+            ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_CRED_EMPTY", "Skipped HOTSPOT_CRED_V2 share: blank SSID or passphrase")
+            return 0
+        }
         val state = _uiState.value
         val normSelf = normalizeId(state.localNodeId)
+        val expiresAtMs = System.currentTimeMillis() + 30L * 60_000L
         val credPayload = org.json.JSONObject().apply {
             put("pmType", "HOTSPOT_CRED_V2")
             put("ssid", ssid)
             put("passphrase", passphrase)
             put("hostIp", hostIp.ifBlank { "192.168.49.1" })
+            put("expiresAtMs", expiresAtMs)
             val tok = pulseMeshWebServer.getCurrentSessionToken()
             if (tok.isNotBlank()) put("portalToken", tok)
             val fp = state.webPortalStatus.tlsCertFingerprintSha256
             if (fp.isNotBlank()) put("tlsFingerprint", fp)
         }.toString()
 
+        val normTarget = targetPeerId?.let { normalizeId(it) }.orEmpty()
+        val candidatePeerIds = linkedSetOf<String>()
+        if (normTarget.isNotBlank()) {
+            candidatePeerIds.add(targetPeerId!!)
+        } else {
+            peersBackingMap.values.forEach { candidatePeerIds.add(it.id) }
+        }
+
         var sentCount = 0
-        for (peer in peersBackingMap.values) {
-            val normPeer = normalizeId(peer.id)
+        for (candidateId in candidatePeerIds) {
+            val normPeer = normalizeId(candidateId)
             if (normPeer.isBlank() || normPeer == normSelf) continue
-            val peerPub = prefs.getPeerPublicKey(peer.id)?.takeIf { it.isNotBlank() } ?: continue
-            val enc = securityController.encryptDmResult(peer.id, peerPub, credPayload)
+            val peerPub = prefs.getPeerPublicKey(candidateId)?.takeIf { it.isNotBlank() }
+            if (peerPub == null) {
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.WIFI,
+                    "WIFI_CRED_SKIPPED_NO_KEY",
+                    "Cannot send HOTSPOT_CRED_V2 to ${ConnectionDoctor.redactId(candidateId)}: peer public key unknown"
+                )
+                continue
+            }
+            val enc = securityController.encryptDmResult(candidateId, peerPub, credPayload)
             if (enc is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success) {
                 val dmPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
                     packetId = "hscred_${normSelf}_${normPeer}_${System.currentTimeMillis() and 0xFFFFF}",
                     srcNodeId = state.localNodeId,
                     srcCallsign = state.operatorCallsign,
-                    dstNodeId = peer.id,
+                    dstNodeId = candidateId,
                     type = "E2EE_DM",
                     payload = enc.wirePayload,
                     senderPubKey = state.ecPublicKey,
@@ -10047,6 +10154,17 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 sendMeshPacket(dmPkt)
                 sentCount++
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.WIFI,
+                    "WIFI_CRED_SENT",
+                    "Sent expiring E2EE HOTSPOT_CRED_V2 to ${ConnectionDoctor.redactId(candidateId)}"
+                )
+            } else {
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.WIFI,
+                    "WIFI_CRED_ENCRYPT_FAILED",
+                    "Failed encrypting HOTSPOT_CRED_V2 for ${ConnectionDoctor.redactId(candidateId)}"
+                )
             }
         }
         return sentCount
