@@ -68,14 +68,14 @@ internal fun ColumnScope.SettingsMaps(
                 elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, if (state.isStormAlertActive) RedSosAlert else CyanGateway, cardShape)
+                    .border(1.dp, if (state.isStormAlertActive) p.red else p.cyan, cardShape)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (isGreek) "Βαρομετρικός Καιρός & Προειδοποίηση Καταιγίδας" else "Barometric Weather & Storm Alert",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = if (state.isStormAlertActive) RedSosAlert else CyanGateway
+                            color = if (state.isStormAlertActive) p.red else p.cyan
                         )
                     )
                     Text(
@@ -87,7 +87,7 @@ internal fun ColumnScope.SettingsMaps(
                             state.pressureTrendHpaPer3h?.let { append(" (%+.1f hPa/3h)".format(it)) }
                         },
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (state.isStormAlertActive) RedSosAlert else EmeraldMesh,
+                            color = if (state.isStormAlertActive) p.red else p.emerald,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
@@ -139,7 +139,7 @@ internal fun ColumnScope.SettingsMaps(
                     if (p.isAero) {
                         AeroGlossBadgeIcon(
                             imageVector = Icons.Default.GpsFixed,
-                            accentColor = if (state.isGpsLocked) EmeraldMesh else AmberRootBoost,
+                            accentColor = if (state.isGpsLocked) p.emerald else p.amber,
                             contentDescription = "GPS",
                             badgeSize = 28.dp,
                             iconSize = 15.dp,
@@ -148,7 +148,7 @@ internal fun ColumnScope.SettingsMaps(
                         Icon(
                             imageVector = Icons.Default.GpsFixed,
                             contentDescription = "GPS",
-                            tint = if (state.isGpsLocked) EmeraldMesh else AmberRootBoost,
+                            tint = if (state.isGpsLocked) p.emerald else p.amber,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -165,7 +165,7 @@ internal fun ColumnScope.SettingsMaps(
                 Text(
                     text = state.gpsStatusMessage,
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = if (state.isGpsLocked) EmeraldMesh else AmberRootBoost
+                    color = if (state.isGpsLocked) p.emerald else p.amber
                 )
 
                 if (state.userLatitude != null && state.userLongitude != null) {
@@ -186,7 +186,7 @@ internal fun ColumnScope.SettingsMaps(
                         onClick = onRequestGpsPermission,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldMesh,
+                            containerColor = p.emerald,
                             contentColor = Color.Black
                         ),
                         shape = RoundedCornerShape(8.dp)
@@ -200,11 +200,11 @@ internal fun ColumnScope.SettingsMaps(
                         onClick = { manualGpsDialog = true },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CyanGateway)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan)
                     ) {
-                        Icon(Icons.Default.EditLocation, contentDescription = null, tint = CyanGateway, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.EditLocation, contentDescription = null, tint = p.cyan, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Set Map Pin", color = CyanGateway)
+                        Text("Set Map Pin", color = p.cyan)
                     }
                 }
             }

@@ -57,6 +57,7 @@ fun InteractiveMapAreaSelectorDialog(
     onDismissRequest: () -> Unit,
     onDownloadComplete: () -> Unit = {}
 ) {
+    val p = LocalPulsePalette.current
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -120,9 +121,9 @@ fun InteractiveMapAreaSelectorDialog(
                 .fillMaxWidth(0.96f)
                 .fillMaxHeight(0.92f)
                 .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, EmeraldMesh, RoundedCornerShape(16.dp))
+                .border(1.dp, p.emerald, RoundedCornerShape(16.dp))
                 .testTag("interactive_map_area_selector_dialog"),
-            color = DeepCarbon
+            color = p.card
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val mapPreviewHeight = (maxHeight * 0.42f).coerceIn(170.dp, 360.dp)
@@ -143,7 +144,7 @@ fun InteractiveMapAreaSelectorDialog(
                         Icon(
                             imageVector = Icons.Default.DownloadForOffline,
                             contentDescription = null,
-                            tint = EmeraldMesh,
+                            tint = p.emerald,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -153,14 +154,14 @@ fun InteractiveMapAreaSelectorDialog(
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
-                                    color = EmeraldMesh,
+                                    color = p.emerald,
                                     fontSize = 14.sp
                                 )
                             )
                             Text(
                                 text = "True Web Mercator Radius Scaling • Real OSM Slippy Tile Pyramid",
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    color = TelemetryTextSecondary,
+                                    color = p.textSecondary,
                                     fontSize = 10.sp
                                 )
                             )
@@ -172,7 +173,7 @@ fun InteractiveMapAreaSelectorDialog(
                         enabled = !downloadProgress.isRunning,
                         modifier = Modifier.size(44.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TelemetryTextSecondary)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = p.textSecondary)
                     }
                 }
 
@@ -182,8 +183,8 @@ fun InteractiveMapAreaSelectorDialog(
                         .fillMaxWidth()
                         .height(mapPreviewHeight)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(TacticalBlack)
-                        .border(1.dp, TacticalBorder, RoundedCornerShape(12.dp))
+                        .background(p.background)
+                        .border(1.dp, p.border, RoundedCornerShape(12.dp))
                 ) {
                     Canvas(
                         modifier = Modifier
@@ -237,19 +238,19 @@ fun InteractiveMapAreaSelectorDialog(
                                         )
                                         // Subtle emerald border around cached disk tiles
                                         drawRect(
-                                            color = EmeraldMesh.copy(alpha = 0.45f),
+                                            color = p.emerald.copy(alpha = 0.45f),
                                             topLeft = Offset(px, py),
                                             size = androidx.compose.ui.geometry.Size(tileSizePx, tileSizePx),
                                             style = Stroke(width = 1.2f)
                                         )
                                     } else {
                                         drawRect(
-                                            color = TacticalSurfaceVariant.copy(alpha = 0.4f),
+                                            color = p.surfaceVariant.copy(alpha = 0.4f),
                                             topLeft = Offset(px, py),
                                             size = androidx.compose.ui.geometry.Size(tileSizePx, tileSizePx)
                                         )
                                         drawRect(
-                                            color = TacticalBorder.copy(alpha = 0.3f),
+                                            color = p.border.copy(alpha = 0.3f),
                                             topLeft = Offset(px, py),
                                             size = androidx.compose.ui.geometry.Size(tileSizePx, tileSizePx),
                                             style = Stroke(width = 1f)
@@ -281,12 +282,12 @@ fun InteractiveMapAreaSelectorDialog(
                         val safeCanvasRadiusPx = realRadiusPx.coerceIn(2f, 100_000f)
 
                         drawCircle(
-                            color = EmeraldMesh.copy(alpha = 0.16f),
+                            color = p.emerald.copy(alpha = 0.16f),
                             radius = safeCanvasRadiusPx,
                             center = Offset(cX, cY)
                         )
                         drawCircle(
-                            color = EmeraldMesh,
+                            color = p.emerald,
                             radius = safeCanvasRadiusPx,
                             center = Offset(cX, cY),
                             style = Stroke(width = 2.dp.toPx())
@@ -294,19 +295,19 @@ fun InteractiveMapAreaSelectorDialog(
 
                         // Center crosshair
                         drawLine(
-                            color = AmberRootBoost,
+                            color = p.amber,
                             start = Offset(cX - 16.dp.toPx(), cY),
                             end = Offset(cX + 16.dp.toPx(), cY),
                             strokeWidth = 2.dp.toPx()
                         )
                         drawLine(
-                            color = AmberRootBoost,
+                            color = p.amber,
                             start = Offset(cX, cY - 16.dp.toPx()),
                             end = Offset(cX, cY + 16.dp.toPx()),
                             strokeWidth = 2.dp.toPx()
                         )
                         drawCircle(
-                            color = AmberRootBoost,
+                            color = p.amber,
                             radius = 4.dp.toPx(),
                             center = Offset(cX, cY)
                         )
@@ -325,8 +326,8 @@ fun InteractiveMapAreaSelectorDialog(
                                 centerLon = initialLon
                                 previewZoom = 13.0f
                             },
-                            containerColor = DeepCarbon,
-                            contentColor = EmeraldMesh,
+                            containerColor = p.card,
+                            contentColor = p.emerald,
                             shape = CircleShape,
                             modifier = Modifier.size(36.dp)
                         ) {
@@ -335,7 +336,7 @@ fun InteractiveMapAreaSelectorDialog(
 
                         SmallFloatingActionButton(
                             onClick = { previewZoom = (previewZoom + 1f).coerceAtMost(17.0f) },
-                            containerColor = DeepCarbon,
+                            containerColor = p.card,
                             contentColor = Color.White,
                             shape = CircleShape,
                             modifier = Modifier.size(36.dp)
@@ -345,7 +346,7 @@ fun InteractiveMapAreaSelectorDialog(
 
                         SmallFloatingActionButton(
                             onClick = { previewZoom = (previewZoom - 1f).coerceAtLeast(4.0f) },
-                            containerColor = DeepCarbon,
+                            containerColor = p.card,
                             contentColor = Color.White,
                             shape = CircleShape,
                             modifier = Modifier.size(36.dp)
@@ -356,9 +357,9 @@ fun InteractiveMapAreaSelectorDialog(
 
                     // Floating Center Coordinates & Ground Resolution Overlay
                     Surface(
-                        color = DeepCarbon.copy(alpha = 0.85f),
+                        color = p.card.copy(alpha = 0.85f),
                         shape = RoundedCornerShape(6.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
@@ -373,7 +374,7 @@ fun InteractiveMapAreaSelectorDialog(
                                 mpp
                             ),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = EmeraldMesh,
+                                color = p.emerald,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp
@@ -404,8 +405,8 @@ fun InteractiveMapAreaSelectorDialog(
                             modifier = Modifier
                                 .heightIn(min = 40.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (isSel) EmeraldMeshDim else DeepCarbon)
-                                .border(1.dp, if (isSel) EmeraldMesh else TacticalBorder, RoundedCornerShape(6.dp))
+                                .background(if (isSel) p.emeraldDim else p.card)
+                                .border(1.dp, if (isSel) p.emerald else p.border, RoundedCornerShape(6.dp))
                                 .clickable(enabled = !downloadProgress.isRunning) {
                                     selectedDetail = level
                                 }
@@ -417,7 +418,7 @@ fun InteractiveMapAreaSelectorDialog(
                                     text = level.label,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isSel) EmeraldMesh else TelemetryTextSecondary,
+                                        color = if (isSel) p.emerald else p.textSecondary,
                                         fontSize = 9.sp
                                     ),
                                     maxLines = 1,
@@ -431,7 +432,7 @@ fun InteractiveMapAreaSelectorDialog(
                                 Text(
                                     text = zText,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = if (isSel) Color.White else TelemetryTextMuted,
+                                        color = if (isSel) Color.White else p.textMuted,
                                         fontSize = 8.sp,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -463,8 +464,8 @@ fun InteractiveMapAreaSelectorDialog(
                             modifier = Modifier
                                 .heightIn(min = 34.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(if (isSel) EmeraldMeshDim else DeepCarbon)
-                                .border(1.dp, if (isSel) EmeraldMesh else TacticalBorder, RoundedCornerShape(4.dp))
+                                .background(if (isSel) p.emeraldDim else p.card)
+                                .border(1.dp, if (isSel) p.emerald else p.border, RoundedCornerShape(4.dp))
                                 .clickable(enabled = !downloadProgress.isRunning) { selectedRadiusKm = r }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                                 .testTag("radius_chip_${r.toInt()}km"),
@@ -473,7 +474,7 @@ fun InteractiveMapAreaSelectorDialog(
                             Text(
                                 text = "%.0f km".format(r),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (isSel) EmeraldMesh else TelemetryTextSecondary,
+                                    color = if (isSel) p.emerald else p.textSecondary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 )
@@ -484,9 +485,9 @@ fun InteractiveMapAreaSelectorDialog(
 
                 // Stats & Disk Cache Status (18 KB per tile estimate + stored MB)
                 Surface(
-                    color = TacticalSurfaceVariant,
+                    color = p.surfaceVariant,
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -505,7 +506,7 @@ fun InteractiveMapAreaSelectorDialog(
                                     estimatedSizeMb
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = EmeraldMesh,
+                                    color = p.emerald,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 )
@@ -527,7 +528,7 @@ fun InteractiveMapAreaSelectorDialog(
                         Text(
                             text = "[CLEAR CACHE]",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = RedSosAlert,
+                                color = p.red,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp
                             ),
@@ -548,17 +549,17 @@ fun InteractiveMapAreaSelectorDialog(
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
-                            color = if (downloadProgress.error != null) RedSosAlert else EmeraldMesh,
-                            trackColor = TacticalSurfaceVariant
+                            color = if (downloadProgress.error != null) p.red else p.emerald,
+                            trackColor = p.surfaceVariant
                         )
                         Text(
                             text = downloadProgress.statusMessage,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = when {
-                                    downloadProgress.error != null -> RedSosAlert
-                                    downloadProgress.isCompleted -> EmeraldMesh
-                                    else -> AmberRootBoost
+                                    downloadProgress.error != null -> p.red
+                                    downloadProgress.isCompleted -> p.emerald
+                                    else -> p.amber
                                 },
                                 fontSize = 10.sp
                             )
@@ -578,13 +579,13 @@ fun InteractiveMapAreaSelectorDialog(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                     ) {
-                        Text("CLOSE", color = TelemetryTextSecondary)
+                        Text("CLOSE", color = p.textSecondary)
                     }
 
                     if (downloadProgress.isRunning) {
                         Button(
                             onClick = { OfflineRegionDownloader.cancelDownload() },
-                            colors = ButtonDefaults.buttonColors(containerColor = RedSosAlert),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.red),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(2f)
@@ -617,7 +618,7 @@ fun InteractiveMapAreaSelectorDialog(
                                     }
                                 )
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.emerald),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(2f)

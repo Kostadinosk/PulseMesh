@@ -320,7 +320,7 @@ internal fun ColumnScope.SettingsIdentity(
                             text = state.localNodeId,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = EmeraldMesh,
+                                color = p.emerald,
                                 fontFamily = FontFamily.Monospace
                             )
                         )
@@ -329,11 +329,11 @@ internal fun ColumnScope.SettingsIdentity(
                     OutlinedButton(
                         onClick = onRegenerateNodeId,
                         shape = RoundedCornerShape(8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMesh)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = EmeraldMesh, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = p.emerald, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Regenerate ID", color = EmeraldMesh)
+                        Text("Regenerate ID", color = p.emerald)
                     }
                 }
 
@@ -365,7 +365,7 @@ internal fun ColumnScope.SettingsIdentity(
                         tempCallsign = state.operatorCallsign
                         editCallsignDialog = true
                     }) {
-                        Text("Edit Name", color = CyanGateway)
+                        Text("Edit Name", color = p.cyan)
                     }
                 }
             }
@@ -378,12 +378,12 @@ internal fun ColumnScope.SettingsIdentity(
             elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, CyanGateway.copy(alpha = 0.7f), cardShape)
+                .border(1.dp, p.cyan.copy(alpha = 0.7f), cardShape)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (isGreek) "Άμεση Σύνδεση Επαφής & Ομάδας με QR" else "QR Contact & Group Instant Join",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = CyanGateway)
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.cyan)
                 )
                 Text(
                     text = if (isGreek) "Μοιραστείτε τον κωδικό QR pulsemesh://join (Node ID, Κωδικός Κλήσης, Κανάλι & Δημόσιο Κλειδί) ή επικολλήστε ένα URI για προσθήκη εκτός δικτύου." else "Share your scannable pulsemesh://join QR code (Node ID, Callsign, Channel & Public Key) or paste a peer's join URI to add them offline.",
@@ -392,7 +392,7 @@ internal fun ColumnScope.SettingsIdentity(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { showInstantJoinQrDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
                         modifier = Modifier.weight(1f).testTag("settings_show_join_qr_button")
                     ) {
                         Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -406,15 +406,15 @@ internal fun ColumnScope.SettingsIdentity(
                             cm?.setPrimaryClip(android.content.ClipData.newPlainText("PulseMesh Join URI", payload))
                             joinQrFeedback = if (isGreek) "Το pulsemesh://join URI αντιγράφηκε." else "Copied pulsemesh://join URI to clipboard."
                         },
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CyanGateway),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (isGreek) "ΑΝΤΙΓΡΑΦΗ URI" else "COPY URI", color = CyanGateway, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(if (isGreek) "ΑΝΤΙΓΡΑΦΗ URI" else "COPY URI", color = p.cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Button(
                     onClick = onOpenQrScanner,
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanGateway, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                     modifier = Modifier.fillMaxWidth().testTag("settings_scan_qr_button")
                 ) {
                     Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -453,13 +453,13 @@ internal fun ColumnScope.SettingsIdentity(
                         if (ok) joinQrImportInput = ""
                     },
                     enabled = joinQrImportInput.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanGateway, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isGreek) "ΕΙΣΑΓΩΓΗ ΚΟΜΒΟΥ & ΣΥΝΔΕΣΗ" else "IMPORT PEER & JOIN CHANNEL", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 }
                 if (joinQrFeedback.isNotBlank()) {
-                    Text(joinQrFeedback, color = EmeraldMesh, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    Text(joinQrFeedback, color = p.emerald, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                 }
             }
         }

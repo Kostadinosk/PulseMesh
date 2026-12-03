@@ -58,7 +58,7 @@ internal fun SettingsPassphraseDialog(
         AlertDialog(
             onDismissRequest = { editPassphraseDialog = false },
             containerColor = p.card,
-            title = { Text("Hybrid Relay Passphrase", color = CyanGateway) },
+            title = { Text("Hybrid Relay Passphrase", color = p.cyan) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -74,7 +74,7 @@ internal fun SettingsPassphraseDialog(
                         label = { Text("Team Passphrase", color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CyanGateway,
+                            focusedBorderColor = p.cyan,
                             unfocusedBorderColor = p.border,
                             focusedTextColor = p.textPrimary,
                             unfocusedTextColor = p.textPrimary
@@ -91,7 +91,7 @@ internal fun SettingsPassphraseDialog(
                         }
                         editPassphraseDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanGateway)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.cyan)
                 ) {
                     Text("Apply", color = Color.Black, fontWeight = FontWeight.Bold)
                 }

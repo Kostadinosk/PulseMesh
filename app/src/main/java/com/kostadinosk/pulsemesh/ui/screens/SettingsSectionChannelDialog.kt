@@ -58,7 +58,7 @@ internal fun SettingsChannelDialog(
         AlertDialog(
             onDismissRequest = { editChannelDialog = false },
             containerColor = p.card,
-            title = { Text("Change Mesh Channel", color = CyanGateway) },
+            title = { Text("Change Mesh Channel", color = p.cyan) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     Text(
@@ -72,7 +72,7 @@ internal fun SettingsChannelDialog(
                         label = { Text("Channel Identifier", color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CyanGateway,
+                            focusedBorderColor = p.cyan,
                             unfocusedBorderColor = p.border,
                             focusedTextColor = p.textPrimary,
                             unfocusedTextColor = p.textPrimary
@@ -89,7 +89,7 @@ internal fun SettingsChannelDialog(
                         }
                         editChannelDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanGateway)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.cyan)
                 ) {
                     Text("Connect", color = Color.Black, fontWeight = FontWeight.Bold)
                 }

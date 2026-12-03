@@ -69,7 +69,7 @@ internal fun ColumnScope.SettingsPowerHardware(
             elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, if (state.expeditionModeEnabled) AmberRootBoost else p.border, cardShape)
+                .border(1.dp, if (state.expeditionModeEnabled) p.amber else p.border, cardShape)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -80,7 +80,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isGreek) "Λειτουργία Εξοικονόμησης Μπαταρίας" else "Expedition Battery-Saver Mode",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = AmberRootBoost)
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.amber)
                         )
                         Text(
                             text = if (isGreek) "Εναλλάσσει έξυπνα τις σαρώσεις BLE & beacons για πολυήμερη αυτονομία εκτός δικτύου." else "Duty-cycles BLE scans & beacons to extend multi-day off-grid battery life.",
@@ -135,7 +135,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                         if (p.isAero) {
                             AeroGlossBadgeIcon(
                                 imageVector = Icons.Default.Memory,
-                                accentColor = EmeraldMesh,
+                                accentColor = p.emerald,
                                 contentDescription = "Chipset",
                                 badgeSize = 30.dp,
                                 iconSize = 16.dp,
@@ -144,7 +144,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                             Icon(
                                 imageVector = Icons.Default.Memory,
                                 contentDescription = "Chipset",
-                                tint = EmeraldMesh,
+                                tint = p.emerald,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -160,7 +160,7 @@ internal fun ColumnScope.SettingsPowerHardware(
 
                     Button(
                         onClick = onAutoMatchHardware,
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.emerald),
                         shape = RoundedCornerShape(6.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.heightIn(min = 36.dp)
@@ -192,7 +192,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                             Text("DETECTED HOST:", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
                             Text(
                                 text = "${hw?.manufacturer ?: ""} ${hw?.model ?: "Android"}",
-                                style = MaterialTheme.typography.labelSmall.copy(color = EmeraldMesh, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontWeight = FontWeight.Bold)
                             )
                         }
                         Row(
@@ -224,7 +224,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                             Text("RADIOS:", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
                             Text(
                                 text = hw?.supportedRadioLayersSummary ?: "BLE 1M",
-                                style = MaterialTheme.typography.labelSmall.copy(color = CyanGateway)
+                                style = MaterialTheme.typography.labelSmall.copy(color = p.cyan)
                             )
                         }
                         Row(
@@ -234,7 +234,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                             Text("ACTIVE PROFILE:", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
                             Text(
                                 text = state.selectedPhoneProfile.modelName,
-                                style = MaterialTheme.typography.labelSmall.copy(color = EmeraldMesh, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontWeight = FontWeight.Bold)
                             )
                         }
                     }
@@ -245,11 +245,11 @@ internal fun ColumnScope.SettingsPowerHardware(
                     onClick = { showProfilePickerModal = true },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMesh)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald)
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = EmeraldMesh, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = p.emerald, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("SELECT FROM 75+ PHONE PROFILES", color = EmeraldMesh, fontWeight = FontWeight.Bold)
+                    Text("SELECT FROM 75+ PHONE PROFILES", color = p.emerald, fontWeight = FontWeight.Bold)
                 }
             }
         }

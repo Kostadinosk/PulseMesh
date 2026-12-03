@@ -58,7 +58,7 @@ internal fun SettingsCallsignDialog(
         AlertDialog(
             onDismissRequest = { editCallsignDialog = false },
             containerColor = p.card,
-            title = { Text("Update Operator Callsign", color = EmeraldMesh) },
+            title = { Text("Update Operator Callsign", color = p.emerald) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
@@ -67,7 +67,7 @@ internal fun SettingsCallsignDialog(
                         label = { Text("Callsign", color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = EmeraldMesh,
+                            focusedBorderColor = p.emerald,
                             unfocusedBorderColor = p.border,
                             focusedTextColor = p.textPrimary,
                             unfocusedTextColor = p.textPrimary
@@ -84,7 +84,7 @@ internal fun SettingsCallsignDialog(
                         }
                         editCallsignDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.emerald)
                 ) {
                     Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
                 }

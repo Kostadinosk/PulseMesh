@@ -108,7 +108,7 @@ internal fun ColumnScope.SettingsRelayAudio(
             elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, CyanGateway.copy(alpha = 0.55f), cardShape)
+                .border(1.dp, p.cyan.copy(alpha = 0.55f), cardShape)
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -118,7 +118,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                     Icon(
                         imageVector = Icons.Default.RocketLaunch,
                         contentDescription = "Field Upgrades",
-                        tint = CyanGateway,
+                        tint = p.cyan,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -126,7 +126,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         text = "v1.1 Field Relay, Audio & Security",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = CyanGateway
+                            color = p.cyan
                         )
                     )
                 }
@@ -273,7 +273,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         modifier = Modifier.weight(0.8f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Clear", fontSize = 11.sp, color = RedSosAlert, maxLines = 1)
+                        Text("Clear", fontSize = 11.sp, color = p.red, maxLines = 1)
                     }
                 }
 
@@ -289,7 +289,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                     Button(
                         onClick = onBroadcastOfflineMapTiles,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyanGateway, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("Beam Map Tiles P2P", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
@@ -330,7 +330,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (state.hasDuressPin) AmberRootBoost else RedSosAlert,
+                            containerColor = if (state.hasDuressPin) p.amber else p.red,
                             contentColor = Color.Black
                         ),
                         shape = RoundedCornerShape(8.dp)
@@ -352,7 +352,7 @@ internal fun ColumnScope.SettingsRelayAudio(
         Surface(
             color = p.card,
             shape = cardShape,
-            border = androidx.compose.foundation.BorderStroke(1.dp, RedSosAlert.copy(alpha = 0.7f)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, p.red.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -366,7 +366,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                     Text(
                         text = "DELETE ACCOUNT INFORMATION",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = RedSosAlert,
+                            color = p.red,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
@@ -386,7 +386,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         deleteAccountError = ""
                         showDeleteAccountDialog = true
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = RedSosAlert, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.testTag("delete_account_info_button")
                 ) {
@@ -396,7 +396,7 @@ internal fun ColumnScope.SettingsRelayAudio(
             if (deleteAccountFeedback.isNotBlank()) {
                 Text(
                     text = deleteAccountFeedback,
-                    color = EmeraldMesh,
+                    color = p.emerald,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
@@ -418,7 +418,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                 title = {
                     Text(
                         text = "INSTANT CONTACT & GROUP JOIN QR",
-                        color = EmeraldMesh,
+                        color = p.emerald,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 13.sp
@@ -445,7 +445,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         }
                         Text(
                             text = joinPayload,
-                            color = CyanGateway,
+                            color = p.cyan,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace
                         )
@@ -454,7 +454,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                 confirmButton = {
                     Button(
                         onClick = { showInstantJoinQrDialog = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh, contentColor = Color.Black)
+                        colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black)
                     ) {
                         Text("DONE", fontWeight = FontWeight.Bold)
                     }
@@ -473,7 +473,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                 title = {
                     Text(
                         text = "DELETE ACCOUNT DATA",
-                        color = RedSosAlert,
+                        color = p.red,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -486,7 +486,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                             } else {
                                 "Not signed in to this account. To delete without an active session, enter the @username AND BOTH its PIN and Recovery Key."
                             },
-                            color = if (isAuthenticatedBySession) EmeraldMesh else AmberRootBoost,
+                            color = if (isAuthenticatedBySession) p.emerald else p.amber,
                             fontSize = 11.5.sp
                         )
                         OutlinedTextField(
@@ -525,7 +525,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         if (deleteAccountError.isNotBlank()) {
                             Text(
                                 text = deleteAccountError,
-                                color = RedSosAlert,
+                                color = p.red,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp
                             )
@@ -553,7 +553,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                                 deleteAccountError = msg
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = RedSosAlert, contentColor = Color.White)
+                        colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White)
                     ) {
                         Text("ERASE PERMANENTLY", fontWeight = FontWeight.Bold)
                     }

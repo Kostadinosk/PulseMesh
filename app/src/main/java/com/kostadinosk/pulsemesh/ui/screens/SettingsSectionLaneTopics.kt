@@ -74,11 +74,11 @@ internal fun ColumnScope.SettingsLaneTopics(
                 val accent: Color
             )
             val lanes = listOf(
-                SettingsLaneSpec("IDENTITY", "IDENTITY & @USER", "ΛΟΓΑΡΙΑΣΜΟΣ", if (state.claimedUsername.isNotBlank()) "@${state.claimedUsername}" else "QR & E2EE", Icons.Default.Badge, EmeraldMesh),
-                SettingsLaneSpec("RADIOS", "RADIOS & PORTAL", "ΡΑΔΙΟ & ΠΥΛΗ", if (state.webPortalStatus.isRunning) (if (isGreek) "HTTP+WS ΟΚ" else "HTTP+WS ON") else (if (isGreek) "Hotspot & Αρχεία" else "Hotspot & Files"), Icons.Default.WifiTethering, CyanGateway),
-                SettingsLaneSpec("SAFETY", "FIELD SAFETY", "ΑΣΦΑΛΕΙΑ ΠΕΔΙΟΥ", if (state.hasDecoyPin) (if (isGreek) "ICE & Δόλωμα" else "ICE & Decoy") else (if (isGreek) "ICE, GPS & PIN" else "ICE, GPS & PIN"), Icons.Default.HealthAndSafety, RedSosAlert),
+                SettingsLaneSpec("IDENTITY", "IDENTITY & @USER", "ΛΟΓΑΡΙΑΣΜΟΣ", if (state.claimedUsername.isNotBlank()) "@${state.claimedUsername}" else "QR & E2EE", Icons.Default.Badge, p.emerald),
+                SettingsLaneSpec("RADIOS", "RADIOS & PORTAL", "ΡΑΔΙΟ & ΠΥΛΗ", if (state.webPortalStatus.isRunning) (if (isGreek) "HTTP+WS ΟΚ" else "HTTP+WS ON") else (if (isGreek) "Hotspot & Αρχεία" else "Hotspot & Files"), Icons.Default.WifiTethering, p.cyan),
+                SettingsLaneSpec("SAFETY", "FIELD SAFETY", "ΑΣΦΑΛΕΙΑ ΠΕΔΙΟΥ", if (state.hasDecoyPin) (if (isGreek) "ICE & Δόλωμα" else "ICE & Decoy") else (if (isGreek) "ICE, GPS & PIN" else "ICE, GPS & PIN"), Icons.Default.HealthAndSafety, p.red),
                 SettingsLaneSpec("APPEARANCE", "THEME & LANG", "ΘΕΜΑ & ΓΛΩΣΣΑ", state.appTheme.displayName.substringBefore(" "), Icons.Default.Palette, p.cyan),
-                SettingsLaneSpec("UPDATES", "ROUTER & UPDATES", "ΔΡΟΜΟΛΟΓΗΣΗ", if (state.availableUpdate != null) "UPDATE!" else "PMB2 & Cache", Icons.Default.SystemUpdate, AmberRootBoost)
+                SettingsLaneSpec("UPDATES", "ROUTER & UPDATES", "ΔΡΟΜΟΛΟΓΗΣΗ", if (state.availableUpdate != null) "UPDATE!" else "PMB2 & Cache", Icons.Default.SystemUpdate, p.amber)
             )
             Row(
                 modifier = Modifier

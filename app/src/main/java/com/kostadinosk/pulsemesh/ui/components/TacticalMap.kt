@@ -105,6 +105,7 @@ fun TacticalMap(
     openDownloadDialogTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val p = LocalPulsePalette.current
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -175,7 +176,7 @@ fun TacticalMap(
         modifier = modifier
             .defaultMinSize(minHeight = 500.dp)
             .fillMaxSize()
-            .background(TacticalBlack)
+            .background(p.background)
             .testTag("slippy_street_map_container")
     ) {
         com.kostadinosk.pulsemesh.map.FlavorTacticalMapSurface(
@@ -389,12 +390,12 @@ fun TacticalMap(
                 )
                 val safeRadiusPx = realRadiusPx.coerceIn(2f, 100_000f)
                 drawCircle(
-                    color = EmeraldMesh.copy(alpha = 0.08f),
+                    color = p.emerald.copy(alpha = 0.08f),
                     radius = safeRadiusPx,
                     center = Offset(regPx, regPy)
                 )
                 drawCircle(
-                    color = EmeraldMesh.copy(alpha = 0.65f),
+                    color = p.emerald.copy(alpha = 0.65f),
                     radius = safeRadiusPx,
                     center = Offset(regPx, regPy),
                     style = Stroke(width = 1.5.dp.toPx())
@@ -411,7 +412,7 @@ fun TacticalMap(
                     zoom = zoomLevel.toDouble(),
                     selectedRadiusKm = geofenceRadiusMeters / 1000.0
                 ).coerceIn(8f, 100_000f)
-                val fenceColor = if (geofenceAlertMessage.isNotBlank()) RedSosAlert else CyanGateway
+                val fenceColor = if (geofenceAlertMessage.isNotBlank()) p.red else p.cyan
                 drawCircle(
                     color = fenceColor.copy(alpha = 0.09f),
                     radius = gfRadiusPx,
@@ -440,9 +441,9 @@ fun TacticalMap(
                         val pPx = viewCenterX + ((pxT - curTileX) * tileSizePx).toFloat()
                         val pPy = viewCenterY + ((pyT - curTileY) * tileSizePx).toFloat()
                         val linkColor = when {
-                            peer.isGateway -> CyanGateway.copy(alpha = 0.78f)
-                            peer.hopCount <= 1 -> EmeraldMesh.copy(alpha = 0.75f)
-                            else -> AmberRootBoost.copy(alpha = 0.78f)
+                            peer.isGateway -> p.cyan.copy(alpha = 0.78f)
+                            peer.hopCount <= 1 -> p.emerald.copy(alpha = 0.75f)
+                            else -> p.amber.copy(alpha = 0.78f)
                         }
                         drawLine(
                             color = linkColor,
@@ -468,7 +469,7 @@ fun TacticalMap(
                     // Selection ring
                     if (isSelected) {
                         drawCircle(
-                            color = EmeraldMesh,
+                            color = p.emerald,
                             radius = 26f,
                             center = Offset(px, py),
                             style = Stroke(width = 3f)
@@ -477,7 +478,7 @@ fun TacticalMap(
 
                     // Outer Pin Ring
                     drawCircle(
-                        color = if (isSelf) Color(0xFF00B0FF) else EmeraldMesh,
+                        color = if (isSelf) Color(0xFF00B0FF) else p.emerald,
                         radius = 16f,
                         center = Offset(px, py)
                     )
@@ -487,7 +488,7 @@ fun TacticalMap(
                         center = Offset(px, py)
                     )
                     drawCircle(
-                        color = if (isSelf) Color(0xFF00E5FF) else EmeraldMesh,
+                        color = if (isSelf) Color(0xFF00E5FF) else p.emerald,
                         radius = 8f,
                         center = Offset(px, py)
                     )
@@ -538,14 +539,14 @@ fun TacticalMap(
                     } ?: 0.0
                     if (prevOffset != null && jumpMeters <= 25_000.0) {
                         drawLine(
-                            color = CyanGateway.copy(alpha = 0.78f),
+                            color = p.cyan.copy(alpha = 0.78f),
                             start = prevOffset,
                             end = curOffset,
                             strokeWidth = 5f
                         )
                     }
                     drawCircle(
-                        color = CyanGateway,
+                        color = p.cyan,
                         radius = 4.5f,
                         center = curOffset
                     )
@@ -562,10 +563,10 @@ fun TacticalMap(
                     val py = viewCenterY + ((wpTileY - curTileY) * tileSizePx).toFloat()
 
                     val pinColor = when (wp.type) {
-                        WaypointType.SOS -> RedSosAlert
-                        WaypointType.HAZARD -> AmberRootBoost
-                        WaypointType.SUPPLY, WaypointType.WATER, WaypointType.CACHE -> EmeraldMesh
-                        WaypointType.RALLY, WaypointType.MEETUP, WaypointType.CAMP -> CyanGateway
+                        WaypointType.SOS -> p.red
+                        WaypointType.HAZARD -> p.amber
+                        WaypointType.SUPPLY, WaypointType.WATER, WaypointType.CACHE -> p.emerald
+                        WaypointType.RALLY, WaypointType.MEETUP, WaypointType.CAMP -> p.cyan
                     }
 
                     drawCircle(
@@ -615,16 +616,16 @@ fun TacticalMap(
                 val (aTileX, aTileY) = NativeTileMapManager.latLonToTileCoords(latA, lonA, intZoom)
                 val aPx = viewCenterX + ((aTileX - curTileX) * tileSizePx).toFloat()
                 val aPy = viewCenterY + ((aTileY - curTileY) * tileSizePx).toFloat()
-                drawCircle(color = AmberRootBoost, radius = 9f, center = Offset(aPx, aPy))
+                drawCircle(color = p.amber, radius = 9f, center = Offset(aPx, aPy))
 
                 val endCoords = rulerPointB ?: if (userLat != null && userLon != null) Pair(userLat, userLon) else null
                 endCoords?.let { (latB, lonB) ->
                     val (bTileX, bTileY) = NativeTileMapManager.latLonToTileCoords(latB, lonB, intZoom)
                     val bPx = viewCenterX + ((bTileX - curTileX) * tileSizePx).toFloat()
                     val bPy = viewCenterY + ((bTileY - curTileY) * tileSizePx).toFloat()
-                    drawCircle(color = CyanGateway, radius = 9f, center = Offset(bPx, bPy))
+                    drawCircle(color = p.cyan, radius = 9f, center = Offset(bPx, bPy))
                     drawLine(
-                        color = AmberRootBoost,
+                        color = p.amber,
                         start = Offset(aPx, aPy),
                         end = Offset(bPx, bPy),
                         strokeWidth = 3.dp.toPx(),
@@ -647,9 +648,9 @@ fun TacticalMap(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
-                    color = DeepCarbon.copy(alpha = 0.88f),
+                    color = p.card.copy(alpha = 0.88f),
                     shape = RoundedCornerShape(22.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.border)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(
@@ -658,7 +659,7 @@ fun TacticalMap(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "Zoom In", tint = Color.White, modifier = Modifier.size(18.dp))
                         }
-                        HorizontalDivider(modifier = Modifier.width(24.dp), color = TacticalBorder)
+                        HorizontalDivider(modifier = Modifier.width(24.dp), color = p.border)
                         IconButton(
                             onClick = { zoomLevel = (zoomLevel - 1.0f).coerceAtLeast(3.0f) },
                             modifier = Modifier.size(38.dp).testTag("map_zoom_out_button")
@@ -669,8 +670,8 @@ fun TacticalMap(
                 }
                 SmallFloatingActionButton(
                     onClick = { pendingPinCoords = Pair(centerLat, centerLon) },
-                    containerColor = DeepCarbon.copy(alpha = 0.90f),
-                    contentColor = CyanGateway,
+                    containerColor = p.card.copy(alpha = 0.90f),
+                    contentColor = p.cyan,
                     shape = CircleShape,
                     modifier = Modifier.testTag("map_drop_waypoint_button")
                 ) {
@@ -686,8 +687,8 @@ fun TacticalMap(
                             onRequestGps()
                         }
                     },
-                    containerColor = DeepCarbon.copy(alpha = 0.90f),
-                    contentColor = if (isGpsLocked) EmeraldMesh else AmberRootBoost,
+                    containerColor = p.card.copy(alpha = 0.90f),
+                    contentColor = if (isGpsLocked) p.emerald else p.amber,
                     shape = CircleShape,
                     modifier = Modifier.testTag("map_center_gps_button")
                 ) {
@@ -718,12 +719,12 @@ fun TacticalMap(
                         onRequestGps()
                     }
                 },
-                containerColor = DeepCarbon,
-                contentColor = if (isGpsLocked) EmeraldMesh else AmberRootBoost,
+                containerColor = p.card,
+                contentColor = if (isGpsLocked) p.emerald else p.amber,
                 shape = CircleShape,
                 modifier = Modifier
                     .size(48.dp)
-                    .border(1.dp, if (isGpsLocked) EmeraldMesh else TacticalBorder, CircleShape)
+                    .border(1.dp, if (isGpsLocked) p.emerald else p.border, CircleShape)
                     .testTag("map_center_gps_button")
             ) {
                 Icon(
@@ -738,12 +739,12 @@ fun TacticalMap(
                 onClick = {
                     pendingPinCoords = Pair(centerLat, centerLon)
                 },
-                containerColor = DeepCarbon,
-                contentColor = CyanGateway,
+                containerColor = p.card,
+                contentColor = p.cyan,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .size(44.dp)
-                    .border(1.dp, CyanGateway, RoundedCornerShape(8.dp))
+                    .border(1.dp, p.cyan, RoundedCornerShape(8.dp))
                     .testTag("map_drop_waypoint_button")
             ) {
                 Icon(
@@ -756,12 +757,12 @@ fun TacticalMap(
             // Zoom In (+) Button
             FloatingActionButton(
                 onClick = { zoomLevel = (zoomLevel + 1.0f).coerceAtMost(19.0f) },
-                containerColor = DeepCarbon,
+                containerColor = p.card,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .size(44.dp)
-                    .border(1.dp, TacticalBorder, RoundedCornerShape(8.dp))
+                    .border(1.dp, p.border, RoundedCornerShape(8.dp))
                     .testTag("map_zoom_in_button")
             ) {
                 Icon(
@@ -774,12 +775,12 @@ fun TacticalMap(
             // Zoom Out (-) Button
             FloatingActionButton(
                 onClick = { zoomLevel = (zoomLevel - 1.0f).coerceAtLeast(3.0f) },
-                containerColor = DeepCarbon,
+                containerColor = p.card,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .size(44.dp)
-                    .border(1.dp, TacticalBorder, RoundedCornerShape(8.dp))
+                    .border(1.dp, p.border, RoundedCornerShape(8.dp))
                     .testTag("map_zoom_out_button")
             ) {
                 Icon(
@@ -795,12 +796,12 @@ fun TacticalMap(
                     cacheStats = OfflineRegionDownloader.getDiskCacheStats(context)
                     showDownloadDialog = true
                 },
-                containerColor = DeepCarbon,
-                contentColor = EmeraldMesh,
+                containerColor = p.card,
+                contentColor = p.emerald,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .size(44.dp)
-                    .border(1.dp, EmeraldMesh, RoundedCornerShape(8.dp))
+                    .border(1.dp, p.emerald, RoundedCornerShape(8.dp))
                     .testTag("map_download_region_button")
             ) {
                 Icon(
@@ -822,9 +823,9 @@ fun TacticalMap(
         ) {
             if (!compactHudMode) {
             Surface(
-                color = DeepCarbon.copy(alpha = 0.88f),
+                color = p.card.copy(alpha = 0.88f),
                 shape = RoundedCornerShape(6.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder)
+                border = androidx.compose.foundation.BorderStroke(1.dp, p.border)
             ) {
                 val cardinal = TacticalSensorService.bearingToCardinal(deviceHeadingDeg)
                 val altText = barometricAltitudeMeters?.let { "• ${it.toInt()}m ASL" } ?: ""
@@ -837,7 +838,7 @@ fun TacticalMap(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (isGpsLocked) EmeraldMesh else AmberRootBoost)
+                            .background(if (isGpsLocked) p.emerald else p.amber)
                     )
                     Text(
                         text = if (isGpsLocked) {
@@ -857,7 +858,7 @@ fun TacticalMap(
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = CyanGateway
+                            color = p.cyan
                         )
                     )
                 }
@@ -868,11 +869,11 @@ fun TacticalMap(
             if (hasBarometerSensor && barometricPressureHpa != null && (!compactHudMode || isStormAlertActive)) {
                 val localizedTrend = com.kostadinosk.pulsemesh.util.AppStrings.weatherTrendLabel(appLanguage, weatherTrendLabel)
                 Surface(
-                    color = if (isStormAlertActive) RedSosAlert.copy(alpha = 0.92f) else DeepCarbon.copy(alpha = 0.88f),
+                    color = if (isStormAlertActive) p.red.copy(alpha = 0.92f) else p.card.copy(alpha = 0.88f),
                     shape = RoundedCornerShape(6.dp),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
-                        if (isStormAlertActive) Color.White else CyanGateway.copy(alpha = 0.7f)
+                        if (isStormAlertActive) Color.White else p.cyan.copy(alpha = 0.7f)
                     )
                 ) {
                     Text(
@@ -903,7 +904,7 @@ fun TacticalMap(
             // Geofence Breach Alert Banner
             if (geofenceAlertMessage.isNotBlank()) {
                 Surface(
-                    color = RedSosAlert.copy(alpha = 0.94f),
+                    color = p.red.copy(alpha = 0.94f),
                     shape = RoundedCornerShape(8.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White),
                     modifier = Modifier.clickable { onDismissGeofenceAlert() }
@@ -927,14 +928,14 @@ fun TacticalMap(
 
             if (!compactHudMode) {
             Surface(
-                color = DeepCarbon.copy(alpha = 0.90f),
+                color = p.card.copy(alpha = 0.90f),
                 shape = RoundedCornerShape(8.dp),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
                     when (locationShareMode) {
-                        LocationShareMode.OFF -> EmeraldMesh.copy(alpha = 0.7f)
-                        LocationShareMode.COARSE -> AmberRootBoost
-                        LocationShareMode.EXACT -> CyanGateway
+                        LocationShareMode.OFF -> p.emerald.copy(alpha = 0.7f)
+                        LocationShareMode.COARSE -> p.amber
+                        LocationShareMode.EXACT -> p.cyan
                     }
                 ),
                 modifier = Modifier.testTag("map_location_share_selector")
@@ -948,9 +949,9 @@ fun TacticalMap(
                         imageVector = if (locationShareMode == LocationShareMode.OFF) Icons.Default.LocationOff else Icons.Default.LocationOn,
                         contentDescription = "Location Sharing Mode",
                         tint = when (locationShareMode) {
-                            LocationShareMode.OFF -> EmeraldMesh
-                            LocationShareMode.COARSE -> AmberRootBoost
-                            LocationShareMode.EXACT -> CyanGateway
+                            LocationShareMode.OFF -> p.emerald
+                            LocationShareMode.COARSE -> p.amber
+                            LocationShareMode.EXACT -> p.cyan
                         },
                         modifier = Modifier.size(14.dp)
                     )
@@ -959,22 +960,22 @@ fun TacticalMap(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = TelemetryTextSecondary,
+                            color = p.textSecondary,
                             fontWeight = FontWeight.Bold
                         )
                     )
                     LocationShareMode.entries.forEach { mode ->
                         val isSelected = locationShareMode == mode
                         val activeBg = when (mode) {
-                            LocationShareMode.OFF -> EmeraldMesh
-                            LocationShareMode.COARSE -> AmberRootBoost
-                            LocationShareMode.EXACT -> CyanGateway
+                            LocationShareMode.OFF -> p.emerald
+                            LocationShareMode.COARSE -> p.amber
+                            LocationShareMode.EXACT -> p.cyan
                         }
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 32.dp)
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(if (isSelected) activeBg else TacticalSurfaceVariant.copy(alpha = 0.65f))
+                                .background(if (isSelected) activeBg else p.surfaceVariant.copy(alpha = 0.65f))
                                 .clickable { onSelectLocationShareMode(mode) }
                                 .padding(horizontal = 8.dp, vertical = 5.dp)
                                 .testTag("map_loc_mode_${mode.name.lowercase()}"),
@@ -985,7 +986,7 @@ fun TacticalMap(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 9.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = if (isSelected) Color.Black else TelemetryTextPrimary,
+                                    color = if (isSelected) Color.Black else p.textPrimary,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             )
@@ -1000,9 +1001,9 @@ fun TacticalMap(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
-                    color = DeepCarbon.copy(alpha = 0.90f),
+                    color = p.card.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanGateway.copy(alpha = 0.7f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .clickable {
                             val entries = com.kostadinosk.pulsemesh.map.MapLayerStyle.entries
@@ -1021,7 +1022,7 @@ fun TacticalMap(
                     val layerName = AppStrings.resolve(context, appLanguage, layerRes).uppercase()
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_layer_prefix, layerName),
-                        color = CyanGateway,
+                        color = p.cyan,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -1030,7 +1031,7 @@ fun TacticalMap(
                 }
 
                 Surface(
-                    color = DeepCarbon.copy(alpha = 0.85f),
+                    color = p.card.copy(alpha = 0.85f),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.testTag("map_osm_attribution")
                 ) {
@@ -1044,9 +1045,9 @@ fun TacticalMap(
                 }
 
                 Surface(
-                    color = if (isRulerMode) AmberRootBoost else DeepCarbon.copy(alpha = 0.90f),
+                    color = if (isRulerMode) p.amber else p.card.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, AmberRootBoost.copy(alpha = 0.8f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.amber.copy(alpha = 0.8f)),
                     modifier = Modifier
                         .clickable {
                             isRulerMode = !isRulerMode
@@ -1063,7 +1064,7 @@ fun TacticalMap(
                             appLanguage,
                             if (isRulerMode) R.string.map_ruler_on else R.string.map_ruler_off
                         ),
-                        color = if (isRulerMode) Color.Black else AmberRootBoost,
+                        color = if (isRulerMode) Color.Black else p.amber,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -1072,9 +1073,9 @@ fun TacticalMap(
                 }
 
                 Surface(
-                    color = if (compassRotateEnabled) EmeraldMesh else DeepCarbon.copy(alpha = 0.90f),
+                    color = if (compassRotateEnabled) p.emerald else p.card.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMesh.copy(alpha = 0.7f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .clickable { compassRotateEnabled = !compassRotateEnabled }
                         .testTag("map_compass_rotate_toggle")
@@ -1085,7 +1086,7 @@ fun TacticalMap(
                             appLanguage,
                             if (compassRotateEnabled) R.string.map_compass_hdg_up else R.string.map_compass_north_up
                         ),
-                        color = if (compassRotateEnabled) Color.Black else EmeraldMesh,
+                        color = if (compassRotateEnabled) Color.Black else p.emerald,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -1094,9 +1095,9 @@ fun TacticalMap(
                 }
 
                 Surface(
-                    color = DeepCarbon.copy(alpha = 0.90f),
+                    color = p.card.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
                     modifier = Modifier
                         .clickable {
                             val custom = onExportGpx()
@@ -1125,9 +1126,9 @@ fun TacticalMap(
                 }
 
                 Surface(
-                    color = DeepCarbon.copy(alpha = 0.90f),
+                    color = p.card.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
                     modifier = Modifier
                         .clickable { onImportGpxKml() }
                         .testTag("map_import_gpx_btn")
@@ -1143,16 +1144,16 @@ fun TacticalMap(
                 }
 
                 Surface(
-                    color = DeepCarbon.copy(alpha = 0.90f),
+                    color = p.card.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMesh.copy(alpha = 0.7f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .clickable { onImportMapPack() }
                         .testTag("map_import_pack_btn")
                 ) {
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_import_pack),
-                        color = EmeraldMesh,
+                        color = p.emerald,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -1161,9 +1162,9 @@ fun TacticalMap(
                 }
 
                 Surface(
-                    color = if (isCotBridgeEnabled) CyanGateway else DeepCarbon.copy(alpha = 0.90f),
+                    color = if (isCotBridgeEnabled) p.cyan else p.card.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanGateway.copy(alpha = 0.7f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .clickable { onToggleCotBridge(!isCotBridgeEnabled) }
                         .testTag("map_cot_toggle")
@@ -1174,7 +1175,7 @@ fun TacticalMap(
                             appLanguage,
                             if (isCotBridgeEnabled) R.string.map_cot_on else R.string.map_cot_off
                         ),
-                        color = if (isCotBridgeEnabled) Color.Black else CyanGateway,
+                        color = if (isCotBridgeEnabled) Color.Black else p.cyan,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -1186,14 +1187,14 @@ fun TacticalMap(
 
             if (gpxStatusBanner.isNotBlank()) {
                 Surface(
-                    color = DeepCarbon.copy(alpha = 0.92f),
+                    color = p.card.copy(alpha = 0.92f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMesh.copy(alpha = 0.6f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald.copy(alpha = 0.6f)),
                     modifier = Modifier.clickable { gpxStatusBanner = "" }
                 ) {
                     Text(
                         text = gpxStatusBanner,
-                        color = EmeraldMesh,
+                        color = p.emerald,
                         fontSize = 9.5.sp,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1210,14 +1211,14 @@ fun TacticalMap(
                 val card = com.kostadinosk.pulsemesh.map.MapCoordinateMath.cardinalDirection(brg)
                 val distStr = if (distM >= 1000.0) "%.2f km".format(distM / 1000.0) else "${distM.toInt()} m"
                 Surface(
-                    color = DeepCarbon.copy(alpha = 0.92f),
+                    color = p.card.copy(alpha = 0.92f),
                     shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, AmberRootBoost),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, p.amber),
                     modifier = Modifier.testTag("map_ruler_readout")
                 ) {
                     Text(
                         text = "RULER: $distStr • ${brg.toInt()}° $card",
-                        color = AmberRootBoost,
+                        color = p.amber,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.ExtraBold,
@@ -1233,11 +1234,11 @@ fun TacticalMap(
         pendingPinCoords?.let { (pinLat, pinLon) ->
             AlertDialog(
                 onDismissRequest = { pendingPinCoords = null },
-                containerColor = DeepCarbon,
+                containerColor = p.card,
                 title = {
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_drop_pin),
-                        color = CyanGateway,
+                        color = p.cyan,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -1251,7 +1252,7 @@ fun TacticalMap(
                     ) {
                         Text(
                             text = "Coords: %.5f, %.5f".format(pinLat, pinLon),
-                            color = TelemetryTextSecondary,
+                            color = p.textSecondary,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace
                         )
@@ -1322,7 +1323,7 @@ fun TacticalMap(
                             pendingPinCoords = null
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldMesh,
+                            containerColor = p.emerald,
                             contentColor = Color.Black
                         )
                     ) {
@@ -1331,7 +1332,7 @@ fun TacticalMap(
                 },
                 dismissButton = {
                     TextButton(onClick = { pendingPinCoords = null }) {
-                        Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "CLOSE", "ΚΛΕΙΣΙΜΟ"), color = TelemetryTextSecondary, fontSize = 11.sp)
+                        Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "CLOSE", "ΚΛΕΙΣΙΜΟ"), color = p.textSecondary, fontSize = 11.sp)
                     }
                 }
             )

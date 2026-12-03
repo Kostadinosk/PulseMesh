@@ -43,6 +43,7 @@ fun TelemetryHudCard(
     onVerifyFingerprint: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val p = LocalPulsePalette.current
     val absBearing = if (userLat != null && userLon != null && node.latitude != 0.0 && node.longitude != 0.0 && !node.isSelf) {
         TacticalSensorService.calculateBearingDegrees(userLat, userLon, node.latitude, node.longitude)
     } else null
@@ -65,9 +66,9 @@ fun TelemetryHudCard(
             .widthIn(max = 600.dp)
             .fillMaxWidth(0.94f)
             .padding(bottom = 12.dp),
-        color = DeepCarbon,
+        color = p.card,
         shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder),
+        border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
         tonalElevation = 6.dp
     ) {
         Column(
@@ -86,7 +87,7 @@ fun TelemetryHudCard(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(if (node.isSelf) CyanGateway else EmeraldMesh)
+                            .background(if (node.isSelf) p.cyan else p.emerald)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
@@ -94,13 +95,13 @@ fun TelemetryHudCard(
                             text = node.callsign,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = if (node.isSelf) CyanGateway else EmeraldMesh,
+                                color = if (node.isSelf) p.cyan else p.emerald,
                                 fontFamily = FontFamily.Monospace
                             )
                         )
                         Text(
                             text = "NODE ID: ${node.id} • Hop ${node.hopCount} • ${node.model}",
-                            style = MaterialTheme.typography.labelSmall.copy(color = TelemetryTextSecondary)
+                            style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }
                 }
@@ -111,7 +112,7 @@ fun TelemetryHudCard(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close HUD",
-                        tint = TelemetryTextMuted,
+                        tint = p.textMuted,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -124,36 +125,36 @@ fun TelemetryHudCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(6.dp))
-                    .background(TacticalBlack)
-                    .border(1.dp, TacticalBorder, RoundedCornerShape(6.dp))
+                    .background(p.background)
+                    .border(1.dp, p.border, RoundedCornerShape(6.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("DISTANCE", style = MaterialTheme.typography.labelSmall.copy(color = TelemetryTextMuted, fontSize = 8.sp))
+                    Text("DISTANCE", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 8.sp))
                     val distStr = node.distanceMeters?.let {
                         if (it >= 1000) "%.2f km".format(it / 1000.0) else "%.0f m".format(it)
                     } ?: "Direct"
-                    Text(distStr, style = MaterialTheme.typography.labelSmall.copy(color = EmeraldMesh, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                    Text(distStr, style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("BEARING", style = MaterialTheme.typography.labelSmall.copy(color = TelemetryTextMuted, fontSize = 8.sp))
+                    Text("BEARING", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 8.sp))
                     val bearingDisplay = if (absBearing != null && relBearing != null) {
                         "$arrowStr ${relBearing.toInt()}° ($cardinalStr)"
                     } else {
                         "↑ ${deviceHeadingDeg.toInt()}° HDG"
                     }
-                    Text(bearingDisplay, style = MaterialTheme.typography.labelSmall.copy(color = CyanGateway, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                    Text(bearingDisplay, style = MaterialTheme.typography.labelSmall.copy(color = p.cyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("ALTITUDE", style = MaterialTheme.typography.labelSmall.copy(color = TelemetryTextMuted, fontSize = 8.sp))
-                    Text("${effectiveAltitude.toInt()} m ASL", style = MaterialTheme.typography.labelSmall.copy(color = AmberRootBoost, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                    Text("ALTITUDE", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 8.sp))
+                    Text("${effectiveAltitude.toInt()} m ASL", style = MaterialTheme.typography.labelSmall.copy(color = p.amber, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("BAT / RSSI", style = MaterialTheme.typography.labelSmall.copy(color = TelemetryTextMuted, fontSize = 8.sp))
+                    Text("BAT / RSSI", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 8.sp))
                     Text(
                         "${node.batteryPercent}% • ${node.rssiDbm}dBm",
-                        style = MaterialTheme.typography.labelSmall.copy(color = TelemetryTextPrimary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                        style = MaterialTheme.typography.labelSmall.copy(color = p.textPrimary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
                     )
                 }
             }
@@ -161,11 +162,11 @@ fun TelemetryHudCard(
             if (!node.isSelf) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
-                    color = TacticalBlack,
+                    color = p.background,
                     shape = RoundedCornerShape(6.dp),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
-                        if (node.safetyFingerprint.isNotBlank()) EmeraldMesh.copy(alpha = 0.5f) else TacticalBorder
+                        if (node.safetyFingerprint.isNotBlank()) p.emerald.copy(alpha = 0.5f) else p.border
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -183,14 +184,14 @@ fun TelemetryHudCard(
                             Icon(
                                 imageVector = Icons.Default.VerifiedUser,
                                 contentDescription = "ECDH TOFU Fingerprint",
-                                tint = if (node.safetyFingerprint.isNotBlank()) EmeraldMesh else TelemetryTextMuted,
+                                tint = if (node.safetyFingerprint.isNotBlank()) p.emerald else p.textMuted,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (node.safetyFingerprint.isNotBlank()) "E2EE • ${node.safetyFingerprint}" else "ECDH Key Exchange Pending",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (node.safetyFingerprint.isNotBlank()) EmeraldMesh else TelemetryTextSecondary,
+                                    color = if (node.safetyFingerprint.isNotBlank()) p.emerald else p.textSecondary,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
@@ -210,7 +211,7 @@ fun TelemetryHudCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.emerald),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Icon(Icons.Default.Call, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
@@ -224,7 +225,7 @@ fun TelemetryHudCard(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyanGateway),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.cyan),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Default.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))

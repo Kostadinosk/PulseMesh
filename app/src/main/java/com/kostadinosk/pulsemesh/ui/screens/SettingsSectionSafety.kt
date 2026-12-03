@@ -80,7 +80,7 @@ internal fun ColumnScope.SettingsSafety(
             elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, EmeraldMesh.copy(alpha = 0.7f), cardShape)
+                .border(1.dp, p.emerald.copy(alpha = 0.7f), cardShape)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -91,7 +91,7 @@ internal fun ColumnScope.SettingsSafety(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isGreek) "Ταχεία Κατάσταση & Φωνή" else "Quick-Status & Voice Check-Ins",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = EmeraldMesh)
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.emerald)
                         )
                         Text(
                             text = if (isGreek) "Στείλε με 1 πάτημα κείμενο + φωνητική εκφώνηση στο δίκτυο" else "Broadcast one-tap status beacons with optional spoken voice announcement",
@@ -111,11 +111,11 @@ internal fun ColumnScope.SettingsSafety(
                 ) {
                     for (code in com.kostadinosk.pulsemesh.model.QuickStatusCode.entries) {
                         val accent = when (code) {
-                            com.kostadinosk.pulsemesh.model.QuickStatusCode.ALL_OK -> EmeraldMesh
-                            com.kostadinosk.pulsemesh.model.QuickStatusCode.NEED_HELP -> RedSosAlert
+                            com.kostadinosk.pulsemesh.model.QuickStatusCode.ALL_OK -> p.emerald
+                            com.kostadinosk.pulsemesh.model.QuickStatusCode.NEED_HELP -> p.red
                             com.kostadinosk.pulsemesh.model.QuickStatusCode.LOW_BATTERY,
-                            com.kostadinosk.pulsemesh.model.QuickStatusCode.NEED_WATER -> AmberRootBoost
-                            else -> CyanGateway
+                            com.kostadinosk.pulsemesh.model.QuickStatusCode.NEED_WATER -> p.amber
+                            else -> p.cyan
                         }
                         OutlinedButton(
                             onClick = { onSendQuickStatus(code) },
@@ -142,12 +142,12 @@ internal fun ColumnScope.SettingsSafety(
             elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, RedSosAlert.copy(alpha = 0.7f), cardShape)
+                .border(1.dp, p.red.copy(alpha = 0.7f), cardShape)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (isGreek) "Κάρτα ICE & Διακόπτης Dead-Man" else "Emergency Medical / ICE Card & Dead-Man Switch",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = RedSosAlert)
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.red)
                 )
                 Text(
                     text = if (isGreek) "Τα ιατρικά στοιχεία επισυνάπτονται αυτόματα στις εκπομπές SOS. Ο διακόπτης Dead-Man εκπέμπει SOS αν δεν γίνει check-in πριν λήξει η αντίστροφη μέτρηση." else "Medical info is attached automatically to SOS distress broadcasts. Dead-Man's Switch auto-triggers SOS if you don't check in before countdown ends.",
@@ -184,7 +184,7 @@ internal fun ColumnScope.SettingsSafety(
                             onSaveIceMedicalCard(iceBloodInput, iceAllergiesInput, iceContactInput)
                             iceSavedNotice = if (isGreek) "Η κάρτα ICE αποθηκεύτηκε τοπικά." else "ICE medical card saved offline."
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -193,7 +193,7 @@ internal fun ColumnScope.SettingsSafety(
                     if (state.deadManSwitchMinutes > 0) {
                         Button(
                             onClick = onCheckInDeadManSwitch,
-                            colors = ButtonDefaults.buttonColors(containerColor = CyanGateway, contentColor = Color.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -202,7 +202,7 @@ internal fun ColumnScope.SettingsSafety(
                     }
                 }
                 if (iceSavedNotice.isNotBlank()) {
-                    Text(iceSavedNotice, color = EmeraldMesh, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    Text(iceSavedNotice, color = p.emerald, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                 }
                 Text(
                     text = if (isGreek) "Αντίστροφη Μέτρηση Dead-Man Switch:" else "Dead-Man's Switch Countdown:",
@@ -216,11 +216,11 @@ internal fun ColumnScope.SettingsSafety(
                         val active = state.deadManSwitchMinutes == mins
                         OutlinedButton(
                             onClick = { onSetDeadManSwitchMinutes(mins) },
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (active) RedSosAlert else p.border),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (active) p.red else p.border),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (active) RedSosAlert else p.textSecondary)
+                            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (active) p.red else p.textSecondary)
                         }
                     }
                 }
@@ -234,7 +234,7 @@ internal fun ColumnScope.SettingsSafety(
             elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, if (state.geofenceEnabled) AmberRootBoost else p.border, cardShape)
+                .border(1.dp, if (state.geofenceEnabled) p.amber else p.border, cardShape)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -245,7 +245,7 @@ internal fun ColumnScope.SettingsSafety(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isGreek) "Ειδοποίηση Περιμέτρου (Geofence)" else "Geofence Perimeter Alert",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = AmberRootBoost)
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.amber)
                         )
                         Text(
                             text = if (isGreek) "Σχεδιάζει περίμετρο στον χάρτη γύρω από τη θέση σας και ειδοποιεί αν κάποιος κόμβος απομακρυνθεί." else "Draws a perimeter on the map around your location and alerts when any mesh peer drifts outside.",
@@ -266,7 +266,7 @@ internal fun ColumnScope.SettingsSafety(
                         val active = state.geofenceRadiusMeters == radius
                         OutlinedButton(
                             onClick = { onConfigureGeofence(true, radius) },
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (active) AmberRootBoost else p.border),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (active) p.amber else p.border),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -274,7 +274,7 @@ internal fun ColumnScope.SettingsSafety(
                                 text = if (radius >= 1000) "${radius / 1000}km" else "${radius}m",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (active) AmberRootBoost else p.textSecondary
+                                color = if (active) p.amber else p.textSecondary
                             )
                         }
                     }
@@ -301,7 +301,7 @@ internal fun ColumnScope.SettingsSafety(
                         if (p.isAero) {
                             AeroGlossBadgeIcon(
                                 imageVector = Icons.Default.Radar,
-                                accentColor = EmeraldMesh,
+                                accentColor = p.emerald,
                                 contentDescription = "Mesh Radar",
                                 badgeSize = 28.dp,
                                 iconSize = 15.dp,
@@ -310,7 +310,7 @@ internal fun ColumnScope.SettingsSafety(
                             Icon(
                                 imageVector = Icons.Default.Radar,
                                 contentDescription = "Mesh Radar",
-                                tint = EmeraldMesh,
+                                tint = p.emerald,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -324,14 +324,14 @@ internal fun ColumnScope.SettingsSafety(
                         )
                     }
                     Surface(
-                        color = EmeraldMeshDim,
+                        color = p.emeraldDim,
                         shape = RoundedCornerShape(4.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMesh)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald)
                     ) {
                         Text(
                             text = if (state.autoCheckInIntervalMin > 0) "BEACON: ${state.autoCheckInIntervalMin}M" else if (state.isSimpleMode) "STANDBY" else "DIAGNOSTIC",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = EmeraldMesh,
+                                color = p.emerald,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
                                 fontFamily = FontFamily.Monospace
@@ -359,7 +359,7 @@ internal fun ColumnScope.SettingsSafety(
                         Text(
                             text = state.lastPingSweepReport,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                color = if (state.isPingSweepRunning) AmberRootBoost else EmeraldMesh,
+                                color = if (state.isPingSweepRunning) p.amber else p.emerald,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -374,7 +374,7 @@ internal fun ColumnScope.SettingsSafety(
                         onClick = onRunMeshLinkSweep,
                         enabled = !state.isPingSweepRunning,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldMesh,
+                            containerColor = p.emerald,
                             contentColor = Color.Black
                         ),
                         shape = RoundedCornerShape(8.dp),
@@ -428,7 +428,7 @@ internal fun ColumnScope.SettingsSafety(
                     val intervals = listOf(0 to "OFF", 1 to "1 MIN", 5 to "5 MIN", 15 to "15 MIN")
                     intervals.forEach { (mins, label) ->
                         val isSelected = state.autoCheckInIntervalMin == mins
-                        val pillColor = if (mins == 0) CyanGateway else EmeraldMesh
+                        val pillColor = if (mins == 0) p.cyan else p.emerald
                         Box(
                             modifier = Modifier
                                 .weight(1f)

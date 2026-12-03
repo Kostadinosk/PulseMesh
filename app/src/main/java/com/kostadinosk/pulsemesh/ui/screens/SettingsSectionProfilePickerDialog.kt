@@ -62,7 +62,7 @@ internal fun SettingsProfilePickerDialog(
                 Text(
                     text = "SELECT CHIPSET PROFILE (75+ MODELS)",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = EmeraldMesh,
+                        color = p.emerald,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -81,11 +81,11 @@ internal fun SettingsProfilePickerDialog(
                         items(DeviceCatalog.allModels) { profile ->
                             val isSelected = profile.id == state.selectedPhoneProfile.id
                             Surface(
-                                color = if (isSelected) EmeraldMeshDim else p.surfaceVariant,
+                                color = if (isSelected) p.emeraldDim else p.surfaceVariant,
                                 shape = RoundedCornerShape(8.dp),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.dp,
-                                    if (isSelected) EmeraldMesh else p.border
+                                    if (isSelected) p.emerald else p.border
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -103,12 +103,12 @@ internal fun SettingsProfilePickerDialog(
                                         Text(
                                             text = profile.modelName,
                                             style = MaterialTheme.typography.titleSmall.copy(
-                                                color = if (isSelected) EmeraldMesh else p.textPrimary,
+                                                color = if (isSelected) p.emerald else p.textPrimary,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         )
                                         if (isSelected) {
-                                            Icon(Icons.Default.Check, contentDescription = null, tint = EmeraldMesh, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.Check, contentDescription = null, tint = p.emerald, modifier = Modifier.size(16.dp))
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
@@ -127,7 +127,7 @@ internal fun SettingsProfilePickerDialog(
             },
             confirmButton = {
                 TextButton(onClick = { showProfilePickerModal = false }) {
-                    Text("CLOSE", color = EmeraldMesh)
+                    Text("CLOSE", color = p.emerald)
                 }
             }
         )

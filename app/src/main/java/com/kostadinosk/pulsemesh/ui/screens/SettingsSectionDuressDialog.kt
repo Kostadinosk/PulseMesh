@@ -64,7 +64,7 @@ internal fun SettingsDuressDialog(
             title = {
                 Text(
                     text = "DURESS PIN & EMERGENCY WIPE",
-                    color = RedSosAlert,
+                    color = p.red,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp,
                     fontFamily = FontFamily.Monospace
@@ -103,7 +103,7 @@ internal fun SettingsDuressDialog(
                                     duressFeedback = "Incorrect Duress PIN."
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = RedSosAlert, contentColor = Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White)
                         ) {
                             Text("TRIGGER WIPE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
@@ -117,7 +117,7 @@ internal fun SettingsDuressDialog(
                                 duressFeedback = "Enter at least 4 characters (or leave empty to clear)."
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberRootBoost, contentColor = Color.Black)
+                        colors = ButtonDefaults.buttonColors(containerColor = p.amber, contentColor = Color.Black)
                     ) {
                         Text("SAVE PIN", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }

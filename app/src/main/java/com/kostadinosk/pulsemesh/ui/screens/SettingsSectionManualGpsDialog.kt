@@ -60,7 +60,7 @@ internal fun SettingsManualGpsDialog(
         AlertDialog(
             onDismissRequest = { manualGpsDialog = false },
             containerColor = p.card,
-            title = { Text("Set Manual Location Pin", color = AmberRootBoost) },
+            title = { Text("Set Manual Location Pin", color = p.amber) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -76,7 +76,7 @@ internal fun SettingsManualGpsDialog(
                         label = { Text("Latitude (e.g. 37.7749)", color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AmberRootBoost,
+                            focusedBorderColor = p.amber,
                             unfocusedBorderColor = p.border,
                             focusedTextColor = p.textPrimary,
                             unfocusedTextColor = p.textPrimary
@@ -89,7 +89,7 @@ internal fun SettingsManualGpsDialog(
                         label = { Text("Longitude (e.g. -122.4194)", color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AmberRootBoost,
+                            focusedBorderColor = p.amber,
                             unfocusedBorderColor = p.border,
                             focusedTextColor = p.textPrimary,
                             unfocusedTextColor = p.textPrimary
@@ -108,7 +108,7 @@ internal fun SettingsManualGpsDialog(
                         }
                         manualGpsDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AmberRootBoost)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.amber)
                 ) {
                     Text("Set Location", color = Color.Black, fontWeight = FontWeight.Bold)
                 }

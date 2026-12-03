@@ -87,7 +87,7 @@ internal fun ColumnScope.SettingsHotspot(
                         if (p.isAero) {
                             AeroGlossBadgeIcon(
                                 imageVector = Icons.Default.Sensors,
-                                accentColor = if (state.isPureOffGridTransport) EmeraldMesh else CyanGateway,
+                                accentColor = if (state.isPureOffGridTransport) p.emerald else p.cyan,
                                 contentDescription = "Transport",
                                 badgeSize = 30.dp,
                                 iconSize = 16.dp,
@@ -96,7 +96,7 @@ internal fun ColumnScope.SettingsHotspot(
                             Icon(
                                 imageVector = Icons.Default.Sensors,
                                 contentDescription = "Transport",
-                                tint = if (state.isPureOffGridTransport) EmeraldMesh else CyanGateway,
+                                tint = if (state.isPureOffGridTransport) p.emerald else p.cyan,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -113,14 +113,14 @@ internal fun ColumnScope.SettingsHotspot(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (state.isPureOffGridTransport) EmeraldMeshDim else CyanGatewayDim)
-                            .border(1.dp, if (state.isPureOffGridTransport) EmeraldMesh else CyanGateway, RoundedCornerShape(6.dp))
+                            .background(if (state.isPureOffGridTransport) p.emeraldDim else p.cyanDim)
+                            .border(1.dp, if (state.isPureOffGridTransport) p.emerald else p.cyan, RoundedCornerShape(6.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = if (state.isPureOffGridTransport) "100% PURE BLUETOOTH" else "HYBRID RELAY",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (state.isPureOffGridTransport) EmeraldMesh else CyanGateway,
+                                color = if (state.isPureOffGridTransport) p.emerald else p.cyan,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp
                             )
@@ -148,7 +148,7 @@ internal fun ColumnScope.SettingsHotspot(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (!state.isInternetEnabled) EmeraldMesh else p.surfaceVariant)
+                            .background(if (!state.isInternetEnabled) p.emerald else p.surfaceVariant)
                             .clickable { if (state.isInternetEnabled) onToggleInternetEnabled() }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
@@ -166,7 +166,7 @@ internal fun ColumnScope.SettingsHotspot(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (state.isInternetEnabled) AmberRootBoost else p.surfaceVariant)
+                            .background(if (state.isInternetEnabled) p.amber else p.surfaceVariant)
                             .clickable { if (!state.isInternetEnabled) onToggleInternetEnabled() }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
@@ -202,7 +202,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 text = "Enable Internet Capabilities",
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = if (state.isInternetEnabled) AmberRootBoost else p.textPrimary
+                                    color = if (state.isInternetEnabled) p.amber else p.textPrimary
                                 )
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -216,7 +216,7 @@ internal fun ColumnScope.SettingsHotspot(
                             onCheckedChange = { onToggleInternetEnabled() },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.Black,
-                                checkedTrackColor = AmberRootBoost,
+                                checkedTrackColor = p.amber,
                                 uncheckedThumbColor = p.textMuted,
                                 uncheckedTrackColor = p.card
                             )
@@ -232,7 +232,7 @@ internal fun ColumnScope.SettingsHotspot(
                     shape = RoundedCornerShape(10.dp),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
-                        if (state.isHotspotAutoPopupEnabled) CyanGateway.copy(alpha = 0.6f) else p.border
+                        if (state.isHotspotAutoPopupEnabled) p.cyan.copy(alpha = 0.6f) else p.border
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -249,7 +249,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 text = "Auto-Hotspot Connection Popup",
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = if (state.isHotspotAutoPopupEnabled) CyanGateway else p.textPrimary
+                                    color = if (state.isHotspotAutoPopupEnabled) p.cyan else p.textPrimary
                                 )
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -267,7 +267,7 @@ internal fun ColumnScope.SettingsHotspot(
                             onCheckedChange = { onToggleHotspotAutoPopup(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.Black,
-                                checkedTrackColor = CyanGateway,
+                                checkedTrackColor = p.cyan,
                                 uncheckedThumbColor = p.textMuted,
                                 uncheckedTrackColor = p.card
                             ),
@@ -285,7 +285,7 @@ internal fun ColumnScope.SettingsHotspot(
                     shape = RoundedCornerShape(10.dp),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
-                        if (state.webPortalStatus.isRunning) EmeraldMesh else CyanGateway.copy(alpha = 0.55f)
+                        if (state.webPortalStatus.isRunning) p.emerald else p.cyan.copy(alpha = 0.55f)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -304,7 +304,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Text(
                                     text = if (isGreek) "HOTSPOT ΠΥΛΗ WEB (HTTP + HTTPS SSL) & QR" else "HOTSPOT WEB PORTAL (HTTP + HTTPS SSL) & QR",
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        color = if (state.webPortalStatus.isRunning) EmeraldMesh else CyanGateway,
+                                        color = if (state.webPortalStatus.isRunning) p.emerald else p.cyan,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -338,7 +338,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 onCheckedChange = { onToggleWebPortal() },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.Black,
-                                    checkedTrackColor = EmeraldMesh,
+                                    checkedTrackColor = p.emerald,
                                     uncheckedThumbColor = p.textMuted,
                                     uncheckedTrackColor = p.card
                                 ),
@@ -350,7 +350,7 @@ internal fun ColumnScope.SettingsHotspot(
                             Surface(
                                 color = p.background,
                                 shape = RoundedCornerShape(8.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMeshDim),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, p.emeraldDim),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -374,7 +374,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                     state.webPortalStatus.portalUrl
                                                 },
                                                 style = MaterialTheme.typography.labelMedium.copy(
-                                                    color = EmeraldMesh,
+                                                    color = p.emerald,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace
                                                 )
@@ -387,7 +387,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                         "🔒 HTTPS SSL: ${state.webPortalStatus.httpsPortalUrl}"
                                                     },
                                                     style = MaterialTheme.typography.labelSmall.copy(
-                                                        color = if (state.webPortalStatus.httpsSelfTestPassed) EmeraldMesh else AmberRootBoost,
+                                                        color = if (state.webPortalStatus.httpsSelfTestPassed) p.emerald else p.amber,
                                                         fontWeight = FontWeight.Bold,
                                                         fontFamily = FontFamily.Monospace,
                                                         fontSize = 10.sp
@@ -399,7 +399,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                 Text(
                                                     text = "⚠ SSL: ${state.webPortalStatus.sslError}",
                                                     style = MaterialTheme.typography.bodySmall.copy(
-                                                        color = RedSosAlert,
+                                                        color = p.red,
                                                         fontFamily = FontFamily.Monospace,
                                                         fontSize = 9.sp
                                                     )
@@ -410,7 +410,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                 Text(
                                                     text = "${if (isGreek) "Εναλλ." else "Alt"}: ${altLabeled.joinToString(" • ") { "${it.first} (${it.second})" }}",
                                                     style = MaterialTheme.typography.bodySmall.copy(
-                                                        color = CyanGateway,
+                                                        color = p.cyan,
                                                         fontFamily = FontFamily.Monospace,
                                                         fontSize = 9.sp
                                                     )
@@ -442,7 +442,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                         )
                                                     }
                                                 ) {
-                                                    Text(if (isGreek) "ΑΝΤΙΓΡ. HTTPS" else "COPY HTTPS", color = AmberRootBoost, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                                    Text(if (isGreek) "ΑΝΤΙΓΡ. HTTPS" else "COPY HTTPS", color = p.amber, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                                                 }
                                                 TextButton(
                                                     onClick = {
@@ -455,7 +455,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                         }
                                                     }
                                                 ) {
-                                                    Text(if (isGreek) "ΑΝΟΙΓΜΑ HTTPS" else "OPEN HTTPS", color = EmeraldMesh, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                                    Text(if (isGreek) "ΑΝΟΙΓΜΑ HTTPS" else "OPEN HTTPS", color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                                                 }
                                             }
                                             TextButton(
@@ -469,7 +469,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                     )
                                                 }
                                             ) {
-                                                Text(if (isGreek) "ΑΝΤΙΓΡ. HTTP" else "COPY", color = CyanGateway, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                                Text(if (isGreek) "ΑΝΤΙΓΡ. HTTP" else "COPY", color = p.cyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                                             }
                                             TextButton(
                                                 onClick = {
@@ -482,7 +482,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                     }
                                                 }
                                             ) {
-                                                Text(if (isGreek) "ΔΟΚΙΜΗ" else "TEST", color = EmeraldMesh, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                                Text(if (isGreek) "ΔΟΚΙΜΗ" else "TEST", color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                                             }
                                         }
                                     }
@@ -494,7 +494,7 @@ internal fun ColumnScope.SettingsHotspot(
                                         Button(
                                             onClick = { showIphoneQrDialog = true },
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = EmeraldMesh,
+                                                containerColor = p.emerald,
                                                 contentColor = Color.Black
                                             ),
                                             shape = RoundedCornerShape(8.dp),
@@ -526,13 +526,13 @@ internal fun ColumnScope.SettingsHotspot(
                                                     }
                                                 }
                                             },
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, CyanGateway.copy(alpha = 0.7f)),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.7f)),
                                             shape = RoundedCornerShape(8.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(
                                                 "HOTSPOT SETTINGS",
-                                                color = CyanGateway,
+                                                color = p.cyan,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 9.sp,
@@ -546,7 +546,7 @@ internal fun ColumnScope.SettingsHotspot(
                                     Surface(
                                         color = p.surfaceVariant,
                                         shape = RoundedCornerShape(8.dp),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, CyanGateway.copy(alpha = 0.4f)),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.4f)),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -557,7 +557,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = AppStrings.resolve(context, state.appLanguage, R.string.apk_beaming_title),
-                                                    color = CyanGateway,
+                                                    color = p.cyan,
                                                     fontFamily = FontFamily.Monospace,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 10.sp
@@ -633,7 +633,7 @@ internal fun ColumnScope.SettingsHotspot(
                             Text(
                                 text = "iPHONE & BROWSER QR JOIN",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    color = EmeraldMesh,
+                                    color = p.emerald,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace
                                 )
@@ -654,22 +654,22 @@ internal fun ColumnScope.SettingsHotspot(
                                             onClick = { qrStep = 1 },
                                             border = androidx.compose.foundation.BorderStroke(
                                                 1.dp,
-                                                if (qrStep == 1) EmeraldMesh else p.border
+                                                if (qrStep == 1) p.emerald else p.border
                                             ),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("1. JOIN WI-FI", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (qrStep == 1) EmeraldMesh else p.textSecondary)
+                                            Text("1. JOIN WI-FI", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (qrStep == 1) p.emerald else p.textSecondary)
                                         }
                                     }
                                     OutlinedButton(
                                         onClick = { qrStep = 2 },
                                         border = androidx.compose.foundation.BorderStroke(
                                             1.dp,
-                                            if (qrStep == 2) CyanGateway else p.border
+                                            if (qrStep == 2) p.cyan else p.border
                                         ),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("2. OPEN APP", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (qrStep == 2) CyanGateway else p.textSecondary)
+                                        Text("2. OPEN APP", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (qrStep == 2) p.cyan else p.textSecondary)
                                     }
                                 }
 
@@ -716,26 +716,26 @@ internal fun ColumnScope.SettingsHotspot(
                                     ) {
                                         OutlinedButton(
                                             onClick = { useHttpsForQr = false },
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (!useHttpsForQr) EmeraldMesh else p.border),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (!useHttpsForQr) p.emerald else p.border),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(
                                                 text = "HTTP :${state.webPortalStatus.port} (No Warning)",
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (!useHttpsForQr) EmeraldMesh else p.textSecondary
+                                                color = if (!useHttpsForQr) p.emerald else p.textSecondary
                                             )
                                         }
                                         OutlinedButton(
                                             onClick = { useHttpsForQr = true },
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (useHttpsForQr) CyanGateway else p.border),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (useHttpsForQr) p.cyan else p.border),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(
                                                 text = "HTTPS :${state.webPortalStatus.httpsPort} (SSL)",
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (useHttpsForQr) CyanGateway else p.textSecondary
+                                                color = if (useHttpsForQr) p.cyan else p.textSecondary
                                             )
                                         }
                                     }
@@ -746,14 +746,14 @@ internal fun ColumnScope.SettingsHotspot(
                             if (qrStep == 1 && wifiQrBmp != null) {
                                 Button(
                                     onClick = { qrStep = 2 },
-                                    colors = ButtonDefaults.buttonColors(containerColor = CyanGateway, contentColor = Color.Black)
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black)
                                 ) {
                                     Text(if (isGreek) "Επόμενο: QR Πύλης" else "Next: Portal QR", fontWeight = FontWeight.Bold)
                                 }
                             } else {
                                 Button(
                                     onClick = { showIphoneQrDialog = false },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldMesh, contentColor = Color.Black)
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black)
                                 ) {
                                     Text(if (isGreek) "Τέλος" else "Done", fontWeight = FontWeight.Bold)
                                 }
@@ -774,7 +774,7 @@ internal fun ColumnScope.SettingsHotspot(
                     Surface(
                         color = p.surfaceVariant,
                         shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMesh.copy(alpha = 0.5f)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -791,7 +791,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Text(
                                     text = "AUTOMATIC MULTI-RADIO MESH",
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        color = EmeraldMesh,
+                                        color = p.emerald,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -799,7 +799,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Text(
                                     text = "ACTIVE PEERS: ${state.activePeerCount}",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = CyanGateway,
+                                        color = p.cyan,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -820,15 +820,15 @@ internal fun ColumnScope.SettingsHotspot(
                                 Text(
                                     text = state.hotspotButtonText,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = EmeraldMesh,
+                                        color = p.emerald,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
                                 TextButton(onClick = { onPingMeshNow() }) {
-                                    Icon(Icons.Default.Sensors, contentDescription = null, tint = EmeraldMesh, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Default.Sensors, contentDescription = null, tint = p.emerald, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ping Peers Now", color = EmeraldMesh, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Ping Peers Now", color = p.emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -840,7 +840,7 @@ internal fun ColumnScope.SettingsHotspot(
                         shape = RoundedCornerShape(10.dp),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            if (state.hotspotState.isActive) EmeraldMesh else CyanGateway.copy(alpha = 0.6f)
+                            if (state.hotspotState.isActive) p.emerald else p.cyan.copy(alpha = 0.6f)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -859,7 +859,7 @@ internal fun ColumnScope.SettingsHotspot(
                                     Icon(
                                         imageVector = Icons.Default.WifiTethering,
                                         contentDescription = "Hotspot",
-                                        tint = if (state.hotspotState.isActive) EmeraldMesh else CyanGateway,
+                                        tint = if (state.hotspotState.isActive) p.emerald else p.cyan,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -867,7 +867,7 @@ internal fun ColumnScope.SettingsHotspot(
                                         Text(
                                             text = "PRO HOTSPOT & WI-FI DIRECT CONTROL",
                                             style = MaterialTheme.typography.labelMedium.copy(
-                                                color = if (state.hotspotState.isActive) EmeraldMesh else CyanGateway,
+                                                color = if (state.hotspotState.isActive) p.emerald else p.cyan,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = FontFamily.Monospace
                                             )
@@ -893,7 +893,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Button(
                                     onClick = { onHostHotspot() },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = EmeraldMesh,
+                                        containerColor = p.emerald,
                                         contentColor = Color.Black
                                     ),
                                     shape = RoundedCornerShape(6.dp),
@@ -912,7 +912,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Button(
                                     onClick = { onJoinHotspot() },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = CyanGateway,
+                                        containerColor = p.cyan,
                                         contentColor = Color.Black
                                     ),
                                     shape = RoundedCornerShape(6.dp),
@@ -931,14 +931,14 @@ internal fun ColumnScope.SettingsHotspot(
                                 if (state.hotspotState.isActive || state.hotspotButtonText != "HOTSPOT: OFF") {
                                     OutlinedButton(
                                         onClick = { onStopHotspot() },
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, RedSosAlert),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, p.red),
                                         shape = RoundedCornerShape(6.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         modifier = Modifier
                                             .heightIn(min = 44.dp)
                                             .testTag("pro_stop_hotspot_button")
                                     ) {
-                                        Text("STOP", color = RedSosAlert, fontSize = 9.sp, maxLines = 1, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                        Text("STOP", color = p.red, fontSize = 9.sp, maxLines = 1, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                     }
                                 }
                             }
@@ -947,7 +947,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Surface(
                                     color = p.background,
                                     shape = RoundedCornerShape(6.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMeshDim),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, p.emeraldDim),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(8.dp)) {
@@ -959,7 +959,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             Text(
                                                 text = "SSID: ${state.hotspotState.ssid.ifBlank { "Auto" }}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = EmeraldMesh,
+                                                    color = p.emerald,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace
                                                 )
@@ -967,7 +967,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             Text(
                                                 text = "PASS: ${state.hotspotState.passphrase.ifBlank { "Auto" }}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = CyanGateway,
+                                                    color = p.cyan,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace
                                                 )
@@ -1017,7 +1017,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Text(
                                     text = "TX FRAMES: ${state.txFramesCount}",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = EmeraldMesh,
+                                        color = p.emerald,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1025,7 +1025,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Text(
                                     text = "RX FRAMES: ${state.rxFramesCount}",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = CyanGateway,
+                                        color = p.cyan,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1033,7 +1033,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 Text(
                                     text = "DTN: ${state.pendingDtnCount}/50",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = AmberRootBoost,
+                                        color = p.amber,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold
                                     )

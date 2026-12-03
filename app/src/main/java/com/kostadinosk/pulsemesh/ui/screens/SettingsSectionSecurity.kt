@@ -77,12 +77,12 @@ internal fun ColumnScope.SettingsSecurity(
                 elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, CyanGateway.copy(alpha = 0.7f), cardShape)
+                    .border(1.dp, p.cyan.copy(alpha = 0.7f), cardShape)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (isGreek) "Προφίλ Δολώματος / Πανικού (Decoy PIN)" else "Decoy / Panic Mode Profile",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = CyanGateway)
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.cyan)
                     )
                     Text(
                         text = if (isGreek) "Ορίστε ξεχωριστό Decoy PIN (4-8 ψηφία). Με την εισαγωγή του εμφανίζεται ένα απλό ημερολόγιο πεζοπορίας χωρίς διαγραφή του κρυπτογραφημένου θησαυροφυλακίου." else "Set a separate Decoy PIN (4-8 digits). Entering it switches the screen into a benign Hiking Trail Log without erasing your encrypted vault.",
@@ -104,7 +104,7 @@ internal fun ColumnScope.SettingsSecurity(
                                 val ok = onSetDecoyPin(decoyPinInput)
                                 decoyFeedback = if (ok) (if (isGreek) "Το Decoy PIN ενεργοποιήθηκε." else "Decoy PIN armed.") else (if (isGreek) "Εισάγετε 4 έως 8 ψηφία." else "Enter 4 to 8 digits.")
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = CyanGateway, contentColor = Color.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(if (state.hasDecoyPin) (if (isGreek) "ΕΝΗΜΕΡΩΣΗ DECOY PIN" else "UPDATE DECOY PIN") else (if (isGreek) "ΟΠΛΙΣΜΟΣ DECOY PIN" else "ARM DECOY PIN"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -115,15 +115,15 @@ internal fun ColumnScope.SettingsSecurity(
                                     val triggered = onTriggerDecoyMode(decoyPinInput)
                                     decoyFeedback = if (triggered) (if (isGreek) "Λειτουργία Decoy ενεργή." else "Decoy Mode active.") else (if (isGreek) "Πληκτρολογήστε το Decoy PIN για ενεργοποίηση." else "Enter your armed Decoy PIN to activate.")
                                 },
-                                border = androidx.compose.foundation.BorderStroke(1.dp, AmberRootBoost),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, p.amber),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("ENTER DECOY", color = AmberRootBoost, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("ENTER DECOY", color = p.amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                     if (decoyFeedback.isNotBlank()) {
-                        Text(decoyFeedback, color = EmeraldMesh, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(decoyFeedback, color = p.emerald, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
@@ -148,7 +148,7 @@ internal fun ColumnScope.SettingsSecurity(
                             if (p.isAero) {
                                 AeroGlossBadgeIcon(
                                     imageVector = Icons.Default.Key,
-                                    accentColor = AmberRootBoost,
+                                    accentColor = p.amber,
                                     contentDescription = "ECDH Key Security",
                                     badgeSize = 28.dp,
                                     iconSize = 15.dp,
@@ -157,7 +157,7 @@ internal fun ColumnScope.SettingsSecurity(
                                 Icon(
                                     imageVector = Icons.Default.Key,
                                     contentDescription = "ECDH Key Security",
-                                    tint = AmberRootBoost,
+                                    tint = p.amber,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -174,12 +174,12 @@ internal fun ColumnScope.SettingsSecurity(
                         Surface(
                             color = p.surfaceVariant,
                             shape = RoundedCornerShape(4.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldMesh)
+                            border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald)
                         ) {
                             Text(
                                 text = "ECDH P-256",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = EmeraldMesh,
+                                    color = p.emerald,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 9.sp,
                                     fontFamily = FontFamily.Monospace
@@ -210,7 +210,7 @@ internal fun ColumnScope.SettingsSecurity(
                             Text(
                                 text = state.ecFingerprint,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    color = EmeraldMesh,
+                                    color = p.emerald,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -219,9 +219,9 @@ internal fun ColumnScope.SettingsSecurity(
                         OutlinedButton(
                             onClick = onRotateKeys,
                             shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, AmberRootBoost)
+                            border = androidx.compose.foundation.BorderStroke(1.dp, p.amber)
                         ) {
-                            Text("Rotate EC Keys", color = AmberRootBoost, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Rotate EC Keys", color = p.amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -244,7 +244,7 @@ internal fun ColumnScope.SettingsSecurity(
                             Text(
                                 text = if (state.meshPassphrase.isBlank()) "Default Passphrase" else "•••••• (${state.meshPassphrase.length} chars • AES-256-GCM)",
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    color = CyanGateway,
+                                    color = p.cyan,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -254,7 +254,7 @@ internal fun ColumnScope.SettingsSecurity(
                             tempPassphrase = state.meshPassphrase
                             editPassphraseDialog = true
                         }) {
-                            Text("Edit", color = CyanGateway)
+                            Text("Edit", color = p.cyan)
                         }
                     }
 
@@ -295,9 +295,9 @@ internal fun ColumnScope.SettingsSecurity(
                         LocationShareMode.entries.forEach { mode ->
                             val isSelected = state.locationShareMode == mode
                             val activeBg = when (mode) {
-                                LocationShareMode.OFF -> EmeraldMesh
-                                LocationShareMode.COARSE -> AmberRootBoost
-                                LocationShareMode.EXACT -> CyanGateway
+                                LocationShareMode.OFF -> p.emerald
+                                LocationShareMode.COARSE -> p.amber
+                                LocationShareMode.EXACT -> p.cyan
                             }
                             Box(
                                 modifier = Modifier

@@ -63,7 +63,7 @@ internal fun SettingsGpxDialog(
             title = {
                 Text(
                     text = "GPX TRAIL IMPORT / EXPORT",
-                    color = CyanGateway,
+                    color = p.cyan,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp,
                     fontFamily = FontFamily.Monospace
@@ -81,7 +81,7 @@ internal fun SettingsGpxDialog(
                     if (gpxFeedback.isNotBlank()) {
                         Text(
                             text = gpxFeedback,
-                            style = MaterialTheme.typography.labelSmall.copy(color = EmeraldMesh, fontSize = 10.sp)
+                            style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontSize = 10.sp)
                         )
                     }
                 }
@@ -92,7 +92,7 @@ internal fun SettingsGpxDialog(
                         val imported = onImportGpx(gpxTextInput)
                         gpxFeedback = if (imported > 0) "Imported $imported GPX track points." else "No valid <trkpt> coordinates found."
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanGateway, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black)
                 ) {
                     Text("IMPORT GPX", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
