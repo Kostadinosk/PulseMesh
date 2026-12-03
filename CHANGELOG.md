@@ -10,6 +10,7 @@ Version 2.2.6 was never released; everything planned for it is in this release.
 - **Hybrid mode is on by default for new installs**: a fresh install starts in Hybrid Internet Mode with the PulseMesh community blind relay already set up, so people farther away can be reached when there is internet. A first-run notice explains it and offers **Off-grid only** in one tap, and the same switch stays in Settings, Radios. The relay only sees encrypted data. Existing installs are not changed: anyone who already chose off-grid, or has their own relay, keeps it.
 
 ### Added
+- **New look for the web and iPhone app (Calm Glass)**: floating glass tab bar, messenger-style bubbles, a rounded message bar, quieter buttons and clearer focus outlines. Same features, same layout logic; checked on a phone-width screen with every theme preset, dark and light, and Greek.
 - **Verified / Unverified in the chat list**: each person-to-person chat now says VERIFIED or UNVERIFIED, in Simple mode too.
 - **SOS countdown**: after you hold and confirm, SOS waits 5 seconds on a big countdown with a Cancel button, so a pocket press cannot send a real alert.
 - **Silent-call notice**: if no sound arrives from the other phone for 8 seconds, the call screen says so and points to voice notes. The call is never ended automatically.
