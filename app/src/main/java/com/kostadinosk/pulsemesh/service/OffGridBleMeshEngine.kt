@@ -1251,7 +1251,8 @@ class OffGridBleMeshEngine(
 
             val server = bluetoothManager?.openGattServer(context, serverCallback) ?: return@runCatching
             gattServer = server
-            // Task 3: Custom 128-bit service UUID with encrypted/bonded characteristic & CCCD permissions
+            // Custom 128-bit service UUID. Plain (non-bonded) permissions: payloads are already signed and
+            // end-to-end encrypted by the app, and encrypted GATT permissions force a system pairing dialog.
             val service = BluetoothGattService(MESH_SERVICE_UUID_V2, BluetoothGattService.SERVICE_TYPE_PRIMARY)
             val meshCharV2 = BluetoothGattCharacteristic(
                 MESH_CHAR_UUID_V2,
@@ -1260,12 +1261,12 @@ class OffGridBleMeshEngine(
                     BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE or
                     BluetoothGattCharacteristic.PROPERTY_NOTIFY or
                     BluetoothGattCharacteristic.PROPERTY_INDICATE,
-                BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED or
-                    BluetoothGattCharacteristic.PERMISSION_WRITE_ENCRYPTED
+                BluetoothGattCharacteristic.PERMISSION_READ or
+                    BluetoothGattCharacteristic.PERMISSION_WRITE
             )
             val cccdDescriptor = BluetoothGattDescriptor(
                 CCCD_UUID,
-                BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED or BluetoothGattDescriptor.PERMISSION_WRITE_ENCRYPTED
+                BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE
             )
             meshCharV2.addDescriptor(cccdDescriptor)
             service.addCharacteristic(meshCharV2)
@@ -2131,8 +2132,9 @@ class OffGridBleMeshEngine(
                     ) {
                         val devAddr = gatt?.device?.address ?: addr
                         if (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION || status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) {
+                            // Never call createBond(): it raises a system Bluetooth pairing dialog. The app secures
+                            // payloads itself, so just record the refusal and let the retry/backoff handle it.
                             ConnectionDoctor.record("BLE", "GATT_DESC_BOND_REQUIRED", ConnectionDoctor.truncateId(devAddr))
-                            runCatching { gatt?.device?.createBond() }
                         }
                         clientDescriptorAckMap.remove(devAddr)?.complete(status == BluetoothGatt.GATT_SUCCESS)
                     }
@@ -2144,8 +2146,9 @@ class OffGridBleMeshEngine(
                     ) {
                         val devAddr = gatt?.device?.address ?: addr
                         if (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION || status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) {
+                            // Never call createBond(): it raises a system Bluetooth pairing dialog. The app secures
+                            // payloads itself, so just record the refusal and let the retry/backoff handle it.
                             ConnectionDoctor.record("BLE", "GATT_WRITE_BOND_REQUIRED", ConnectionDoctor.truncateId(devAddr))
-                            runCatching { gatt?.device?.createBond() }
                         }
                         clientCharWriteAckMap.remove(devAddr)?.complete(status == BluetoothGatt.GATT_SUCCESS)
                     }

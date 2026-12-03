@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
  * BLE L2CAP Connection-Oriented Channel (CoC) Primary High-Throughput Transport (Android 10+ / API 29+).
  *
  * Security & wire framing (v2.1.8 Task 3):
- * - Uses secure encrypted/bonded L2CAP sockets (`listenUsingL2capChannel` / `createL2capChannel`).
+ * - Uses insecure (no system pairing) L2CAP sockets (`listenUsingInsecureL2capChannel` / `createInsecureL2capChannel`); payloads are signed and encrypted by the app.
  * - Length-prefixed binary framing: `[version=0x02][frameType][uint32_be length][payload]` (zero newline framing).
  * - Carries compact `PMB2` binary as the sole data format (`FRAME_TYPE_DATA_PMB2 = 0x02`).
  * - Enforces an application-layer ECDSA P-256 authenticated handshake (`FRAME_TYPE_HANDSHAKE = 0x01`)
@@ -166,8 +166,8 @@ class BleL2capTransport(
         acceptJob = scope.launch(Dispatchers.IO) {
             runCatching {
                 val adapter = bluetoothAdapterProvider() ?: return@launch
-                // Secure encrypted/bonded BLE L2CAP CoC server socket (API 29+)
-                val srv = adapter.listenUsingL2capChannel()
+                // Insecure (no pairing) BLE L2CAP CoC server socket (API 29+); the app encrypts payloads itself
+                val srv = adapter.listenUsingInsecureL2capChannel()
                 serverSocket = srv
                 localPsm = srv.psm
                 onActiveChannelsChanged(connectedDeviceCount, localPsm)
@@ -194,8 +194,8 @@ class BleL2capTransport(
 
         scope.launch(Dispatchers.IO) {
             try {
-                // Secure encrypted/bonded BLE L2CAP CoC client socket (API 29+)
-                val sock = device.createL2capChannel(remotePsm)
+                // Insecure (no pairing) BLE L2CAP CoC client socket (API 29+); the app encrypts payloads itself
+                val sock = device.createInsecureL2capChannel(remotePsm)
                 withTimeoutOrNull(2500L) {
                     runCatching { sock.connect() }
                 }

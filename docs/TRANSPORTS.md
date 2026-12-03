@@ -104,7 +104,7 @@ Transport security never replaces end-to-end encryption (`PMDR3:` / `PM3:`), and
    - Each `PulseMeshWebServer` start generates a 256-bit CSPRNG `sessionToken` embedded in the portal QR URL (`#token=<tok>`). Every `/api/*` data endpoint and `/ws` requires the token in constant time; CORS is strictly restricted to the portal's own origin; `clientNodeId` is bound server-side to the authenticated session.
    - HTTPS (`:8443`) uses a short-lived `<= 30-day` `CA:FALSE` self-signed leaf certificate whose private key is wrapped by `KeystoreMasterKeyManager` and whose SHA-256 fingerprint is carried in the pairing QR. Legacy 10-year root CA material is purged, and `.mobileconfig` is never served over plain HTTP.
 4. **Application-Layer Link Handshake & Signed Flood Headers (Tasks 3 & 4)**:
-   - Secure BLE L2CAP CoC sockets (API 29+) and bonded/encrypted GATT fallback (API 24-28) run an application-layer `PMDR3:` / Noise handshake before accepting payload frames, framed in length-prefixed binary `PMB2` with an explicit version byte.
+   - BLE L2CAP CoC sockets (API 29+) and the GATT fallback (API 24-28) use no system pairing (no Bluetooth bonding prompts) and run an application-layer `PMDR3:` / Noise handshake before accepting payload frames, framed in length-prefixed binary `PMB2` with an explicit version byte.
    - Broadcast/flood packets carry an ECDSA `P-256` signature over immutable header fields (`ephemeralSrcId | packetId | type | timestamp | payloadHash`), keeping mutable `hopCount` and `ttl` outside the signature. Unverified SOS, location, and call-signaling frames are dropped before UI rendering or rebroadcast, with per-source rate limits and probabilistic backoff.
 
 ---
