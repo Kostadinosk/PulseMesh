@@ -1182,7 +1182,7 @@ internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(
         if (authToken.isNotBlank() && prefs.usernameRelayUrl.startsWith("http")) {
             runCatching {
                 val endpoint = "${prefs.usernameRelayUrl.trimEnd('/')}/v1/users/$username"
-                val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                val conn = com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(java.net.URL(endpoint)).apply {
                     requestMethod = "PUT"
                     connectTimeout = 6_000
                     readTimeout = 6_000

@@ -140,6 +140,7 @@ class CloudflareRealtimeClient(
             val encTok = URLEncoder.encode(token, "UTF-8")
             val pathWithQuery = "$basePath/v1/realtime/ws?username=$encUser&room=$encRoom&token=$encTok"
 
+            com.kostadinosk.pulsemesh.util.NetworkGuard.requireNonLoopback(host)
             val rawSocket = Socket()
             val net = boundNetwork()
             if (net != null) {

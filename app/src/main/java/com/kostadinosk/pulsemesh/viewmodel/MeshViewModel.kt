@@ -539,7 +539,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         getCurrentLocation = { Pair(_uiState.value.userLatitude, _uiState.value.userLongitude) },
         getBatteryPercent = { _uiState.value.realBatteryPercent },
         isRootedProvider = { _uiState.value.isRootGranted },
-        getLocationShareMode = { _uiState.value.locationShareMode }
+        getLocationShareMode = { _uiState.value.locationShareMode },
+        localPublicKey = { prefs.ecPublicKey },
+        signHeartbeat = { packet ->
+            prefs.ecPrivateKey.takeIf { it.isNotBlank() }?.let { key ->
+                com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(packet, key)
+            }
+        }
     )
 
     val tacticalCallService = com.kostadinosk.pulsemesh.service.TacticalCallService(

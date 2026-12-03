@@ -79,7 +79,7 @@ object NativeTileMapManager {
             var conn: HttpURLConnection? = null
             try {
                 val url = URL(tileUrl)
-                conn = (url.openConnection() as HttpURLConnection).apply {
+                conn = com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(url).apply {
                     setRequestProperty("User-Agent", "PulseMesh-Android/2.2")
                     setRequestProperty("Accept", "image/png,image/*;q=0.8")
                     connectTimeout = 4500
@@ -242,7 +242,7 @@ object NativeTileMapManager {
                         var conn: HttpURLConnection? = null
                         try {
                             val url = URL(urlStr)
-                            conn = (url.openConnection() as HttpURLConnection).apply {
+                            conn = com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(url).apply {
                                 setRequestProperty("User-Agent", "PulseMesh-Android/2.0.3 (+https://github.com/Kostadinosk/PulseMesh)")
                                 setRequestProperty("Accept", "image/png,image/*;q=0.8")
                                 connectTimeout = 4000

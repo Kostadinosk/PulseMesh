@@ -385,7 +385,7 @@ object OfflineRegionDownloader {
                         var conn: HttpURLConnection? = null
                         try {
                             val url = URL(urlStr)
-                            conn = (url.openConnection() as HttpURLConnection).apply {
+                            conn = com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(url).apply {
                                 setRequestProperty("User-Agent", "PulseMesh-Tactical-Android/1.2.7")
                                 setRequestProperty("Accept", "image/png,image/*;q=0.8")
                                 connectTimeout = 4500

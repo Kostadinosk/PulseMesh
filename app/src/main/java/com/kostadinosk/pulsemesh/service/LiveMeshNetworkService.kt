@@ -230,11 +230,12 @@ class LiveMeshNetworkService(
             ensureCellularNetworkBinding()
             val cellNet = cellularNetwork
             if (cellNet != null) {
+                com.kostadinosk.pulsemesh.util.NetworkGuard.requireNonLoopback(url.host)
                 val bound = runCatching { cellNet.openConnection(url) as? HttpURLConnection }.getOrNull()
                 if (bound != null) return bound
             }
         }
-        return url.openConnection() as HttpURLConnection
+        return com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(url)
     }
 
     private inline fun <T> withRelayConnectionFallback(

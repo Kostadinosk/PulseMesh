@@ -629,7 +629,7 @@ class PulseMeshWebServer(
             runCatching { sslAcceptThread?.interrupt() }
             sslAcceptThread = null
         }
-        val ipv4Any = runCatching { InetAddress.getByName("0.0.0.0") }.getOrNull()
+        val ipv4Any = runCatching { InetAddress.getByName(com.kostadinosk.pulsemesh.util.NetworkGuard.serverBindHost()) }.getOrNull()
         var boundSock: ServerSocket? = null
         for (port in PREFERRED_HTTPS_PORTS) {
             val sock = try {
@@ -730,7 +730,7 @@ class PulseMeshWebServer(
     }
 
     private fun openServerSocket(): ServerSocket? {
-        val ipv4Any = runCatching { InetAddress.getByName("0.0.0.0") }.getOrNull()
+        val ipv4Any = runCatching { InetAddress.getByName(com.kostadinosk.pulsemesh.util.NetworkGuard.serverBindHost()) }.getOrNull()
         for (port in PREFERRED_PORTS) {
             val sock = try {
                 ServerSocket().apply {
@@ -738,7 +738,7 @@ class PulseMeshWebServer(
                     if (ipv4Any != null) {
                         bind(InetSocketAddress(ipv4Any, port), 64)
                     } else {
-                        bind(InetSocketAddress(port), 64)
+                        bind(InetSocketAddress(InetAddress.getByName(com.kostadinosk.pulsemesh.util.NetworkGuard.serverBindHost()), port), 64)
                     }
                 }
             } catch (e: Exception) {
@@ -746,7 +746,7 @@ class PulseMeshWebServer(
                 try {
                     ServerSocket().apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(port), 64)
+                        bind(InetSocketAddress(InetAddress.getByName(com.kostadinosk.pulsemesh.util.NetworkGuard.serverBindHost()), port), 64)
                     }
                 } catch (e2: Exception) {
                     lastBindError = e2.message ?: e2.javaClass.simpleName
@@ -777,6 +777,7 @@ class PulseMeshWebServer(
             val sslCtx = javax.net.ssl.SSLContext.getInstance("TLS").apply {
                 init(null, tmf.trustManagers, java.security.SecureRandom())
             }
+            com.kostadinosk.pulsemesh.util.NetworkGuard.requireNonLoopback(host)
             val url = java.net.URL("https://$host:$port/api/info")
             val conn = (url.openConnection() as javax.net.ssl.HttpsURLConnection).apply {
                 sslSocketFactory = sslCtx.socketFactory
@@ -799,6 +800,7 @@ class PulseMeshWebServer(
 
     private fun runHttpSelfTest(host: String, port: Int): Boolean {
         return runCatching {
+            com.kostadinosk.pulsemesh.util.NetworkGuard.requireNonLoopback(host)
             val url = java.net.URL("http://$host:$port/api/info")
             val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                 connectTimeout = 1500

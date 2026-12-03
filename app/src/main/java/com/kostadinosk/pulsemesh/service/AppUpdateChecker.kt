@@ -114,7 +114,7 @@ object AppUpdateChecker {
         }
         runCatching {
             val feedUrl = resolveUpdateFeedUrl(customFeedUrl)
-            val conn = (URL(feedUrl).openConnection() as HttpURLConnection).apply {
+            val conn = com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(URL(feedUrl)).apply {
                 requestMethod = "GET"
                 connectTimeout = 4_000
                 readTimeout = 4_000

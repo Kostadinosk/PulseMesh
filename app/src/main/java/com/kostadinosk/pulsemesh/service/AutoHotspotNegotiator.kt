@@ -91,10 +91,16 @@ class AutoHotspotNegotiator(
     private val getBatteryPercent: () -> Int = { 100 },
     private val isRootedProvider: () -> Boolean = { false },
     private val getLocationShareMode: () -> com.kostadinosk.pulsemesh.model.LocationShareMode = { com.kostadinosk.pulsemesh.model.LocationShareMode.EXACT },
-    var onPeerIpDiscovered: (nodeId: String, ipAddress: String) -> Unit = { _, _ -> }
+    var onPeerIpDiscovered: (nodeId: String, ipAddress: String) -> Unit = { _, _ -> },
+    /** This phone's X.509 EC public key (base64). Heartbeats carry it so peers can verify our node ID. */
+    private val localPublicKey: () -> String = { "" },
+    /** Signs the immutable header of an outgoing heartbeat. Returns null when no signing key exists. */
+    private val signHeartbeat: (WireMeshPacket) -> WireMeshPacket? = { null }
 ) {
     companion object {
         const val P2P_UDP_PORT = 45888
+        /** How long a verified Wi-Fi sender IP stays trusted without a fresh proof (heartbeats come every ~2 s). */
+        const val LAN_SENDER_TRUST_MS = 60_000L
         const val P2P_TCP_PORT = 45889
         const val P2P_GO_IP = "192.168.49.1"
         const val LOCAL_HOTSPOT_IP = "192.168.43.1"
@@ -1658,6 +1664,7 @@ class AutoHotspotNegotiator(
             if (!alreadyConnected) {
                 val connectedWithBoundNet = runCatching {
                     val net = activeWifiMeshNetwork
+                    com.kostadinosk.pulsemesh.util.NetworkGuard.require("tcp-gateway")
                     val socket = net?.socketFactory?.createSocket() ?: Socket()
                     socket.tcpNoDelay = true
                     socket.connect(InetSocketAddress(gatewayIp, P2P_TCP_PORT), 1200)
@@ -1674,6 +1681,7 @@ class AutoHotspotNegotiator(
 
                 if (!connectedWithBoundNet && activeWifiMeshNetwork != null) {
                     runCatching {
+                        com.kostadinosk.pulsemesh.util.NetworkGuard.require("tcp-gateway-fallback")
                         val socket = Socket()
                         socket.tcpNoDelay = true
                         socket.connect(InetSocketAddress(gatewayIp, P2P_TCP_PORT), 1200)
@@ -1695,6 +1703,7 @@ class AutoHotspotNegotiator(
             tcpServerJob = scope.launch(socketListenerDispatcher) {
                 var server: ServerSocket? = null
                 try {
+                    com.kostadinosk.pulsemesh.util.NetworkGuard.require("tcp-server")
                     server = ServerSocket()
                     server.reuseAddress = true
                     server.bind(InetSocketAddress(P2P_TCP_PORT))
@@ -1718,6 +1727,7 @@ class AutoHotspotNegotiator(
                 var sock: DatagramSocket? = null
                 try {
                     acquireWifiMulticastLockIfNeeded()
+                    com.kostadinosk.pulsemesh.util.NetworkGuard.require("udp-listener")
                     sock = DatagramSocket(null).apply {
                         reuseAddress = true
                         broadcast = true
@@ -1742,35 +1752,33 @@ class AutoHotspotNegotiator(
                             localIps.addAll(getLocalIpv4Addresses())
                             if (localIps.contains(senderIp)) return@runCatching
 
-                            lastPeerUdpRxMs = System.currentTimeMillis()
                             val data = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
-                            if (!activePeerIps.contains(senderIp)) {
-                                activePeerIps.add(senderIp)
-                                onTcpOrIpPeerReady?.invoke("", senderIp)
-                            }
-                            markPeerIpVerifiedReachable(senderIp)
                             if (CompactMeshProtocol.isCompactBinary(data)) {
                                 CompactMeshProtocol.decodeCompact(data, "HOTSPOT WIFI (PMB2)")?.let { pkt ->
-                                    handleIncomingJsonLine(CompactMeshProtocol.toCanonicalJson(pkt), senderIp, "HOTSPOT WIFI (PMB2)")
+                                    handleIncomingJsonLine(CompactMeshProtocol.toCanonicalJson(pkt), senderIp, "HOTSPOT WIFI (PMB2)", viaUdp = true)
                                 }
                             } else if (data.size > 8 && data[0] == 0x50.toByte() &&
                                 (data[1] == 0x56.toByte() || data[1] == 0x41.toByte())
                             ) {
-                                // Raw binary "PV" (mu-law) or "PA" (IMA-ADPCM) voice frame
-                                onAudioFrameReceived?.invoke(data)
+                                // Raw binary "PV" (mu-law) or "PA" (IMA-ADPCM) voice frame, only from a verified sender
+                                if (isLanSenderTrusted(senderIp)) {
+                                    lastPeerUdpRxMs = System.currentTimeMillis()
+                                    onAudioFrameReceived?.invoke(data)
+                                }
                             } else if (data[0] == '{'.code.toByte() || data.size > 5 && data[0] == 'P'.code.toByte() && data[1] == 'M'.code.toByte() && data[2] == 'B'.code.toByte()) {
                                 val text = String(data, Charsets.UTF_8).trim()
                                 for (line in text.split('\n')) {
                                     val trimmed = line.trim()
                                     if (CompactMeshProtocol.isCompactLine(trimmed)) {
                                         CompactMeshProtocol.decodeLineAuto(trimmed, "HOTSPOT WIFI (PMB2)")?.let { pkt ->
-                                            handleIncomingJsonLine(CompactMeshProtocol.toCanonicalJson(pkt), senderIp, "HOTSPOT WIFI (PMB2)")
+                                            handleIncomingJsonLine(CompactMeshProtocol.toCanonicalJson(pkt), senderIp, "HOTSPOT WIFI (PMB2)", viaUdp = true)
                                         }
                                     } else if (trimmed.startsWith("{")) {
-                                        handleIncomingJsonLine(trimmed, senderIp, "HOTSPOT WIFI")
+                                        handleIncomingJsonLine(trimmed, senderIp, "HOTSPOT WIFI", viaUdp = true)
                                     }
                                 }
-                            } else {
+                            } else if (isLanSenderTrusted(senderIp)) {
+                                lastPeerUdpRxMs = System.currentTimeMillis()
                                 onAudioFrameReceived?.invoke(data)
                             }
                         }
@@ -1789,6 +1797,7 @@ class AutoHotspotNegotiator(
                 var mSock: MulticastSocket? = null
                 try {
                     acquireWifiMulticastLockIfNeeded()
+                    com.kostadinosk.pulsemesh.util.NetworkGuard.require("multicast-listener")
                     mSock = MulticastSocket(P2P_UDP_PORT).apply {
                         reuseAddress = true
                         receiveBufferSize = 131_072
@@ -1811,19 +1820,20 @@ class AutoHotspotNegotiator(
                             localIps.addAll(getLocalIpv4Addresses())
                             if (localIps.contains(senderIp)) return@runCatching
 
-                            lastPeerUdpRxMs = System.currentTimeMillis()
                             val data = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
-                            markPeerIpVerifiedReachable(senderIp)
                             if (data.size > 8 && data[0] == 0x50.toByte() &&
                                 (data[1] == 0x56.toByte() || data[1] == 0x41.toByte())
                             ) {
-                                onAudioFrameReceived?.invoke(data)
+                                if (isLanSenderTrusted(senderIp)) {
+                                    lastPeerUdpRxMs = System.currentTimeMillis()
+                                    onAudioFrameReceived?.invoke(data)
+                                }
                             } else if (data.isNotEmpty() && data[0] == '{'.code.toByte()) {
                                 val text = String(data, Charsets.UTF_8).trim()
                                 for (line in text.split('\n')) {
                                     val trimmed = line.trim()
                                     if (trimmed.startsWith("{")) {
-                                        handleIncomingJsonLine(trimmed, senderIp, "HOTSPOT WIFI")
+                                        handleIncomingJsonLine(trimmed, senderIp, "HOTSPOT WIFI", viaUdp = true)
                                     }
                                 }
                             }
@@ -2036,7 +2046,7 @@ class AutoHotspotNegotiator(
             mgr.attach(object : AttachCallback() {
                 override fun onAttached(session: WifiAwareSession) {
                     wifiAwareSession = session
-                    val hbInfo = buildSubnetHeartbeatJson().take(200).toByteArray(Charsets.UTF_8)
+                    val hbInfo = buildSubnetHeartbeatJson(signed = false).take(200).toByteArray(Charsets.UTF_8)
                     val pubConfig = PublishConfig.Builder()
                         .setServiceName(WIFI_AWARE_SERVICE_NAME)
                         .setServiceSpecificInfo(hbInfo)
@@ -2072,7 +2082,7 @@ class AutoHotspotNegotiator(
                                 wifiAwareSubscribeSession?.sendMessage(
                                     peerHandle,
                                     1,
-                                    buildSubnetHeartbeatJson().take(240).toByteArray(Charsets.UTF_8)
+                                    buildSubnetHeartbeatJson(signed = false).take(240).toByteArray(Charsets.UTF_8)
                                 )
                             }
                             wifiAwareSubscribeSession?.let { requestNanDataPathIfSupported(it, peerHandle, isServer = false) }
@@ -2174,6 +2184,7 @@ class AutoHotspotNegotiator(
                     if (!alreadyOpen && !isServer) {
                         scope.launch(Dispatchers.IO) {
                             runCatching {
+                                com.kostadinosk.pulsemesh.util.NetworkGuard.require("tcp-aware")
                                 val sock = network.socketFactory.createSocket()
                                 sock.tcpNoDelay = true
                                 sock.connect(InetSocketAddress(peerIpv6, peerPort), 2000)
@@ -2196,11 +2207,51 @@ class AutoHotspotNegotiator(
         }
     }
 
-    private fun handleIncomingJsonLine(
+    /** Wi-Fi sender IP -> time its identity proof last verified. Only these IPs may feed the mesh. */
+    private val verifiedLanSenders = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val lastUnverifiedLogMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    internal fun isLanSenderTrusted(ip: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val t = verifiedLanSenders[ip] ?: return false
+        return nowMs - t < LAN_SENDER_TRUST_MS
+    }
+
+    /**
+     * Decides whether a Wi-Fi packet may create a peer or reach the chat, call and SOS handlers.
+     * A packet is admitted when it proves identity itself ([LanPeerProof]) or when it comes from an
+     * IP that proved identity within the last [LAN_SENDER_TRUST_MS] (relayed or unsigned follow-ups
+     * from a verified neighbour). Everything else is dropped and logged once in a while.
+     * Wi-Fi Aware data paths have no sender IP and are secured by the NAN link itself.
+     */
+    internal fun admitLanPacket(jsonLine: String, senderIp: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (senderIp.isBlank()) return true
+        val packet = CompactMeshProtocol.decodeLegacyJson(jsonLine)
+        val result = if (packet == null) null else LanPeerProof.verify(packet, nowMs)
+        if (result == LanPeerProof.Result.VERIFIED) {
+            verifiedLanSenders[senderIp] = nowMs
+            return true
+        }
+        if (isLanSenderTrusted(senderIp, nowMs)) return true
+        val last = lastUnverifiedLogMs[senderIp] ?: 0L
+        if (nowMs - last > 30_000L) {
+            lastUnverifiedLogMs[senderIp] = nowMs
+            ConnectionDoctor.record(
+                "WIFI",
+                "LAN_UNVERIFIED_DROPPED",
+                "Ignored Wi-Fi packet from an unverified sender (${result?.reason ?: "unreadable packet"})"
+            )
+        }
+        return false
+    }
+
+    internal fun handleIncomingJsonLine(
         jsonLine: String,
         senderIp: String,
-        sourceTransport: String = "HOTSPOT WIFI"
+        sourceTransport: String = "HOTSPOT WIFI",
+        viaUdp: Boolean = false
     ) {
+        if (!admitLanPacket(jsonLine, senderIp)) return
+        if (viaUdp) lastPeerUdpRxMs = System.currentTimeMillis()
         runCatching {
             val root = JSONObject(jsonLine)
             val srcNodeId = root.optString("srcId")
@@ -2359,6 +2410,7 @@ class AutoHotspotNegotiator(
             }
             if (!alreadyTcpConnected) {
                 runCatching {
+                    com.kostadinosk.pulsemesh.util.NetworkGuard.require("tcp-peer")
                     val socket = activeWifiMeshNetwork?.socketFactory?.createSocket() ?: Socket()
                     socket.tcpNoDelay = true
                     socket.connect(InetSocketAddress(peerIp, P2P_TCP_PORT), 1500)
@@ -2379,13 +2431,13 @@ class AutoHotspotNegotiator(
         sendPacket(hbJson)
     }
 
-    private fun buildSubnetHeartbeatJson(): String {
+    internal fun buildSubnetHeartbeatJson(signed: Boolean = true): String {
         val (rawLat, rawLng) = getCurrentLocation()
         val locMode = getLocationShareMode()
         val (modeLat, modeLng) = OffGridBleMeshEngine.applyLocationShareMode(rawLat, rawLng, locMode)
         val hasCoords = locMode != com.kostadinosk.pulsemesh.model.LocationShareMode.OFF && (modeLat != 0.0 || modeLng != 0.0)
         val localIp = getBestLocalIpv4Address()
-        return JSONObject().apply {
+        val hb = JSONObject().apply {
             val pktId = "udp_hb_${localNodeId()}_${System.currentTimeMillis()}"
             put("id", pktId)
             put("packetId", pktId)
@@ -2413,7 +2465,22 @@ class AutoHotspotNegotiator(
             }
             put("bat", getBatteryPercent())
             put("ts", System.currentTimeMillis())
-        }.toString()
+        }
+        if (signed) {
+            // Attach identity proof so receivers can verify our node ID (see LanPeerProof).
+            runCatching {
+                val pk = localPublicKey()
+                val base = CompactMeshProtocol.decodeLegacyJson(hb.toString())
+                if (pk.isNotBlank() && base != null) {
+                    signHeartbeat(base.copy(senderPubKey = pk))?.let { signed ->
+                        hb.put("pk", pk)
+                        hb.put("ep", signed.srcEphemeralId)
+                        hb.put("sig", signed.headerSig)
+                    }
+                }
+            }
+        }
+        return hb.toString()
     }
 
     /**
@@ -2699,6 +2766,7 @@ class AutoHotspotNegotiator(
                 if (!hasActiveSock && peerIp.isNotBlank()) {
                     scope.launch(Dispatchers.IO) {
                         runCatching {
+                            com.kostadinosk.pulsemesh.util.NetworkGuard.require("tcp-peer-fallback")
                             val socket = Socket()
                             socket.tcpNoDelay = true
                             socket.connect(InetSocketAddress(peerIp, P2P_TCP_PORT), 1200)

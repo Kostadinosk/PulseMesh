@@ -213,7 +213,7 @@ object VerifiedApkUpdater {
         var current = initialUrl.trim()
         for (hop in 0 until 5) {
             require(isAllowedUpdateUrl(current)) { "Unsafe update URL rejected: $current" }
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+            val conn = com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(URL(current)).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 connectTimeout = 8_000

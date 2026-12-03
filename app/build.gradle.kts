@@ -105,6 +105,9 @@ android {
       isIncludeAndroidResources = true
       all {
         it.maxHeapSize = "2048m"
+        // Unit tests must never touch the real network (see NetworkGuard): fake peers and test
+        // messages were once broadcast onto a real LAN and showed up as phantom people on a phone.
+        it.systemProperty("pulsemesh.blockRealNetwork", "true")
         it.testLogging {
           events("started", "passed", "failed", "skipped")
         }
