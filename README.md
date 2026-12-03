@@ -17,8 +17,8 @@
 
 [**Live Website**](https://kostadinosk.github.io/PulseMesh/) &bull;
 [**iPhone PWA & Web Node**](https://kostadinosk.github.io/PulseMesh/web/) &bull;
-[**Download Full APK (v2.2.2)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.2.2/app-full-release.apk) &bull;
-[**Download Lite APK (v2.2.2)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.2.2/app-lite-release.apk) &bull;
+[**Download Full APK (v2.2.3)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.2.3/app-full-release.apk) &bull;
+[**Download Lite APK (v2.2.3)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.2.3/app-lite-release.apk) &bull;
 [**Protocol Spec**](docs/PROTOCOL.md) &bull;
 [**Threat Model**](docs/THREAT_MODEL.md) &bull;
 [**Security Policy**](SECURITY.md)
@@ -40,7 +40,7 @@
 
 ---
 
-## Key Features (v2.2.2)
+## Key Features (v2.2.3)
 
 | Module | Highlights |
 | :--- | :--- |

@@ -2,6 +2,17 @@
 
 All notable changes to PulseMesh are documented in this file.
 
+## [2.2.3] - 2026-12-03
+
+### Fixed
+- **BLE peer discovery**: A failed or dropped GATT connect now frees its handshake slot. Before, three failures (Android status 133 is common) filled the concurrency cap and every new peer was refused until the app restarted. Leaked slots are also reclaimed after 90 seconds.
+- **BLE reconnects and battery**: Reconnect after a drop now backs off per peer (2 s up to 60 s) and gives up after 8 consecutive failures, instead of retrying every 2 s forever. The per-peer handshake backoff cap is now 1 minute (was 5).
+- **Themes**: Settings sections, the tactical map, the telemetry card and the map area selector now use the selected theme's colors instead of fixed dark colors, and map controls stay readable in the light and Aero themes.
+
+### Changed
+- **UI spacing and text**: Padding and gaps snapped to the 4 pt grid, and labels smaller than 10 sp raised to 10 sp.
+- **Code structure**: `MeshViewModel`, `SettingsScreen` and `MeshChatScreen` were split into smaller files with no behavior change. Unused imports were removed.
+
 ## [2.2.2] - 2026-12-02
 
 ### Added
