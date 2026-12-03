@@ -1545,6 +1545,8 @@ class OffGridBleMeshEngine(
     @Volatile private var voiceFramesSentL2cap = 0L
     @Volatile private var voiceFramesSentGatt = 0L
     private var voiceStatsLoggedAtMs = 0L
+    private var lastStatsQueued = 0L
+    private var lastStatsDropped = 0L
 
     /**
      * Writes one Connection Doctor line every 5 s while voice frames are flowing:
@@ -1558,6 +1560,9 @@ class OffGridBleMeshEngine(
         val queued = voiceFramesQueued
         val sent = voiceFramesSentL2cap + voiceFramesSentGatt
         val dropped = (queued - sent).coerceAtLeast(0L)
+        CallQualityMeter.update(queued - lastStatsQueued, dropped - lastStatsDropped)
+        lastStatsQueued = queued
+        lastStatsDropped = dropped
         ConnectionDoctor.record(
             "BLE",
             "VOICE_STATS",

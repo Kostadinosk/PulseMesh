@@ -1035,6 +1035,25 @@ fun SimpleCallVoiceScreen(
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                 )
+                                                val quality by com.kostadinosk.pulsemesh.service.CallQualityMeter.level.collectAsState()
+                                                if (quality != com.kostadinosk.pulsemesh.service.CallQualityMeter.Level.UNKNOWN) {
+                                                    Text(
+                                                        text = when (quality) {
+                                                            com.kostadinosk.pulsemesh.service.CallQualityMeter.Level.GOOD -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "CALL: GOOD", "ΚΛΗΣΗ: ΚΑΛΗ")
+                                                            com.kostadinosk.pulsemesh.service.CallQualityMeter.Level.WEAK -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "CALL: WEAK", "ΚΛΗΣΗ: ΑΔΥΝΑΜΗ")
+                                                            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "CALL: POOR, move closer", "ΚΛΗΣΗ: ΧΑΜΗΛΗ, πλησιάστε")
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            color = when (quality) {
+                                                                com.kostadinosk.pulsemesh.service.CallQualityMeter.Level.GOOD -> p.emerald
+                                                                com.kostadinosk.pulsemesh.service.CallQualityMeter.Level.WEAK -> p.amber
+                                                                else -> p.red
+                                                            },
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    )
+                                                }
                                                 Text(
                                                     text = "TX: ${duplexCallState.voiceFramesSent} • RX: $totalVoiceRx",
                                                     style = MaterialTheme.typography.labelSmall.copy(
