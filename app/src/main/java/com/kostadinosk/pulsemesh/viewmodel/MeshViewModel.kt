@@ -184,6 +184,7 @@ data class MeshUiState(
     val showLocationPrivacyUpgradePrompt: Boolean = false,
     val showCompatibilityModePrivacyNotice: Boolean = false,
     val showLegacyRelayMigratedNotice: Boolean = false,
+    val showHybridDefaultNotice: Boolean = false,
     val compatibilityModeAdvertiseLegacy: Boolean = true,
     val legacyBleCafeReceiveEnabled: Boolean = true,
     val meshPassphrase: String = "",
@@ -318,6 +319,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val prefs = DevicePreferences(application).also { p ->
+        p.applyHybridDefaultsForFreshInstall()
         if (p.migrateLegacyCloudflareRelayIfNeeded()) {
             ConnectionDoctor.logEvent(
                 ConnectionDoctor.Transport.RELAY,
@@ -370,6 +372,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             showLocationPrivacyUpgradePrompt = prefs.needsLocationPrivacyMigrationPrompt,
             showCompatibilityModePrivacyNotice = prefs.needsCompatibilityModePrivacyNotice,
             showLegacyRelayMigratedNotice = prefs.legacyRelayMigrationNoticePending,
+            showHybridDefaultNotice = prefs.hybridDefaultNoticePending,
             compatibilityModeAdvertiseLegacy = prefs.compatibilityModeAdvertiseLegacy,
             legacyBleCafeReceiveEnabled = prefs.legacyBleCafeBeaconEnabled,
             showVaultPassphraseUpgradePrompt = prefs.needsVaultPassphraseUpgradePrompt,
@@ -5166,6 +5169,16 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             if (keepEnabled) "COMPAT_MODE_KEPT" else "COMPAT_MODE_DISABLED_BY_USER",
             "User acknowledged 2.1.x BLE compatibility privacy notice (advertiseLegacy=$keepEnabled)"
         )
+    }
+
+    /** First-run notice for the Hybrid default. `stayHybrid = false` switches to off-grid only and clears the relay. */
+    fun acknowledgeHybridDefaultNotice(stayHybrid: Boolean) {
+        prefs.hybridDefaultNoticePending = false
+        if (!stayHybrid) {
+            toggleInternetEnabled(false)
+            setUsernameRelayUrl("")
+        }
+        _uiState.update { it.copy(showHybridDefaultNotice = false) }
     }
 
     fun acknowledgeLegacyRelayMigratedNotice(keepMigratedRelay: Boolean = true) {

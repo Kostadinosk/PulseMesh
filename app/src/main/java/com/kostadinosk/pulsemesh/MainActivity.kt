@@ -1355,6 +1355,54 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                // One-time notice that fresh installs start in Hybrid Internet Mode with the community blind relay
+                if (state.showHybridDefaultNotice && !state.showSetupWizard && !state.showCompatibilityModePrivacyNotice) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.acknowledgeHybridDefaultNotice(stayHybrid = true) },
+                        containerColor = p.card,
+                        shape = RoundedCornerShape(14.dp),
+                        title = {
+                            Text(
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                    state.appLanguage,
+                                    "Hybrid mode is on",
+                                    "Η υβριδική λειτουργία είναι ενεργή"
+                                ),
+                                color = p.cyan,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                    state.appLanguage,
+                                    "PulseMesh works with nearby phones and, when you have internet, also reaches people farther away through the PulseMesh community relay. The relay only sees encrypted data and cannot read your messages. Want no internet at all? Switch to off-grid only. You can change this anytime in Settings > Radios.",
+                                    "Το PulseMesh δουλεύει με κοντινά κινητά και, όταν υπάρχει internet, φτάνει και σε πιο μακρινούς μέσω του κοινοτικού relay. Το relay βλέπει μόνο κρυπτογραφημένα δεδομένα και δεν μπορεί να διαβάσει τα μηνύματά σας. Δεν θέλετε internet; Επιλέξτε μόνο off-grid. Αλλάζει οποιαδήποτε στιγμή στις Ρυθμίσεις > Ραδιόφωνα."
+                                ),
+                                color = p.textPrimary,
+                                fontSize = 12.sp,
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = { viewModel.acknowledgeHybridDefaultNotice(stayHybrid = true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
+                            ) {
+                                Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Keep hybrid", "Διατήρηση"))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.acknowledgeHybridDefaultNotice(stayHybrid = false) }) {
+                                Text(
+                                    com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Off-grid only", "Μόνο off-grid"),
+                                    color = p.textSecondary
+                                )
+                            }
+                        }
+                    )
+                }
+
                 // One-time notice when an upgraded 2.1.x user was migrated to the explicit Cloudflare blind relay
                 if (state.showLegacyRelayMigratedNotice && !state.showSetupWizard && !state.showCompatibilityModePrivacyNotice) {
                     AlertDialog(

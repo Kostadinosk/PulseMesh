@@ -1006,6 +1006,36 @@ class DevicePreferences(context: Context) {
             }
         }
 
+    /** True until the user has seen the first-run notice that Hybrid Internet Mode is on by default. */
+    var hybridDefaultNoticePending: Boolean
+        get() = prefs.getBoolean("hybrid_default_notice_v226", false)
+        set(value) = prefs.edit().putBoolean("hybrid_default_notice_v226", value).apply()
+
+    /**
+     * v2.2.6: fresh installs start in Hybrid Internet Mode with the PulseMesh community blind relay
+     * already configured. It runs once, and never touches an install that already has a profile, a
+     * username, a stored internet choice or any relay, so nobody's earlier choice is changed.
+     * The user is told on first run and can switch to off-grid only with one tap.
+     * Returns true when the defaults were applied.
+     */
+    fun applyHybridDefaultsForFreshInstall(): Boolean {
+        if (prefs.getBoolean("hybrid_default_applied_v226", false)) return false
+        prefs.edit().putBoolean("hybrid_default_applied_v226", true).apply()
+        val fresh = !isFirstLaunchCompleted &&
+            claimedUsername.isBlank() &&
+            !prefs.contains("is_internet_enabled") &&
+            usernameRelayUrl.isEmpty() &&
+            relayServerList.isEmpty()
+        if (!fresh) return false
+        addRelayServer(RelayEndpointConfig(url = LEGACY_CLOUDFLARE_RELAY_URL, label = "PulseMesh Community Relay (blind)"))
+        usernameRelayUrl = LEGACY_CLOUDFLARE_RELAY_URL
+        isInternetEnabled = true
+        isPureOffGrid = false
+        internetGatewayBridgeEnabled = true
+        hybridDefaultNoticePending = true
+        return true
+    }
+
     var legacyRelayMigrationNoticePending: Boolean
         get() = prefs.getBoolean("legacy_relay_migration_notice_v222", false)
         set(value) = prefs.edit().putBoolean("legacy_relay_migration_notice_v222", value).apply()

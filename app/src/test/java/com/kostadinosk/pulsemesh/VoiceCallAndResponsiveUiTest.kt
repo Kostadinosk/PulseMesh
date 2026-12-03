@@ -2037,6 +2037,7 @@ class VoiceCallAndResponsiveUiTest {
     fun `verify USERNAME_LOOKUP relay eligibility and DM inbox messaging resilience`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = MeshViewModel(app)
+        vm.toggleInternetEnabled(false) // fresh installs start hybrid (v2.2.6); this case covers the offline path
 
         val lookupPkt = WireMeshPacket(
             packetId = "ulook_test_1",

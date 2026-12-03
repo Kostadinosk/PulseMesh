@@ -67,7 +67,10 @@ class ExampleRobolectricTest {
     assertTrue(state.nodes.isNotEmpty())
     assertNotNull(state.nodes.find { it.isSelf })
     assertEquals(MapRenderMode.VECTOR_LEAFLET, state.mapRenderMode)
-    assertTrue(state.isPureOffGrid)
+    // v2.2.6: fresh installs start in Hybrid mode with the community blind relay prebuilt.
+    assertTrue(state.isInternetEnabled)
+    assertTrue(!state.isPureOffGrid)
+    assertEquals(com.kostadinosk.pulsemesh.util.DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL, state.usernameRelayUrl)
 
     // Save custom profile
     viewModel.saveDeviceProfile(
@@ -193,6 +196,7 @@ class ExampleRobolectricTest {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val viewModel = MeshViewModel(app)
     viewModel.setMeshPassphrase("iso_offgrid_${System.nanoTime()}")
+    viewModel.toggleInternetEnabled(false) // fresh installs start hybrid (v2.2.6); begin from off-grid
 
     assertTrue(viewModel.uiState.value.isPureOffGridTransport)
     viewModel.toggleTransportMode()
@@ -343,7 +347,8 @@ class ExampleRobolectricTest {
     val viewModel = MeshViewModel(app)
     viewModel.setMeshPassphrase("iso_hybrid_${System.nanoTime()}")
 
-    // Default off-grid mode
+    // Fresh installs start hybrid (v2.2.6); begin this test from off-grid
+    viewModel.toggleInternetEnabled(false)
     val initialState = viewModel.uiState.value
     assertTrue(initialState.isPureOffGridTransport)
 
