@@ -1028,6 +1028,43 @@ class MainActivity : FragmentActivity() {
                         // Single always-visible SOS control lives in PulseMeshTopBar (press-and-hold 1.5s);
                         // floating bottom-left SOS pill removed so it never overlaps screen content.
                         var showSosConfirmDialog by remember { mutableStateOf(false) }
+                        // After confirming, SOS waits 5 seconds so an accidental trigger can still be cancelled.
+                        var sosCountdown by remember { mutableIntStateOf(0) }
+                        if (sosCountdown > 0) {
+                            LaunchedEffect(sosCountdown) {
+                                kotlinx.coroutines.delay(1_000L)
+                                if (sosCountdown > 1) {
+                                    sosCountdown -= 1
+                                } else {
+                                    sosCountdown = 0
+                                    if (!viewModel.uiState.value.isSosActive) viewModel.toggleSosBeacon()
+                                }
+                            }
+                            AlertDialog(
+                                onDismissRequest = { sosCountdown = 0 },
+                                containerColor = p.card,
+                                shape = RoundedCornerShape(14.dp),
+                                title = {
+                                    Text(
+                                        com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "SOS in $sosCountdown", "SOS σε $sosCountdown"),
+                                        color = p.red, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, fontFamily = FontFamily.Monospace
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Sending your emergency alert. Tap Cancel to stop.", "Αποστολή σήματος κινδύνου. Πατήστε Ακύρωση για διακοπή."),
+                                        color = p.textPrimary, fontSize = 12.sp
+                                    )
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = { sosCountdown = 0 },
+                                        colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
+                                        modifier = Modifier.testTag("sos_countdown_cancel_button")
+                                    ) { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CANCEL", "ΑΚΥΡΩΣΗ"), fontWeight = FontWeight.ExtraBold) }
+                                }
+                            )
+                        }
 
                         if (showSosConfirmDialog) {
                             AlertDialog(
@@ -1079,7 +1116,7 @@ class MainActivity : FragmentActivity() {
                                     Button(
                                         onClick = {
                                             showSosConfirmDialog = false
-                                            viewModel.toggleSosBeacon()
+                                            if (state.isSosActive) viewModel.toggleSosBeacon() else sosCountdown = 5
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = p.red,
