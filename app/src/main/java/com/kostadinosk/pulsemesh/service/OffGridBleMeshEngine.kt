@@ -1064,6 +1064,7 @@ class OffGridBleMeshEngine(
         connectedServerDevices.clear()
         pendingGattConnects.clear()
         gattServicesReadyPeers.clear()
+        gattReconnectFailures.clear()
         clientNegotiatedMtuMap.clear()
         gattRxStringBuilders.clear()
         clientDescriptorAckMap.clear()
@@ -1302,6 +1303,7 @@ class OffGridBleMeshEngine(
     val handshakeGuard: BleHandshakeGuard = BleHandshakeGuard()
 
     private val gattReconnectFailures = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val MAX_GATT_RECONNECT_FAILURES = 8
 
     @Volatile
     private var lastMatchedBleScanMs: Long = 0L
@@ -2042,6 +2044,11 @@ class OffGridBleMeshEngine(
                             // refusing peer does not burn battery with a reconnect every 2 seconds.
                             val failures = if (wasReady) 0 else (gattReconnectFailures[addr] ?: 0) + 1
                             if (failures == 0) gattReconnectFailures.remove(addr) else gattReconnectFailures[addr] = failures
+                            if (failures > MAX_GATT_RECONNECT_FAILURES) {
+                                // Give up on this address; a fresh scan sighting will start a new attempt.
+                                gattReconnectFailures.remove(addr)
+                                return
+                            }
                             val retryDelayMs = (2_000L shl failures.coerceIn(0, 5)).coerceAtMost(60_000L)
                             scope.launch(Dispatchers.IO) {
                                 delay(retryDelayMs)

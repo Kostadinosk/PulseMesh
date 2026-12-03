@@ -23,10 +23,10 @@ class BleHandshakeGuardLeakTest {
     fun leakedSlotsAreReclaimedAfterTtl() {
         val g = BleHandshakeGuard(maxConcurrentHandshakes = 3, inFlightTtlMs = 30_000L)
         for (i in 1..3) g.tryAcquire("AA:00:00:00:00:0$i", 0L)
-        assertEquals(3, g.activeCount())
+        assertEquals(3, g.activeCount(0L))
         val later = 31_000L
         assertTrue(g.tryAcquire("BB:00:00:00:00:01", later) is BleHandshakeGuard.Decision.Allowed)
-        assertEquals(1, g.activeCount())
+        assertEquals(1, g.activeCount(later))
     }
 
     @Test

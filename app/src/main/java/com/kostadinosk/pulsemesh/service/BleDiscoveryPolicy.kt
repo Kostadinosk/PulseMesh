@@ -20,7 +20,7 @@ class BleHandshakeGuard(
     val maxGlobalPerMinute: Int = 20,
     val failureBlacklistMs: Long = 10L * 60L * 1000L,
     /** Safety net: a slot held longer than this is treated as leaked and reclaimed. */
-    val inFlightTtlMs: Long = 30_000L
+    val inFlightTtlMs: Long = 90_000L
 ) {
     sealed class Decision {
         data object Allowed : Decision()
@@ -102,7 +102,10 @@ class BleHandshakeGuard(
     }
 
     @Synchronized
-    fun activeCount(): Int = inFlightMacs.size
+    fun activeCount(nowMs: Long = System.currentTimeMillis()): Int {
+        inFlightMacs.entries.removeAll { nowMs - it.value > inFlightTtlMs }
+        return inFlightMacs.size
+    }
 
     @Synchronized
     fun blacklistedCount(nowMs: Long = System.currentTimeMillis()): Int =
