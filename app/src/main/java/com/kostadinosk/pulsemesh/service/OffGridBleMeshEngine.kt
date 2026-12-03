@@ -753,12 +753,16 @@ class OffGridBleMeshEngine(
                     isBleVoiceSendingNow = true
                     try {
                         // Prefer zero-chunk L2CAP CoC stream when connected; fallback to GATT 0xCAFF chunks
-                        if (!l2capTransport.sendJsonLine(voiceJson)) {
+                        if (l2capTransport.sendJsonLine(voiceJson)) {
+                            voiceFramesSentL2cap++
+                        } else {
                             sendGattPacketSerialized(voiceJson)
+                            voiceFramesSentGatt++
                         }
                     } finally {
                         isBleVoiceSendingNow = false
                     }
+                    logVoiceStatsIfDue()
                     continue
                 }
                 delay(8L)
@@ -1041,6 +1045,7 @@ class OffGridBleMeshEngine(
 
     fun stop() {
         isRunning = false
+        setCallWakeLockHeld(false)
         isAdvertiserStarted = false
         periodicBeaconJob?.cancel()
         scannerRestartLoopJob?.cancel()
@@ -1524,6 +1529,7 @@ class OffGridBleMeshEngine(
         )
         val compactLine = CompactMeshProtocol.encodeCompactLine(leanPacket)
         startGattTxChannelConsumer()
+        voiceFramesQueued++
         bleVoiceTxChannel.trySend(compactLine)
 
         val now = System.currentTimeMillis()
@@ -1531,6 +1537,52 @@ class OffGridBleMeshEngine(
             lastVoiceRssiPollMs = now
             for ((_, gatt) in connectedGattClients) {
                 runCatching { gatt.readRemoteRssi() }
+            }
+        }
+    }
+
+    @Volatile private var voiceFramesQueued = 0L
+    @Volatile private var voiceFramesSentL2cap = 0L
+    @Volatile private var voiceFramesSentGatt = 0L
+    private var voiceStatsLoggedAtMs = 0L
+
+    /**
+     * Writes one Connection Doctor line every 5 s while voice frames are flowing:
+     * frames queued, sent over L2CAP, sent over GATT, and dropped (replaced in the 1-slot queue
+     * before they could be sent). This is the data needed to tune call quality on real phones.
+     */
+    private fun logVoiceStatsIfDue() {
+        val now = System.currentTimeMillis()
+        if (now - voiceStatsLoggedAtMs < 5_000L) return
+        voiceStatsLoggedAtMs = now
+        val queued = voiceFramesQueued
+        val sent = voiceFramesSentL2cap + voiceFramesSentGatt
+        val dropped = (queued - sent).coerceAtLeast(0L)
+        ConnectionDoctor.record(
+            "BLE",
+            "VOICE_STATS",
+            "queued=$queued l2cap=$voiceFramesSentL2cap gatt=$voiceFramesSentGatt dropped=$dropped",
+            now
+        )
+    }
+
+    private var callWakeLock: android.os.PowerManager.WakeLock? = null
+
+    /**
+     * Holds a partial wake lock only while a call is ringing or active, so the CPU keeps servicing
+     * BLE and audio callbacks with the screen off (aggressive OEM power managers otherwise stall
+     * voice frames). Released on call end, on stop(), and by a 10 minute timeout as a safety net.
+     */
+    @Synchronized
+    private fun setCallWakeLockHeld(held: Boolean) {
+        runCatching {
+            if (held) {
+                val lock = callWakeLock ?: (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)
+                    ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "PulseMesh:BleCall")
+                    ?.also { it.setReferenceCounted(false); callWakeLock = it }
+                if (lock != null && !lock.isHeld) lock.acquire(10 * 60 * 1000L)
+            } else {
+                callWakeLock?.takeIf { it.isHeld }?.release()
             }
         }
     }
@@ -1546,6 +1598,10 @@ class OffGridBleMeshEngine(
         callEndedResetJob?.cancel()
         currentCallStateByte = callStateByte and 0x03
         currentCallTargetNodeId = targetNodeId.ifBlank { "ALL" }
+        setCallWakeLockHeld(
+            currentCallStateByte == CALL_STATE_BYTE_RINGING_OUTGOING ||
+                currentCallStateByte == CALL_STATE_BYTE_IN_CALL_ACTIVE
+        )
 
         scope.launch(Dispatchers.IO) {
             val (rawLat, rawLng) = getCurrentLocation()
