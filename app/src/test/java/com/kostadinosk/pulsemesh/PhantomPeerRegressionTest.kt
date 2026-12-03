@@ -104,6 +104,33 @@ class PhantomPeerRegressionTest {
         assertFalse(h.negotiator.hasActiveUdpTraffic())
     }
 
+    @Test fun spoofedSosAndCallSignalingNeverReachTheHandlers() {
+        val h = harness()
+        listOf("SOS", "SOS_CLEAR", "CALL_RING", "CALL_ACCEPT", "WEBRTC_OFFER", "GPS_BEACON").forEach { type ->
+            val json = JSONObject(spoof("EchoUnit", "0xE123", "x")).put("type", type).toString()
+            h.negotiator.handleIncomingJsonLine(json, phoneIp, "HOTSPOT WIFI", viaUdp = true)
+        }
+        assertTrue("critical packets from an unverified sender must be dropped", h.delivered.isEmpty())
+        assertTrue(h.registered.isEmpty())
+    }
+
+    @Test fun realPeerWorksEndToEndThroughTheGate() {
+        val h = harness()
+        val id = Identity()
+        // 1. The real phone announces itself with a signed heartbeat.
+        h.negotiator.handleIncomingJsonLine(toJson(signedHeartbeat(id)), phoneIp, "HOTSPOT WIFI", viaUdp = true)
+        assertEquals("the verified peer is registered once", listOf(id.nodeId), h.registered.toList())
+        assertEquals(1, h.delivered.size)
+        assertTrue("a verified sender flips the Wi-Fi link state", h.negotiator.hasHighSpeedLink())
+        assertTrue(h.negotiator.hasActiveUdpTraffic())
+        // 2. Its chat from the same IP is delivered.
+        h.negotiator.handleIncomingJsonLine(spoof("RealPhone", id.nodeId, "hello from a real phone"), phoneIp, "HOTSPOT WIFI", viaUdp = true)
+        assertEquals(2, h.delivered.size)
+        // 3. A different, unverified IP claiming the same node is still dropped.
+        h.negotiator.handleIncomingJsonLine(spoof("RealPhone", id.nodeId, "imposter"), "192.168.191.77", "HOTSPOT WIFI", viaUdp = true)
+        assertEquals(2, h.delivered.size)
+    }
+
     @Test fun nodeIdMustBeDerivedFromTheKey() {
         val id = Identity()
         val forged = signedHeartbeat(id).copy(srcNodeId = "0x0000000000000001")
@@ -138,6 +165,22 @@ class PhantomPeerRegressionTest {
         assertTrue(h.negotiator.admitLanPacket(spoof("Anyone", "0xAAAA"), phoneIp))
         // The same unsigned packet from a different, unverified IP is not.
         assertFalse(h.negotiator.admitLanPacket(spoof("Anyone", "0xAAAA"), "192.168.191.99"))
+    }
+
+    @Test fun nameOnlyDiscoveryCannotCreateAPeer() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val known = setOf("0x9B1C")
+        val n = AutoHotspotNegotiator(
+            context = app,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            localNodeId = { "0x1111111111111111" },
+            onSendBleGattPacket = {},
+            onPacketReceived = {},
+            isPeerKnown = { it in known }
+        )
+        assertTrue(n.mayRegisterFromUnauthenticatedDiscovery("0x9B1C"))
+        assertFalse(n.mayRegisterFromUnauthenticatedDiscovery("0xEF68"))
+        assertFalse(n.mayRegisterFromUnauthenticatedDiscovery("0xB777"))
     }
 
     @Test fun trustExpiresWithoutFreshProof() {

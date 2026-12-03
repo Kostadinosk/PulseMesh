@@ -541,6 +541,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         isRootedProvider = { _uiState.value.isRootGranted },
         getLocationShareMode = { _uiState.value.locationShareMode },
         localPublicKey = { prefs.ecPublicKey },
+        isPeerKnown = { id -> peersBackingMap.containsKey(com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.normalizeId(id)) },
         signHeartbeat = { packet ->
             prefs.ecPrivateKey.takeIf { it.isNotBlank() }?.let { key ->
                 com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(packet, key)

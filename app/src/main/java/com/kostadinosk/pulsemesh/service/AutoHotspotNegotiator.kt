@@ -95,7 +95,9 @@ class AutoHotspotNegotiator(
     /** This phone's X.509 EC public key (base64). Heartbeats carry it so peers can verify our node ID. */
     private val localPublicKey: () -> String = { "" },
     /** Signs the immutable header of an outgoing heartbeat. Returns null when no signing key exists. */
-    private val signHeartbeat: (WireMeshPacket) -> WireMeshPacket? = { null }
+    private val signHeartbeat: (WireMeshPacket) -> WireMeshPacket? = { null },
+    /** True when the node is already a verified peer. Unauthenticated discovery (DNS-SD, mDNS) may only refresh known peers. */
+    private val isPeerKnown: (String) -> Boolean = { true }
 ) {
     companion object {
         const val P2P_UDP_PORT = 45888
@@ -1556,6 +1558,10 @@ class AutoHotspotNegotiator(
                     val normPeer = OffGridBleMeshEngine.normalizeId(peerId)
                     if (normPeer.isNotBlank() && normPeer != OffGridBleMeshEngine.normalizeId(localNodeId())) {
                         if (isPeerRetired(normPeer)) return@DnsSdTxtRecordListener
+                        if (!mayRegisterFromUnauthenticatedDiscovery(peerId)) {
+                            ConnectionDoctor.record("WIFI", "DNSSD_UNVERIFIED_IGNORED", "Ignored Wi-Fi Direct name announcement from an unknown node; waiting for a signed heartbeat")
+                            return@DnsSdTxtRecordListener
+                        }
                         val devMac = p2pDevice?.deviceAddress?.trim().orEmpty()
                         if (devMac.isNotBlank() && devMac != "02:00:00:00:00:00") {
                             val prevNorm = p2pNodeIdByDeviceMac.put(devMac, normPeer)
@@ -1993,7 +1999,7 @@ class AutoHotspotNegotiator(
                                         val parsedNodeId = if (rawHex.length == 4 && rawHex.all { it.isDigit() || it in 'A'..'F' }) {
                                             "0x$rawHex"
                                         } else ""
-                                        if (parsedNodeId.isNotBlank() && !isPeerRetired(rawHex)) {
+                                        if (parsedNodeId.isNotBlank() && !isPeerRetired(rawHex) && mayRegisterFromUnauthenticatedDiscovery(parsedNodeId)) {
                                             onImmediatePeerRegistered?.invoke(
                                                 parsedNodeId,
                                                 "",
@@ -2223,6 +2229,13 @@ class AutoHotspotNegotiator(
      * from a verified neighbour). Everything else is dropped and logged once in a while.
      * Wi-Fi Aware data paths have no sender IP and are secured by the NAN link itself.
      */
+    /**
+     * Wi-Fi Direct DNS-SD and mDNS announcements cannot carry a public key and signature, so anyone
+     * nearby can advertise any node ID. They may never create a new peer; a new peer appears only
+     * after its signed heartbeat arrives (see [admitLanPacket]).
+     */
+    internal fun mayRegisterFromUnauthenticatedDiscovery(nodeId: String): Boolean = isPeerKnown(nodeId)
+
     internal fun admitLanPacket(jsonLine: String, senderIp: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (senderIp.isBlank()) return true
         val packet = CompactMeshProtocol.decodeLegacyJson(jsonLine)
