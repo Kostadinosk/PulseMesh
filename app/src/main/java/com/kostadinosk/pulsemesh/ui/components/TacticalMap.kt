@@ -657,14 +657,14 @@ fun TacticalMap(
                             onClick = { zoomLevel = (zoomLevel + 1.0f).coerceAtMost(19.0f) },
                             modifier = Modifier.size(38.dp).testTag("map_zoom_in_button")
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Zoom In", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Add, contentDescription = "Zoom In", tint = p.textPrimary, modifier = Modifier.size(18.dp))
                         }
                         HorizontalDivider(modifier = Modifier.width(24.dp), color = p.border)
                         IconButton(
                             onClick = { zoomLevel = (zoomLevel - 1.0f).coerceAtLeast(3.0f) },
                             modifier = Modifier.size(38.dp).testTag("map_zoom_out_button")
                         ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Zoom Out", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Remove, contentDescription = "Zoom Out", tint = p.textPrimary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -758,7 +758,7 @@ fun TacticalMap(
             FloatingActionButton(
                 onClick = { zoomLevel = (zoomLevel + 1.0f).coerceAtMost(19.0f) },
                 containerColor = p.card,
-                contentColor = Color.White,
+                contentColor = p.textPrimary,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .size(44.dp)
@@ -776,7 +776,7 @@ fun TacticalMap(
             FloatingActionButton(
                 onClick = { zoomLevel = (zoomLevel - 1.0f).coerceAtLeast(3.0f) },
                 containerColor = p.card,
-                contentColor = Color.White,
+                contentColor = p.textPrimary,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .size(44.dp)
@@ -849,7 +849,7 @@ fun TacticalMap(
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = Color.White,
+                            color = p.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
                     )
@@ -1037,7 +1037,7 @@ fun TacticalMap(
                 ) {
                     Text(
                         text = com.kostadinosk.pulsemesh.map.TileSourceRegistry.activeAttribution(),
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = p.textSecondary,
                         fontSize = 8.sp,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
@@ -1117,7 +1117,7 @@ fun TacticalMap(
                 ) {
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_export_gpx),
-                        color = Color.White,
+                        color = p.textPrimary,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -1135,7 +1135,7 @@ fun TacticalMap(
                 ) {
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_import_gpx_kml),
-                        color = Color.White,
+                        color = p.textPrimary,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,

@@ -337,7 +337,7 @@ fun InteractiveMapAreaSelectorDialog(
                         SmallFloatingActionButton(
                             onClick = { previewZoom = (previewZoom + 1f).coerceAtMost(17.0f) },
                             containerColor = p.card,
-                            contentColor = Color.White,
+                            contentColor = p.textPrimary,
                             shape = CircleShape,
                             modifier = Modifier.size(36.dp)
                         ) {
@@ -347,7 +347,7 @@ fun InteractiveMapAreaSelectorDialog(
                         SmallFloatingActionButton(
                             onClick = { previewZoom = (previewZoom - 1f).coerceAtLeast(4.0f) },
                             containerColor = p.card,
-                            contentColor = Color.White,
+                            contentColor = p.textPrimary,
                             shape = CircleShape,
                             modifier = Modifier.size(36.dp)
                         ) {
@@ -389,7 +389,7 @@ fun InteractiveMapAreaSelectorDialog(
                     text = "PYRAMID ZOOM DEPTH (Z${effectiveZoomRange.first}-Z${effectiveZoomRange.second}):",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF8A99AD),
+                        color = p.textMuted,
                         fontSize = 10.sp
                     )
                 )
@@ -452,7 +452,7 @@ fun InteractiveMapAreaSelectorDialog(
                         text = "RADIUS:",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF8A99AD),
+                            color = p.textMuted,
                             fontSize = 10.sp
                         ),
                         modifier = Modifier.align(Alignment.CenterVertically)
@@ -519,7 +519,7 @@ fun InteractiveMapAreaSelectorDialog(
                                     cacheStats.second / (1024.0 * 1024.0)
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = Color(0xFF8A99AD),
+                                    color = p.textMuted,
                                     fontSize = 9.sp
                                 )
                             )
