@@ -73,6 +73,8 @@ class OffGridBleMeshEngine(
     private val getBatteryProfile: () -> com.kostadinosk.pulsemesh.model.BatteryPowerProfile = { com.kostadinosk.pulsemesh.model.BatteryPowerProfile.BALANCED }
 ) {
     companion object {
+        private const val MAX_GATT_RECONNECT_FAILURES = 8
+
         const val MANUFACTURER_ID_CAFE = 0xCAFE
         const val MANUFACTURER_ID_CAFF = 0xCAFF
         const val MAX_OUTGOING_GATT_CLIENTS = 7
@@ -1303,7 +1305,6 @@ class OffGridBleMeshEngine(
     val handshakeGuard: BleHandshakeGuard = BleHandshakeGuard()
 
     private val gattReconnectFailures = java.util.concurrent.ConcurrentHashMap<String, Int>()
-    private val MAX_GATT_RECONNECT_FAILURES = 8
 
     @Volatile
     private var lastMatchedBleScanMs: Long = 0L
@@ -2042,14 +2043,13 @@ class OffGridBleMeshEngine(
                             runCatching { gatt?.close() }
                             // Exponential reconnect backoff (2s, 4s ... 60s) so an out-of-range or
                             // refusing peer does not burn battery with a reconnect every 2 seconds.
-                            val failures = if (wasReady) 0 else (gattReconnectFailures[addr] ?: 0) + 1
-                            if (failures == 0) gattReconnectFailures.remove(addr) else gattReconnectFailures[addr] = failures
+                            val failures = if (wasReady) 0 else gattReconnectFailures.merge(addr, 1, Int::plus) ?: 1
                             if (failures > MAX_GATT_RECONNECT_FAILURES) {
                                 // Give up on this address; a fresh scan sighting will start a new attempt.
                                 gattReconnectFailures.remove(addr)
                                 return
                             }
-                            val retryDelayMs = (2_000L shl failures.coerceIn(0, 5)).coerceAtMost(60_000L)
+                            val retryDelayMs = (2_000L shl failures).coerceAtMost(60_000L)
                             scope.launch(Dispatchers.IO) {
                                 delay(retryDelayMs)
                                 if (isRunning && !connectedGattClients.containsKey(addr) && !pendingGattConnects.contains(addr)) {

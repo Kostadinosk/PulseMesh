@@ -33,7 +33,7 @@ class BleHandshakeGuard(
         var blacklistedUntilMs: Long = 0L
     )
 
-    private val inFlightMacs = LinkedHashMap<String, Long>()
+    private val inFlightMacs = HashMap<String, Long>()
     private val macStates = LinkedHashMap<String, MacState>()
     private val globalWindowTimestamps = ArrayDeque<Long>()
 
@@ -47,7 +47,7 @@ class BleHandshakeGuard(
         }
 
         // Reclaim slots leaked by connections that never reported success or failure.
-        inFlightMacs.entries.removeAll { nowMs - it.value > inFlightTtlMs }
+        reclaimLeakedSlots(nowMs)
 
         val state = macStates.getOrPut(normMac) { MacState() }
         if (state.blacklistedUntilMs > nowMs) {
@@ -103,8 +103,12 @@ class BleHandshakeGuard(
 
     @Synchronized
     fun activeCount(nowMs: Long = System.currentTimeMillis()): Int {
-        inFlightMacs.entries.removeAll { nowMs - it.value > inFlightTtlMs }
+        reclaimLeakedSlots(nowMs)
         return inFlightMacs.size
+    }
+
+    private fun reclaimLeakedSlots(nowMs: Long) {
+        inFlightMacs.entries.removeAll { nowMs - it.value > inFlightTtlMs }
     }
 
     @Synchronized

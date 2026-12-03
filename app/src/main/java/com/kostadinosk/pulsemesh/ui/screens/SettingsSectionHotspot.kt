@@ -7,14 +7,8 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -30,16 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kostadinosk.pulsemesh.model.ChipsetProfile
-import com.kostadinosk.pulsemesh.model.DeviceCatalog
-import com.kostadinosk.pulsemesh.model.LocationShareMode
-import com.kostadinosk.pulsemesh.model.PhoneModelProfile
 import com.kostadinosk.pulsemesh.ui.components.AeroGlossBadgeIcon
-import com.kostadinosk.pulsemesh.ui.components.ProMeshRssiChartCard
 import com.kostadinosk.pulsemesh.R
 import com.kostadinosk.pulsemesh.ui.theme.*
 import com.kostadinosk.pulsemesh.util.AppStrings
-import com.kostadinosk.pulsemesh.util.AppTheme
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

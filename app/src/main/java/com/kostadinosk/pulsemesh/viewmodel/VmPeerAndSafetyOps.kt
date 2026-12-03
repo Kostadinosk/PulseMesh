@@ -3,47 +3,12 @@
 
 package com.kostadinosk.pulsemesh.viewmodel
 
-import android.app.Application
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import com.kostadinosk.pulsemesh.crypto.AppLockManager
-import com.kostadinosk.pulsemesh.crypto.AppLockTimeout
-import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
-import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
-import com.kostadinosk.pulsemesh.service.DtnCourierEngine
-import com.kostadinosk.pulsemesh.util.PersistentChatManager
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
-import com.kostadinosk.pulsemesh.service.TacticalAudioService
-import com.kostadinosk.pulsemesh.service.BleTxDiagnosticState
-import com.kostadinosk.pulsemesh.service.LiveBleRadioService
-import com.kostadinosk.pulsemesh.service.RawBleDeviceRecord
-import com.kostadinosk.pulsemesh.util.DetectedHardwareInfo
-import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.util.HardwareDetector
-import com.kostadinosk.pulsemesh.util.HardwareMismatchReport
-import com.kostadinosk.pulsemesh.util.RootDetector
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
