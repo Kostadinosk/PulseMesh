@@ -66,7 +66,9 @@ data class DuplexCallState(
     val isHighSpeedLink: Boolean = true,
     val isCallAcceptAcked: Boolean = false,
     val isRecordingVoicemail: Boolean = false,
-    val voicemailPromptText: String = ""
+    val voicemailPromptText: String = "",
+    /** Seconds since the other phone last sent sound (0 while sound is arriving). Informational; the call is never ended automatically. */
+    val peerSilentSeconds: Int = 0
 )
 
 /**
@@ -850,10 +852,12 @@ class TacticalCallService(
         timerJob?.cancel()
         timerJob = scope.launch(Dispatchers.Default) {
             var sec = 0
+            val callStartMs = System.currentTimeMillis()
             while (isActive && _callState.value.isInCall) {
                 delay(1000)
                 sec++
-                _callState.update { it.copy(durationSeconds = sec) }
+                val silent = ((System.currentTimeMillis() - maxOf(lastIncomingAudioTime, callStartMs)) / 1000L).toInt()
+                _callState.update { it.copy(durationSeconds = sec, peerSilentSeconds = if (silent >= 8) silent else 0) }
             }
         }
     }

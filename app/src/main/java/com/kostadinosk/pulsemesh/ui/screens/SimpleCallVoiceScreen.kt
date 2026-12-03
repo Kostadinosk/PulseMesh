@@ -1035,6 +1035,16 @@ fun SimpleCallVoiceScreen(
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                 )
+                                                if (duplexCallState.peerSilentSeconds >= 8) {
+                                                    Text(
+                                                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                                            appLanguage,
+                                                            "No sound from the other phone for ${duplexCallState.peerSilentSeconds} s. Keeping the call open. A voice note always gets through.",
+                                                            "Δεν ακούγεται το άλλο κινητό εδώ και ${duplexCallState.peerSilentSeconds} δλ. Η κλήση μένει ανοιχτή. Ένα φωνητικό μήνυμα περνάει πάντα."
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall.copy(color = p.amber, fontWeight = FontWeight.Bold)
+                                                    )
+                                                }
                                                 val quality by com.kostadinosk.pulsemesh.service.CallQualityMeter.level.collectAsState()
                                                 if (quality != com.kostadinosk.pulsemesh.service.CallQualityMeter.Level.UNKNOWN) {
                                                     Text(
