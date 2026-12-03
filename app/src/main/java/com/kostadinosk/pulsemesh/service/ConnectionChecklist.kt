@@ -59,6 +59,15 @@ object ConnectionChecklist {
                 "${s.blacklistedMacs} phone(s) failed security checks and are blocked for a few minutes."
             )
         }
+        steps += when (s.activeWifiLink) {
+            "AWARE" -> Step("Calls use Wi-Fi Aware", Status.OK, "")
+            "WIFI" -> Step("Calls use Wi-Fi Direct or hotspot", Status.OK, "")
+            else -> Step(
+                "Wi-Fi link for calls",
+                Status.WARN,
+                "No Wi-Fi link yet, so calls use Bluetooth only. A call tries Wi-Fi Aware first, then Wi-Fi Direct."
+            )
+        }
         steps += Step(
             "Wi-Fi Aware",
             if (s.wifiAwareAvailable) Status.OK else Status.WARN,

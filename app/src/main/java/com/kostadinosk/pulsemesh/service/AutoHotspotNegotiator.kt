@@ -700,11 +700,23 @@ class AutoHotspotNegotiator(
         }
         nanNetworkCallbacks.clear()
         nanDataPathNetworks.clear()
+        publishActiveLink()
         nanRequestedPeers.clear()
         wifiAwarePublishSession = null
         wifiAwareSubscribeSession = null
         wifiAwareSession = null
         wifiAwarePeers.clear()
+    }
+
+    /** Which Wi-Fi link carries traffic right now: "AWARE", "WIFI" (Direct, hotspot or LAN) or "NONE". */
+    fun activeWifiLinkKind(): String = when {
+        nanDataPathNetworks.isNotEmpty() -> "AWARE"
+        activeTcpSockets.any { it.isConnected && !it.isClosed } || verifiedReachablePeerIps.isNotEmpty() -> "WIFI"
+        else -> "NONE"
+    }
+
+    private fun publishActiveLink() {
+        ConnectionDoctor.updateWifiState(activeLink = activeWifiLinkKind())
     }
 
     fun hasHighSpeedLink(): Boolean {
@@ -729,6 +741,7 @@ class AutoHotspotNegotiator(
         lastIpTrafficMsByPeerIp[ipAddress] = System.currentTimeMillis()
         if (!verifiedReachablePeerIps.contains(ipAddress)) {
             verifiedReachablePeerIps.add(ipAddress)
+            publishActiveLink()
         }
     }
 
@@ -2148,6 +2161,7 @@ class AutoHotspotNegotiator(
                     if (!nanDataPathNetworks.contains(network)) {
                         nanDataPathNetworks.add(network)
                     }
+                    publishActiveLink()
                 }
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                     val peerInfo = networkCapabilities.transportInfo as? android.net.wifi.aware.WifiAwareNetworkInfo
@@ -2174,6 +2188,7 @@ class AutoHotspotNegotiator(
                 }
                 override fun onLost(network: Network) {
                     nanDataPathNetworks.remove(network)
+                    publishActiveLink()
                 }
             }
             nanNetworkCallbacks.add(cb)

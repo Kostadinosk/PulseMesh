@@ -39,6 +39,8 @@ data class ConnectionDoctorSnapshot(
     val compatibilityLegacyReceive: Boolean = true,
     val compatibilityLegacyAdvertise: Boolean = true,
     val wifiAwareAvailable: Boolean = false,
+    /** "NONE", "AWARE" or "WIFI" (Direct, hotspot or LAN). */
+    val activeWifiLink: String = "NONE",
     val wifiDirectState: String = "Idle",
     val lastWifiDirectFailureReason: String = "None",
     val lastWifiJoinReason: String = "None",
@@ -172,11 +174,13 @@ object ConnectionDoctor {
         lastDirectFailure: String? = null,
         lastJoinReason: String? = null,
         wifiDirectState: String? = null,
-        wifiDirectLastFailure: String? = null
+        wifiDirectLastFailure: String? = null,
+        activeLink: String? = null
     ) {
         _snapshot.update { cur ->
             cur.copy(
                 wifiAwareAvailable = awareAvailable ?: cur.wifiAwareAvailable,
+                activeWifiLink = activeLink ?: cur.activeWifiLink,
                 wifiDirectState = wifiDirectState ?: directState ?: cur.wifiDirectState,
                 lastWifiDirectFailureReason = wifiDirectLastFailure ?: lastDirectFailure ?: cur.lastWifiDirectFailureReason,
                 lastWifiJoinReason = lastJoinReason ?: cur.lastWifiJoinReason
