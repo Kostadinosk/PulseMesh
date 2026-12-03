@@ -198,11 +198,14 @@ private fun buildLocalVectorOrRasterStyleJson(style: MapLayerStyle, online: Bool
     if (!online || style == MapLayerStyle.RADAR) {
         return """{"version":8,"name":"PulseMeshOffline","sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"$bgHex"}}]}"""
     }
-    val tileUrl = when (style) {
-        MapLayerStyle.STANDARD -> "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-        MapLayerStyle.TOPO -> "https://a.tile.opentopomap.org/{z}/{x}/{y}.png"
-        MapLayerStyle.SATELLITE -> "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-        MapLayerStyle.RADAR -> return """{"version":8,"name":"PulseMeshRadar","sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"$bgHex"}}]}"""
+    // No public volunteer or proprietary tile servers are hard-coded (see docs/OFFLINE_MAPS.md):
+    // online tiles come only from a tile source the user configured and accepted the terms of.
+    val custom = com.kostadinosk.pulsemesh.map.TileSourceRegistry.customTileSource
+    val template = custom?.urlTemplate?.trim().orEmpty()
+    val tileUrl = if (custom != null && custom.termsAccepted && template.startsWith("https://") &&
+        template.contains("{z}") && template.contains("{x}") && template.contains("{y}")
+    ) template else {
+        return """{"version":8,"name":"PulseMeshOffline","sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"$bgHex"}}]}"""
     }
     return """
     {

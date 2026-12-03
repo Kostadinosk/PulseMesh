@@ -995,3 +995,23 @@ dialog[open] { animation: calm-in 200ms var(--calm-ease); }
   border-color: color-mix(in srgb, var(--red) 35%, transparent);
 }
 #deleteActiveThreadBtn:hover { background: color-mix(in srgb, var(--red) 12%, transparent); }
+
+/* Narrow screens: the title never gets covered, long labels shorten instead of overlapping */
+.brand-row { flex-shrink: 0; }
+.top-actions { flex-wrap: nowrap; min-width: 0; }
+@media (max-width: 520px) {
+  #topSetupBtn { max-width: 6.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top-actions .btn { padding-inline: 8px; }
+}
+@media (max-width: 520px) {
+  .top-bar { padding-inline: 12px; }
+  .top-actions { flex: 1 1 auto; justify-content: flex-end; gap: 4px; }
+  #topSetupBtn { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 5.4rem; }
+  .top-actions .btn { flex-shrink: 0; }
+  #topSetupBtn.btn { flex-shrink: 1; }
+}
+/* On phones the account button is just "@" (the full label stays for screen readers) */
+@media (max-width: 520px) {
+  #topSetupBtn { font-size: 0; max-inline-size: none; min-inline-size: 44px; }
+  #topSetupBtn::before { content: "@"; font-size: 1.05rem; font-weight: 800; }
+}

@@ -45,24 +45,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache OpenStreetMap tiles for offline map viewing
-  if (url.hostname.includes("tile.openstreetmap.org")) {
-    event.respondWith(
-      caches.open(TILE_CACHE).then((cache) =>
-        cache.match(req).then((hit) => {
-          const net = fetch(req)
-            .then((res) => {
-              if (res && res.ok) cache.put(req, res.clone());
-              return res;
-            })
-            .catch(() => hit);
-          return hit || net;
-        })
-      )
-    );
-    return;
-  }
-
   // App shell: network-first with instant offline cache fallback
   event.respondWith(
     fetch(req)

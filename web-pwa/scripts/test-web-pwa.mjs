@@ -62,6 +62,7 @@ import {
   importEncryptedBackup
 } from "../src/crypto/encryptedBackup.js";
 import { parsePulseMeshQrUri } from "../src/qr/qrScanner.js";
+import { readTileConfig } from "../src/map/tacticalMap.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -485,7 +486,21 @@ async function testStretchedChannelKeysAndTopics() {
   console.log("PASS testStretchedChannelKeysAndTopics");
 }
 
+function testTileSourcePolicy() {
+  const mk = (url, attr = "") => ({ getItem: (k) => (k === "pulsemesh_tile_url" ? url : k === "pulsemesh_tile_attr" ? attr : null) });
+  assert.equal(readTileConfig(mk("")).url, "", "no source by default");
+  assert.equal(readTileConfig(mk("http://t.example/{z}/{x}/{y}.png")).url, "", "plain http rejected");
+  assert.equal(readTileConfig(mk("https://t.example/tiles.png")).url, "", "template needs {z}/{x}/{y}");
+  assert.equal(readTileConfig(mk("  https://t.example/{z}/{x}/{y}.png ", "(c) me")).url, "https://t.example/{z}/{x}/{y}.png");
+  assert.equal(readTileConfig(mk("https://t.example/{z}/{x}/{y}.png", "(c) me")).attribution, "(c) me");
+  assert.equal(readTileConfig({ getItem() { throw new Error("blocked"); } }).url, "", "blocked storage is safe");
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/map/tacticalMap.js"), "utf8");
+  assert.ok(!/tile\.openstreetmap\.org\/\$\{/.test(src), "must not hard-code the public OSM tile server");
+  console.log("PASS testTileSourcePolicy");
+}
+
 await testReedSolomon();
+testTileSourcePolicy();
 await testAcousticV2();
 await testDoubleRatchetAndZeroTrustDm();
 await testSafetyNumberAndBackup();

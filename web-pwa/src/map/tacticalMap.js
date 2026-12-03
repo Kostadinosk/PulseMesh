@@ -61,6 +61,22 @@ export function exportWaypointsToGpx(waypoints = [], breadcrumbs = []) {
   return xml;
 }
 
+/**
+ * Map tiles come only from a tile server the user chooses (Settings > Map tiles) or from the
+ * local PulseMesh host. PulseMesh does not point at the public OpenStreetMap volunteer servers:
+ * their usage policy forbids that for apps and they answer 403.
+ */
+export function readTileConfig(storage = globalThis.localStorage) {
+  let url = "";
+  let attribution = "";
+  try {
+    url = (storage?.getItem("pulsemesh_tile_url") || "").trim();
+    attribution = (storage?.getItem("pulsemesh_tile_attr") || "").trim();
+  } catch (_) { /* storage blocked */ }
+  const valid = /^https:\/\//i.test(url) && url.includes("{z}") && url.includes("{x}") && url.includes("{y}");
+  return { url: valid ? url : "", attribution };
+}
+
 export function createTacticalMapController({ canvas, getState, onDropWaypoint, onRulerUpdate }) {
   const ctx = canvas.getContext("2d");
   const tileCache = new Map();
@@ -96,9 +112,14 @@ export function createTacticalMapController({ canvas, getState, onDropWaypoint, 
       render();
     };
     const isLocalHost = Boolean(getState?.().isLocalHost);
-    img.src = isLocalHost
-      ? `/api/tiles/${z}/${x}/${y}.png`
-      : `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+    const cfg = readTileConfig();
+    if (isLocalHost) {
+      img.src = `/api/tiles/${z}/${x}/${y}.png`;
+    } else if (cfg.url) {
+      img.src = cfg.url.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+    } else {
+      tileCache.delete(key);
+    }
     return entry;
   }
 
@@ -150,6 +171,21 @@ export function createTacticalMapController({ canvas, getState, onDropWaypoint, 
         }
       }
       ctx.restore();
+      const cfg = readTileConfig();
+      const hasSource = Boolean(getState?.().isLocalHost) || Boolean(cfg.url);
+      ctx.font = "12px system-ui, sans-serif";
+      if (!hasSource) {
+        ctx.fillStyle = "rgba(226, 238, 255, 0.85)";
+        ctx.textAlign = "center";
+        ctx.fillText("No map tiles yet. Add your own tile server in Settings > Map tiles.", w / 2, h / 2 - 8);
+        ctx.fillText("Positions, waypoints and the ruler still work.", w / 2, h / 2 + 12);
+        ctx.textAlign = "start";
+      } else if (cfg.url) {
+        ctx.fillStyle = "rgba(255,255,255,0.8)";
+        ctx.textAlign = "right";
+        ctx.fillText(cfg.attribution || "\u00a9 OpenStreetMap contributors", w - 8, h - 8);
+        ctx.textAlign = "start";
+      }
     } else {
       // Tactical radar rings
       ctx.strokeStyle = "rgba(56, 207, 255, 0.25)";
