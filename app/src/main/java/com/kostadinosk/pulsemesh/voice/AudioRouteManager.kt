@@ -220,17 +220,13 @@ class AudioRouteManager(context: Context) {
         return list
     }
 
-    @SuppressLint("MissingPermission")
+    /**
+     * Refreshes the list of Bluetooth audio outputs that Android already reports as connected.
+     * It never starts classic Bluetooth discovery (no scanning, no pairing prompts); to use a new
+     * headset the user pairs it in Android settings, then picks it here.
+     */
     fun searchBluetoothAudioDevices(): List<BluetoothAudioDeviceInfo> {
         _isScanningBluetoothAudio.value = true
-        runCatching {
-            val adapter = bluetoothManager?.adapter
-            if (adapter != null && adapter.isEnabled && hasBluetoothScanPermission()) {
-                if (!adapter.isDiscovering) {
-                    runCatching { adapter.startDiscovery() }
-                }
-            }
-        }
         refreshRoutes()
         _isScanningBluetoothAudio.value = false
         return _bluetoothDevices.value
