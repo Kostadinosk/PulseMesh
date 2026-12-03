@@ -111,7 +111,7 @@ class Task8MultiThemeRenderAndContrastTest {
                 )
             }
         }
-        composeRule.onNodeWithText("PulseMesh v2.2.3").assertIsDisplayed()
+        composeRule.onNodeWithText("PulseMesh v2.2.4").assertIsDisplayed()
         composeRule.onNodeWithTag("onboarding_skip_btn").assertIsDisplayed()
     }
 }

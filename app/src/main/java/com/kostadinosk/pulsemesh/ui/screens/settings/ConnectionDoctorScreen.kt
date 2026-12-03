@@ -57,6 +57,8 @@ fun ConnectionDoctorCard(
             .testTag("connection_doctor_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        ConnectionChecklistRows(snap)
+
         Text(
             text = "Connection Doctor (Diagnostics)",
             color = p.textPrimary,
@@ -161,6 +163,35 @@ fun ConnectionDoctorCard(
         }
         if (exportedNotice.isNotBlank()) {
             Text(text = exportedNotice, color = tokens.statusOnline, fontSize = 11.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun ConnectionChecklistRows(snap: com.kostadinosk.pulsemesh.service.ConnectionDoctorSnapshot) {
+    val p = LocalPulseTokens.current.palette
+    val steps = remember(snap) { com.kostadinosk.pulsemesh.service.ConnectionChecklist.build(snap) }
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("connection_checklist"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("Connection check", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        steps.forEach { step ->
+            val (mark, color) = when (step.status) {
+                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.OK -> "OK" to p.emerald
+                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.WARN -> "CHECK" to p.amber
+                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.FAIL -> "FIX" to p.red
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(mark, color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text(step.label, color = p.textPrimary, fontSize = 14.sp)
+                }
+                if (step.hint.isNotBlank()) {
+                    Text(step.hint, color = p.textSecondary, fontSize = 12.sp)
+                }
+            }
         }
     }
 }

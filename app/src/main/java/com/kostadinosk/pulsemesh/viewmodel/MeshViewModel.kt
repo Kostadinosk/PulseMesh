@@ -1794,6 +1794,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     current.copy(nodes = updatedNodes, realBatteryPercent = currentBattery)
                 }
+                applyBatterySaver(currentBattery)
             }
         }
     }
@@ -5345,8 +5346,44 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun setBatteryPowerProfile(profile: BatteryPowerProfile) {
-        prefs.batteryPowerProfile = profile
+    private var batterySaverAutoActive = false
+    private var batterySaverRestoreProfile = BatteryPowerProfile.BALANCED
+
+    /** Auto low power: Expedition at or below 20% when not charging; restores the previous profile after. */
+    private fun applyBatterySaver(batteryPercent: Int) {
+        val cur = _uiState.value
+        val action = com.kostadinosk.pulsemesh.util.BatterySaverPolicy.decide(
+            enabled = cur.expeditionAutoBelow20,
+            batteryPercent = batteryPercent,
+            charging = HardwareDetector.isCharging(getApplication()),
+            currentProfile = cur.batteryPowerProfile,
+            autoActive = batterySaverAutoActive,
+            restoreProfile = batterySaverRestoreProfile
+        )
+        when (action) {
+            is com.kostadinosk.pulsemesh.util.BatterySaverPolicy.Action.Enter -> {
+                batterySaverRestoreProfile = action.previous
+                setBatteryPowerProfile(BatteryPowerProfile.EXPEDITION, auto = true)
+                batterySaverAutoActive = true
+                showBatterySaverToast("Battery at $batteryPercent%: low power mode on (slower scanning)")
+            }
+            is com.kostadinosk.pulsemesh.util.BatterySaverPolicy.Action.Restore -> {
+                batterySaverAutoActive = false
+                setBatteryPowerProfile(action.profile, auto = true)
+                showBatterySaverToast("Low power mode off: back to ${action.profile.label}")
+            }
+            com.kostadinosk.pulsemesh.util.BatterySaverPolicy.Action.None -> Unit
+        }
+    }
+
+    private fun showBatterySaverToast(message: String) {
+        runCatching { android.widget.Toast.makeText(getApplication(), message, android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    fun setBatteryPowerProfile(profile: BatteryPowerProfile, auto: Boolean = false) {
+        // A manual change ends auto low power so the user's choice is respected.
+        // Automatic switches are in-memory only, so a killed app never stays stuck in low power.
+        if (!auto) { batterySaverAutoActive = false; prefs.batteryPowerProfile = profile }
         _uiState.update { it.copy(batteryPowerProfile = profile) }
         syncBackgroundRelayService()
         triggerHaptic(30)

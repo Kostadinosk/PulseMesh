@@ -2,6 +2,18 @@
 
 All notable changes to PulseMesh are documented in this file.
 
+## [2.2.4] - 2026-12-03
+
+### Fixed
+- **Bluetooth pairing prompts**: BLE connections no longer ask Android to pair. GATT permissions are plain, L2CAP sockets are the no-pairing kind, and `createBond()` is never called. Messages stay protected by the app's own signing and end-to-end encryption.
+- **Headset picker**: no longer starts a classic Bluetooth scan. It lists only Bluetooth audio outputs Android already reports as connected.
+- **Auto low power**: the "below 20%" setting now works. At 20% or less, when not charging, the app switches to the Expedition power profile and shows a notice. It restores your profile at 30% or when charging. The change is not saved, so it never sticks.
+
+### Added
+- **Connection check**: the Connection Doctor now starts with plain steps (OK, CHECK, FIX) and a hint for each, such as "Turn Bluetooth on" or "Using the slower link, so voice calls may be choppy".
+- **Call diagnostics**: `VOICE_STATS` lines (queued, L2CAP, GATT and dropped voice frames every 5 s) and a log line for every L2CAP step, so call problems show their cause.
+- **Call wake lock**: a partial wake lock is held only while a call rings or is active, so the CPU does not stall voice frames with the screen off.
+
 ## [2.2.3] - 2026-12-03
 
 ### Fixed

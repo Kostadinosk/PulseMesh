@@ -345,6 +345,14 @@ object HardwareDetector {
         }.getOrDefault(0L)
     }
 
+    fun isCharging(context: Context): Boolean = try {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    } catch (_: Exception) {
+        false
+    }
+
     fun readBatteryPercentage(context: Context): Int {
         return try {
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
