@@ -2,7 +2,9 @@
 
 All notable changes to PulseMesh are documented in this file.
 
-## [2.2.6] - Unreleased
+## [2.2.7] - 2026-12-03
+
+Version 2.2.6 was never released; everything planned for it is in this release.
 
 ### Changed
 - **Hybrid mode is on by default for new installs**: a fresh install starts in Hybrid Internet Mode with the PulseMesh community blind relay already set up, so people farther away can be reached when there is internet. A first-run notice explains it and offers **Off-grid only** in one tap, and the same switch stays in Settings, Radios. The relay only sees encrypted data. Existing installs are not changed: anyone who already chose off-grid, or has their own relay, keeps it.
