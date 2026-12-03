@@ -2,6 +2,19 @@
 
 All notable changes to PulseMesh are documented in this file.
 
+## [2.2.5] - 2026-12-03
+
+### Fixed
+- **Phantom people in Nearby and Chats**: any device on the same Wi-Fi network could appear as a nearby person and post messages by claiming a name and ID. A Wi-Fi sender now has to prove who it is: a public key that hashes to its node ID plus a valid signature. Unverified senders create no peer, get no reply, cannot feed audio into a call and cannot trigger SOS or call alerts. Wi-Fi Direct name announcements and mDNS announcements can no longer create new peers either. They only refresh peers that are already known.
+- **Unit tests could reach real networks**: test runs could broadcast fake peers and test messages onto a real Wi-Fi network. Every real socket and HTTP call is now blocked while tests run, and a test scans the source so a new unguarded call fails the build.
+
+### Changed
+- **Both phones must update**: a phone on 2.2.4 or older does not send the identity proof, so it no longer appears over Wi-Fi alone on 2.2.5 phones. Bluetooth discovery is unchanged.
+- **Radios settings**: Wi-Fi Direct and Background Mesh Relay stay visible. Internet relay, long range Bluetooth, auto-join Wi-Fi, 2.1.x compatibility, Wi-Fi Aware, the hotspot portal, ATAK and LoRa now sit under a collapsed "Advanced radios" section. No setting was removed.
+
+### Added
+- **Call link in the Connection Doctor**: it now shows whether calls use Wi-Fi Aware, Wi-Fi Direct or hotspot, or Bluetooth only.
+
 ## [2.2.4] - 2026-12-03
 
 ### Fixed
