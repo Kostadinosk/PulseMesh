@@ -170,15 +170,18 @@ class BleL2capTransport(
                 val srv = adapter.listenUsingInsecureL2capChannel()
                 serverSocket = srv
                 localPsm = srv.psm
+                ConnectionDoctor.record("L2CAP", "L2CAP_SERVER_STARTED", "psm=${srv.psm}")
                 onActiveChannelsChanged(connectedDeviceCount, localPsm)
 
                 while (isActive) {
                     val sock = runCatching { srv.accept() }.getOrNull() ?: break
+                    ConnectionDoctor.record("L2CAP", "L2CAP_ACCEPTED", "inbound channel")
                     val addr = sock.remoteDevice?.address ?: "l2cap_${System.currentTimeMillis()}"
                     registerSocket(addr, sock)
                 }
             }.onFailure {
                 localPsm = 0
+                ConnectionDoctor.record("L2CAP", "L2CAP_SERVER_FAILED", it.javaClass.simpleName + ": " + (it.message ?: "").take(60))
             }
         }
     }
@@ -195,17 +198,24 @@ class BleL2capTransport(
         scope.launch(Dispatchers.IO) {
             try {
                 // Insecure (no pairing) BLE L2CAP CoC client socket (API 29+); the app encrypts payloads itself
+                ConnectionDoctor.record("L2CAP", "L2CAP_CONNECT_START", "psm=$remotePsm")
                 val sock = device.createInsecureL2capChannel(remotePsm)
-                withTimeoutOrNull(2500L) {
-                    runCatching { sock.connect() }
+                var connectError: Throwable? = null
+                val finished = withTimeoutOrNull(2500L) {
+                    runCatching { sock.connect() }.onFailure { connectError = it }
                 }
                 if (sock.isConnected) {
+                    ConnectionDoctor.record("L2CAP", "L2CAP_CONNECTED", "psm=$remotePsm")
                     registerSocket(addr, sock)
                 } else {
+                    val why = connectError?.let { it.javaClass.simpleName + ": " + (it.message ?: "").take(60) }
+                        ?: if (finished == null) "timeout 2.5s" else "not connected"
+                    ConnectionDoctor.record("L2CAP", "L2CAP_CONNECT_FAILED", why)
                     runCatching { sock.close() }
                 }
-            } catch (_: Throwable) {
-                // Ignore transient L2CAP connect error; fallback tier remains active
+            } catch (t: Throwable) {
+                // Transient L2CAP connect error; the GATT tier remains active. Record why.
+                ConnectionDoctor.record("L2CAP", "L2CAP_CONNECT_ERROR", t.javaClass.simpleName + ": " + (t.message ?: "").take(60))
             } finally {
                 pendingConnects.remove(addr)
             }
