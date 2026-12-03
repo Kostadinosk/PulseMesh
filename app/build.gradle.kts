@@ -14,7 +14,7 @@ android {
     applicationId = "com.KostadinosK.pulsemesh"
     minSdk = 24
     targetSdk = 36
-    versionCode = 40
+    versionCode = 41
     versionName = "2.2.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
