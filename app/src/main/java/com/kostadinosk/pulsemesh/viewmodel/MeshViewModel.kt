@@ -328,11 +328,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
     val appLockManager = AppLockManager(prefs)
 
-    private val detectedHw = HardwareDetector.detectHardware(application)
-    private val initialSelectedProfile = HardwareDetector.resolveAutoMatchedProfile(detectedHw)
-    private val initialMismatch = HardwareDetector.evaluateMismatch(detectedHw, initialSelectedProfile)
+    internal val detectedHw = HardwareDetector.detectHardware(application)
+    internal val initialSelectedProfile = HardwareDetector.resolveAutoMatchedProfile(detectedHw)
+    internal val initialMismatch = HardwareDetector.evaluateMismatch(detectedHw, initialSelectedProfile)
 
-    private val _uiState = MutableStateFlow(
+    internal val _uiState = MutableStateFlow(
         MeshUiState(
             localNodeId = prefs.nodeId,
             operatorCallsign = prefs.operatorCallsign,
@@ -418,34 +418,34 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MeshUiState> = _uiState.asStateFlow()
 
     @Volatile
-    private var appInForeground: Boolean = true
+    internal var appInForeground: Boolean = true
     @Volatile
-    private var isSyncingUsernameHold: Boolean = false
-    private var backupSyncJob: Job? = null
-    private var internetNetworkCallback: ConnectivityManager.NetworkCallback? = null
-    private val audioFrameSeqCounter = java.util.concurrent.atomic.AtomicInteger(0)
-    private val relayRateMap = java.util.concurrent.ConcurrentHashMap<String, MutableList<Long>>()
+    internal var isSyncingUsernameHold: Boolean = false
+    internal var backupSyncJob: Job? = null
+    internal var internetNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    internal val audioFrameSeqCounter = java.util.concurrent.atomic.AtomicInteger(0)
+    internal val relayRateMap = java.util.concurrent.ConcurrentHashMap<String, MutableList<Long>>()
     @Volatile
-    private var lastKeyAnnounceBroadcastMs: Long = 0L
+    internal var lastKeyAnnounceBroadcastMs: Long = 0L
 
     // Thread-safe backing map for discovered peers; UI state updates are throttled to at most once per 1,500ms
     // (or immediately when a brand-new peer is discovered or call/chat state changes).
     val peersBackingMap = java.util.concurrent.ConcurrentHashMap<String, MeshNode>()
     @Volatile
-    private var lastPeerUiSnapshotMs: Long = 0L
+    internal var lastPeerUiSnapshotMs: Long = 0L
 
     // Tracks peers that have already received their one-time DTN outbox flush on discovery
     val dtnFlushedPeers: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     // Tracks delivery ACKs for outgoing CHAT and E2EE_DM messages (packetId -> acked)
     val pendingChatAcks = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-    private val lastDuplicateAckSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val lastDuplicateAckSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     val linkCostRouter = com.kostadinosk.pulsemesh.service.LinkCostRouter()
     val floodController = com.kostadinosk.pulsemesh.service.MeshFloodController()
-    private val pendingAckFailoverJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
-    private val packetPrimaryTierMap = java.util.concurrent.ConcurrentHashMap<String, com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>()
+    internal val pendingAckFailoverJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    internal val packetPrimaryTierMap = java.util.concurrent.ConcurrentHashMap<String, com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>()
     @Volatile
-    private var updateBannerDismissedVersion: String = ""
+    internal var updateBannerDismissedVersion: String = ""
 
     val audioService = TacticalAudioService(
         context = application,
@@ -486,23 +486,23 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     val chunkedFileTransferManager = ChunkedFileTransferManager(application)
 
     val notificationManager = com.kostadinosk.pulsemesh.service.TacticalNotificationManager(application)
-    private val unreadCountsByThread = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    internal val unreadCountsByThread = java.util.concurrent.ConcurrentHashMap<String, Int>()
     val bleRadioService = LiveBleRadioService(application, viewModelScope)
     val gpsService = com.kostadinosk.pulsemesh.service.RealGpsLocationService(application)
     val sensorService = com.kostadinosk.pulsemesh.service.TacticalSensorService(application)
     @Volatile
-    private var rootRadioBoostApplied = false
+    internal var rootRadioBoostApplied = false
 
     val hotspotManager = com.kostadinosk.pulsemesh.util.LocalHotspotManager(application)
     @Volatile
-    private var manualWebPortalPinned: Boolean = false
+    internal var manualWebPortalPinned: Boolean = false
     @Volatile
-    private var hotspotWebPortalRequested: Boolean = false
-    private val webVoiceSeqCounter = java.util.concurrent.atomic.AtomicInteger(0)
+    internal var hotspotWebPortalRequested: Boolean = false
+    internal val webVoiceSeqCounter = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile
-    private var latestWebVoiceFrame: Triple<Int, Pair<String, String>, String>? = null
-    private val lastGatewayHeartbeatBridgeMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private val lastGatewayTileRequestMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal var latestWebVoiceFrame: Triple<Int, Pair<String, String>, String>? = null
+    internal val lastGatewayHeartbeatBridgeMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val lastGatewayTileRequestMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     val pulseMeshWebServer: com.kostadinosk.pulsemesh.service.PulseMeshWebServer = com.kostadinosk.pulsemesh.service.PulseMeshWebServer(
         context = application,
@@ -570,24 +570,24 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         onMessageReceived = { msg -> onLoraMessageReceived(msg) }
     )
 
-    private var cotBridge: com.kostadinosk.pulsemesh.map.AtakCotUdpBridge? = null
-    private var lastNfcIdentityKey: String = ""
+    internal var cotBridge: com.kostadinosk.pulsemesh.map.AtakCotUdpBridge? = null
+    internal var lastNfcIdentityKey: String = ""
 
-    private var ringSignalRepeatJob: Job? = null
-    private var acceptSignalRetryJob: Job? = null
-    private var speakingBannerClearJob: Job? = null
-
-    @Volatile
-    private var callAcceptConfirmedByPeer: Boolean = false
+    internal var ringSignalRepeatJob: Job? = null
+    internal var acceptSignalRetryJob: Job? = null
+    internal var speakingBannerClearJob: Job? = null
 
     @Volatile
-    private var lastCallAcceptAckSentMs: Long = 0L
+    internal var callAcceptConfirmedByPeer: Boolean = false
 
     @Volatile
-    private var lastCallEndedMs: Long = 0L
+    internal var lastCallAcceptAckSentMs: Long = 0L
 
     @Volatile
-    private var lastEndedPeerNormId: String? = null
+    internal var lastCallEndedMs: Long = 0L
+
+    @Volatile
+    internal var lastEndedPeerNormId: String? = null
 
     /**
      * Sends a Base64-encoded 160ms G.711 mu-law voice frame (`type = "VOICE"`, `640B` raw / `856` Base64 chars)
@@ -651,7 +651,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     )
 
-    private fun hasValidatedOsInternet(): Boolean {
+    internal fun hasValidatedOsInternet(): Boolean {
         return runCatching {
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return@runCatching false
@@ -672,18 +672,18 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }.getOrDefault(false)
     }
 
-    private var callTimerJob: Job? = null
-    private var telemetryTickJob: Job? = null
-    private var simAnimJob: Job? = null
-    private var autoCheckInJob: Job? = null
-    private var deadManSwitchJob: Job? = null
+    internal var callTimerJob: Job? = null
+    internal var telemetryTickJob: Job? = null
+    internal var simAnimJob: Job? = null
+    internal var autoCheckInJob: Job? = null
+    internal var deadManSwitchJob: Job? = null
     @Volatile
-    private var lastStormAlertBroadcastMs: Long = 0L
-    private var statusTts: android.speech.tts.TextToSpeech? = null
+    internal var lastStormAlertBroadcastMs: Long = 0L
+    internal var statusTts: android.speech.tts.TextToSpeech? = null
     @Volatile
-    private var statusTtsReady: Boolean = false
+    internal var statusTtsReady: Boolean = false
 
-    private val vibrator: Vibrator? by lazy {
+    internal val vibrator: Vibrator? by lazy {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vibratorManager = application.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -1514,7 +1514,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun buildMergedNodesList(currentSelfNodes: List<MeshNode>): List<MeshNode> {
+    internal fun buildMergedNodesList(currentSelfNodes: List<MeshNode>): List<MeshNode> {
         val selfNode = currentSelfNodes.firstOrNull { it.isSelf } ?: MeshNode(
             id = _uiState.value.localNodeId,
             callsign = "${_uiState.value.operatorCallsign} (Self)",
@@ -1527,7 +1527,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return listOf(selfNode) + peers
     }
 
-    private fun updatePeerIpAddress(peerNodeId: String, ipAddress: String) {
+    internal fun updatePeerIpAddress(peerNodeId: String, ipAddress: String) {
         if (peerNodeId.isBlank() || ipAddress.isBlank()) return
         val normPeer = normalizeId(peerNodeId)
         val now = System.currentTimeMillis()
@@ -1870,7 +1870,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(35)
     }
 
-    private fun initializeNodes() {
+    internal fun initializeNodes() {
         val selfId = _uiState.value.localNodeId
         val selfCallsign = "${_uiState.value.operatorCallsign} (Self)"
         val selfModel = _uiState.value.selectedPhoneProfile.modelName
@@ -1897,15 +1897,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(nodes = listOf(selfNode), activePeerCount = 0) }
     }
 
-    private fun initializeWaypoints() {
+    internal fun initializeWaypoints() {
         _uiState.update { it.copy(waypoints = emptyList()) }
     }
 
-    private fun initializePackets() {
+    internal fun initializePackets() {
         refreshConversationsList()
     }
 
-    private fun startTelemetrySimulation() {
+    internal fun startTelemetrySimulation() {
         telemetryTickJob?.cancel()
         telemetryTickJob = viewModelScope.launch {
             while (isActive) {
@@ -2753,7 +2753,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun syncAccountBackupNowInternal(): Boolean {
+    internal suspend fun syncAccountBackupNowInternal(): Boolean {
         val uname = prefs.claimedUsername
         if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return false
         val maxJsonChars = if (prefs.usernameRelayUrl.isNotBlank()) 450_000 else 180_000
@@ -2783,7 +2783,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return ok
     }
 
-    private fun refreshSignedUsernameClaimIfNeeded() {
+    internal fun refreshSignedUsernameClaimIfNeeded() {
         val uname = prefs.claimedUsername
         if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return
         if (prefs.usernameRelayUrl.isNotBlank()) return // Permanent Cloudflare D1 doesn't need keep-alive refresh
@@ -3401,10 +3401,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val retiredPeerNormIds = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private val lastKeyResyncSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val retiredPeerNormIds = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val lastKeyResyncSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    private fun isPeerNodeRetired(rawOrNormId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+    internal fun isPeerNodeRetired(rawOrNormId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         val norm = normalizeId(rawOrNormId)
         if (norm.isBlank()) return false
         val retiredAt = retiredPeerNormIds[norm] ?: return false
@@ -3479,7 +3479,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * Retires a previous local default node ID when signing in, reserving `@username`, or regenerating node ID,
      * refreshing NSD / Hotspot / BLE advertising and notifying nearby peers (`NODE_REPLACED`) so peers never see double hosts.
      */
-    private fun transitionLocalNodeIdentity(previousNodeId: String, newNodeId: String, newCallsign: String) {
+    internal fun transitionLocalNodeIdentity(previousNodeId: String, newNodeId: String, newCallsign: String) {
         val oldNorm = normalizeId(previousNodeId)
         val newNorm = normalizeId(newNodeId)
         if (newNorm.isNotBlank()) {
@@ -3521,7 +3521,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         announcePublicKey(force = true)
     }
 
-    private fun broadcastUsernameClaimOnMesh(record: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord) {
+    internal fun broadcastUsernameClaimOnMesh(record: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord) {
         val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = "uclaim_${record.username}_${System.currentTimeMillis() and 0xFFFF}",
             srcNodeId = record.nodeId,
@@ -3779,7 +3779,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return newGroup
     }
 
-    private fun formatConversationPreview(rawContent: String?): String? {
+    internal fun formatConversationPreview(rawContent: String?): String? {
         if (rawContent.isNullOrBlank()) return null
         return when {
             rawContent.startsWith("[[PM_IMAGE]]:") -> {
@@ -4565,7 +4565,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun resyncUndeliveredOutgoingDmsForPeer(peerNodeId: String, targetPacketId: String = "") {
+    internal fun resyncUndeliveredOutgoingDmsForPeer(peerNodeId: String, targetPacketId: String = "") {
         val normPeer = normalizeId(peerNodeId)
         if (normPeer.isBlank() || normPeer == normalizeId(_uiState.value.localNodeId)) return
         val candidateThreads = persistentChatManager.getAllThreadIds().filter { tid ->
@@ -4595,7 +4595,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * Automatically flushes queued direct messages that were awaiting a peer's ECDH public key
      * as soon as the peer's public key is learned via KEY_ANNOUNCE, presence, or Web Portal registration.
      */
-    private fun flushPendingKeyExchangeDmsForPeer(peerNodeId: String) {
+    internal fun flushPendingKeyExchangeDmsForPeer(peerNodeId: String) {
         val normPeer = normalizeId(peerNodeId)
         if (normPeer.isBlank() || normPeer == normalizeId(_uiState.value.localNodeId)) return
         val matchingThread = persistentChatManager.getAllThreadIds().firstOrNull { tid ->
@@ -5128,7 +5128,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * Fans out an unacknowledged chat retry across EVERY active transport (BLE, Wi-Fi/Hotspot, Internet Relay, LoRa)
      * without cancelling pending link-cost failover telemetry.
      */
-    private fun sendPacketAllTransports(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
+    internal fun sendPacketAllTransports(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
         val state = _uiState.value
         val useCompact = linkCostRouter.peerSupportsPmb2(packet.dstNodeId)
         offGridBleEngine.broadcastPacketChunked(packet, useCompactBinary = useCompact)
@@ -5148,7 +5148,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Sends lightweight `CHAT_READ` receipts when the user opens a DM thread with unread incoming messages.
      */
-    private fun sendReadReceiptsForDmThread(threadId: String) {
+    internal fun sendReadReceiptsForDmThread(threadId: String) {
         val state = _uiState.value
         val peerNodeId = threadId.removePrefix("dm_")
         if (peerNodeId.isBlank()) return
@@ -5177,7 +5177,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun dispatchPacketOnTier(
+    internal fun dispatchPacketOnTier(
         tier: com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier,
         packet: com.kostadinosk.pulsemesh.service.WireMeshPacket,
         useCompactBinary: Boolean,
@@ -5213,7 +5213,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun mapTransportToTier(sourceTransport: String): com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier {
+    internal fun mapTransportToTier(sourceTransport: String): com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier {
         val t = sourceTransport.uppercase()
         return when {
             t.contains("NAN") || t.contains("AWARE") ->
@@ -5236,7 +5236,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun refreshRouterTelemetry(lastRouteReason: String? = null) {
+    internal fun refreshRouterTelemetry(lastRouteReason: String? = null) {
         val stats = linkCostRouter.getStats()
         _uiState.update { cur ->
             val summary = if (!lastRouteReason.isNullOrBlank()) {
@@ -5464,7 +5464,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Handles raw incoming JSON line from BLE GATT, Hotspot TCP/UDP, or Hybrid stream.
      */
-    private fun handleIncomingRawJson(
+    internal fun handleIncomingRawJson(
         rawJson: String,
         sourceTransportHint: String = "",
         realRssiHint: Int? = null
@@ -5554,11 +5554,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val seenIncomingPacketIds: MutableSet<String> =
+    internal val seenIncomingPacketIds: MutableSet<String> =
         java.util.Collections.synchronizedSet(LinkedHashSet())
-    private val relayedPacketIds: MutableSet<String> =
+    internal val relayedPacketIds: MutableSet<String> =
         java.util.Collections.synchronizedSet(LinkedHashSet())
-    private val seenVoiceFrameKeys = LinkedHashMap<String, Long>(256, 0.75f, false)
+    internal val seenVoiceFrameKeys = LinkedHashMap<String, Long>(256, 0.75f, false)
 
     internal fun extractVoiceSeqFromPacketId(packetId: String): Int? {
         if (!packetId.startsWith("vs_")) return null
@@ -5612,7 +5612,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun forgetSeenPacketId(packetId: String) {
+    internal fun forgetSeenPacketId(packetId: String) {
         if (packetId.isBlank()) return
         synchronized(seenIncomingPacketIds) {
             seenIncomingPacketIds.remove(packetId)
@@ -5622,7 +5622,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun isDmDecryptionErrorPlaceholder(text: String): Boolean {
+    internal fun isDmDecryptionErrorPlaceholder(text: String): Boolean {
         return text == "[Key Exchange Pending / Decryption Failed]" ||
             text == "[Ratchet Key Desync / Decryption Failed]" ||
             text == "[Encrypted / Key Verification Failed]"
@@ -5721,7 +5721,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return packet.copy(ttl = packet.ttl - 1, hops = packet.hops + 1)
     }
 
-    private val voiceRelayRateMap = java.util.concurrent.ConcurrentHashMap<String, MutableList<Long>>()
+    internal val voiceRelayRateMap = java.util.concurrent.ConcurrentHashMap<String, MutableList<Long>>()
 
     /**
      * 2-Hop Off-Grid Voice Relay:
@@ -5759,7 +5759,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return packet.copy(ttl = 1, hops = 1)
     }
 
-    private fun isWifiAwareHardwareSupported(): Boolean {
+    internal fun isWifiAwareHardwareSupported(): Boolean {
         val hwReport = _uiState.value.hardwareReport
         if (hwReport != null) {
             return hwReport.wifiAwareSupported && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -5770,7 +5770,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             }.getOrDefault(false)
     }
 
-    private fun escalateCallLinkToHighSpeedWifi(targetPeerId: String) {
+    internal fun escalateCallLinkToHighSpeedWifi(targetPeerId: String) {
         if (autoHotspotNegotiator.hasHighSpeedLink()) return
         // Ensure zero-AP Wi-Fi Aware (NAN) data-path discovery is live ONLY on devices that actually support Wi-Fi Aware
         if (isWifiAwareHardwareSupported()) {
@@ -5801,1883 +5801,53 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleIncomingPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
-        val state = _uiState.value
-        val normSrc = normalizeId(packet.srcNodeId)
-        val normSelf = normalizeId(state.localNodeId)
-        // Strictly ignore our own packets, retired pre-login ghost nodes, blank node IDs, and blocked fake/server callsigns
-        if (normSrc.isBlank() || normSrc == normSelf) return
-        if (packet.type != "NODE_REPLACED" && packet.type != "USERNAME_CLAIM" && isPeerNodeRetired(normSrc)) return
-        if (packet.srcCallsign.isNotBlank() && isBlockedFakeCallsign(packet.srcCallsign)) return
-
-        // Task 4: Per-source flood rate limiting and cryptographic header verification for SOS, location & call signaling
-        if (packet.type != "VOICE" && packet.type != "CALL_AUDIO" && packet.type != "VOICE_STREAM") {
-            if (!floodController.allowFromSource(normSrc)) return
+        val c = buildIncomingContext(packet) ?: return
+        val notify = when (packet.type) {
+            DtnController.TYPE_DTN_BLOOM_SYNC -> handleDtnBloomSync(c)
+            DtnController.TYPE_DTN_CUSTODY_ACK -> handleDtnCustodyAck(c)
+            ChatController.TYPE_MSG_EDIT -> handleMsgEdit(c)
+            ChatController.TYPE_MSG_UNSEND -> handleMsgUnsend(c)
+            ChatController.TYPE_MSG_READ -> handleMsgRead(c)
+            ChatController.TYPE_TYPING_START -> handleTypingStart(c)
+            ChatController.TYPE_TYPING_STOP -> handleTypingStop(c)
+            ChunkedFileTransferManager.TYPE_FILE_OFFER -> handleFileOffer(c)
+            ChunkedFileTransferManager.TYPE_FILE_CHUNK -> handleFileChunk(c)
+            ChunkedFileTransferManager.TYPE_FILE_ACK -> handleFileAck(c)
+            "KEY_ANNOUNCE" -> handleKeyAnnounce(c)
+            "KEY_REQ" -> handleKeyReq(c)
+            "KEY_RESYNC" -> handleKeyResync(c)
+            "USERNAME_LOOKUP" -> handleUsernameLookup(c)
+            "NODE_REPLACED" -> handleNodeReplaced(c)
+            "USERNAME_CLAIM" -> handleUsernameClaim(c)
+            "CHAT_ACK" -> handleChatAck(c)
+            "CHAT_READ" -> handleChatRead(c)
+            "HOTSPOT_INFO", "HOTSPOT_AUTO_JOIN", "HOTSPOT_CREDENTIALS" -> handleHotspotInfo(c)
+            "GROUP_LEAVE" -> handleGroupLeave(c)
+            "GROUP_INVITE", "GROUP_CHAT" -> handleGroupInvite(c)
+            "CHAT", "E2EE_DM" -> handleChat(c)
+            "VOICE", "VOICE_STREAM", "VOICE_PTT", "CALL_AUDIO" -> handleVoice(c)
+            "CALL_RING", "CALL_INVITE", "GROUP_CALL_INVITE" -> handleCallRing(c)
+            "CALL_RINGING" -> handleCallRinging(c)
+            "CALL_BUSY" -> handleCallBusy(c)
+            "CALL_ACCEPT" -> handleCallAccept(c)
+            "CALL_ACCEPT_ACK" -> handleCallAcceptAck(c)
+            "CALL_DECLINE" -> handleCallDecline(c)
+            "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> handleWebrtcOffer(c)
+            "CALL_END" -> handleCallEnd(c)
+            "WEBRTC_SIGNAL" -> handleWebrtcSignal(c)
+            "PTT_FLOOR" -> handlePttFloor(c)
+            "WAYPOINT" -> handleWaypoint(c)
+            "SOS" -> handleSos(c)
+            "SOS_CLEAR" -> handleSosClear(c)
+            "QUICK_STATUS" -> handleQuickStatus(c)
+            "REACTION" -> handleReaction(c)
+            "WEATHER_ALERT" -> handleWeatherAlert(c)
+            "TILE_REQ" -> handleTileReq(c)
+            "MAP_TILE_SYNC" -> handleMapTileSync(c)
+            "TRAIL_SYNC" -> handleTrailSync(c)
+            else -> handleOtherPacket(c)
         }
-        if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(packet.type)) {
-            val cachedPub = prefs.getPeerPublicKey(packet.srcNodeId)
-            val attachedPub = packet.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
-            val trustedPub = cachedPub ?: attachedPub
-            if (packet.headerSig.isNotBlank()) {
-                if (trustedPub.isNullOrBlank() || !com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.verifyPacketHeader(packet, trustedPub)) {
-                    ConnectionDoctor.logEvent(
-                        ConnectionDoctor.Transport.DM,
-                        "CRITICAL_SIG_INVALID",
-                        "Dropped ${packet.type} from ${ConnectionDoctor.redactId(packet.srcNodeId)}: invalid signature or missing key"
-                    )
-                    return // Drop forged/tampered SOS, location, or call-signaling packet before UI or rebroadcast
-                }
-                if (cachedPub.isNullOrBlank() && !attachedPub.isNullOrBlank()) {
-                    // Accept newly handshaken peer identity key once signature verifies
-                    processIncomingPeerPublicKey(packet.srcNodeId, attachedPub)
-                }
-            } else if (packet.type.equals("SOS", ignoreCase = true)) {
-                // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins
-                ConnectionDoctor.logEvent(
-                    ConnectionDoctor.Transport.DM,
-                    "SOS_UNSIGNED_REJECTED",
-                    "Blocked unsigned SOS from ${ConnectionDoctor.redactId(packet.srcNodeId)} before alarm trigger"
-                )
-                return
-            }
-        }
-
-        // Update Link-Cost Router peer health & PMB2 capability auto-negotiation
-        linkCostRouter.recordPeerObserved(
-            peerNodeId = packet.srcNodeId,
-            tier = mapTransportToTier(packet.sourceTransport),
-            supportsPmb2 = packet.sourceTransport.contains("PMB2", ignoreCase = true),
-            rssiDbm = packet.rssiDbm
-        )
-
-        // Global 4000-ID deduplication across all radios to prevent multi-hop infinite loops
-        if (packet.type != "HEARTBEAT" && packet.type != "GPS_BEACON") {
-            if (!recordPacketIdIfNew(packet.packetId)) {
-                // Even when a retried CHAT / E2EE_DM / GROUP_CHAT arrives again, still return a rate-limited CHAT_ACK
-                // if we already received it so the sender doesn't get stuck on "NO ACK / RETRY"!
-                if (packet.packetId.isNotBlank() &&
-                    (packet.type == "CHAT" || packet.type == "E2EE_DM" || packet.type == "GROUP_CHAT")
-                ) {
-                    val isBroadcastMsg = packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST" || packet.dstNodeId == "ENC_TACNET"
-                    val isDmForMe = normalizeId(packet.dstNodeId) == normSelf
-                    val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
-                    val isGroupMember = packet.type == "GROUP_CHAT" && grpId.isNotBlank() &&
-                        (_uiState.value.meshGroups.any { it.groupId == grpId && it.memberIds.any { m -> normalizeId(m) == normSelf } })
-                    if (isBroadcastMsg || isDmForMe || isGroupMember) {
-                        val nowAck = System.currentTimeMillis()
-                        val lastSent = lastDuplicateAckSentMs[packet.packetId] ?: 0L
-                        if (nowAck - lastSent >= 800L) {
-                            lastDuplicateAckSentMs[packet.packetId] = nowAck
-                            val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                                packetId = "ack_${packet.packetId}_${state.localNodeId}_${nowAck and 0xFFFF}",
-                                srcNodeId = state.localNodeId,
-                                srcCallsign = state.operatorCallsign,
-                                dstNodeId = packet.srcNodeId,
-                                type = "CHAT_ACK",
-                                payload = packet.packetId,
-                                ttl = 5,
-                                hops = 0,
-                                srcUsername = state.claimedUsername,
-                                dstUsername = packet.srcUsername
-                            )
-                            sendMeshPacket(ackPkt)
-                            if (packet.srcUsername.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
-                                meshNetworkService.sendDirectPacketToUsername(packet.srcUsername, ackPkt, allowDirectSend = true)
-                            }
-                        }
-                    }
-                }
-                return
-            }
-        }
-
-        // Universal Multi-Hop Flood Relay Rule (TTL = 7) for eligible user packets only
-        val isFromInternet = packet.sourceTransport == "HYBRID CELL"
-        val isActiveGateway = state.isInternetEnabled && state.internetGatewayBridgeEnabled && hasValidatedOsInternet()
-        buildRelayedPacketIfEligible(packet, state.localNodeId)?.let { relayed ->
-            viewModelScope.launch(Dispatchers.IO) {
-                delay(Random.nextLong(30L, 81L))
-                sendMeshPacket(relayed)
-                // If an offline neighbor sent a DM targeting a remote @username, bridge it to their direct internet inbox!
-                if (isActiveGateway && !isFromInternet && relayed.dstUsername.isNotBlank()) {
-                    meshNetworkService.sendDirectPacketToUsername(
-                        relayed.dstUsername,
-                        relayed,
-                        allowDirectSend = true
-                    )
-                }
-            }
-        }
-        buildTwoHopVoiceRelayPacketIfEligible(packet, state.localNodeId)?.let { relayedVoice ->
-            viewModelScope.launch(Dispatchers.IO) {
-                sendVoiceAudioPacket(relayedVoice)
-            }
-        }
-
-        // Bidirectional Offline-to-Internet Presence Gateway Bridge:
-        // Periodically bridge HEARTBEAT/GPS_BEACON (max 1 per 20s per peer) between local BLE/Wi-Fi and Internet
-        // so offline users discover distant internet peers and distant internet peers discover offline users.
-        if (isActiveGateway && (packet.type == "HEARTBEAT" || packet.type == "GPS_BEACON") && packet.ttl > 1) {
-            val nowBridge = System.currentTimeMillis()
-            val bridgeKey = "${if (isFromInternet) "in" else "out"}_$normSrc"
-            val lastBridge = lastGatewayHeartbeatBridgeMs[bridgeKey] ?: 0L
-            if (nowBridge - lastBridge >= 20_000L) {
-                lastGatewayHeartbeatBridgeMs[bridgeKey] = nowBridge
-                val bridgedPresence = packet.copy(
-                    packetId = "gw_${if (isFromInternet) "dl" else "ul"}_${normSrc}_${nowBridge and 0xFFFFF}",
-                    ttl = (packet.ttl - 1).coerceAtLeast(1),
-                    hops = packet.hops + 1
-                )
-                viewModelScope.launch(Dispatchers.IO) {
-                    if (!isFromInternet) {
-                        // Offline local peer -> Internet mesh
-                        meshNetworkService.broadcastPacket(bridgedPresence)
-                    } else if (peersBackingMap.values.any { !it.transports.contains("HYBRID CELL") } ||
-                        autoHotspotNegotiator.hasHighSpeedLink() ||
-                        pulseMeshWebServer.isRunning()
-                    ) {
-                        // Distant internet peer -> Local BLE/Wi-Fi Direct mesh
-                        offGridBleEngine.broadcastPacketChunked(bridgedPresence)
-                        val bridgeJson = org.json.JSONObject().apply {
-                            put("id", bridgedPresence.packetId)
-                            put("packetId", bridgedPresence.packetId)
-                            put("type", bridgedPresence.type)
-                            put("t", bridgedPresence.type)
-                            put("srcId", bridgedPresence.srcNodeId)
-                            put("src", bridgedPresence.srcNodeId)
-                            put("srcName", bridgedPresence.srcCallsign)
-                            put("cs", bridgedPresence.srcCallsign)
-                            put("dstId", bridgedPresence.dstNodeId)
-                            put("dst", bridgedPresence.dstNodeId)
-                            put("ttl", bridgedPresence.ttl)
-                            put("hops", bridgedPresence.hops)
-                            put("payload", bridgedPresence.payload)
-                            put("p", bridgedPresence.payload)
-                            bridgedPresence.lat?.let { put("lat", it) }
-                            bridgedPresence.lng?.let { put("lng", it) }
-                            bridgedPresence.battery?.let { put("bat", it) }
-                            if (bridgedPresence.senderPubKey.isNotBlank()) put("pk", bridgedPresence.senderPubKey)
-                            if (bridgedPresence.isGateway) put("gw", true)
-                            put("ts", bridgedPresence.timestamp)
-                        }.toString()
-                        autoHotspotNegotiator.sendPacket(bridgeJson)
-                    }
-                }
-            }
-        }
-
-        val canonicalSrcId = "0x$normSrc"
-        val peerReportsHost = packet.type == "HOTSPOT_INFO" ||
-            packet.type == "HOTSPOT_AUTO_JOIN" ||
-            packet.payload == "HOTSPOT_HOST_ACTIVE"
-
-        // If HEARTBEAT, HOTSPOT_INFO, or HOTSPOT_AUTO_JOIN contains a peer IP, register it on the peer node
-        val extractedIp = when {
-            packet.type == "HOTSPOT_INFO" || packet.type == "HOTSPOT_AUTO_JOIN" -> {
-                runCatching {
-                    org.json.JSONObject(packet.payload).optString("hostIp", "192.168.49.1")
-                }.getOrDefault("192.168.49.1")
-            }
-            packet.payload.trim().matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) && !packet.payload.trim().startsWith("127.") -> {
-                packet.payload.trim()
-            }
-            else -> null
-        }
-        if (!extractedIp.isNullOrBlank()) {
-            autoHotspotNegotiator.registerPeerIp(canonicalSrcId, extractedIp)
-        }
-
-        val isHighPriorityUserEvent = packet.type != "HEARTBEAT" &&
-            packet.type != "GPS_BEACON" &&
-            packet.type != "MUTUAL_PING"
-
-        val existingPeer = peersBackingMap[normSrc] ?: state.nodes.find { !it.isSelf && normalizeId(it.id) == normSrc }
-        val isNewPeer = existingPeer == null
-
-        val srcUpper = packet.sourceTransport.uppercase()
-        val resolvedTransport = when {
-            srcUpper.contains("HYBRID") || srcUpper.contains("INTERNET") || srcUpper.contains("NTFY") || srcUpper.contains("INBOX") -> "HYBRID CELL"
-            srcUpper.contains("WEB") -> "WEB PORTAL"
-            srcUpper.contains("HOTSPOT") || srcUpper.contains("WIFI") || srcUpper.contains("WI-FI") ||
-                srcUpper.contains("NAN") || srcUpper.contains("TCP") || srcUpper.contains("UDP") || srcUpper.contains("MDNS") -> "HOTSPOT WIFI"
-            srcUpper.contains("L2CAP") -> "BLE L2CAP"
-            srcUpper.contains("CODED") -> "BLE CODED"
-            srcUpper.contains("GATT") -> "BLE GATT"
-            srcUpper.contains("BLE 1M") || srcUpper.startsWith("BLE") -> "BLE 1M"
-            srcUpper.contains("LORA") -> "LORA"
-            packet.packetId.startsWith("udp_hb_") || !extractedIp.isNullOrBlank() -> "HOTSPOT WIFI"
-            packet.packetId.startsWith("ble_") -> existingPeer?.lastBlePhy?.ifBlank { "BLE 1M" } ?: "BLE 1M"
-            offGridBleEngine.hasActiveL2capChannel() -> "BLE L2CAP"
-            offGridBleEngine.connectedGattClients.isNotEmpty() || offGridBleEngine.connectedServerDevices.isNotEmpty() -> "BLE GATT"
-            autoHotspotNegotiator.hasHighSpeedLink() -> "HOTSPOT WIFI"
-            state.isInternetEnabled -> "HYBRID CELL"
-            else -> existingPeer?.lastBlePhy?.ifBlank { "BLE 1M" } ?: "BLE 1M"
-        }
-
-        val resolvedRssiDbm: Int? = if (resolvedTransport == "HYBRID CELL") {
-            null
-        } else {
-            packet.rssiDbm
-                ?: offGridBleEngine.peerLastRssi[normSrc]
-                ?: existingPeer?.rssiDbm?.takeIf { it != 0 && it != -42 }
-                ?: if (resolvedTransport == "HOTSPOT WIFI") autoHotspotNegotiator.getRealWifiRssiDbm() else null
-        }
-
-        // True hop count: direct neighbor sends hops=0 on wire -> 1 hop away; each relay adds +1 hop.
-        val receivedHops = (packet.hops + 1).coerceIn(1, 7)
-
-        registerOrUpdatePeerInstant(
-            peerNodeId = canonicalSrcId,
-            callsign = packet.srcCallsign,
-            lat = packet.lat,
-            lng = packet.lng,
-            altitude = packet.altitude,
-            battery = packet.battery,
-            rssiDbm = resolvedRssiDbm ?: existingPeer?.rssiDbm ?: -55,
-            ipAddress = extractedIp.orEmpty(),
-            isHotspotHost = peerReportsHost,
-            sourceTransport = resolvedTransport,
-            forceImmediateUiUpdate = isNewPeer || isHighPriorityUserEvent,
-            hopCount = receivedHops,
-            isGateway = packet.isGateway || resolvedTransport == "HYBRID CELL"
-        )
-
-        val peerNode = peersBackingMap[normSrc]
-        val updatedNodes = buildMergedNodesList(_uiState.value.nodes)
-        val peerCount = updatedNodes.count { !it.isSelf }
-
-        // Evaluate Geofence perimeter breach if enabled and peer reported real GPS
-        val curGeo = _uiState.value
-        if (curGeo.geofenceEnabled && (curGeo.geofenceLat != 0.0 || curGeo.geofenceLng != 0.0) &&
-            packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)
-        ) {
-            val distFromFence = com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
-                curGeo.geofenceLat, curGeo.geofenceLng, packet.lat, packet.lng
-            )
-            if (distFromFence > curGeo.geofenceRadiusMeters.toDouble()) {
-                val peerLabel = peerNode?.callsign ?: packet.srcCallsign.ifBlank { canonicalSrcId }
-                val breachMsg = "PERIMETER ALERT: $peerLabel is ${distFromFence.toInt()}m from rally (limit ${curGeo.geofenceRadiusMeters}m)"
-                if (curGeo.geofenceAlertMessage != breachMsg) {
-                    _uiState.update { it.copy(geofenceAlertMessage = breachMsg) }
-                    triggerHaptic(90)
-                }
-            }
-        }
-
-        if (peerNode != null) {
-            val allKnownIds = peersBackingMap.values.map { it.id }
-            autoHotspotNegotiator.onPeerDiscovered(peerNode.id, peerNode.isHotspotHost, allKnownIds)
-            if (isNewPeer) {
-                flushPendingDtnPacketsToPeer(peerNode.id)
-            }
-        }
-
-        val effectiveCallsign = peerNode?.callsign ?: packet.srcCallsign.takeIf { !isBlockedFakeCallsign(it) } ?: canonicalSrcId
-        val fallbackCallNode = peerNode ?: MeshNode(
-            id = canonicalSrcId,
-            callsign = effectiveCallsign,
-            isSelf = false
-        )
-
-        if (packet.senderPubKey.isNotBlank()) {
-            processIncomingPeerPublicKey(canonicalSrcId, packet.senderPubKey)
-        }
-
-        // 2. Handle specific packet types
-        when (packet.type) {
-            DtnController.TYPE_DTN_BLOOM_SYNC -> {
-                val missing = dtnController.onRemoteBloomSyncReceived(packet.payload)
-                if (missing.isNotEmpty()) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        for (bundle in missing) {
-                            sendOmniPacket(bundle)
-                            delay(80L)
-                        }
-                    }
-                }
-            }
-            DtnController.TYPE_DTN_CUSTODY_ACK -> {
-                val remaining = dtnController.onCustodyAckReceived(packet.payload.trim())
-                _uiState.update { it.copy(pendingDtnCount = remaining) }
-            }
-            ChatController.TYPE_MSG_EDIT -> {
-                runCatching {
-                    val obj = org.json.JSONObject(packet.payload)
-                    val targetId = obj.optString("targetId")
-                    val tid = obj.optString("threadId")
-                    val content = obj.optString("content")
-                    val editedAt = obj.optLong("editedAt", System.currentTimeMillis())
-                    if (targetId.isNotBlank() && tid.isNotBlank()) {
-                        chatController.applyEdit(tid, targetId, content, editedAt)
-                        _uiState.update { cur ->
-                            cur.copy(
-                                activeThreadPackets = cur.activeThreadPackets.map {
-                                    if (it.id == targetId) it.copy(content = content, editedAtMs = editedAt) else it
-                                }
-                            )
-                        }
-                        refreshConversationsList()
-                    }
-                }
-            }
-            ChatController.TYPE_MSG_UNSEND -> {
-                val targetId = packet.payload.trim()
-                if (targetId.isNotBlank() && chatController.applyUnsend(targetId)) {
-                    _uiState.update { cur ->
-                        cur.copy(
-                            activeThreadPackets = cur.activeThreadPackets.map {
-                                if (it.id == targetId) it.copy(isUnsent = true, content = "[Message unsent]") else it
-                            }
-                        )
-                    }
-                    refreshConversationsList()
-                }
-            }
-            ChatController.TYPE_MSG_READ -> {
-                runCatching {
-                    val obj = org.json.JSONObject(packet.payload)
-                    val targetId = obj.optString("targetId")
-                    if (targetId.isNotBlank() && chatController.applyReadReceipt(targetId)) {
-                        _uiState.update { cur ->
-                            cur.copy(
-                                activeThreadPackets = cur.activeThreadPackets.map {
-                                    if (it.id == targetId) it.copy(isDelivered = true, deliveryStatus = "READ") else it
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            ChatController.TYPE_TYPING_START -> {
-                val tid = packet.payload.ifBlank { "dm_${canonicalSrcId}" }
-                chatController.updateTypingIndicator(tid, effectiveCallsign, isTyping = true)
-            }
-            ChatController.TYPE_TYPING_STOP -> {
-                val tid = packet.payload.ifBlank { "dm_${canonicalSrcId}" }
-                chatController.updateTypingIndicator(tid, effectiveCallsign, isTyping = false)
-            }
-            ChunkedFileTransferManager.TYPE_FILE_OFFER -> {
-                chunkedFileTransferManager.handleIncomingOffer(packet.payload, "dm_${canonicalSrcId}")
-            }
-            ChunkedFileTransferManager.TYPE_FILE_CHUNK -> {
-                chunkedFileTransferManager.handleIncomingChunk(packet.payload)?.let { done ->
-                    val isChunkedVoiceNote = done.mimeType.equals("audio/pulsemesh-voicenote", ignoreCase = true)
-                    val resolvedContent = if (isChunkedVoiceNote) {
-                        val rawText = runCatching { java.io.File(done.blobPath).readText(Charsets.UTF_8).trim() }.getOrDefault("")
-                        val fbKey = packet.senderPubKey.ifBlank { prefs.getPendingChangedPeerPublicKey(canonicalSrcId).orEmpty() }
-                        when {
-                            rawText.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) || rawText.startsWith("E2EE_ECDH_V2:") -> {
-                                val pk = prefs.getPeerPublicKey(canonicalSrcId) ?: fbKey
-                                decryptDmWithRatchetOrEcdh(canonicalSrcId, pk, rawText, fbKey)
-                            }
-                            else -> rawText.ifBlank { "[[PM_FILE]]:${done.fileName} (${done.totalBytes}B)" }
-                        }
-                    } else {
-                        "[[PM_FILE]]:${done.fileName} (${done.totalBytes}B)"
-                    }
-                    val vnParsed = if (isChunkedVoiceNote) com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(resolvedContent) else null
-                    val mediaPacket = MeshPacket(
-                        id = done.transferId,
-                        sourceId = canonicalSrcId,
-                        destId = packet.dstNodeId,
-                        sourceCallsign = effectiveCallsign,
-                        type = PacketType.TEXT,
-                        content = resolvedContent,
-                        hops = receivedHops,
-                        rssiDbm = resolvedRssiDbm,
-                        transport = resolvedTransport,
-                        rawHexBadge = "[${done.transferId} | $canonicalSrcId | ${if (isChunkedVoiceNote) "VOICENOTE" else "FILE"} ${done.sha256.take(8)}]",
-                        isIncoming = true,
-                        timestamp = packet.timestamp,
-                        attachmentPath = if (isChunkedVoiceNote) "" else done.blobPath,
-                        attachmentMime = done.mimeType,
-                        attachmentName = if (isChunkedVoiceNote) "" else done.fileName,
-                        attachmentSizeBytes = done.totalBytes,
-                        voiceDurationMs = vnParsed?.durationMs ?: 0L
-                    )
-                    persistentChatManager.savePacket(done.threadId, mediaPacket)
-                    refreshConversationsList()
-                    val ackPayload = org.json.JSONObject().put("tid", done.transferId).toString()
-                    sendMeshPacket(
-                        com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                            packetId = "fack_${done.transferId}",
-                            srcNodeId = state.localNodeId,
-                            srcCallsign = state.operatorCallsign,
-                            dstNodeId = canonicalSrcId,
-                            type = ChunkedFileTransferManager.TYPE_FILE_ACK,
-                            payload = ackPayload
-                        )
-                    )
-                }
-            }
-            ChunkedFileTransferManager.TYPE_FILE_ACK -> {
-                chunkedFileTransferManager.handleIncomingAck(packet.payload)
-            }
-            "KEY_ANNOUNCE" -> {
-                val parsedAnn = TacticalE2eeManager.parseKeyAnnouncePayload(packet.payload, packet.senderPubKey)
-                val candidateKey = parsedAnn?.identityPublicKeyBase64
-                    ?: packet.senderPubKey.ifBlank { packet.payload }.trim()
-                if (TacticalE2eeManager.isValidEcPublicKeyBase64(candidateKey)) {
-                    val hadKeyBefore = prefs.getPeerPublicKey(canonicalSrcId) != null
-                    if (parsedAnn != null &&
-                        parsedAnn.spkId.isNotBlank() &&
-                        parsedAnn.spkPublicKeyBase64.isNotBlank() &&
-                        parsedAnn.spkSignatureBase64.isNotBlank()
-                    ) {
-                        prefs.savePeerSignedPreKey(
-                            nodeId = canonicalSrcId,
-                            identityPubKeyBase64 = candidateKey,
-                            spkId = parsedAnn.spkId,
-                            spkPubKeyBase64 = parsedAnn.spkPublicKeyBase64,
-                            spkSignatureBase64 = parsedAnn.spkSignatureBase64
-                        )
-                    }
-                    processIncomingPeerPublicKey(canonicalSrcId, candidateKey)
-                    if (!hadKeyBefore) {
-                        announcePublicKey(force = true)
-                    }
-                }
-            }
-            "KEY_REQ" -> {
-                if (packet.dstNodeId == "ALL" || normalizeId(packet.dstNodeId) == normSelf) {
-                    if (TacticalE2eeManager.isValidEcPublicKeyBase64(packet.senderPubKey)) {
-                        processIncomingPeerPublicKey(canonicalSrcId, packet.senderPubKey)
-                    }
-                    announcePublicKey(force = true)
-                }
-            }
-            "KEY_RESYNC" -> {
-                if (packet.dstNodeId == "ALL" || normalizeId(packet.dstNodeId) == normSelf) {
-                    if (TacticalE2eeManager.isValidEcPublicKeyBase64(packet.senderPubKey)) {
-                        processIncomingPeerPublicKey(canonicalSrcId, packet.senderPubKey)
-                    }
-                    securityController.resetPeerRatchetSession(canonicalSrcId)
-                    announcePublicKey(force = true)
-                    resyncUndeliveredOutgoingDmsForPeer(
-                        peerNodeId = canonicalSrcId,
-                        targetPacketId = packet.payload.trim()
-                    )
-                }
-            }
-            "USERNAME_LOOKUP" -> {
-                val queriedNorm = TacticalE2eeManager.normalizeUsername(packet.payload)
-                if (TacticalE2eeManager.isValidUsername(queriedNorm)) {
-                    val myClaimNorm = TacticalE2eeManager.normalizeUsername(state.claimedUsername)
-                    val matchingClaim = when {
-                        myClaimNorm == queriedNorm -> prefs.getUsernameClaim(myClaimNorm)
-                        else -> prefs.getUsernameClaim(queriedNorm)
-                            ?.takeIf { it.claimedAt > 0L && it.publicKeyBase64.isNotBlank() }
-                    }
-                    if (matchingClaim != null) {
-                        broadcastUsernameClaimOnMesh(matchingClaim)
-                    }
-                }
-            }
-            "NODE_REPLACED" -> {
-                val oldIdRaw = packet.payload.trim()
-                evictReplacedPeerNode(oldIdRaw, canonicalSrcId)
-            }
-            "USERNAME_CLAIM" -> {
-                runCatching {
-                    val rec = com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(org.json.JSONObject(packet.payload))
-                    if (rec != null) {
-                        val sigValid = rec.claimVersion < 2 || rec.signatureBase64.isBlank() ||
-                            TacticalE2eeManager.verifyUsernameClaimSignature(rec)
-                        if (sigValid) {
-                            val existing = prefs.getUsernameClaim(rec.username)
-                            val sameOwner = existing == null ||
-                                existing.claimedAt == 0L ||
-                                (existing.publicKeyBase64.isNotBlank() && existing.publicKeyBase64 == rec.publicKeyBase64) ||
-                                (existing.authVerifierHash.isNotBlank() && existing.authVerifierHash == rec.authVerifierHash) ||
-                                (existing.pinHash.isNotBlank() && existing.pinHash == rec.pinHash) ||
-                                (existing.recoveryHash.isNotBlank() && existing.recoveryHash == rec.recoveryHash)
-                            if (sameOwner) {
-                                prefs.saveUsernameClaim(rec)
-                                if (rec.spkId.isNotBlank() &&
-                                    rec.spkPublicKeyBase64.isNotBlank() &&
-                                    rec.spkSignatureBase64.isNotBlank() &&
-                                    rec.publicKeyBase64.isNotBlank()
-                                ) {
-                                    prefs.savePeerSignedPreKey(
-                                        nodeId = rec.nodeId,
-                                        identityPubKeyBase64 = rec.publicKeyBase64,
-                                        spkId = rec.spkId,
-                                        spkPubKeyBase64 = rec.spkPublicKeyBase64,
-                                        spkSignatureBase64 = rec.spkSignatureBase64
-                                    )
-                                }
-                                refreshConversationsList()
-                            }
-                        }
-                    }
-                }
-            }
-            "CHAT_ACK" -> {
-                val ackedId = packet.payload.trim()
-                if (ackedId.isNotBlank()) {
-                    pendingChatAcks[ackedId] = true
-                    pendingAckFailoverJobs.remove(ackedId)?.cancel()
-                    val ackTier = packetPrimaryTierMap.remove(ackedId) ?: mapTransportToTier(packet.sourceTransport)
-                    linkCostRouter.recordAckSuccess(packet.srcNodeId, ackTier)
-                    refreshRouterTelemetry()
-                    val remainingDtn = dtnController.onCustodyAckReceived(ackedId)
-                    val updated = persistentChatManager.markPacketDelivered(ackedId, effectiveCallsign)
-                    // Immediately update in-memory UI packets so the checkmark flips to RECEIVED without delay
-                    _uiState.update { cur ->
-                        val updatedPkts = cur.packets.map { mp ->
-                            if (mp.id == ackedId && (!mp.isDelivered || (effectiveCallsign.isNotBlank() && mp.ackedByCallsign.isBlank()))) {
-                                mp.copy(
-                                    isDelivered = true,
-                                    deliveryStatus = if (mp.deliveryStatus == "READ") "READ" else "RECEIVED",
-                                    ackedByCallsign = effectiveCallsign.ifBlank { mp.ackedByCallsign }
-                                )
-                            } else mp
-                        }
-                        val updatedThreadPkts = cur.activeThreadPackets.map { mp ->
-                            if (mp.id == ackedId && (!mp.isDelivered || (effectiveCallsign.isNotBlank() && mp.ackedByCallsign.isBlank()))) {
-                                mp.copy(
-                                    isDelivered = true,
-                                    deliveryStatus = if (mp.deliveryStatus == "READ") "READ" else "RECEIVED",
-                                    ackedByCallsign = effectiveCallsign.ifBlank { mp.ackedByCallsign }
-                                )
-                            } else mp
-                        }
-                        cur.copy(
-                            packets = updatedPkts,
-                            activeThreadPackets = updatedThreadPkts,
-                            pendingDtnCount = remainingDtn
-                        )
-                    }
-                    if (updated) {
-                        refreshConversationsList()
-                    }
-                    pulseMeshWebServer.notifyStateChanged()
-                }
-            }
-            "CHAT_READ" -> {
-                val readId = packet.payload.trim()
-                if (readId.isNotBlank()) {
-                    pendingChatAcks[readId] = true
-                    pendingAckFailoverJobs.remove(readId)?.cancel()
-                    val remainingDtn = dtnController.onCustodyAckReceived(readId)
-                    val updated = persistentChatManager.markPacketRead(readId)
-                    _uiState.update { cur ->
-                        val updatedPkts = cur.packets.map { mp ->
-                            if (mp.id == readId) {
-                                mp.copy(
-                                    isDelivered = true,
-                                    deliveryStatus = "READ",
-                                    ackedByCallsign = effectiveCallsign.ifBlank { mp.ackedByCallsign }
-                                )
-                            } else mp
-                        }
-                        val updatedThreadPkts = cur.activeThreadPackets.map { mp ->
-                            if (mp.id == readId) {
-                                mp.copy(
-                                    isDelivered = true,
-                                    deliveryStatus = "READ",
-                                    ackedByCallsign = effectiveCallsign.ifBlank { mp.ackedByCallsign }
-                                )
-                            } else mp
-                        }
-                        cur.copy(
-                            packets = updatedPkts,
-                            activeThreadPackets = updatedThreadPkts,
-                            pendingDtnCount = remainingDtn
-                        )
-                    }
-                    if (updated) {
-                        refreshConversationsList()
-                    }
-                    pulseMeshWebServer.notifyStateChanged()
-                }
-            }
-            "HOTSPOT_INFO", "HOTSPOT_AUTO_JOIN", "HOTSPOT_CREDENTIALS" -> {
-                val inner = runCatching { org.json.JSONObject(packet.payload) }.getOrNull()
-                if (inner != null) {
-                    val hostIp = inner.optString("hostIp").ifBlank { inner.optString("ip", "192.168.49.1") }
-                    val allowLegacyCleartext = prefs.legacyAcceptCleartextHotspotJoin
-                    val ssid = if (allowLegacyCleartext) inner.optString("ssid") else ""
-                    val pass = if (allowLegacyCleartext) {
-                        inner.optString("passphrase").ifBlank { inner.optString("pass") }
-                    } else ""
-                    peersBackingMap[normSrc]?.let { existing ->
-                        peersBackingMap[normSrc] = existing.copy(
-                            hotspotSsid = if (allowLegacyCleartext && ssid.isNotBlank()) ssid else existing.hotspotSsid,
-                            hotspotPass = if (allowLegacyCleartext && pass.isNotBlank()) pass else existing.hotspotPass,
-                            ipAddress = hostIp.ifBlank { existing.ipAddress },
-                            isHotspotHost = true
-                        )
-                    }
-                    _uiState.update { cur ->
-                        cur.copy(nodes = buildMergedNodesList(cur.nodes))
-                    }
-                    if (allowLegacyCleartext && ssid.isNotBlank() && pass.isNotBlank()) {
-                        autoHotspotNegotiator.handleHotspotAutoJoin(canonicalSrcId, ssid, pass, hostIp)
-                    }
-                }
-            }
-            "GROUP_LEAVE" -> {
-                val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
-                if (grpId.isBlank()) return
-                val existing = _uiState.value.meshGroups.find { it.groupId == grpId }
-                    ?: prefs.loadMeshGroups().find { it.groupId == grpId }
-                    ?: return
-                val filteredMembers = existing.memberIds.filterNot { normalizeId(it) == normSrc }
-                val updatedGroup = existing.copy(memberIds = filteredMembers)
-                val updatedGroups = _uiState.value.meshGroups.filterNot { it.groupId == grpId } + updatedGroup
-                prefs.saveMeshGroups(updatedGroups)
-                _uiState.update { it.copy(meshGroups = updatedGroups) }
-                refreshConversationsList()
-            }
-            "GROUP_INVITE", "GROUP_CHAT" -> {
-                val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
-                if (grpId.isBlank()) return
-                val grpName = packet.groupName.ifBlank { "Group $grpId" }.trim()
-                val parsedMembers = packet.memberIdsCsv
-                    .split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-
-                val existingGroup = _uiState.value.meshGroups.find { it.groupId == grpId }
-                    ?: prefs.loadMeshGroups().find { it.groupId == grpId }
-
-                val effectiveMembers = if (parsedMembers.isNotEmpty()) {
-                    parsedMembers
-                } else {
-                    existingGroup?.memberIds ?: emptyList()
-                }
-
-                // Check if our own myNodeId is in memberIds
-                val isMember = effectiveMembers.any { normalizeId(it) == normSelf } ||
-                    (existingGroup?.memberIds?.any { normalizeId(it) == normSelf } == true)
-
-                if (!isMember) {
-                    // Not a member: do not display locally (buildRelayedPacketIfEligible already forwarded it with ttl - 1)
-                    return
-                }
-
-                val senderPubForWrap = prefs.getPeerPublicKey(canonicalSrcId)
-                    ?: packet.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }.orEmpty()
-
-                if (packet.encryptedKeysJson.isNotBlank() && senderPubForWrap.isNotBlank()) {
-                    runCatching {
-                        val keysObj = org.json.JSONObject(packet.encryptedKeysJson)
-                        val wrappedForMe = keysObj.optString(normSelf)
-                            .ifBlank { keysObj.optString("0x$normSelf") }
-                            .ifBlank { keysObj.optString("0X$normSelf") }
-                        if (wrappedForMe.isNotBlank()) {
-                            TacticalE2eeManager.unwrapGroupKeyFromMember(
-                                wrappedPayload = wrappedForMe,
-                                myPrivateKeyBase64 = prefs.ecPrivateKey,
-                                senderPublicKeyBase64 = senderPubForWrap
-                            )?.let { unwrappedKey ->
-                                prefs.saveGroupAesKey(grpId, unwrappedKey)
-                            }
-                        }
-                    }
-                }
-
-                val activeGroupKey = prefs.getGroupAesKey(grpId)
-                    ?: existingGroup?.groupKeyBase64.orEmpty()
-
-                // Automatically add or update the MeshGroup in meshGroups & SharedPreferences
-                val mergedGroup = MeshGroup(
-                    groupId = grpId,
-                    groupName = if (grpName.startsWith("Group ") && existingGroup != null) existingGroup.groupName else grpName,
-                    memberIds = effectiveMembers.map { "0x${normalizeId(it)}" }.distinct(),
-                    createdAt = existingGroup?.createdAt ?: packet.timestamp,
-                    groupKeyBase64 = activeGroupKey
-                )
-                val updatedGroups = (_uiState.value.meshGroups.filterNot { it.groupId == grpId } + mergedGroup)
-                prefs.saveMeshGroups(updatedGroups)
-                _uiState.update {
-                    it.copy(
-                        meshGroups = updatedGroups,
-                        nodes = updatedNodes,
-                        activePeerCount = peerCount
-                    )
-                }
-
-                if (packet.packetId.isNotBlank()) {
-                    val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                        packetId = "ack_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
-                        srcNodeId = state.localNodeId,
-                        srcCallsign = state.operatorCallsign,
-                        dstNodeId = packet.srcNodeId,
-                        type = "CHAT_ACK",
-                        payload = packet.packetId,
-                        ttl = 5,
-                        hops = 0,
-                        srcUsername = state.claimedUsername,
-                        dstUsername = packet.srcUsername
-                    )
-                    sendMeshPacket(ackPkt)
-                    if (packet.srcUsername.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
-                        meshNetworkService.sendDirectPacketToUsername(packet.srcUsername, ackPkt, allowDirectSend = true)
-                    }
-                }
-
-                val decryptedText = TacticalE2eeManager.decryptWithGroupKey(packet.payload, activeGroupKey)
-                val groupThreadId = "group_$grpId"
-                val groupMsgPkt = MeshPacket(
-                    id = packet.packetId,
-                    sourceId = peerNode?.id ?: canonicalSrcId,
-                    destId = grpId,
-                    sourceCallsign = effectiveCallsign,
-                    type = PacketType.TEXT,
-                    content = decryptedText,
-                    hops = receivedHops,
-                    rssiDbm = resolvedRssiDbm,
-                    transport = resolvedTransport,
-                    rawHexBadge = "[${packet.packetId} | $canonicalSrcId->$grpId | Hop $receivedHops]",
-                    isIncoming = true,
-                    timestamp = packet.timestamp
-                )
-                persistentChatManager.savePacket(groupThreadId, groupMsgPkt)
-                if (!state.isAppInForeground || state.selectedTabIndex != 1 || state.selectedThreadId != groupThreadId) {
-                    unreadCountsByThread.compute(groupThreadId) { _, prev -> (prev ?: 0) + 1 }
-                    val grpName = state.meshGroups.find { it.groupId == grpId }?.groupName ?: "Group $grpId"
-                    notificationManager.showChatNotification(
-                        threadId = groupThreadId,
-                        senderCallsign = "$effectiveCallsign @ $grpName",
-                        senderNodeId = canonicalSrcId,
-                        messagePreview = decryptedText,
-                        transport = resolvedTransport
-                    )
-                }
-                refreshConversationsList()
-                scheduleAccountBackupSync()
-                triggerHaptic(40)
-            }
-            "CHAT", "E2EE_DM" -> {
-                val isDirectedToMe = normalizeId(packet.dstNodeId) == normSelf || (packet.type == "E2EE_DM" && (packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST"))
-                val isEncryptedChannel = packet.dstNodeId == "ENC_TACNET"
-                val isPublic = (packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST") && packet.type != "E2EE_DM"
-
-                _uiState.update {
-                    it.copy(
-                        nodes = updatedNodes,
-                        activePeerCount = peerCount
-                    )
-                }
-
-                if (isPublic || isEncryptedChannel || isDirectedToMe) {
-                    val threadId = when {
-                        isPublic -> "channel_primary"
-                        isEncryptedChannel -> "channel_encrypted"
-                        else -> "dm_${peerNode?.id ?: canonicalSrcId}"
-                    }
-
-                    val fallbackKey = packet.senderPubKey.ifBlank {
-                        prefs.getPendingChangedPeerPublicKey(canonicalSrcId).orEmpty()
-                    }
-                    var isLegacyNoForwardSecrecy = false
-                    val displayContent = when {
-                        packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX_V3) ||
-                            packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) -> {
-                            val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
-                                ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                                ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                                ?: fallbackKey
-                            securityController.decryptDmResult(canonicalSrcId, peerPubKey, packet.payload, fallbackKey).plaintext
-                        }
-                        packet.payload.startsWith("E2EE_ECDH_V2:") -> {
-                            val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
-                                ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                                ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                                ?: fallbackKey
-                            val legacyRes = securityController.decryptDmResult(canonicalSrcId, peerPubKey, packet.payload, fallbackKey)
-                            isLegacyNoForwardSecrecy = legacyRes.isLegacyStaticEcdh
-                            legacyRes.plaintext
-                        }
-                        packet.payload.startsWith("ENC:") -> {
-                            val parts = packet.payload.split(":")
-                            if (parts.size >= 5) {
-                                val ctHex = parts[1]
-                                val nonceHex = parts[2]
-                                val macTag = parts[3]
-                                val senderFp = parts[4]
-                                val sharedSecret = if (isEncryptedChannel) "TACNET_SHARED_SECRET_KEY_001" else state.ecPublicKey.ifBlank { "0123456789ABCDEF0123456789ABCDEF" }
-                                TacticalE2eeManager.decrypt(
-                                    com.kostadinosk.pulsemesh.crypto.EncryptedPayload(ctHex, nonceHex, macTag, senderFp),
-                                    sharedSecret
-                                )
-                            } else {
-                                packet.payload
-                            }
-                        }
-                        else -> packet.payload
-                    }
-
-                    // Authenticated Double-Ratchet encrypted hotspot credential share (replaces cleartext BLE broadcast)
-                    if (packet.type == "E2EE_DM" &&
-                        (packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX_V3) ||
-                            packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX)) &&
-                        displayContent.trim().startsWith("{")
-                    ) {
-                        val credJson = runCatching { org.json.JSONObject(displayContent) }.getOrNull()
-                        if (credJson != null && credJson.optString("pmType") == "HOTSPOT_CRED_V2") {
-                            val ssid = credJson.optString("ssid").trim()
-                            val pass = credJson.optString("passphrase").trim()
-                            val hostIp = credJson.optString("hostIp").ifBlank { "192.168.49.1" }
-                            val expiresAtMs = credJson.optLong("expiresAtMs", 0L)
-                            if (expiresAtMs > 0L && System.currentTimeMillis() > expiresAtMs) {
-                                ConnectionDoctor.logEvent(
-                                    ConnectionDoctor.Transport.WIFI,
-                                    "WIFI_CRED_EXPIRED",
-                                    "Ignored expired HOTSPOT_CRED_V2 from ${ConnectionDoctor.redactId(canonicalSrcId)}"
-                                )
-                                return
-                            }
-                            if (ssid.isNotBlank() && pass.isNotBlank()) {
-                                val peerCallsign = peersBackingMap[normSrc]?.callsign?.ifBlank { packet.srcCallsign } ?: packet.srcCallsign
-                                val isVerified = prefs.isPeerExplicitlyVerified(canonicalSrcId)
-                                val trustLabel = if (isVerified) "Verified contact" else "Unverified contact"
-                                peersBackingMap[normSrc]?.let { existing ->
-                                    peersBackingMap[normSrc] = existing.copy(
-                                        hotspotSsid = ssid,
-                                        hotspotPass = pass,
-                                        ipAddress = hostIp,
-                                        isHotspotHost = true
-                                    )
-                                }
-                                _uiState.update { cur -> cur.copy(nodes = buildMergedNodesList(cur.nodes)) }
-                                ConnectionDoctor.logEvent(
-                                    ConnectionDoctor.Transport.WIFI,
-                                    "WIFI_CRED_RECEIVED",
-                                    "Received E2EE HOTSPOT_CRED_V2 from ${ConnectionDoctor.redactId(canonicalSrcId)} ($trustLabel)"
-                                )
-                                autoHotspotNegotiator.handleHotspotAutoJoin(
-                                    hostNodeId = canonicalSrcId,
-                                    ssid = ssid,
-                                    passphrase = pass,
-                                    hostIp = hostIp,
-                                    hostCallsign = peerCallsign,
-                                    trustLabel = trustLabel,
-                                    expiresAtMs = expiresAtMs,
-                                    autoJoinVerified = isVerified && prefs.autoJoinVerifiedWifiEnabled
-                                )
-                            }
-                            return
-                        }
-                    }
-
-                    // If an encrypted DM could not be decrypted because the sender still used our old keypair
-                    // or a desynced ratchet chain, DO NOT send CHAT_ACK and DO NOT render a broken placeholder;
-                    // instead reset our ratchet session, announce our current public key, and request automatic KEY_RESYNC.
-                    if (packet.type == "E2EE_DM" && isDmDecryptionErrorPlaceholder(displayContent)) {
-                        forgetSeenPacketId(packet.packetId)
-                        securityController.resetPeerRatchetSession(canonicalSrcId)
-                        val nowResync = System.currentTimeMillis()
-                        val resyncKey = "${normSrc}_${packet.packetId}"
-                        val lastSent = lastKeyResyncSentMs[resyncKey] ?: 0L
-                        if (nowResync - lastSent >= 1_200L) {
-                            lastKeyResyncSentMs[resyncKey] = nowResync
-                            val senderUser = packet.srcUsername.ifBlank {
-                                prefs.findUsernameClaimByNodeId(packet.srcNodeId)?.username.orEmpty()
-                            }
-                            val resyncPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                                packetId = "kresync_${normSelf}_${normSrc}_${nowResync and 0xFFFFF}",
-                                srcNodeId = state.localNodeId,
-                                srcCallsign = state.operatorCallsign,
-                                dstNodeId = canonicalSrcId,
-                                type = "KEY_RESYNC",
-                                payload = packet.packetId,
-                                ttl = 5,
-                                hops = 0,
-                                senderPubKey = prefs.ecPublicKey,
-                                srcUsername = state.claimedUsername,
-                                dstUsername = senderUser
-                            )
-                            sendMeshPacket(resyncPkt)
-                            if (senderUser.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
-                                meshNetworkService.sendDirectPacketToUsername(senderUser, resyncPkt, allowDirectSend = true)
-                            }
-                            announcePublicKey(force = true)
-                        }
-                        return
-                    }
-
-                    // Send back a lightweight CHAT_ACK only after clean decryption/receipt
-                    if (packet.packetId.isNotBlank()) {
-                        val ackTargetUsername = packet.srcUsername.ifBlank {
-                            prefs.findUsernameClaimByNodeId(packet.srcNodeId)?.username.orEmpty()
-                        }
-                        val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                            packetId = "ack_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
-                            srcNodeId = state.localNodeId,
-                            srcCallsign = state.operatorCallsign,
-                            dstNodeId = packet.srcNodeId,
-                            type = "CHAT_ACK",
-                            payload = packet.packetId,
-                            ttl = 5,
-                            hops = 0,
-                            srcUsername = state.claimedUsername,
-                            dstUsername = ackTargetUsername
-                        )
-                        sendMeshPacket(ackPkt)
-                        if (ackTargetUsername.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
-                            meshNetworkService.sendDirectPacketToUsername(ackTargetUsername, ackPkt, allowDirectSend = true)
-                        }
-                    }
-
-                    val legacySuffix = if (isLegacyNoForwardSecrecy) " | LEGACY_NO_FS" else ""
-                    val chatPkt = MeshPacket(
-                        id = packet.packetId,
-                        sourceId = peerNode?.id ?: canonicalSrcId,
-                        destId = packet.dstNodeId,
-                        sourceCallsign = effectiveCallsign,
-                        type = PacketType.TEXT,
-                        content = displayContent,
-                        hops = receivedHops,
-                        rssiDbm = resolvedRssiDbm,
-                        transport = resolvedTransport,
-                        rawHexBadge = "[${packet.packetId} | $canonicalSrcId->${packet.dstNodeId} | Hop $receivedHops$legacySuffix]",
-                        isIncoming = true,
-                        timestamp = packet.timestamp
-                    )
-
-                    if (packet.srcUsername.isNotBlank()) {
-                        val normSenderUser = TacticalE2eeManager.normalizeUsername(packet.srcUsername)
-                        if (TacticalE2eeManager.isValidUsername(normSenderUser) && prefs.getUsernameClaim(normSenderUser) == null) {
-                            prefs.saveUsernameClaim(
-                                com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord(
-                                    username = normSenderUser,
-                                    displayName = effectiveCallsign,
-                                    nodeId = peerNode?.id ?: canonicalSrcId,
-                                    publicKeyBase64 = packet.senderPubKey,
-                                    saltHex = "",
-                                    pinHash = "",
-                                    recoveryHash = "",
-                                    claimedAt = 0L
-                                )
-                            )
-                        }
-                    }
-                    persistentChatManager.savePacket(threadId, chatPkt)
-                    val isCurrentlyViewingThisThread = appInForeground &&
-                        _uiState.value.selectedTabIndex == 1 &&
-                        _uiState.value.selectedThreadId == threadId
-                    if (!isCurrentlyViewingThisThread) {
-                        unreadCountsByThread.compute(threadId) { _, prev -> (prev ?: 0) + 1 }
-                        notificationManager.showChatNotification(
-                            threadId = threadId,
-                            senderCallsign = effectiveCallsign,
-                            senderNodeId = canonicalSrcId,
-                            messagePreview = displayContent,
-                            transport = resolvedTransport
-                        )
-                    } else if (threadId.startsWith("dm_") && packet.packetId.isNotBlank()) {
-                        // Thread is actively open on screen: immediately dispatch CHAT_READ receipt over mesh & internet relay
-                        val readTargetUser = packet.srcUsername.ifBlank {
-                            prefs.findUsernameClaimByNodeId(packet.srcNodeId)?.username.orEmpty()
-                        }
-                        val readPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                            packetId = "read_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
-                            srcNodeId = state.localNodeId,
-                            srcCallsign = state.operatorCallsign,
-                            dstNodeId = packet.srcNodeId,
-                            type = "CHAT_READ",
-                            payload = packet.packetId,
-                            ttl = 5,
-                            hops = 0,
-                            srcUsername = state.claimedUsername,
-                            dstUsername = readTargetUser
-                        )
-                        sendMeshPacket(readPkt)
-                        if (readTargetUser.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
-                            meshNetworkService.sendDirectPacketToUsername(readTargetUser, readPkt, allowDirectSend = true)
-                        }
-                    }
-                    refreshConversationsList()
-                    scheduleAccountBackupSync()
-                    triggerHaptic(40)
-                }
-            }
-            "VOICE", "VOICE_STREAM", "VOICE_PTT", "CALL_AUDIO" -> {
-                val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
-                    Build.MODEL.contains("robolectric", ignoreCase = true)
-                if (!isRobolectric && !com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
-                    // Lite flavor omits Calls & Walkie-Talkie playback (2-hop relay already forwarded above)
-                    return
-                }
-                val dstNorm = normalizeId(packet.dstNodeId)
-                val curUi = _uiState.value
-                val isGroupOrPtt = packet.dstNodeId.isBlank() ||
-                    packet.dstNodeId.equals("ALL", ignoreCase = true) ||
-                    packet.dstNodeId.equals("BROADCAST", ignoreCase = true)
-                val isCurrentlyInCall = tacticalCallService.callState.value.isInCall ||
-                    curUi.duplexCallState.isInCall ||
-                    curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
-                val isCurrentlyRinging = curUi.callState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE ||
-                    curUi.duplexCallState.signalingState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
-                val isForMe = isGroupOrPtt ||
-                    dstNorm == normSelf ||
-                    isCurrentlyInCall ||
-                    isCurrentlyRinging
-
-                if (!isForMe) return
-
-                val nowMs = System.currentTimeMillis()
-                val inPostHangupWindow = (nowMs - lastCallEndedMs) < 2_500L &&
-                    (lastEndedPeerNormId == null || lastEndedPeerNormId == normSrc)
-                val isCurrentlyIdle = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
-
-                if (isCurrentlyIdle && inPostHangupWindow) {
-                    // Drop residual trailing voice frames from the call we just hung up
-                    return
-                }
-
-                // Receiving matching VOICE while RINGING_OUTGOING switches caller to IN_CALL_ACTIVE
-                if ((curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                    curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) &&
-                    (curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
-                        normalizeId(curUi.activeCallTargetId) == normSrc)
-                ) {
-                    ringSignalRepeatJob?.cancel()
-                    ringSignalRepeatJob = null
-                    val callTarget = if (curUi.activeCallTargetId.equals("ALL", ignoreCase = true)) {
-                        "ALL"
-                    } else {
-                        fallbackCallNode.id
-                    }
-                    offGridBleEngine.updateCallStateBeacon(
-                        com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IN_CALL_ACTIVE,
-                        callTarget
-                    )
-                    callAcceptConfirmedByPeer = true
-                    tacticalCallService.acceptCall(startMicDelayMs = 0L)
-                    tacticalCallService.markCallAcceptAcked()
-                    _uiState.update {
-                        it.copy(
-                            callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
-                            remoteCallerId = if (callTarget == "ALL") "ALL" else fallbackCallNode.id,
-                            remoteCallerName = if (callTarget == "ALL") "Group Mesh Call (All Peers)" else fallbackCallNode.callsign,
-                            isPrivateCallActive = true,
-                            activePrivateCallNode = fallbackCallNode,
-                            incomingPrivateCall = null,
-                            callAckConfirmed = true
-                        )
-                    }
-                    sendCallControlBurst(
-                        type = "CALL_ACCEPT_ACK",
-                        targetNodeId = fallbackCallNode.id,
-                        payload = "ACK",
-                        repeatCount = 2,
-                        spacingMs = 110L
-                    )
-                } else if (isCurrentlyInCall) {
-                    // Receiving any live VOICE frame from the call peer implicitly confirms the call handshake
-                    if (!callAcceptConfirmedByPeer) {
-                        callAcceptConfirmedByPeer = true
-                        acceptSignalRetryJob?.cancel()
-                        acceptSignalRetryJob = null
-                        tacticalCallService.markCallAcceptAcked()
-                        _uiState.update { it.copy(callAckConfirmed = true) }
-                    }
-                }
-
-                val isCallPacket = isCurrentlyInCall ||
-                    tacticalCallService.callState.value.isInCall ||
-                    _uiState.value.duplexCallState.isInCall
-                val jsonVoiceSeq = extractVoiceSeqFromPacketId(packet.packetId)
-                if (jsonVoiceSeq != null && !shouldAcceptVoiceFrame(packet.srcNodeId, jsonVoiceSeq)) {
-                    return
-                }
-                if (packet.payload.isNotBlank()) {
-                    runCatching {
-                        audioService.playAudioBase64(packet.payload, isCallAudio = isCallPacket)
-                        if (isCallPacket) {
-                            tacticalCallService.recordIncomingFramePlayed()
-                        }
-                    }
-                    val vSeq = webVoiceSeqCounter.incrementAndGet()
-                    latestWebVoiceFrame = Triple(vSeq, canonicalSrcId to effectiveCallsign, packet.payload)
-                    pulseMeshWebServer.notifyVoiceFrame(canonicalSrcId, effectiveCallsign, packet.payload)
-                }
-                val speakerLabel = "SPEAKING: $effectiveCallsign (Hop ${packet.hops})"
-                speakingBannerClearJob?.cancel()
-                speakingBannerClearJob = viewModelScope.launch {
-                    delay(1600L)
-                    _uiState.update { it.copy(activeSpeakingBanner = "") }
-                }
-                _uiState.update {
-                    it.copy(
-                        rxAudioCount = it.rxAudioCount + 1,
-                        activeSpeakingBanner = speakerLabel,
-                        pttStatus = speakerLabel,
-                        voiceHopStep = "RX Voice Frame from $effectiveCallsign (Hop ${packet.hops})"
-                    )
-                }
-            }
-            "CALL_RING", "CALL_INVITE", "GROUP_CALL_INVITE" -> {
-                val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
-                    Build.MODEL.contains("robolectric", ignoreCase = true)
-                if (!isRobolectric && !com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
-                    if (normalizeId(packet.dstNodeId) == normSelf) {
-                        sendCallControlBurst(
-                            type = "CALL_DECLINE",
-                            targetNodeId = fallbackCallNode.id,
-                            payload = "DECLINE",
-                            repeatCount = 2,
-                            spacingMs = 90L
-                        )
-                    }
-                    return
-                }
-                val curUi = _uiState.value
-                // If we already accepted and are IN_CALL_ACTIVE with this caller, but the caller is STILL ringing
-                // (because our initial CALL_ACCEPT burst dropped), immediately re-send CALL_ACCEPT!
-                if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
-                ) {
-                    val activePeerNorm = normalizeId(
-                        curUi.activePrivateCallNode?.id
-                            ?: curUi.remoteCallerId.ifBlank { curUi.activeCallTargetId }
-                    )
-                    if (curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
-                        activePeerNorm == normSrc ||
-                        normalizeId(packet.dstNodeId) == normSelf
-                    ) {
-                        if (activePeerNorm.isNotBlank() && activePeerNorm != normSrc && !curUi.activeCallTargetId.equals("ALL", ignoreCase = true)) {
-                            sendCallControlBurst(
-                                type = "CALL_BUSY",
-                                targetNodeId = fallbackCallNode.id,
-                                payload = "BUSY",
-                                repeatCount = 2,
-                                spacingMs = 90L
-                            )
-                            return
-                        }
-                        sendCallControlBurst(
-                            type = "CALL_ACCEPT",
-                            targetNodeId = fallbackCallNode.id,
-                            payload = "ACCEPT",
-                            repeatCount = 2,
-                            spacingMs = 100L
-                        )
-                    }
-                    return
-                }
-                if (curUi.callState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE ||
-                    curUi.duplexCallState.signalingState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
-                ) {
-                    return
-                }
-                val nowMs = System.currentTimeMillis()
-                val isFromCafeBeacon = packet.packetId.startsWith("cafe_call_")
-                if ((nowMs - lastCallEndedMs) < CALL_POST_ACTION_COOLDOWN_MS &&
-                    (lastEndedPeerNormId == null || lastEndedPeerNormId == normSrc)
-                ) {
-                    // 6-second post-action anti-bounce cooldown: suppress stale 0x01 beacons / in-flight CALL_RING
-                    return
-                }
-                val isGroupRing = !isFromCafeBeacon && (
-                    packet.type.equals("GROUP_CALL_INVITE", ignoreCase = true) ||
-                        packet.dstNodeId.equals("ALL", ignoreCase = true) ||
-                        packet.dstNodeId.equals("BROADCAST", ignoreCase = true)
-                    )
-                val isTargetedToMe = isFromCafeBeacon || normalizeId(packet.dstNodeId) == normSelf
-                if (isTargetedToMe || isGroupRing) {
-                    val ringTarget = if (isGroupRing && packet.dstNodeId.equals("ALL", ignoreCase = true)) "ALL" else fallbackCallNode.id
-                    val displayName = if (isGroupRing) "${fallbackCallNode.callsign} (Group Call)" else fallbackCallNode.callsign
-                    tacticalCallService.startIncomingCall(fallbackCallNode.id, displayName, state.isSpokenCallerIdEnabled)
-                    // WhatsApp-style CALL_RINGING receipt so caller transitions "Calling..." -> "Ringing..."
-                    sendCallControlBurst(
-                        type = "CALL_RINGING",
-                        targetNodeId = fallbackCallNode.id,
-                        payload = "RINGING",
-                        repeatCount = 2,
-                        spacingMs = 100L
-                    )
-                    notificationManager.showIncomingCallNotification(
-                        callerNodeId = fallbackCallNode.id,
-                        callerCallsign = displayName,
-                        transportLabel = if (autoHotspotNegotiator.hasHighSpeedLink() || _uiState.value.isInternetEnabled) "WebRTC Opus HD" else "BLE Off-Grid Mesh"
-                    )
-                    _uiState.update {
-                        it.copy(
-                            nodes = updatedNodes,
-                            activePeerCount = peerCount,
-                            callState = com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING,
-                            remoteCallerId = fallbackCallNode.id,
-                            remoteCallerName = displayName,
-                            activeCallTargetId = ringTarget,
-                            incomingPrivateCall = fallbackCallNode,
-                            selectedTabIndex = 2
-                        )
-                    }
-                    triggerHaptic(120)
-                }
-            }
-            "CALL_RINGING" -> {
-                val curUi = _uiState.value
-                if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
-                ) {
-                    tacticalCallService.markRemoteRingingConfirmed()
-                }
-            }
-            "CALL_BUSY" -> {
-                val curUi = _uiState.value
-                if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
-                ) {
-                    recordCallEventInChat(
-                        peerNodeId = fallbackCallNode.id,
-                        peerCallsign = fallbackCallNode.callsign,
-                        summary = "Busy - ${fallbackCallNode.callsign} is on another call",
-                        isOutgoing = true
-                    )
-                    ringSignalRepeatJob?.cancel()
-                    ringSignalRepeatJob = null
-                    tacticalCallService.endCall(isUserBusy = true)
-                    voiceTransportEngine.stopCall()
-                    _uiState.update {
-                        it.copy(
-                            callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
-                            remoteCallerId = "",
-                            remoteCallerName = "",
-                            activeCallTargetId = "ALL",
-                            activePrivateCallNode = null,
-                            isPrivateCallActive = false,
-                            pttStatus = "${fallbackCallNode.callsign} is busy on another call"
-                        )
-                    }
-                }
-            }
-            "CALL_ACCEPT" -> {
-                val curUi = _uiState.value
-                val isAlreadyInCall = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
-                if (isAlreadyInCall) {
-                    // If we already transitioned to IN_CALL_ACTIVE with this peer and receive a retry CALL_ACCEPT,
-                    // re-send CALL_ACCEPT_ACK (rate-limited) so the callee stops retrying.
-                    val activePeerNorm = normalizeId(
-                        curUi.activePrivateCallNode?.id
-                            ?: curUi.remoteCallerId.ifBlank { curUi.activeCallTargetId }
-                    )
-                    val now = System.currentTimeMillis()
-                    if ((curUi.activeCallTargetId.equals("ALL", ignoreCase = true) || activePeerNorm == normSrc) &&
-                        (now - lastCallAcceptAckSentMs >= 380L)
-                    ) {
-                        lastCallAcceptAckSentMs = now
-                        sendCallControlBurst(
-                            type = "CALL_ACCEPT_ACK",
-                            targetNodeId = fallbackCallNode.id,
-                            payload = "ACK",
-                            repeatCount = 2,
-                            spacingMs = 100L
-                        )
-                    }
-                    return
-                }
-
-                val isRingingOutgoing = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
-                // Strictly require RINGING_OUTGOING state so an in-flight or stale CALL_ACCEPT
-                // after hanging up NEVER re-enters a call or redirects to Group Mesh Call!
-                if (!isRingingOutgoing) return
-
-                val targetNorm = normalizeId(curUi.activeCallTargetId)
-                val isGroupOutgoing = curUi.activeCallTargetId.equals("ALL", ignoreCase = true)
-                val acceptForMe = isGroupOutgoing ||
-                    targetNorm == normSrc ||
-                    normalizeId(packet.dstNodeId) == normSelf
-                if (!acceptForMe) return
-
-                // Receiving CALL_ACCEPT immediately switches the caller to callState = IN_CALL_ACTIVE
-                // and starts the caller's microphone and speaker!
-                ringSignalRepeatJob?.cancel()
-                ringSignalRepeatJob = null
-                acceptSignalRetryJob?.cancel()
-                acceptSignalRetryJob = null
-                callAcceptConfirmedByPeer = true
-                lastCallAcceptAckSentMs = System.currentTimeMillis()
-                val targetId = if (isGroupOutgoing) "ALL" else fallbackCallNode.id
-                offGridBleEngine.updateCallStateBeacon(
-                    com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IN_CALL_ACTIVE,
-                    targetId
-                )
-                tacticalCallService.acceptCall(startMicDelayMs = 0L)
-                tacticalCallService.markCallAcceptAcked()
-                val activePeerDisplay = if (targetId == "ALL") "Group Mesh Call (All Peers)" else fallbackCallNode.callsign
-                notificationManager.clearCallNotification()
-                _uiState.update {
-                    it.copy(
-                        nodes = updatedNodes,
-                        activePeerCount = peerCount,
-                        callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
-                        remoteCallerId = if (targetId == "ALL") "ALL" else fallbackCallNode.id,
-                        remoteCallerName = activePeerDisplay,
-                        activeCallTargetId = targetId,
-                        isPrivateCallActive = true,
-                        activePrivateCallNode = fallbackCallNode,
-                        incomingPrivateCall = null,
-                        callAckConfirmed = true,
-                        selectedTabIndex = 2
-                    )
-                }
-                // Transmit 3-way handshake CALL_ACCEPT_ACK back to the callee so the callee knows the caller connected
-                sendCallControlBurst(
-                    type = "CALL_ACCEPT_ACK",
-                    targetNodeId = fallbackCallNode.id,
-                    payload = "ACK",
-                    repeatCount = 2,
-                    spacingMs = 110L
-                )
-                triggerHaptic(80)
-            }
-            "CALL_ACCEPT_ACK" -> {
-                val curUi = _uiState.value
-                if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
-                ) {
-                    callAcceptConfirmedByPeer = true
-                    acceptSignalRetryJob?.cancel()
-                    acceptSignalRetryJob = null
-                    tacticalCallService.markCallAcceptAcked()
-                    _uiState.update {
-                        it.copy(
-                            nodes = updatedNodes,
-                            activePeerCount = peerCount,
-                            callAckConfirmed = true
-                        )
-                    }
-                }
-            }
-            "CALL_DECLINE" -> {
-                val curUi = _uiState.value
-                if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
-                ) {
-                    return
-                }
-                val isConnectedInCall = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                    curUi.duplexCallState.isInCall ||
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                    tacticalCallService.callState.value.isInCall
-                val isRingingOutgoingOnly = !isConnectedInCall && (
-                    curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                        curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                        tacticalCallService.callState.value.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
-                    )
-                val peerIdForVm = curUi.activePrivateCallNode?.id
-                    ?: curUi.remoteCallerId.ifBlank { fallbackCallNode.id }
-                val peerNameForVm = curUi.activePrivateCallNode?.callsign
-                    ?: curUi.remoteCallerName.ifBlank { fallbackCallNode.callsign }
-                lastCallEndedMs = System.currentTimeMillis()
-                lastEndedPeerNormId = normSrc
-                ringSignalRepeatJob?.cancel()
-                ringSignalRepeatJob = null
-                acceptSignalRetryJob?.cancel()
-                acceptSignalRetryJob = null
-                callAcceptConfirmedByPeer = false
-                notificationManager.clearCallNotification()
-                offGridBleEngine.updateCallStateBeacon(
-                    com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IDLE,
-                    "ALL"
-                )
-                if (isRingingOutgoingOnly) {
-                    tacticalCallService.enterVoicemailRecordingMode(
-                        peerId = peerIdForVm,
-                        peerCallsign = peerNameForVm,
-                        promptBanner = "RECIPIENT HUNG UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND",
-                        spokenPrompt = "The recipient hung up. Please say what you want to send, then press hang up."
-                    )
-                } else {
-                    tacticalCallService.endCall(isUserBusy = false)
-                }
-                _uiState.update {
-                    it.copy(
-                        nodes = updatedNodes,
-                        activePeerCount = peerCount,
-                        callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
-                        remoteCallerId = "",
-                        remoteCallerName = "",
-                        activeCallTargetId = "ALL",
-                        activeSpeakingBanner = "",
-                        isPrivateCallActive = false,
-                        activePrivateCallNode = null,
-                        incomingPrivateCall = null,
-                        callAckConfirmed = false
-                    )
-                }
-                triggerHaptic(60)
-            }
-            "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> {
-                if (packet.payload.isNotBlank()) {
-                    voiceTransportEngine.onRemoteSignal(packet.payload)
-                }
-                // Also relay WebRTC P2P signaling frames to connected Web/iPhone PWA clients over /ws & SSE
-                pulseMeshWebServer.notifyCallSignal(
-                    type = packet.type,
-                    srcNodeId = packet.srcNodeId,
-                    srcCallsign = effectiveCallsign,
-                    dstNodeId = packet.dstNodeId.ifBlank { "ALL" },
-                    payload = packet.payload
-                )
-            }
-            "CALL_END" -> {
-                val curUi = _uiState.value
-                if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
-                ) {
-                    return
-                }
-                val activePeerNorm = normalizeId(
-                    curUi.activePrivateCallNode?.id
-                        ?: curUi.incomingPrivateCall?.id
-                        ?: curUi.remoteCallerId
-                )
-                val matchesActivePeer = curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
-                    activePeerNorm.isBlank() ||
-                    activePeerNorm == normSrc ||
-                    normalizeId(packet.dstNodeId) == normSelf
-                if (!matchesActivePeer) return
-
-                // Only trigger Voicemail Recording if the outgoing call was STILL RINGING and had NOT yet been accepted!
-                // If the peer already accepted the call (IN_CALL_ACTIVE) and then hung up, end the call cleanly with NO voicemail.
-                val isConnectedInCall = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                    curUi.duplexCallState.isInCall ||
-                    curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                    tacticalCallService.callState.value.isInCall
-                val isRingingOutgoingOnly = !isConnectedInCall && (
-                    curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                        curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                        tacticalCallService.callState.value.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
-                    )
-
-                val peerIdForVm = curUi.activePrivateCallNode?.id
-                    ?: curUi.remoteCallerId.ifBlank { fallbackCallNode.id }
-                val peerNameForVm = curUi.activePrivateCallNode?.callsign
-                    ?: curUi.remoteCallerName.ifBlank { fallbackCallNode.callsign }
-
-                lastCallEndedMs = System.currentTimeMillis()
-                lastEndedPeerNormId = normSrc
-                ringSignalRepeatJob?.cancel()
-                ringSignalRepeatJob = null
-                acceptSignalRetryJob?.cancel()
-                acceptSignalRetryJob = null
-                callAcceptConfirmedByPeer = false
-                notificationManager.clearCallNotification()
-                offGridBleEngine.updateCallStateBeacon(
-                    com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IDLE,
-                    "ALL"
-                )
-                if (isRingingOutgoingOnly) {
-                    tacticalCallService.enterVoicemailRecordingMode(
-                        peerId = peerIdForVm,
-                        peerCallsign = peerNameForVm,
-                        promptBanner = "RECIPIENT HUNG UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND",
-                        spokenPrompt = "The recipient hung up. Please say what you want to send, then press hang up."
-                    )
-                } else {
-                    tacticalCallService.endCall(isUserBusy = false)
-                    voiceCallController.clearSession()
-                    voiceTransportEngine.stopCall()
-                    conferenceAudioMixer.clear()
-                    runCatching { com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.markCallEnded() }
-                }
-                _uiState.update {
-                    it.copy(
-                        nodes = updatedNodes,
-                        activePeerCount = peerCount,
-                        callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
-                        remoteCallerId = "",
-                        remoteCallerName = "",
-                        activeCallTargetId = "ALL",
-                        activeSpeakingBanner = "",
-                        isPrivateCallActive = false,
-                        activePrivateCallNode = null,
-                        incomingPrivateCall = null,
-                        callAckConfirmed = false
-                    )
-                }
-                triggerHaptic(40)
-            }
-            "WEBRTC_SIGNAL" -> {
-                if (packet.payload.isNotBlank()) {
-                    val isOffer = runCatching {
-                        org.json.JSONObject(packet.payload).optString("kind") == "offer"
-                    }.getOrDefault(false)
-                    if (isOffer && _uiState.value.duplexCallState.isInCall) {
-                        val callId = voiceCallController.currentCallId().ifBlank { "call_${System.currentTimeMillis()}" }
-                        voiceTransportEngine.startCall(
-                            callId = callId,
-                            peerNodeId = fallbackCallNode.id,
-                            isCaller = false,
-                            iceServers = emptyList(),
-                            onOutboundAudio = {},
-                            onSignalMessage = { sigJson ->
-                                sendCallControlBurst(type = "WEBRTC_SIGNAL", targetNodeId = fallbackCallNode.id, payload = sigJson, repeatCount = 1, spacingMs = 50L)
-                            }
-                        )
-                    }
-                    voiceTransportEngine.onRemoteSignal(packet.payload)
-                }
-            }
-            "PTT_FLOOR" -> {
-                val obj = runCatching { org.json.JSONObject(packet.payload) }.getOrNull()
-                if (obj != null) {
-                    pttChannelController.onRemoteFloorSignal(
-                        channelId = obj.optString("ch", "#tactical"),
-                        speakerNodeId = packet.srcNodeId,
-                        speakerCallsign = effectiveCallsign,
-                        timestampMs = obj.optLong("ts", packet.timestamp),
-                        acquired = obj.optBoolean("acquired", true)
-                    )
-                }
-            }
-            "WAYPOINT" -> {
-                val wpObj = runCatching { org.json.JSONObject(packet.payload) }.getOrNull()
-                val wpId = wpObj?.optString("id")?.ifBlank { packet.packetId } ?: packet.packetId
-                val wpTitle = wpObj?.optString("title")?.ifBlank { "Tactical Pin" } ?: packet.payload.ifBlank { "Tactical Pin" }
-                val wpTypeStr = wpObj?.optString("type").orEmpty()
-                val wpType = runCatching { WaypointType.valueOf(wpTypeStr) }.getOrDefault(WaypointType.RALLY)
-                val wpLat = wpObj?.optDouble("lat", packet.lat ?: 0.0) ?: (packet.lat ?: 0.0)
-                val wpLon = wpObj?.optDouble("lon", packet.lng ?: 0.0) ?: (packet.lng ?: 0.0)
-                val creator = wpObj?.optString("creator")?.ifBlank { effectiveCallsign } ?: effectiveCallsign
-                val wpTs = wpObj?.optLong("ts", packet.timestamp) ?: packet.timestamp
-
-                if (wpLat != 0.0 || wpLon != 0.0) {
-                    val incomingWp = TacticalWaypoint(
-                        id = wpId,
-                        title = wpTitle,
-                        type = wpType,
-                        latitude = wpLat,
-                        longitude = wpLon,
-                        creatorCallsign = creator,
-                        timestamp = wpTs,
-                        payloadHex = "0x${wpId.hashCode().toUInt().toString(16).uppercase()}"
-                    )
-                    val wpPkt = MeshPacket(
-                        id = packet.packetId,
-                        sourceId = peerNode?.id ?: canonicalSrcId,
-                        destId = "ALL",
-                        sourceCallsign = effectiveCallsign,
-                        type = PacketType.WAYPOINT,
-                        content = "SHARED PIN [$wpTypeStr]: $wpTitle @ ${String.format("%.4f", wpLat)}, ${String.format("%.4f", wpLon)}",
-                        hops = receivedHops,
-                        rssiDbm = resolvedRssiDbm,
-                        transport = "Shared Map Pin",
-                        rawHexBadge = "[WAYPOINT | $canonicalSrcId->ALL | Hop $receivedHops]",
-                        isIncoming = true,
-                        waypointData = incomingWp
-                    )
-                    _uiState.update { current ->
-                        val dedupWps = current.waypoints.filterNot { it.id == incomingWp.id } + incomingWp
-                        current.copy(
-                            nodes = updatedNodes,
-                            activePeerCount = peerCount,
-                            waypoints = dedupWps,
-                            packets = listOf(wpPkt) + current.packets
-                        )
-                    }
-                    triggerHaptic(50)
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            nodes = updatedNodes,
-                            activePeerCount = peerCount
-                        )
-                    }
-                }
-            }
-            "SOS" -> {
-                val sosPkt = MeshPacket(
-                    id = packet.packetId,
-                    sourceId = peerNode?.id ?: canonicalSrcId,
-                    destId = "ALL",
-                    sourceCallsign = effectiveCallsign,
-                    type = PacketType.SOS,
-                    content = "SOS ALERT FROM $effectiveCallsign: ${packet.payload}",
-                    hops = receivedHops,
-                    rssiDbm = resolvedRssiDbm,
-                    transport = resolvedTransport,
-                    rawHexBadge = "[SOS | $canonicalSrcId->ALL | Hop $receivedHops | PRIORITY]",
-                    isIncoming = true,
-                    timestamp = packet.timestamp
-                )
-                persistentChatManager.savePacket("channel_primary", sosPkt)
-                val updatedWps = if (packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)) {
-                    val sosWp = TacticalWaypoint(
-                        id = "SOS-${normSrc}",
-                        title = "SOS: $effectiveCallsign",
-                        type = WaypointType.SOS,
-                        latitude = packet.lat,
-                        longitude = packet.lng,
-                        creatorCallsign = effectiveCallsign,
-                        timestamp = packet.timestamp,
-                        payloadHex = "0xSOS"
-                    )
-                    _uiState.value.waypoints.filterNot { it.id == sosWp.id } + sosWp
-                } else {
-                    _uiState.value.waypoints
-                }
-                _uiState.update {
-                    it.copy(
-                        nodes = updatedNodes,
-                        activePeerCount = peerCount,
-                        waypoints = updatedWps,
-                        packets = listOf(sosPkt) + it.packets,
-                        incomingSosAlert = "SOS FROM $effectiveCallsign: ${packet.payload.ifBlank { "EMERGENCY DISTRESS" }}"
-                    )
-                }
-                audioService.playSosAlarmPulse()
-                if (!appInForeground || _uiState.value.selectedTabIndex != 1) {
-                    notificationManager.showChatNotification(
-                        threadId = "channel_primary",
-                        senderCallsign = "⚠ SOS: $effectiveCallsign",
-                        senderNodeId = canonicalSrcId,
-                        messagePreview = packet.payload.ifBlank { "EMERGENCY SOS DISTRESS BEACON" },
-                        transport = resolvedTransport
-                    )
-                }
-                refreshConversationsList()
-                triggerHaptic(320)
-            }
-            "SOS_CLEAR" -> {
-                _uiState.update { cur ->
-                    cur.copy(
-                        nodes = updatedNodes,
-                        activePeerCount = peerCount,
-                        incomingSosAlert = if (cur.incomingSosAlert.contains(effectiveCallsign, ignoreCase = true) ||
-                            cur.incomingSosAlert.contains(canonicalSrcId, ignoreCase = true)
-                        ) "" else cur.incomingSosAlert,
-                        waypoints = cur.waypoints.filterNot { wp ->
-                            wp.type == WaypointType.SOS && (
-                                wp.id.equals("SOS-$normSrc", ignoreCase = true) ||
-                                    wp.id.equals("SOS-${canonicalSrcId.takeLast(4)}", ignoreCase = true) ||
-                                    wp.creatorCallsign.equals(effectiveCallsign, ignoreCase = true)
-                                )
-                        }
-                    )
-                }
-                val clrPkt = MeshPacket(
-                    id = packet.packetId,
-                    sourceId = peerNode?.id ?: canonicalSrcId,
-                    destId = "ALL",
-                    sourceCallsign = effectiveCallsign,
-                    type = PacketType.TEXT,
-                    content = packet.payload.ifBlank { "SOS CLEARED by $effectiveCallsign" },
-                    hops = receivedHops,
-                    transport = resolvedTransport,
-                    rawHexBadge = "[SOS_CLEAR | $canonicalSrcId->ALL | Hop $receivedHops]",
-                    isIncoming = true,
-                    timestamp = packet.timestamp
-                )
-                persistentChatManager.savePacket("channel_primary", clrPkt)
-                refreshConversationsList()
-            }
-            "QUICK_STATUS" -> {
-                val statusObj = runCatching { org.json.JSONObject(packet.payload) }.getOrNull()
-                val rawCode = statusObj?.optString("code")?.ifBlank { packet.payload } ?: packet.payload
-                val speakFlag = statusObj?.optBoolean("voice", true) ?: true
-                val qs = QuickStatusCode.fromCode(rawCode)
-                val isGreek = _uiState.value.appLanguage == "el"
-                val label = if (qs != null) (if (isGreek) qs.labelEl else qs.labelEn) else rawCode.take(32)
-                peersBackingMap[normSrc]?.let { pNode ->
-                    peersBackingMap[normSrc] = pNode.copy(
-                        quickStatus = label,
-                        quickStatusAtMs = packet.timestamp
-                    )
-                }
-                val qsPkt = MeshPacket(
-                    id = packet.packetId,
-                    sourceId = peerNode?.id ?: canonicalSrcId,
-                    destId = "ALL",
-                    sourceCallsign = effectiveCallsign,
-                    type = PacketType.TEXT,
-                    content = "[STATUS] $label",
-                    hops = receivedHops,
-                    transport = resolvedTransport,
-                    rawHexBadge = "[STATUS | $canonicalSrcId->ALL | Hop $receivedHops]",
-                    isIncoming = true,
-                    timestamp = packet.timestamp
-                )
-                persistentChatManager.savePacket("channel_primary", qsPkt)
-                _uiState.update { cur ->
-                    val merged = buildMergedNodesList(cur.nodes)
-                    cur.copy(nodes = merged, activePeerCount = merged.count { !it.isSelf })
-                }
-                refreshConversationsList()
-                if (speakFlag && _uiState.value.quickStatusVoiceEnabled) {
-                    val spoken = if (qs != null) (if (isGreek) qs.spokenEl else qs.spokenEn) else label
-                    speakStatusAnnouncement("$effectiveCallsign: $spoken")
-                }
-                triggerHaptic(35)
-            }
-            "REACTION" -> {
-                var targetId = ""
-                var emoji = ""
-                val jsonObj = runCatching { org.json.JSONObject(packet.payload) }.getOrNull()
-                if (jsonObj != null) {
-                    targetId = jsonObj.optString("targetId").trim()
-                    emoji = jsonObj.optString("emoji").trim()
-                } else if (packet.payload.contains("|")) {
-                    val parts = packet.payload.split("|", limit = 2)
-                    targetId = parts[0].trim()
-                    emoji = parts.getOrElse(1) { "" }.trim()
-                }
-                if (targetId.isNotBlank() && emoji.isNotBlank()) {
-                    if (persistentChatManager.toggleReaction(targetId, emoji, effectiveCallsign)) {
-                        refreshConversationsList()
-                        pulseMeshWebServer.notifyStateChanged()
-                    }
-                }
-            }
-            "WEATHER_ALERT" -> {
-                val wxPkt = MeshPacket(
-                    id = packet.packetId,
-                    sourceId = peerNode?.id ?: canonicalSrcId,
-                    destId = "ALL",
-                    sourceCallsign = effectiveCallsign,
-                    type = PacketType.TEXT,
-                    content = "⛈️ ${packet.payload.ifBlank { "BAROMETRIC STORM WARNING" }}",
-                    hops = receivedHops,
-                    transport = resolvedTransport,
-                    rawHexBadge = "[WEATHER | $canonicalSrcId->ALL | Hop $receivedHops]",
-                    isIncoming = true,
-                    timestamp = packet.timestamp
-                )
-                persistentChatManager.savePacket("channel_primary", wxPkt)
-                refreshConversationsList()
-                triggerHaptic(60)
-            }
-            "TILE_REQ" -> {
-                // Gateway Peer serves offline neighbors' map tile requests over BLE/Wi-Fi Direct!
-                if (state.isInternetEnabled && state.internetGatewayBridgeEnabled && hasValidatedOsInternet()) {
-                    runCatching {
-                        val obj = org.json.JSONObject(packet.payload)
-                        val z = obj.optInt("z", -1)
-                        val x = obj.optInt("x", -1)
-                        val y = obj.optInt("y", -1)
-                        if (z in 0..19 && x >= 0 && y >= 0) {
-                            viewModelScope.launch(Dispatchers.IO) {
-                                val pngBytes = com.kostadinosk.pulsemesh.util.NativeTileMapManager.fetchTileBytesOnline(
-                                    context = getApplication(),
-                                    z = z,
-                                    x = x,
-                                    y = y
-                                )
-                                if (pngBytes != null && pngBytes.size in 32..65536) {
-                                    val b64 = android.util.Base64.encodeToString(pngBytes, android.util.Base64.NO_WRAP)
-                                    val payloadJson = org.json.JSONObject().apply {
-                                        put("z", z)
-                                        put("x", x)
-                                        put("y", y)
-                                        put("b64", b64)
-                                    }.toString()
-                                    val replyPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                                        packetId = "tile_${z}_${x}_${y}_${System.currentTimeMillis() and 0xFFFF}",
-                                        srcNodeId = state.localNodeId,
-                                        srcCallsign = state.operatorCallsign,
-                                        dstNodeId = canonicalSrcId,
-                                        type = "MAP_TILE_SYNC",
-                                        payload = payloadJson,
-                                        ttl = 3,
-                                        hops = 0,
-                                        isGateway = true
-                                    )
-                                    val replyJson = org.json.JSONObject().apply {
-                                        put("id", replyPkt.packetId)
-                                        put("packetId", replyPkt.packetId)
-                                        put("type", "MAP_TILE_SYNC")
-                                        put("t", "MAP_TILE_SYNC")
-                                        put("srcId", replyPkt.srcNodeId)
-                                        put("src", replyPkt.srcNodeId)
-                                        put("srcName", replyPkt.srcCallsign)
-                                        put("cs", replyPkt.srcCallsign)
-                                        put("dstId", replyPkt.dstNodeId)
-                                        put("dst", replyPkt.dstNodeId)
-                                        put("ttl", replyPkt.ttl)
-                                        put("hops", 0)
-                                        put("gw", true)
-                                        put("payload", payloadJson)
-                                        put("p", payloadJson)
-                                    }.toString()
-                                    autoHotspotNegotiator.sendPacket(replyJson)
-                                    offGridBleEngine.broadcastPacketChunked(replyPkt)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            "MAP_TILE_SYNC" -> {
-                runCatching {
-                    val obj = org.json.JSONObject(packet.payload)
-                    val z = obj.optInt("z", -1)
-                    val x = obj.optInt("x", -1)
-                    val y = obj.optInt("y", -1)
-                    val b64 = obj.optString("b64", "")
-                    if (z in 0..19 && x >= 0 && y >= 0 && b64.isNotBlank()) {
-                        viewModelScope.launch(Dispatchers.IO) {
-                            val ok = com.kostadinosk.pulsemesh.util.NativeTileMapManager.importCachedTileChunk(
-                                context = getApplication(),
-                                z = z,
-                                x = x,
-                                y = y,
-                                base64Png = b64
-                            )
-                            if (ok) {
-                                _uiState.update {
-                                    it.copy(
-                                        p2pTileSyncStatus = "Received offline map tile z=$z/$x/$y from $effectiveCallsign"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            "TRAIL_SYNC" -> {
-                runCatching {
-                    val arr = org.json.JSONArray(packet.payload)
-                    val incomingPts = mutableListOf<BreadcrumbPoint>()
-                    for (i in 0 until arr.length()) {
-                        val item = arr.optJSONObject(i) ?: continue
-                        val lat = item.optDouble("lat", Double.NaN)
-                        val lon = item.optDouble("lon", Double.NaN)
-                        if (!lat.isNaN() && !lon.isNaN()) {
-                            incomingPts.add(
-                                BreadcrumbPoint(
-                                    lat = lat,
-                                    lon = lon,
-                                    altM = item.optDouble("altM", 0.0),
-                                    timestamp = item.optLong("ts", System.currentTimeMillis())
-                                )
-                            )
-                        }
-                    }
-                    if (incomingPts.isNotEmpty()) {
-                        val merged = (_uiState.value.breadcrumbs + incomingPts).takeLast(500)
-                        prefs.saveBreadcrumbs(merged)
-                        _uiState.update { it.copy(breadcrumbs = merged) }
-                    }
-                }
-            }
-            else -> {
-                if (packet.type.startsWith("KEY_VERIFY:")) {
-                    val rxChecksum = packet.type.substringAfter("KEY_VERIFY:").toIntOrNull() ?: -1
-                    val peerKey = prefs.getPendingChangedPeerPublicKey(canonicalSrcId)
-                        ?: prefs.getPeerPublicKey(canonicalSrcId)
-                        ?: peersBackingMap[normSrc]?.publicKeyBase64
-                        ?: ""
-                    if (rxChecksum >= 0 && peerKey.isNotBlank()) {
-                        val expectedChecksum = com.kostadinosk.pulsemesh.service.Bell202AcousticModem.fingerprintChecksum8(peerKey)
-                        if (rxChecksum == expectedChecksum) {
-                            acceptChangedPeerKey(canonicalSrcId)
-                            triggerHaptic(75)
-                        }
-                    }
-                }
-                // For background HEARTBEAT / GPS_BEACON, registerOrUpdatePeerInstant already handled throttled UI updates
-            }
-        }
-        pulseMeshWebServer.notifyStateChanged()
+        if (notify) pulseMeshWebServer.notifyStateChanged()
     }
 
     fun pingMeshNow() {
@@ -7959,7 +6129,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(45)
     }
 
-    private fun resolveUsernameForNodeId(nodeId: String): String {
+    internal fun resolveUsernameForNodeId(nodeId: String): String {
         if (nodeId.isBlank() || nodeId.equals("ALL", ignoreCase = true) || nodeId.equals("BROADCAST", ignoreCase = true)) {
             return ""
         }
@@ -7985,7 +6155,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * - Bidirectional BLE GATT `0000CAFF`
      * - Hybrid `ntfy.sh` + Direct `@username` Inbox (when Internet is enabled or available)
      */
-    private fun sendCallControlBurst(
+    internal fun sendCallControlBurst(
         type: String,
         targetNodeId: String = "ALL",
         payload: String = "",
@@ -8578,7 +6748,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(60)
     }
 
-    private fun recordCallEventInChat(
+    internal fun recordCallEventInChat(
         peerNodeId: String,
         peerCallsign: String,
         summary: String,
@@ -8927,7 +7097,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(30)
     }
 
-    private fun scheduleAutoCheckInLoop(minutes: Int) {
+    internal fun scheduleAutoCheckInLoop(minutes: Int) {
         autoCheckInJob?.cancel()
         autoCheckInJob = null
         if (minutes <= 0) return
@@ -8939,7 +7109,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun broadcastAutomatedCheckInBeacon(intervalMin: Int) {
+    internal fun broadcastAutomatedCheckInBeacon(intervalMin: Int) {
         pingMeshNow()
         val state = _uiState.value
         val coordsStr = if (state.userLatitude != null && state.userLongitude != null && state.locationShareMode != LocationShareMode.OFF) {
@@ -9165,9 +7335,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(40)
     }
 
-    private fun calculateRangeMultiplier(ble: Boolean, wifi: Boolean, scan: Boolean): Float = 1.0f
+    internal fun calculateRangeMultiplier(ble: Boolean, wifi: Boolean, scan: Boolean): Float = 1.0f
 
-    private fun triggerHaptic(durationMs: Long) {
+    internal fun triggerHaptic(durationMs: Long) {
         try {
             val vib = vibrator ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -9477,7 +7647,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(30)
     }
 
-    private fun hashDuressPin(cleanPin: String): String {
+    internal fun hashDuressPin(cleanPin: String): String {
         val bytes = java.security.MessageDigest.getInstance("SHA-256")
             .digest("PULSEMESH_DURESS_V11:$cleanPin".toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
@@ -9555,7 +7725,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(incomingSosAlert = "") }
     }
 
-    private fun requestMapTileFromGatewayPeer(z: Int, x: Int, y: Int): Boolean {
+    internal fun requestMapTileFromGatewayPeer(z: Int, x: Int, y: Int): Boolean {
         val gwPeer = peersBackingMap.values
             .filter { it.isGateway }
             .minByOrNull { it.hopCount } ?: return false
@@ -9718,7 +7888,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     // PULSEMESH FIELD FEATURES
     // =========================================================================
 
-    private fun speakStatusAnnouncement(phrase: String) {
+    internal fun speakStatusAnnouncement(phrase: String) {
         if (phrase.isBlank()) return
         runCatching {
             val lang = if (_uiState.value.appLanguage == "el") java.util.Locale("el", "GR") else java.util.Locale.US
@@ -9871,7 +8041,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(35)
     }
 
-    private fun startOrRestartDeadManCountdown(minutes: Int) {
+    internal fun startOrRestartDeadManCountdown(minutes: Int) {
         deadManSwitchJob?.cancel()
         deadManSwitchJob = null
         if (minutes <= 0) return
@@ -10304,7 +8474,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return sentCount
     }
 
-    private fun buildWebPortalInfoJson(portalUrl: String, webClientCount: Int): org.json.JSONObject {
+    internal fun buildWebPortalInfoJson(portalUrl: String, webClientCount: Int): org.json.JSONObject {
         val state = _uiState.value
         return org.json.JSONObject().apply {
             put("pulsemeshHost", true)
@@ -10325,7 +8495,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun buildWebPortalStateJson(clientNodeId: String): org.json.JSONObject {
+    internal fun buildWebPortalStateJson(clientNodeId: String): org.json.JSONObject {
         val state = _uiState.value
         val normClient = normalizeId(clientNodeId)
         val normSelf = normalizeId(state.localNodeId)
@@ -10469,7 +8639,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return root
     }
 
-    private fun handleWebClientRegistration(reg: com.kostadinosk.pulsemesh.service.WebClientRegistration) {
+    internal fun handleWebClientRegistration(reg: com.kostadinosk.pulsemesh.service.WebClientRegistration) {
         viewModelScope.launch(Dispatchers.Main) {
             val cleanId = reg.nodeId.trim()
             if (cleanId.isBlank()) return@launch
@@ -10527,7 +8697,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun handleWebSubmittedPacket(submitted: com.kostadinosk.pulsemesh.service.WebSubmittedPacket) {
+    internal fun handleWebSubmittedPacket(submitted: com.kostadinosk.pulsemesh.service.WebSubmittedPacket) {
         viewModelScope.launch(Dispatchers.Main) {
             val now = System.currentTimeMillis()
             val srcId = submitted.clientNodeId.ifBlank { _uiState.value.localNodeId }
@@ -11233,7 +9403,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun requestPeerPublicKey(peerNodeId: String) {
+    internal fun requestPeerPublicKey(peerNodeId: String) {
         val st = _uiState.value
         val reqPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = "kreq_${st.localNodeId}_${System.currentTimeMillis() and 0xFFFFF}",

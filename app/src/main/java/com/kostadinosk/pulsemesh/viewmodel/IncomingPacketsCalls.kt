@@ -1,0 +1,638 @@
+// Copyright (c) 2026 Konstantinos Kourtis
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.kostadinosk.pulsemesh.viewmodel
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.kostadinosk.pulsemesh.crypto.AppLockManager
+import com.kostadinosk.pulsemesh.crypto.AppLockTimeout
+import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.*
+import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
+import com.kostadinosk.pulsemesh.service.ConnectionDoctor
+import com.kostadinosk.pulsemesh.service.DtnCourierEngine
+import com.kostadinosk.pulsemesh.util.PersistentChatManager
+import com.kostadinosk.pulsemesh.viewmodel.controllers.*
+import com.kostadinosk.pulsemesh.service.TacticalAudioService
+import com.kostadinosk.pulsemesh.service.BleTxDiagnosticState
+import com.kostadinosk.pulsemesh.service.LiveBleRadioService
+import com.kostadinosk.pulsemesh.service.RawBleDeviceRecord
+import com.kostadinosk.pulsemesh.util.DetectedHardwareInfo
+import com.kostadinosk.pulsemesh.util.DevicePreferences
+import com.kostadinosk.pulsemesh.util.HardwareDetector
+import com.kostadinosk.pulsemesh.util.HardwareMismatchReport
+import com.kostadinosk.pulsemesh.util.RootDetector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
+/** Handles `"VOICE", "VOICE_STREAM", "VOICE_PTT", "CALL_AUDIO"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleVoice(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
+            Build.MODEL.contains("robolectric", ignoreCase = true)
+        if (!isRobolectric && !com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
+            // Lite flavor omits Calls & Walkie-Talkie playback (2-hop relay already forwarded above)
+            return false
+        }
+        val dstNorm = normalizeId(packet.dstNodeId)
+        val curUi = _uiState.value
+        val isGroupOrPtt = packet.dstNodeId.isBlank() ||
+            packet.dstNodeId.equals("ALL", ignoreCase = true) ||
+            packet.dstNodeId.equals("BROADCAST", ignoreCase = true)
+        val isCurrentlyInCall = tacticalCallService.callState.value.isInCall ||
+            curUi.duplexCallState.isInCall ||
+            curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
+        val isCurrentlyRinging = curUi.callState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE ||
+            curUi.duplexCallState.signalingState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
+        val isForMe = isGroupOrPtt ||
+            dstNorm == normSelf ||
+            isCurrentlyInCall ||
+            isCurrentlyRinging
+
+        if (!isForMe) return false
+
+        val nowMs = System.currentTimeMillis()
+        val inPostHangupWindow = (nowMs - lastCallEndedMs) < 2_500L &&
+            (lastEndedPeerNormId == null || lastEndedPeerNormId == normSrc)
+        val isCurrentlyIdle = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
+
+        if (isCurrentlyIdle && inPostHangupWindow) {
+            // Drop residual trailing voice frames from the call we just hung up
+            return false
+        }
+
+        // Receiving matching VOICE while RINGING_OUTGOING switches caller to IN_CALL_ACTIVE
+        if ((curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
+            curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) &&
+            (curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
+                normalizeId(curUi.activeCallTargetId) == normSrc)
+        ) {
+            ringSignalRepeatJob?.cancel()
+            ringSignalRepeatJob = null
+            val callTarget = if (curUi.activeCallTargetId.equals("ALL", ignoreCase = true)) {
+                "ALL"
+            } else {
+                fallbackCallNode.id
+            }
+            offGridBleEngine.updateCallStateBeacon(
+                com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IN_CALL_ACTIVE,
+                callTarget
+            )
+            callAcceptConfirmedByPeer = true
+            tacticalCallService.acceptCall(startMicDelayMs = 0L)
+            tacticalCallService.markCallAcceptAcked()
+            _uiState.update {
+                it.copy(
+                    callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
+                    remoteCallerId = if (callTarget == "ALL") "ALL" else fallbackCallNode.id,
+                    remoteCallerName = if (callTarget == "ALL") "Group Mesh Call (All Peers)" else fallbackCallNode.callsign,
+                    isPrivateCallActive = true,
+                    activePrivateCallNode = fallbackCallNode,
+                    incomingPrivateCall = null,
+                    callAckConfirmed = true
+                )
+            }
+            sendCallControlBurst(
+                type = "CALL_ACCEPT_ACK",
+                targetNodeId = fallbackCallNode.id,
+                payload = "ACK",
+                repeatCount = 2,
+                spacingMs = 110L
+            )
+        } else if (isCurrentlyInCall) {
+            // Receiving any live VOICE frame from the call peer implicitly confirms the call handshake
+            if (!callAcceptConfirmedByPeer) {
+                callAcceptConfirmedByPeer = true
+                acceptSignalRetryJob?.cancel()
+                acceptSignalRetryJob = null
+                tacticalCallService.markCallAcceptAcked()
+                _uiState.update { it.copy(callAckConfirmed = true) }
+            }
+        }
+
+        val isCallPacket = isCurrentlyInCall ||
+            tacticalCallService.callState.value.isInCall ||
+            _uiState.value.duplexCallState.isInCall
+        val jsonVoiceSeq = extractVoiceSeqFromPacketId(packet.packetId)
+        if (jsonVoiceSeq != null && !shouldAcceptVoiceFrame(packet.srcNodeId, jsonVoiceSeq)) {
+            return false
+        }
+        if (packet.payload.isNotBlank()) {
+            runCatching {
+                audioService.playAudioBase64(packet.payload, isCallAudio = isCallPacket)
+                if (isCallPacket) {
+                    tacticalCallService.recordIncomingFramePlayed()
+                }
+            }
+            val vSeq = webVoiceSeqCounter.incrementAndGet()
+            latestWebVoiceFrame = Triple(vSeq, canonicalSrcId to effectiveCallsign, packet.payload)
+            pulseMeshWebServer.notifyVoiceFrame(canonicalSrcId, effectiveCallsign, packet.payload)
+        }
+        val speakerLabel = "SPEAKING: $effectiveCallsign (Hop ${packet.hops})"
+        speakingBannerClearJob?.cancel()
+        speakingBannerClearJob = viewModelScope.launch {
+            delay(1600L)
+            _uiState.update { it.copy(activeSpeakingBanner = "") }
+        }
+        _uiState.update {
+            it.copy(
+                rxAudioCount = it.rxAudioCount + 1,
+                activeSpeakingBanner = speakerLabel,
+                pttStatus = speakerLabel,
+                voiceHopStep = "RX Voice Frame from $effectiveCallsign (Hop ${packet.hops})"
+            )
+        }
+    }
+    return true
+}
+
+/** Handles `"CALL_RING", "CALL_INVITE", "GROUP_CALL_INVITE"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
+            Build.MODEL.contains("robolectric", ignoreCase = true)
+        if (!isRobolectric && !com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
+            if (normalizeId(packet.dstNodeId) == normSelf) {
+                sendCallControlBurst(
+                    type = "CALL_DECLINE",
+                    targetNodeId = fallbackCallNode.id,
+                    payload = "DECLINE",
+                    repeatCount = 2,
+                    spacingMs = 90L
+                )
+            }
+            return false
+        }
+        val curUi = _uiState.value
+        // If we already accepted and are IN_CALL_ACTIVE with this caller, but the caller is STILL ringing
+        // (because our initial CALL_ACCEPT burst dropped), immediately re-send CALL_ACCEPT!
+        if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
+        ) {
+            val activePeerNorm = normalizeId(
+                curUi.activePrivateCallNode?.id
+                    ?: curUi.remoteCallerId.ifBlank { curUi.activeCallTargetId }
+            )
+            if (curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
+                activePeerNorm == normSrc ||
+                normalizeId(packet.dstNodeId) == normSelf
+            ) {
+                if (activePeerNorm.isNotBlank() && activePeerNorm != normSrc && !curUi.activeCallTargetId.equals("ALL", ignoreCase = true)) {
+                    sendCallControlBurst(
+                        type = "CALL_BUSY",
+                        targetNodeId = fallbackCallNode.id,
+                        payload = "BUSY",
+                        repeatCount = 2,
+                        spacingMs = 90L
+                    )
+                    return false
+                }
+                sendCallControlBurst(
+                    type = "CALL_ACCEPT",
+                    targetNodeId = fallbackCallNode.id,
+                    payload = "ACCEPT",
+                    repeatCount = 2,
+                    spacingMs = 100L
+                )
+            }
+            return false
+        }
+        if (curUi.callState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE ||
+            curUi.duplexCallState.signalingState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
+        ) {
+            return false
+        }
+        val nowMs = System.currentTimeMillis()
+        val isFromCafeBeacon = packet.packetId.startsWith("cafe_call_")
+        if ((nowMs - lastCallEndedMs) < MeshViewModel.CALL_POST_ACTION_COOLDOWN_MS &&
+            (lastEndedPeerNormId == null || lastEndedPeerNormId == normSrc)
+        ) {
+            // 6-second post-action anti-bounce cooldown: suppress stale 0x01 beacons / in-flight CALL_RING
+            return false
+        }
+        val isGroupRing = !isFromCafeBeacon && (
+            packet.type.equals("GROUP_CALL_INVITE", ignoreCase = true) ||
+                packet.dstNodeId.equals("ALL", ignoreCase = true) ||
+                packet.dstNodeId.equals("BROADCAST", ignoreCase = true)
+            )
+        val isTargetedToMe = isFromCafeBeacon || normalizeId(packet.dstNodeId) == normSelf
+        if (isTargetedToMe || isGroupRing) {
+            val ringTarget = if (isGroupRing && packet.dstNodeId.equals("ALL", ignoreCase = true)) "ALL" else fallbackCallNode.id
+            val displayName = if (isGroupRing) "${fallbackCallNode.callsign} (Group Call)" else fallbackCallNode.callsign
+            tacticalCallService.startIncomingCall(fallbackCallNode.id, displayName, state.isSpokenCallerIdEnabled)
+            // WhatsApp-style CALL_RINGING receipt so caller transitions "Calling..." -> "Ringing..."
+            sendCallControlBurst(
+                type = "CALL_RINGING",
+                targetNodeId = fallbackCallNode.id,
+                payload = "RINGING",
+                repeatCount = 2,
+                spacingMs = 100L
+            )
+            notificationManager.showIncomingCallNotification(
+                callerNodeId = fallbackCallNode.id,
+                callerCallsign = displayName,
+                transportLabel = if (autoHotspotNegotiator.hasHighSpeedLink() || _uiState.value.isInternetEnabled) "WebRTC Opus HD" else "BLE Off-Grid Mesh"
+            )
+            _uiState.update {
+                it.copy(
+                    nodes = updatedNodes,
+                    activePeerCount = peerCount,
+                    callState = com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING,
+                    remoteCallerId = fallbackCallNode.id,
+                    remoteCallerName = displayName,
+                    activeCallTargetId = ringTarget,
+                    incomingPrivateCall = fallbackCallNode,
+                    selectedTabIndex = 2
+                )
+            }
+            triggerHaptic(120)
+        }
+    }
+    return true
+}
+
+/** Handles `"CALL_RINGING"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleCallRinging(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val curUi = _uiState.value
+        if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
+        ) {
+            tacticalCallService.markRemoteRingingConfirmed()
+        }
+    }
+    return true
+}
+
+/** Handles `"CALL_BUSY"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleCallBusy(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val curUi = _uiState.value
+        if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
+        ) {
+            recordCallEventInChat(
+                peerNodeId = fallbackCallNode.id,
+                peerCallsign = fallbackCallNode.callsign,
+                summary = "Busy - ${fallbackCallNode.callsign} is on another call",
+                isOutgoing = true
+            )
+            ringSignalRepeatJob?.cancel()
+            ringSignalRepeatJob = null
+            tacticalCallService.endCall(isUserBusy = true)
+            voiceTransportEngine.stopCall()
+            _uiState.update {
+                it.copy(
+                    callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
+                    remoteCallerId = "",
+                    remoteCallerName = "",
+                    activeCallTargetId = "ALL",
+                    activePrivateCallNode = null,
+                    isPrivateCallActive = false,
+                    pttStatus = "${fallbackCallNode.callsign} is busy on another call"
+                )
+            }
+        }
+    }
+    return true
+}
+
+/** Handles `"CALL_ACCEPT"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleCallAccept(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val curUi = _uiState.value
+        val isAlreadyInCall = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
+        if (isAlreadyInCall) {
+            // If we already transitioned to IN_CALL_ACTIVE with this peer and receive a retry CALL_ACCEPT,
+            // re-send CALL_ACCEPT_ACK (rate-limited) so the callee stops retrying.
+            val activePeerNorm = normalizeId(
+                curUi.activePrivateCallNode?.id
+                    ?: curUi.remoteCallerId.ifBlank { curUi.activeCallTargetId }
+            )
+            val now = System.currentTimeMillis()
+            if ((curUi.activeCallTargetId.equals("ALL", ignoreCase = true) || activePeerNorm == normSrc) &&
+                (now - lastCallAcceptAckSentMs >= 380L)
+            ) {
+                lastCallAcceptAckSentMs = now
+                sendCallControlBurst(
+                    type = "CALL_ACCEPT_ACK",
+                    targetNodeId = fallbackCallNode.id,
+                    payload = "ACK",
+                    repeatCount = 2,
+                    spacingMs = 100L
+                )
+            }
+            return false
+        }
+
+        val isRingingOutgoing = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
+        // Strictly require RINGING_OUTGOING state so an in-flight or stale CALL_ACCEPT
+        // after hanging up NEVER re-enters a call or redirects to Group Mesh Call!
+        if (!isRingingOutgoing) return false
+
+        val targetNorm = normalizeId(curUi.activeCallTargetId)
+        val isGroupOutgoing = curUi.activeCallTargetId.equals("ALL", ignoreCase = true)
+        val acceptForMe = isGroupOutgoing ||
+            targetNorm == normSrc ||
+            normalizeId(packet.dstNodeId) == normSelf
+        if (!acceptForMe) return false
+
+        // Receiving CALL_ACCEPT immediately switches the caller to callState = IN_CALL_ACTIVE
+        // and starts the caller's microphone and speaker!
+        ringSignalRepeatJob?.cancel()
+        ringSignalRepeatJob = null
+        acceptSignalRetryJob?.cancel()
+        acceptSignalRetryJob = null
+        callAcceptConfirmedByPeer = true
+        lastCallAcceptAckSentMs = System.currentTimeMillis()
+        val targetId = if (isGroupOutgoing) "ALL" else fallbackCallNode.id
+        offGridBleEngine.updateCallStateBeacon(
+            com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IN_CALL_ACTIVE,
+            targetId
+        )
+        tacticalCallService.acceptCall(startMicDelayMs = 0L)
+        tacticalCallService.markCallAcceptAcked()
+        val activePeerDisplay = if (targetId == "ALL") "Group Mesh Call (All Peers)" else fallbackCallNode.callsign
+        notificationManager.clearCallNotification()
+        _uiState.update {
+            it.copy(
+                nodes = updatedNodes,
+                activePeerCount = peerCount,
+                callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
+                remoteCallerId = if (targetId == "ALL") "ALL" else fallbackCallNode.id,
+                remoteCallerName = activePeerDisplay,
+                activeCallTargetId = targetId,
+                isPrivateCallActive = true,
+                activePrivateCallNode = fallbackCallNode,
+                incomingPrivateCall = null,
+                callAckConfirmed = true,
+                selectedTabIndex = 2
+            )
+        }
+        // Transmit 3-way handshake CALL_ACCEPT_ACK back to the callee so the callee knows the caller connected
+        sendCallControlBurst(
+            type = "CALL_ACCEPT_ACK",
+            targetNodeId = fallbackCallNode.id,
+            payload = "ACK",
+            repeatCount = 2,
+            spacingMs = 110L
+        )
+        triggerHaptic(80)
+    }
+    return true
+}
+
+/** Handles `"CALL_ACCEPT_ACK"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleCallAcceptAck(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val curUi = _uiState.value
+        if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
+        ) {
+            callAcceptConfirmedByPeer = true
+            acceptSignalRetryJob?.cancel()
+            acceptSignalRetryJob = null
+            tacticalCallService.markCallAcceptAcked()
+            _uiState.update {
+                it.copy(
+                    nodes = updatedNodes,
+                    activePeerCount = peerCount,
+                    callAckConfirmed = true
+                )
+            }
+        }
+    }
+    return true
+}
+
+/** Handles `"CALL_DECLINE"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleCallDecline(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val curUi = _uiState.value
+        if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
+        ) {
+            return false
+        }
+        val isConnectedInCall = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
+            curUi.duplexCallState.isInCall ||
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
+            tacticalCallService.callState.value.isInCall
+        val isRingingOutgoingOnly = !isConnectedInCall && (
+            curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
+                curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
+                tacticalCallService.callState.value.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
+            )
+        val peerIdForVm = curUi.activePrivateCallNode?.id
+            ?: curUi.remoteCallerId.ifBlank { fallbackCallNode.id }
+        val peerNameForVm = curUi.activePrivateCallNode?.callsign
+            ?: curUi.remoteCallerName.ifBlank { fallbackCallNode.callsign }
+        lastCallEndedMs = System.currentTimeMillis()
+        lastEndedPeerNormId = normSrc
+        ringSignalRepeatJob?.cancel()
+        ringSignalRepeatJob = null
+        acceptSignalRetryJob?.cancel()
+        acceptSignalRetryJob = null
+        callAcceptConfirmedByPeer = false
+        notificationManager.clearCallNotification()
+        offGridBleEngine.updateCallStateBeacon(
+            com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IDLE,
+            "ALL"
+        )
+        if (isRingingOutgoingOnly) {
+            tacticalCallService.enterVoicemailRecordingMode(
+                peerId = peerIdForVm,
+                peerCallsign = peerNameForVm,
+                promptBanner = "RECIPIENT HUNG UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND",
+                spokenPrompt = "The recipient hung up. Please say what you want to send, then press hang up."
+            )
+        } else {
+            tacticalCallService.endCall(isUserBusy = false)
+        }
+        _uiState.update {
+            it.copy(
+                nodes = updatedNodes,
+                activePeerCount = peerCount,
+                callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
+                remoteCallerId = "",
+                remoteCallerName = "",
+                activeCallTargetId = "ALL",
+                activeSpeakingBanner = "",
+                isPrivateCallActive = false,
+                activePrivateCallNode = null,
+                incomingPrivateCall = null,
+                callAckConfirmed = false
+            )
+        }
+        triggerHaptic(60)
+    }
+    return true
+}
+
+/** Handles `"WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleWebrtcOffer(c: IncomingPacketContext): Boolean {
+    with(c) {
+        if (packet.payload.isNotBlank()) {
+            voiceTransportEngine.onRemoteSignal(packet.payload)
+        }
+        // Also relay WebRTC P2P signaling frames to connected Web/iPhone PWA clients over /ws & SSE
+        pulseMeshWebServer.notifyCallSignal(
+            type = packet.type,
+            srcNodeId = packet.srcNodeId,
+            srcCallsign = effectiveCallsign,
+            dstNodeId = packet.dstNodeId.ifBlank { "ALL" },
+            payload = packet.payload
+        )
+    }
+    return true
+}
+
+/** Handles `"CALL_END"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleCallEnd(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val curUi = _uiState.value
+        if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
+        ) {
+            return false
+        }
+        val activePeerNorm = normalizeId(
+            curUi.activePrivateCallNode?.id
+                ?: curUi.incomingPrivateCall?.id
+                ?: curUi.remoteCallerId
+        )
+        val matchesActivePeer = curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
+            activePeerNorm.isBlank() ||
+            activePeerNorm == normSrc ||
+            normalizeId(packet.dstNodeId) == normSelf
+        if (!matchesActivePeer) return false
+
+        // Only trigger Voicemail Recording if the outgoing call was STILL RINGING and had NOT yet been accepted!
+        // If the peer already accepted the call (IN_CALL_ACTIVE) and then hung up, end the call cleanly with NO voicemail.
+        val isConnectedInCall = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
+            curUi.duplexCallState.isInCall ||
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
+            tacticalCallService.callState.value.isInCall
+        val isRingingOutgoingOnly = !isConnectedInCall && (
+            curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
+                curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
+                tacticalCallService.callState.value.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
+            )
+
+        val peerIdForVm = curUi.activePrivateCallNode?.id
+            ?: curUi.remoteCallerId.ifBlank { fallbackCallNode.id }
+        val peerNameForVm = curUi.activePrivateCallNode?.callsign
+            ?: curUi.remoteCallerName.ifBlank { fallbackCallNode.callsign }
+
+        lastCallEndedMs = System.currentTimeMillis()
+        lastEndedPeerNormId = normSrc
+        ringSignalRepeatJob?.cancel()
+        ringSignalRepeatJob = null
+        acceptSignalRetryJob?.cancel()
+        acceptSignalRetryJob = null
+        callAcceptConfirmedByPeer = false
+        notificationManager.clearCallNotification()
+        offGridBleEngine.updateCallStateBeacon(
+            com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IDLE,
+            "ALL"
+        )
+        if (isRingingOutgoingOnly) {
+            tacticalCallService.enterVoicemailRecordingMode(
+                peerId = peerIdForVm,
+                peerCallsign = peerNameForVm,
+                promptBanner = "RECIPIENT HUNG UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND",
+                spokenPrompt = "The recipient hung up. Please say what you want to send, then press hang up."
+            )
+        } else {
+            tacticalCallService.endCall(isUserBusy = false)
+            voiceCallController.clearSession()
+            voiceTransportEngine.stopCall()
+            conferenceAudioMixer.clear()
+            runCatching { com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.markCallEnded() }
+        }
+        _uiState.update {
+            it.copy(
+                nodes = updatedNodes,
+                activePeerCount = peerCount,
+                callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
+                remoteCallerId = "",
+                remoteCallerName = "",
+                activeCallTargetId = "ALL",
+                activeSpeakingBanner = "",
+                isPrivateCallActive = false,
+                activePrivateCallNode = null,
+                incomingPrivateCall = null,
+                callAckConfirmed = false
+            )
+        }
+        triggerHaptic(40)
+    }
+    return true
+}
+
+/** Handles `"WEBRTC_SIGNAL"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handleWebrtcSignal(c: IncomingPacketContext): Boolean {
+    with(c) {
+        if (packet.payload.isNotBlank()) {
+            val isOffer = runCatching {
+                org.json.JSONObject(packet.payload).optString("kind") == "offer"
+            }.getOrDefault(false)
+            if (isOffer && _uiState.value.duplexCallState.isInCall) {
+                val callId = voiceCallController.currentCallId().ifBlank { "call_${System.currentTimeMillis()}" }
+                voiceTransportEngine.startCall(
+                    callId = callId,
+                    peerNodeId = fallbackCallNode.id,
+                    isCaller = false,
+                    iceServers = emptyList(),
+                    onOutboundAudio = {},
+                    onSignalMessage = { sigJson ->
+                        sendCallControlBurst(type = "WEBRTC_SIGNAL", targetNodeId = fallbackCallNode.id, payload = sigJson, repeatCount = 1, spacingMs = 50L)
+                    }
+                )
+            }
+            voiceTransportEngine.onRemoteSignal(packet.payload)
+        }
+    }
+    return true
+}
+
+/** Handles `"PTT_FLOOR"`. Returns false when the original code returned early (no web-state notify). */
+internal fun MeshViewModel.handlePttFloor(c: IncomingPacketContext): Boolean {
+    with(c) {
+        val obj = runCatching { org.json.JSONObject(packet.payload) }.getOrNull()
+        if (obj != null) {
+            pttChannelController.onRemoteFloorSignal(
+                channelId = obj.optString("ch", "#tactical"),
+                speakerNodeId = packet.srcNodeId,
+                speakerCallsign = effectiveCallsign,
+                timestampMs = obj.optLong("ts", packet.timestamp),
+                acquired = obj.optBoolean("acquired", true)
+            )
+        }
+    }
+    return true
+}

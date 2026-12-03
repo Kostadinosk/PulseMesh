@@ -1,0 +1,351 @@
+// Copyright (c) 2026 Konstantinos Kourtis
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.kostadinosk.pulsemesh.viewmodel
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.kostadinosk.pulsemesh.crypto.AppLockManager
+import com.kostadinosk.pulsemesh.crypto.AppLockTimeout
+import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.*
+import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
+import com.kostadinosk.pulsemesh.service.ConnectionDoctor
+import com.kostadinosk.pulsemesh.service.DtnCourierEngine
+import com.kostadinosk.pulsemesh.util.PersistentChatManager
+import com.kostadinosk.pulsemesh.viewmodel.controllers.*
+import com.kostadinosk.pulsemesh.service.TacticalAudioService
+import com.kostadinosk.pulsemesh.service.BleTxDiagnosticState
+import com.kostadinosk.pulsemesh.service.LiveBleRadioService
+import com.kostadinosk.pulsemesh.service.RawBleDeviceRecord
+import com.kostadinosk.pulsemesh.util.DetectedHardwareInfo
+import com.kostadinosk.pulsemesh.util.DevicePreferences
+import com.kostadinosk.pulsemesh.util.HardwareDetector
+import com.kostadinosk.pulsemesh.util.HardwareMismatchReport
+import com.kostadinosk.pulsemesh.util.RootDetector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
+/** Per-packet values computed once by [MeshViewModel.buildIncomingContext] and shared by the type handlers. */
+internal class IncomingPacketContext(
+    val packet: com.kostadinosk.pulsemesh.service.WireMeshPacket,
+    val state: MeshUiState,
+    val normSrc: String,
+    val normSelf: String,
+    val canonicalSrcId: String,
+    val resolvedTransport: String,
+    val resolvedRssiDbm: Int?,
+    val receivedHops: Int,
+    val peerNode: MeshNode?,
+    val updatedNodes: List<MeshNode>,
+    val peerCount: Int,
+    val effectiveCallsign: String,
+    val fallbackCallNode: MeshNode,
+)
+
+/** Guards, signature checks and peer registration for an incoming packet. Null means the packet was dropped. */
+internal fun MeshViewModel.buildIncomingContext(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket): IncomingPacketContext? {
+        val state = _uiState.value
+        val normSrc = normalizeId(packet.srcNodeId)
+        val normSelf = normalizeId(state.localNodeId)
+        // Strictly ignore our own packets, retired pre-login ghost nodes, blank node IDs, and blocked fake/server callsigns
+        if (normSrc.isBlank() || normSrc == normSelf) return null
+        if (packet.type != "NODE_REPLACED" && packet.type != "USERNAME_CLAIM" && isPeerNodeRetired(normSrc)) return null
+        if (packet.srcCallsign.isNotBlank() && isBlockedFakeCallsign(packet.srcCallsign)) return null
+
+        // Task 4: Per-source flood rate limiting and cryptographic header verification for SOS, location & call signaling
+        if (packet.type != "VOICE" && packet.type != "CALL_AUDIO" && packet.type != "VOICE_STREAM") {
+            if (!floodController.allowFromSource(normSrc)) return null
+        }
+        if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(packet.type)) {
+            val cachedPub = prefs.getPeerPublicKey(packet.srcNodeId)
+            val attachedPub = packet.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+            val trustedPub = cachedPub ?: attachedPub
+            if (packet.headerSig.isNotBlank()) {
+                if (trustedPub.isNullOrBlank() || !com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.verifyPacketHeader(packet, trustedPub)) {
+                    ConnectionDoctor.logEvent(
+                        ConnectionDoctor.Transport.DM,
+                        "CRITICAL_SIG_INVALID",
+                        "Dropped ${packet.type} from ${ConnectionDoctor.redactId(packet.srcNodeId)}: invalid signature or missing key"
+                    )
+                    return null // Drop forged/tampered SOS, location, or call-signaling packet before UI or rebroadcast
+                }
+                if (cachedPub.isNullOrBlank() && !attachedPub.isNullOrBlank()) {
+                    // Accept newly handshaken peer identity key once signature verifies
+                    processIncomingPeerPublicKey(packet.srcNodeId, attachedPub)
+                }
+            } else if (packet.type.equals("SOS", ignoreCase = true)) {
+                // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.DM,
+                    "SOS_UNSIGNED_REJECTED",
+                    "Blocked unsigned SOS from ${ConnectionDoctor.redactId(packet.srcNodeId)} before alarm trigger"
+                )
+                return null
+            }
+        }
+
+        // Update Link-Cost Router peer health & PMB2 capability auto-negotiation
+        linkCostRouter.recordPeerObserved(
+            peerNodeId = packet.srcNodeId,
+            tier = mapTransportToTier(packet.sourceTransport),
+            supportsPmb2 = packet.sourceTransport.contains("PMB2", ignoreCase = true),
+            rssiDbm = packet.rssiDbm
+        )
+
+        // Global 4000-ID deduplication across all radios to prevent multi-hop infinite loops
+        if (packet.type != "HEARTBEAT" && packet.type != "GPS_BEACON") {
+            if (!recordPacketIdIfNew(packet.packetId)) {
+                // Even when a retried CHAT / E2EE_DM / GROUP_CHAT arrives again, still return a rate-limited CHAT_ACK
+                // if we already received it so the sender doesn't get stuck on "NO ACK / RETRY"!
+                if (packet.packetId.isNotBlank() &&
+                    (packet.type == "CHAT" || packet.type == "E2EE_DM" || packet.type == "GROUP_CHAT")
+                ) {
+                    val isBroadcastMsg = packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST" || packet.dstNodeId == "ENC_TACNET"
+                    val isDmForMe = normalizeId(packet.dstNodeId) == normSelf
+                    val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
+                    val isGroupMember = packet.type == "GROUP_CHAT" && grpId.isNotBlank() &&
+                        (_uiState.value.meshGroups.any { it.groupId == grpId && it.memberIds.any { m -> normalizeId(m) == normSelf } })
+                    if (isBroadcastMsg || isDmForMe || isGroupMember) {
+                        val nowAck = System.currentTimeMillis()
+                        val lastSent = lastDuplicateAckSentMs[packet.packetId] ?: 0L
+                        if (nowAck - lastSent >= 800L) {
+                            lastDuplicateAckSentMs[packet.packetId] = nowAck
+                            val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                                packetId = "ack_${packet.packetId}_${state.localNodeId}_${nowAck and 0xFFFF}",
+                                srcNodeId = state.localNodeId,
+                                srcCallsign = state.operatorCallsign,
+                                dstNodeId = packet.srcNodeId,
+                                type = "CHAT_ACK",
+                                payload = packet.packetId,
+                                ttl = 5,
+                                hops = 0,
+                                srcUsername = state.claimedUsername,
+                                dstUsername = packet.srcUsername
+                            )
+                            sendMeshPacket(ackPkt)
+                            if (packet.srcUsername.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
+                                meshNetworkService.sendDirectPacketToUsername(packet.srcUsername, ackPkt, allowDirectSend = true)
+                            }
+                        }
+                    }
+                }
+                return null
+            }
+        }
+
+        // Universal Multi-Hop Flood Relay Rule (TTL = 7) for eligible user packets only
+        val isFromInternet = packet.sourceTransport == "HYBRID CELL"
+        val isActiveGateway = state.isInternetEnabled && state.internetGatewayBridgeEnabled && hasValidatedOsInternet()
+        buildRelayedPacketIfEligible(packet, state.localNodeId)?.let { relayed ->
+            viewModelScope.launch(Dispatchers.IO) {
+                delay(Random.nextLong(30L, 81L))
+                sendMeshPacket(relayed)
+                // If an offline neighbor sent a DM targeting a remote @username, bridge it to their direct internet inbox!
+                if (isActiveGateway && !isFromInternet && relayed.dstUsername.isNotBlank()) {
+                    meshNetworkService.sendDirectPacketToUsername(
+                        relayed.dstUsername,
+                        relayed,
+                        allowDirectSend = true
+                    )
+                }
+            }
+        }
+        buildTwoHopVoiceRelayPacketIfEligible(packet, state.localNodeId)?.let { relayedVoice ->
+            viewModelScope.launch(Dispatchers.IO) {
+                sendVoiceAudioPacket(relayedVoice)
+            }
+        }
+
+        // Bidirectional Offline-to-Internet Presence Gateway Bridge:
+        // Periodically bridge HEARTBEAT/GPS_BEACON (max 1 per 20s per peer) between local BLE/Wi-Fi and Internet
+        // so offline users discover distant internet peers and distant internet peers discover offline users.
+        if (isActiveGateway && (packet.type == "HEARTBEAT" || packet.type == "GPS_BEACON") && packet.ttl > 1) {
+            val nowBridge = System.currentTimeMillis()
+            val bridgeKey = "${if (isFromInternet) "in" else "out"}_$normSrc"
+            val lastBridge = lastGatewayHeartbeatBridgeMs[bridgeKey] ?: 0L
+            if (nowBridge - lastBridge >= 20_000L) {
+                lastGatewayHeartbeatBridgeMs[bridgeKey] = nowBridge
+                val bridgedPresence = packet.copy(
+                    packetId = "gw_${if (isFromInternet) "dl" else "ul"}_${normSrc}_${nowBridge and 0xFFFFF}",
+                    ttl = (packet.ttl - 1).coerceAtLeast(1),
+                    hops = packet.hops + 1
+                )
+                viewModelScope.launch(Dispatchers.IO) {
+                    if (!isFromInternet) {
+                        // Offline local peer -> Internet mesh
+                        meshNetworkService.broadcastPacket(bridgedPresence)
+                    } else if (peersBackingMap.values.any { !it.transports.contains("HYBRID CELL") } ||
+                        autoHotspotNegotiator.hasHighSpeedLink() ||
+                        pulseMeshWebServer.isRunning()
+                    ) {
+                        // Distant internet peer -> Local BLE/Wi-Fi Direct mesh
+                        offGridBleEngine.broadcastPacketChunked(bridgedPresence)
+                        val bridgeJson = org.json.JSONObject().apply {
+                            put("id", bridgedPresence.packetId)
+                            put("packetId", bridgedPresence.packetId)
+                            put("type", bridgedPresence.type)
+                            put("t", bridgedPresence.type)
+                            put("srcId", bridgedPresence.srcNodeId)
+                            put("src", bridgedPresence.srcNodeId)
+                            put("srcName", bridgedPresence.srcCallsign)
+                            put("cs", bridgedPresence.srcCallsign)
+                            put("dstId", bridgedPresence.dstNodeId)
+                            put("dst", bridgedPresence.dstNodeId)
+                            put("ttl", bridgedPresence.ttl)
+                            put("hops", bridgedPresence.hops)
+                            put("payload", bridgedPresence.payload)
+                            put("p", bridgedPresence.payload)
+                            bridgedPresence.lat?.let { put("lat", it) }
+                            bridgedPresence.lng?.let { put("lng", it) }
+                            bridgedPresence.battery?.let { put("bat", it) }
+                            if (bridgedPresence.senderPubKey.isNotBlank()) put("pk", bridgedPresence.senderPubKey)
+                            if (bridgedPresence.isGateway) put("gw", true)
+                            put("ts", bridgedPresence.timestamp)
+                        }.toString()
+                        autoHotspotNegotiator.sendPacket(bridgeJson)
+                    }
+                }
+            }
+        }
+
+        val canonicalSrcId = "0x$normSrc"
+        val peerReportsHost = packet.type == "HOTSPOT_INFO" ||
+            packet.type == "HOTSPOT_AUTO_JOIN" ||
+            packet.payload == "HOTSPOT_HOST_ACTIVE"
+
+        // If HEARTBEAT, HOTSPOT_INFO, or HOTSPOT_AUTO_JOIN contains a peer IP, register it on the peer node
+        val extractedIp = when {
+            packet.type == "HOTSPOT_INFO" || packet.type == "HOTSPOT_AUTO_JOIN" -> {
+                runCatching {
+                    org.json.JSONObject(packet.payload).optString("hostIp", "192.168.49.1")
+                }.getOrDefault("192.168.49.1")
+            }
+            packet.payload.trim().matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) && !packet.payload.trim().startsWith("127.") -> {
+                packet.payload.trim()
+            }
+            else -> null
+        }
+        if (!extractedIp.isNullOrBlank()) {
+            autoHotspotNegotiator.registerPeerIp(canonicalSrcId, extractedIp)
+        }
+
+        val isHighPriorityUserEvent = packet.type != "HEARTBEAT" &&
+            packet.type != "GPS_BEACON" &&
+            packet.type != "MUTUAL_PING"
+
+        val existingPeer = peersBackingMap[normSrc] ?: state.nodes.find { !it.isSelf && normalizeId(it.id) == normSrc }
+        val isNewPeer = existingPeer == null
+
+        val srcUpper = packet.sourceTransport.uppercase()
+        val resolvedTransport = when {
+            srcUpper.contains("HYBRID") || srcUpper.contains("INTERNET") || srcUpper.contains("NTFY") || srcUpper.contains("INBOX") -> "HYBRID CELL"
+            srcUpper.contains("WEB") -> "WEB PORTAL"
+            srcUpper.contains("HOTSPOT") || srcUpper.contains("WIFI") || srcUpper.contains("WI-FI") ||
+                srcUpper.contains("NAN") || srcUpper.contains("TCP") || srcUpper.contains("UDP") || srcUpper.contains("MDNS") -> "HOTSPOT WIFI"
+            srcUpper.contains("L2CAP") -> "BLE L2CAP"
+            srcUpper.contains("CODED") -> "BLE CODED"
+            srcUpper.contains("GATT") -> "BLE GATT"
+            srcUpper.contains("BLE 1M") || srcUpper.startsWith("BLE") -> "BLE 1M"
+            srcUpper.contains("LORA") -> "LORA"
+            packet.packetId.startsWith("udp_hb_") || !extractedIp.isNullOrBlank() -> "HOTSPOT WIFI"
+            packet.packetId.startsWith("ble_") -> existingPeer?.lastBlePhy?.ifBlank { "BLE 1M" } ?: "BLE 1M"
+            offGridBleEngine.hasActiveL2capChannel() -> "BLE L2CAP"
+            offGridBleEngine.connectedGattClients.isNotEmpty() || offGridBleEngine.connectedServerDevices.isNotEmpty() -> "BLE GATT"
+            autoHotspotNegotiator.hasHighSpeedLink() -> "HOTSPOT WIFI"
+            state.isInternetEnabled -> "HYBRID CELL"
+            else -> existingPeer?.lastBlePhy?.ifBlank { "BLE 1M" } ?: "BLE 1M"
+        }
+
+        val resolvedRssiDbm: Int? = if (resolvedTransport == "HYBRID CELL") {
+            null
+        } else {
+            packet.rssiDbm
+                ?: offGridBleEngine.peerLastRssi[normSrc]
+                ?: existingPeer?.rssiDbm?.takeIf { it != 0 && it != -42 }
+                ?: if (resolvedTransport == "HOTSPOT WIFI") autoHotspotNegotiator.getRealWifiRssiDbm() else null
+        }
+
+        // True hop count: direct neighbor sends hops=0 on wire -> 1 hop away; each relay adds +1 hop.
+        val receivedHops = (packet.hops + 1).coerceIn(1, 7)
+
+        registerOrUpdatePeerInstant(
+            peerNodeId = canonicalSrcId,
+            callsign = packet.srcCallsign,
+            lat = packet.lat,
+            lng = packet.lng,
+            altitude = packet.altitude,
+            battery = packet.battery,
+            rssiDbm = resolvedRssiDbm ?: existingPeer?.rssiDbm ?: -55,
+            ipAddress = extractedIp.orEmpty(),
+            isHotspotHost = peerReportsHost,
+            sourceTransport = resolvedTransport,
+            forceImmediateUiUpdate = isNewPeer || isHighPriorityUserEvent,
+            hopCount = receivedHops,
+            isGateway = packet.isGateway || resolvedTransport == "HYBRID CELL"
+        )
+
+        val peerNode = peersBackingMap[normSrc]
+        val updatedNodes = buildMergedNodesList(_uiState.value.nodes)
+        val peerCount = updatedNodes.count { !it.isSelf }
+
+        // Evaluate Geofence perimeter breach if enabled and peer reported real GPS
+        val curGeo = _uiState.value
+        if (curGeo.geofenceEnabled && (curGeo.geofenceLat != 0.0 || curGeo.geofenceLng != 0.0) &&
+            packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)
+        ) {
+            val distFromFence = com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
+                curGeo.geofenceLat, curGeo.geofenceLng, packet.lat, packet.lng
+            )
+            if (distFromFence > curGeo.geofenceRadiusMeters.toDouble()) {
+                val peerLabel = peerNode?.callsign ?: packet.srcCallsign.ifBlank { canonicalSrcId }
+                val breachMsg = "PERIMETER ALERT: $peerLabel is ${distFromFence.toInt()}m from rally (limit ${curGeo.geofenceRadiusMeters}m)"
+                if (curGeo.geofenceAlertMessage != breachMsg) {
+                    _uiState.update { it.copy(geofenceAlertMessage = breachMsg) }
+                    triggerHaptic(90)
+                }
+            }
+        }
+
+        if (peerNode != null) {
+            val allKnownIds = peersBackingMap.values.map { it.id }
+            autoHotspotNegotiator.onPeerDiscovered(peerNode.id, peerNode.isHotspotHost, allKnownIds)
+            if (isNewPeer) {
+                flushPendingDtnPacketsToPeer(peerNode.id)
+            }
+        }
+
+        val effectiveCallsign = peerNode?.callsign ?: packet.srcCallsign.takeIf { !isBlockedFakeCallsign(it) } ?: canonicalSrcId
+        val fallbackCallNode = peerNode ?: MeshNode(
+            id = canonicalSrcId,
+            callsign = effectiveCallsign,
+            isSelf = false
+        )
+
+        if (packet.senderPubKey.isNotBlank()) {
+            processIncomingPeerPublicKey(canonicalSrcId, packet.senderPubKey)
+        }
+
+        // 2. Handle specific packet types
+    return IncomingPacketContext(packet = packet, state = state, normSrc = normSrc, normSelf = normSelf, canonicalSrcId = canonicalSrcId, resolvedTransport = resolvedTransport, resolvedRssiDbm = resolvedRssiDbm, receivedHops = receivedHops, peerNode = peerNode, updatedNodes = updatedNodes, peerCount = peerCount, effectiveCallsign = effectiveCallsign, fallbackCallNode = fallbackCallNode)
+}
