@@ -876,12 +876,12 @@
           <span class="pill amber">v2.2.7 Hybrid by default, call quality meter, SOS countdown &amp; no phantom peers</span>
         </div>
         <h1>
-          Peer-to-Peer Tactical Mesh for <span class="gradient-text">Zero-Infrastructure</span> Android, iPhone &amp; Web.
+          Message and call the people near you, <span class="gradient-text">even with no signal</span>.
         </h1>
         <p class="lead">
-          PulseMesh links Android phones over Bluetooth Low Energy (517-byte GATT + auto-upgraded L2CAP CoC + Coded PHY S=8), Hotspot-safe Wi-Fi Aware (NAN) IPv6 data-paths, Wi-Fi Direct / Auto-Hotspot subnets,
-          LoRa Meshtastic/MeshCore bridges, and USB/Ethernet links with a scored Link-Cost Router and compact <code>PMB2</code> binary framing, plus official iPhone &amp; iPad support via an installable
-          offline PWA with WebRTC P2P Opus + DTLS DataChannels, local RFC 6455 WebSockets (<code>/ws</code>), and 2-Tier Root CA SSL.
+          PulseMesh connects phones directly over Bluetooth Low Energy, Wi-Fi Aware, Wi-Fi Direct and hotspot subnets, with optional LoRa (Meshtastic/MeshCore) and USB/Ethernet links.
+          A link-cost router picks the best path and messages travel as compact <code>PMB2</code> binary frames. iPhones and iPads use an installable offline PWA with WebRTC Opus calls over DTLS DataChannels,
+          local WebSockets (<code>/ws</code>) and a 2-tier root CA for SSL.
         </p>
         <div class="cta-group">
           <a class="btn btn-primary" href="web/">
@@ -941,8 +941,8 @@
     <!-- Core Capabilities -->
     <section id="features">
       <div class="section-header">
-        <h2>Built for Real Hardware in Degraded Environments</h2>
-        <p>Every layer is engineered to survive intermittent links, OEM Bluetooth quirks, and strict off-grid isolation.</p>
+        <h2>Built for Bad Connections</h2>
+        <p>It copes with dropped links and with the Bluetooth quirks of different Android makers, and it works fully offline.</p>
       </div>
       <div class="grid-3">
         <article class="glass-card">
@@ -957,8 +957,8 @@
           <span class="card-tag">0xCAFE / 0xCAFF</span>
           <h3>Sub-Second BLE Discovery &amp; GATT Mesh</h3>
           <p>
-            Broadcasts ultra-compact 12/14-byte manufacturer beacons with 1e-7 micro-degree GPS precision and callsign scan responses.
-            Uses deterministic GATT server/client role staggering and 160-byte serialized chunking to prevent connection collisions across Android OEM stacks.
+            Broadcasts 12/14-byte manufacturer beacons with 1e-7 degree GPS precision, plus callsign scan responses.
+            GATT server and client roles are staggered and data goes out in 160-byte chunks, so connections do not collide on different Android makers' Bluetooth stacks.
           </p>
         </article>
 
@@ -993,7 +993,7 @@
           <span class="card-tag emerald">EPSG:3857</span>
           <h3>Offline Map, P2P Tile Sync &amp; Dead-Reckoning</h3>
           <p>
-            Download Web Mercator regional tiles and beam cached map tiles P2P to offline peers. Record GPS &amp; step dead-reckoning
+            Import offline <code>.mbtiles</code> or <code>.pmtiles</code> map packs and share them with nearby phones over local Wi-Fi. Record GPS &amp; step dead-reckoning
             breadcrumb trails with GPX import/export and shared tactical pins (<code>RALLY</code>, <code>HAZARD</code>, <code>SUPPLY</code>, <code>SOS</code>).
           </p>
         </article>
@@ -1002,7 +1002,7 @@
           <span class="card-tag amber">75+ Devices</span>
           <h3>Silicon Auto-Detection &amp; Root Pro Tab</h3>
           <p>
-            Automatically identifies Qualcomm Snapdragon, MediaTek Dimensity, Exynos, and Google Tensor radios.
+            Identifies Qualcomm Snapdragon, MediaTek Dimensity, Exynos, and Google Tensor radios.
             Includes live BLE TX/RX diagnostic panels, Pro RSSI charts, and optional root <code>su</code> radio power-save overrides in Dark &amp; Daylight Frutiger Aero themes.
           </p>
         </article>
@@ -1012,8 +1012,8 @@
     <!-- Multi-Transport Matrix -->
     <section id="transports">
       <div class="section-header">
-        <h2 id="transports-heading">8-Layer Multi-Transport Routing Engine</h2>
-        <p>PulseMesh continuously negotiates the fastest available physical link between nearby devices while maintaining seamless packet deduplication.</p>
+        <h2 id="transports-heading">Transports and Routing</h2>
+        <p>PulseMesh picks the fastest link available between two phones and drops duplicate packets.</p>
       </div>
       <div class="table-wrap" tabindex="0" role="region" aria-labelledby="transports-heading">
         <table>
@@ -1043,12 +1043,12 @@
             <tr>
               <th scope="row">USB-C &amp; Ethernet Auto-Bridge</th>
               <td><code>usb0</code> / <code>rndis0</code> / <code>eth0</code> / IPv6 <code>ff02::1</code></td>
-              <td>Zero-RF wired tactical tethering between devices or field routers.</td>
+              <td>Wired link between devices or field routers, with no radio involved.</td>
             </tr>
             <tr>
-              <th scope="row">Acoustic AFSK Ultrasonic Modem</th>
-              <td>Bell 202 (<code>1200/2200 Hz</code>) + Reed-Solomon FEC</td>
-              <td>Air-gapped audio frame transmission over phone speakers/mics or 3.5mm audio cables.</td>
+              <th scope="row">Acoustic 50-baud FSK Modem</th>
+              <td>50 baud FSK (<code>1200/2200 Hz</code> tones) + Reed-Solomon FEC</td>
+              <td>Sends small frames between air-gapped devices over speakers and mics or a 3.5mm cable. It is slow: about 40 seconds for a 72-byte frame.</td>
             </tr>
             <tr>
               <th scope="row">Hybrid Encrypted Relay (On by default, switchable)</th>
