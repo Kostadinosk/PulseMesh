@@ -526,7 +526,8 @@ fun RadiosSettingsScreen(
             Text(state.batteryPowerProfile.description, color = p.textSecondary, fontSize = 11.sp)
         }
 
-        // Core Radio Toggles
+        // Core Radio Toggles (everyday links first; the rest sits under "Advanced radios")
+        var showAdvancedRadios by remember { mutableStateOf(false) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -543,141 +544,146 @@ fun RadiosSettingsScreen(
                 state.hotspotButtonText.contains("LINKED", ignoreCase = true) ||
                 state.hotspotButtonText.contains("CONNECTED", ignoreCase = true) ||
                 state.hotspotButtonText.contains("STARTING", ignoreCase = true)
-            SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) "Internet relay: not configured (tap setup below)" else state.usernameRelayUrl.ifBlank { "Extends local mesh globally when configured" }, state.isInternetEnabled, onToggleInternetMode)
-            if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) {
-                val relayPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
-                var quickRelayUrl by remember { mutableStateOf("") }
-                var quickRelaySaved by remember { mutableStateOf("") }
-                Surface(
-                    color = p.surfaceVariant,
-                    shape = tokens.buttonShape,
-                    border = BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.7f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Internet relay: not configured",
-                            color = tokens.statusWarning,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                        Text(
-                            text = "Fresh installs do not connect to a third-party server until you pick one. Enter your self-hosted relay URL or opt into the PulseMesh community blind relay (sees only encrypted ciphertext envelopes).",
-                            color = p.textSecondary,
-                            fontSize = 11.sp
-                        )
-                        OutlinedTextField(
-                            value = quickRelayUrl,
-                            onValueChange = { quickRelayUrl = it.trim() },
-                            label = { Text("Self-hosted relay URL (https://...)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (quickRelayUrl.startsWith("https://") || quickRelayUrl.startsWith("http://")) {
-                                        relayPrefs.usernameRelayUrl = quickRelayUrl
-                                        quickRelaySaved = "Saved $quickRelayUrl"
-                                    }
-                                },
-                                shape = tokens.pillShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Save Custom", fontSize = 11.sp)
+            SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
+            SettingsToggleRow("Background Mesh Relay Service", "Keep store-and-forward DTN relay alive", state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)
+            AdvancedRadiosHeader(expanded = showAdvancedRadios, onToggle = { showAdvancedRadios = !showAdvancedRadios })
+            if (showAdvancedRadios) {
+                SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) "Internet relay: not configured (tap setup below)" else state.usernameRelayUrl.ifBlank { "Extends local mesh globally when configured" }, state.isInternetEnabled, onToggleInternetMode)
+                if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) {
+                    val relayPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
+                    var quickRelayUrl by remember { mutableStateOf("") }
+                    var quickRelaySaved by remember { mutableStateOf("") }
+                    Surface(
+                        color = p.surfaceVariant,
+                        shape = tokens.buttonShape,
+                        border = BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Internet relay: not configured",
+                                color = tokens.statusWarning,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "Fresh installs do not connect to a third-party server until you pick one. Enter your self-hosted relay URL or opt into the PulseMesh community blind relay (sees only encrypted ciphertext envelopes).",
+                                color = p.textSecondary,
+                                fontSize = 11.sp
+                            )
+                            OutlinedTextField(
+                                value = quickRelayUrl,
+                                onValueChange = { quickRelayUrl = it.trim() },
+                                label = { Text("Self-hosted relay URL (https://...)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (quickRelayUrl.startsWith("https://") || quickRelayUrl.startsWith("http://")) {
+                                            relayPrefs.usernameRelayUrl = quickRelayUrl
+                                            quickRelaySaved = "Saved $quickRelayUrl"
+                                        }
+                                    },
+                                    shape = tokens.pillShape,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Save Custom", fontSize = 11.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        relayPrefs.usernameRelayUrl = com.kostadinosk.pulsemesh.util.DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
+                                        quickRelaySaved = "Enabled community blind relay"
+                                    },
+                                    shape = tokens.pillShape,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Use Community Relay", fontSize = 11.sp)
+                                }
                             }
-                            Button(
-                                onClick = {
-                                    relayPrefs.usernameRelayUrl = com.kostadinosk.pulsemesh.util.DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
-                                    quickRelaySaved = "Enabled community blind relay"
-                                },
-                                shape = tokens.pillShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Use Community Relay", fontSize = 11.sp)
+                            if (quickRelaySaved.isNotBlank()) {
+                                Text(quickRelaySaved, color = tokens.statusOnline, fontSize = 11.sp)
                             }
-                        }
-                        if (quickRelaySaved.isNotBlank()) {
-                            Text(quickRelaySaved, color = tokens.statusOnline, fontSize = 11.sp)
                         }
                     }
                 }
+                SettingsToggleRow("Hotspot Web Portal & APK Beaming", state.webPortalStatus.portalUrl.ifBlank { "Serve iPhone PWA & Android APK over LAN" }, state.webPortalStatus.isRunning, onToggleWebPortal)
+                val wifiPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
+                var autoJoinVerifiedWifi by remember { mutableStateOf(wifiPrefs.autoJoinVerifiedWifiEnabled) }
+                SettingsToggleRow(
+                    "Auto-join Wi-Fi (Verified contacts only)",
+                    "Skip Join popup only when a Safety-Number or QR-verified contact shares encrypted Wi-Fi credentials",
+                    autoJoinVerifiedWifi
+                ) {
+                    autoJoinVerifiedWifi = !autoJoinVerifiedWifi
+                    wifiPrefs.autoJoinVerifiedWifiEnabled = autoJoinVerifiedWifi
+                }
+                SettingsToggleRow("BLE 5 Coded PHY (Long Range)", "Extended Bluetooth range on supported chipsets", state.bleCodedPhyEnabled, onToggleBleCodedPhy)
+                val prefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
+                var compatModeTx by remember { mutableStateOf(prefs.compatibilityModeAdvertiseLegacy) }
+                var legacyCafeRx by remember { mutableStateOf(prefs.legacyBleCafeBeaconEnabled) }
+                SettingsToggleRow(
+                    "2.1.x BLE Compatibility Mode",
+                    "Alternates V2 + legacy 0xCAFE beacons so 2.1.x phones can discover you. Broadcasts a static 2.1.x ID until turned off (planned default OFF in 2.3.0).",
+                    compatModeTx
+                ) {
+                    compatModeTx = !compatModeTx
+                    prefs.compatibilityModeAdvertiseLegacy = compatModeTx
+                    prefs.compatibilityModeNoticeAcked = true
+                }
+                SettingsToggleRow(
+                    "Receive 2.1.x Legacy Beacons",
+                    "Shows 2.1.x phones as Legacy peer (unauthenticated). Never triggers SOS alarms or cleartext Wi-Fi auto-join.",
+                    legacyCafeRx
+                ) {
+                    legacyCafeRx = !legacyCafeRx
+                    prefs.legacyBleCafeBeaconEnabled = legacyCafeRx
+                }
+                val wifiAwareSupported = state.hardwareReport?.wifiAwareSupported
+                    ?: (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
+                SettingsToggleRow(
+                    "Wi-Fi Aware (NAN) P2P",
+                    if (!wifiAwareSupported) "Not Supported" else "Zero-AP peer discovery on Android 10+",
+                    wifiAwareSupported && state.wifiAwareEnabled,
+                    { if (wifiAwareSupported) onToggleWifiAware() }
+                )
+                SettingsToggleRow("ATAK / WinTAK CoT UDP Bridge", "Multicast 239.2.3.1:6969 interoperability", state.isCotBridgeEnabled) { onToggleCotBridge(!state.isCotBridgeEnabled) }
             }
-            SettingsToggleRow("Hotspot Web Portal & APK Beaming", state.webPortalStatus.portalUrl.ifBlank { "Serve iPhone PWA & Android APK over LAN" }, state.webPortalStatus.isRunning, onToggleWebPortal)
-            SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
-            val wifiPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
-            var autoJoinVerifiedWifi by remember { mutableStateOf(wifiPrefs.autoJoinVerifiedWifiEnabled) }
-            SettingsToggleRow(
-                "Auto-join Wi-Fi (Verified contacts only)",
-                "Skip Join popup only when a Safety-Number or QR-verified contact shares encrypted Wi-Fi credentials",
-                autoJoinVerifiedWifi
-            ) {
-                autoJoinVerifiedWifi = !autoJoinVerifiedWifi
-                wifiPrefs.autoJoinVerifiedWifiEnabled = autoJoinVerifiedWifi
-            }
-            SettingsToggleRow("BLE 5 Coded PHY (Long Range)", "Extended Bluetooth range on supported chipsets", state.bleCodedPhyEnabled, onToggleBleCodedPhy)
-            val prefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
-            var compatModeTx by remember { mutableStateOf(prefs.compatibilityModeAdvertiseLegacy) }
-            var legacyCafeRx by remember { mutableStateOf(prefs.legacyBleCafeBeaconEnabled) }
-            SettingsToggleRow(
-                "2.1.x BLE Compatibility Mode",
-                "Alternates V2 + legacy 0xCAFE beacons so 2.1.x phones can discover you. Broadcasts a static 2.1.x ID until turned off (planned default OFF in 2.3.0).",
-                compatModeTx
-            ) {
-                compatModeTx = !compatModeTx
-                prefs.compatibilityModeAdvertiseLegacy = compatModeTx
-                prefs.compatibilityModeNoticeAcked = true
-            }
-            SettingsToggleRow(
-                "Receive 2.1.x Legacy Beacons",
-                "Shows 2.1.x phones as Legacy peer (unauthenticated). Never triggers SOS alarms or cleartext Wi-Fi auto-join.",
-                legacyCafeRx
-            ) {
-                legacyCafeRx = !legacyCafeRx
-                prefs.legacyBleCafeBeaconEnabled = legacyCafeRx
-            }
-            val wifiAwareSupported = state.hardwareReport?.wifiAwareSupported
-                ?: (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
-            SettingsToggleRow(
-                "Wi-Fi Aware (NAN) P2P",
-                if (!wifiAwareSupported) "Not Supported" else "Zero-AP peer discovery on Android 10+",
-                wifiAwareSupported && state.wifiAwareEnabled,
-                { if (wifiAwareSupported) onToggleWifiAware() }
-            )
-            SettingsToggleRow("Background Mesh Relay Service", "Keep store-and-forward DTN relay alive", state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)
-            SettingsToggleRow("ATAK / WinTAK CoT UDP Bridge", "Multicast 239.2.3.1:6969 interoperability", state.isCotBridgeEnabled) { onToggleCotBridge(!state.isCotBridgeEnabled) }
         }
 
-        // LoRa Hardware Companion Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pulseSurfaceCard()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Router, contentDescription = null, tint = tokens.accentSecondary)
-                Text("LoRa Hardware Companion", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            }
-            SettingsToggleRow("LoRa USB-OTG / BLE Bridge", state.loraBridgeState.statusText.ifBlank { "Meshtastic / MeshCore hardware companion" }, state.loraBridgeState.isConnected, onToggleLoraBridge)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LoraProtocol.entries.forEach { proto ->
-                    val selected = state.loraBridgeState.protocol == proto
-                    Surface(
-                        color = if (selected) tokens.accentSecondary.copy(alpha = 0.2f) else p.surfaceVariant,
-                        shape = tokens.pillShape,
-                        border = BorderStroke(1.dp, if (selected) tokens.accentSecondary else p.border),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(tokens.pillShape)
-                            .clickable { onSelectLoraProtocol(proto) }
-                    ) {
-                        Text(proto.name, color = if (selected) tokens.accentSecondary else p.textSecondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
-                    }
+        if (showAdvancedRadios) {
+            // LoRa Hardware Companion Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pulseSurfaceCard()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Router, contentDescription = null, tint = tokens.accentSecondary)
+                    Text("LoRa Hardware Companion", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
-                OutlinedButton(onClick = onScanLoraDevices, shape = tokens.pillShape) {
-                    Text("Scan", fontSize = 11.sp)
+                SettingsToggleRow("LoRa USB-OTG / BLE Bridge", state.loraBridgeState.statusText.ifBlank { "Meshtastic / MeshCore hardware companion" }, state.loraBridgeState.isConnected, onToggleLoraBridge)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LoraProtocol.entries.forEach { proto ->
+                        val selected = state.loraBridgeState.protocol == proto
+                        Surface(
+                            color = if (selected) tokens.accentSecondary.copy(alpha = 0.2f) else p.surfaceVariant,
+                            shape = tokens.pillShape,
+                            border = BorderStroke(1.dp, if (selected) tokens.accentSecondary else p.border),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(tokens.pillShape)
+                                .clickable { onSelectLoraProtocol(proto) }
+                        ) {
+                            Text(proto.name, color = if (selected) tokens.accentSecondary else p.textSecondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
+                        }
+                    }
+                    OutlinedButton(onClick = onScanLoraDevices, shape = tokens.pillShape) {
+                        Text("Scan", fontSize = 11.sp)
+                    }
                 }
             }
         }
@@ -1094,6 +1100,59 @@ fun PreviewProfileSettings() {
                 onClaimOrRecoverUsername = { _, _, _, _, _ -> },
                 onOpenConnectHub = {}, onOpenOnboarding = {}
             )
+        }
+    }
+}
+
+/** Collapsible header that hides the less common radio options by default. */
+@Composable
+internal fun AdvancedRadiosHeader(expanded: Boolean, onToggle: () -> Unit) {
+    val tokens = LocalPulseTokens.current
+    val p = tokens.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(tokens.pillShape)
+            .clickable(onClick = onToggle)
+            .padding(vertical = 8.dp)
+            .testTag("advanced_radios_header"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Advanced radios", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(
+                "Internet relay, long range Bluetooth, Wi-Fi Aware, hotspot portal, ATAK, LoRa and compatibility modes",
+                color = p.textSecondary,
+                fontSize = 11.sp
+            )
+        }
+        Text(if (expanded) "Hide" else "Show", color = tokens.accentSecondary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Advanced radios collapsed", showBackground = true)
+@Composable
+private fun PreviewAdvancedRadiosCollapsed() {
+    com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme(
+        themePreset = com.kostadinosk.pulsemesh.util.ThemePreset.PRACTICAL_TACTICAL,
+        themeBrightness = com.kostadinosk.pulsemesh.util.ThemeBrightness.DARK
+    ) {
+        androidx.compose.material3.Surface(color = LocalPulseTokens.current.palette.surface) {
+            AdvancedRadiosHeader(expanded = false, onToggle = {})
+        }
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Advanced radios expanded", showBackground = true)
+@Composable
+private fun PreviewAdvancedRadiosExpanded() {
+    com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme(
+        themePreset = com.kostadinosk.pulsemesh.util.ThemePreset.PRACTICAL_TACTICAL,
+        themeBrightness = com.kostadinosk.pulsemesh.util.ThemeBrightness.DARK
+    ) {
+        androidx.compose.material3.Surface(color = LocalPulseTokens.current.palette.surface) {
+            AdvancedRadiosHeader(expanded = true, onToggle = {})
         }
     }
 }
