@@ -247,7 +247,7 @@ fun SettingsScreen(
             .navigationBarsPadding()
             .verticalScroll(scrollState)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
     SettingsModePill(state = state, onToggleSimpleMode = onToggleSimpleMode, modifier = modifier)
     SettingsLaneTopics(state = state, modifier = modifier, selectedLaneState = selectedLaneState)
@@ -289,14 +289,14 @@ internal fun ProMetricTile(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = p.textMuted,
-                    fontSize = 8.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 ),

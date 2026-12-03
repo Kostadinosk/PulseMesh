@@ -104,11 +104,11 @@ fun TacticalMapOverlaySheet(
             border = BorderStroke(tokens.borderWidth, p.border),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 10.dp, start = 14.dp, end = 14.dp)
+                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
                 .testTag("map_top_coord_pill")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -141,7 +141,7 @@ fun TacticalMapOverlaySheet(
                         .testTag("map_quick_layer_pill")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -170,8 +170,8 @@ fun TacticalMapOverlaySheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Drag / Tap Handle Row
                 Row(
@@ -228,7 +228,7 @@ fun TacticalMapOverlaySheet(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             com.kostadinosk.pulsemesh.map.MapLayerStyle.entries.forEach { style ->
                                 val active = selectedLayerStyle == style
@@ -247,7 +247,7 @@ fun TacticalMapOverlaySheet(
                                         color = if (active) (if (tokens.isDark) Color.Black else Color.White) else p.textSecondary,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 11.sp,
-                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        modifier = Modifier.padding(vertical = 8.dp),
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                     )
                                 }
@@ -267,7 +267,7 @@ fun TacticalMapOverlaySheet(
                                         .clip(tokens.buttonShape)
                                         .background(p.surfaceVariant)
                                         .clickable { onSelectPeer(peer) }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -289,7 +289,7 @@ fun TacticalMapOverlaySheet(
                         // Location Sharing Privacy selector
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -315,7 +315,7 @@ fun TacticalMapOverlaySheet(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        modifier = Modifier.padding(vertical = 6.dp)
+                                        modifier = Modifier.padding(vertical = 8.dp)
                                     )
                                 }
                             }
@@ -324,7 +324,7 @@ fun TacticalMapOverlaySheet(
                         // Quick Map Tools Row (Ruler, Compass Heading-Up, Broadcast Ping)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = onToggleRulerMode,
@@ -352,7 +352,7 @@ fun TacticalMapOverlaySheet(
                         // Offline Map Region Download + Import Packs / GPX
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = onOpenOfflineDownload,
@@ -376,7 +376,7 @@ fun TacticalMapOverlaySheet(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = onImportGpxKml,

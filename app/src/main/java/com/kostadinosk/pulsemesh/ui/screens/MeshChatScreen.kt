@@ -272,7 +272,7 @@ private fun ConversationListView(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -301,7 +301,7 @@ private fun ConversationListView(
                                 color = p.emerald,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -432,7 +432,7 @@ private fun ConversationListView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val unreadTotal = state.conversations.count { it.unreadCount > 0 }
                     val nearbyTotal = state.conversations.count { it.isPinned || (it.peerNodeId != null && nearbyNodeIds.contains(it.peerNodeId)) }
@@ -457,7 +457,7 @@ private fun ConversationListView(
                                 color = if (isSel) p.emerald else p.textSecondary,
                                 fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
                                 fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -469,7 +469,7 @@ private fun ConversationListView(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = 16.dp)
                 .testTag("conversation_list_lazy"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(top = 2.dp, bottom = 76.dp)
@@ -492,7 +492,7 @@ private fun ConversationListView(
                         color = p.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp)
                     )
                 }
                 items(groupConversations, key = { it.threadId }) { convo ->
@@ -512,7 +512,7 @@ private fun ConversationListView(
                         color = p.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp)
                     )
                 }
                 items(directMessages, key = { it.threadId }) { convo ->
@@ -539,7 +539,7 @@ private fun ConversationListView(
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
                                 text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
@@ -567,7 +567,7 @@ private fun ConversationListView(
                                 OutlinedButton(
                                     onClick = onBroadcastGpsPin,
                                     shape = RoundedCornerShape(20.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     modifier = Modifier.testTag("ping_mesh_now_button")
                                 ) {
                                     Icon(Icons.Default.Sensors, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -580,7 +580,7 @@ private fun ConversationListView(
                                 OutlinedButton(
                                     onClick = onOpenWebPortal,
                                     shape = RoundedCornerShape(20.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
                                     Text(
                                         text = "iPhone / Web",
@@ -599,8 +599,8 @@ private fun ConversationListView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
                         onClick = { isQuickStatusExpanded = !isQuickStatusExpanded },
@@ -610,9 +610,9 @@ private fun ConversationListView(
                         modifier = Modifier.testTag("quick_status_expand_toggle")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 imageVector = if (isQuickStatusExpanded) Icons.Default.ExpandLess else Icons.Default.Bolt,
@@ -634,7 +634,7 @@ private fun ConversationListView(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
@@ -648,7 +648,7 @@ private fun ConversationListView(
                                 modifier = Modifier.testTag("quick_status_voice_toggle")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -688,7 +688,7 @@ private fun ConversationListView(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = accent,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                     )
                                 }
                             }
@@ -730,7 +730,7 @@ private fun ConversationListView(
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedTextField(
                         value = newGroupName,
@@ -808,7 +808,7 @@ private fun ConversationListView(
                                                 text = "${peer.lastBlePhy} • ${peer.rssiDbm} dBm",
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = p.textSecondary,
-                                                    fontSize = 9.sp,
+                                                    fontSize = 10.sp,
                                                     fontFamily = FontFamily.Monospace
                                                 )
                                             )
@@ -925,7 +925,7 @@ private fun ConversationListView(
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = if (state.isInternetEnabled) {
@@ -1442,7 +1442,7 @@ private fun ConversationThreadView(
                 border = androidx.compose.foundation.BorderStroke(1.dp, p.red),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("dm_security_error_banner"),
                 shape = RoundedCornerShape(10.dp)
             ) {
@@ -1540,9 +1540,9 @@ private fun ConversationThreadView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(p.surface.copy(alpha = 0.72f))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Default.PushPin, contentDescription = null, tint = p.emerald, modifier = Modifier.size(14.dp))
                 Text(
@@ -1650,7 +1650,7 @@ private fun ConversationThreadView(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
                 contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filteredPackets, key = { it.id }) { packet ->
                     MessageBubble(
@@ -1685,7 +1685,7 @@ private fun ConversationThreadView(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val quickReplies = if (state.appLanguage == "el") {
                 listOf("Όλα καλά", "Έρχομαι", "Ελήφθη", "Αναμονή")
@@ -1729,7 +1729,7 @@ private fun ConversationThreadView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 activeTransfers.forEach { ft ->
@@ -1742,7 +1742,7 @@ private fun ConversationThreadView(
                             .testTag("chat_file_attachment_card")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1788,7 +1788,7 @@ private fun ConversationThreadView(
                     .testTag("chat_reply_banner")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -1817,7 +1817,7 @@ private fun ConversationThreadView(
                     .testTag("chat_edit_banner")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -1857,7 +1857,7 @@ private fun ConversationThreadView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -2129,7 +2129,7 @@ private fun ConversationThreadView(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Photos are automatically compressed into compact encrypted JPEG mesh frames for instant transmission over Bluetooth, Wi-Fi Hotspot, or Hybrid Relay.", "Οι φωτογραφίες συμπιέζονται αυτόματα σε κρυπτογραφημένα καρέ JPEG για άμεση αποστολή μέσω Bluetooth, Wi-Fi Hotspot ή Hybrid Relay."),
                         style = MaterialTheme.typography.bodySmall.copy(

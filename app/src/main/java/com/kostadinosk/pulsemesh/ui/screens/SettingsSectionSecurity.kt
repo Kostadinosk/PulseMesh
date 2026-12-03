@@ -79,7 +79,7 @@ internal fun ColumnScope.SettingsSecurity(
                     .fillMaxWidth()
                     .border(1.dp, p.cyan.copy(alpha = 0.7f), cardShape)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = if (isGreek) "Προφίλ Δολώματος / Πανικού (Decoy PIN)" else "Decoy / Panic Mode Profile",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.cyan)
@@ -181,10 +181,10 @@ internal fun ColumnScope.SettingsSecurity(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = p.emerald,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace
                                 ),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -289,7 +289,7 @@ internal fun ColumnScope.SettingsSecurity(
                             .clip(RoundedCornerShape(8.dp))
                             .background(p.surfaceVariant)
                             .border(1.dp, p.border, RoundedCornerShape(8.dp))
-                            .padding(3.dp),
+                            .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         LocationShareMode.entries.forEach { mode ->

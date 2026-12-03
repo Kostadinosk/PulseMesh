@@ -101,7 +101,7 @@ internal fun ColumnScope.SettingsLaneTopics(
                             .testTag("settings_lane_${lane.id.lowercase()}")
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
@@ -134,7 +134,7 @@ internal fun ColumnScope.SettingsLaneTopics(
                             Text(
                                 text = lane.subEn,
                                 color = p.textSecondary,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

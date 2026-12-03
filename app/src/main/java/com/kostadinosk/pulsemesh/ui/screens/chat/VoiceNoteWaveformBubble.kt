@@ -76,9 +76,9 @@ fun VoiceNoteWaveformBubble(
             .clip(tokens.buttonShape)
             .background(p.surfaceVariant.copy(alpha = 0.65f))
             .clickable { onTogglePlay() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
@@ -148,9 +148,9 @@ fun ChunkedAttachmentProgressCard(
             .clickable { onOpen() }
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp)) {
                 if (progressFraction != null && progressFraction < 1f) {
@@ -164,7 +164,7 @@ fun ChunkedAttachmentProgressCard(
                     Text(
                         text = "${(progressFraction * 100).toInt()}%",
                         color = p.textPrimary,
-                        fontSize = 8.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
                 } else {
@@ -197,7 +197,7 @@ fun MessageDeliveryMetaRow(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (isEncrypted) {
             Icon(Icons.Default.Lock, contentDescription = "E2EE", tint = tokens.statusOnline, modifier = Modifier.size(11.dp))
@@ -207,10 +207,10 @@ fun MessageDeliveryMetaRow(
                 text = if (hopCount > 0) "$transportTag • ${hopCount}h" else transportTag,
                 color = p.textMuted,
                 fontFamily = tokens.labelFontFamily,
-                fontSize = 9.sp
+                fontSize = 10.sp
             )
         }
-        Text(timestampLabel, color = p.textMuted, fontSize = 9.sp)
+        Text(timestampLabel, color = p.textMuted, fontSize = 10.sp)
         val statusIcon = when {
             isSending -> Icons.Default.Schedule
             isDelivered -> Icons.Default.DoneAll
@@ -231,8 +231,8 @@ fun PreviewVoiceAndAttachmentBubbles() {
     PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
         Surface(color = LocalPulseTokens.current.palette.card) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 VoiceNoteWaveformBubble(
                     clipId = "voice_42",

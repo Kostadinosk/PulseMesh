@@ -819,7 +819,7 @@ fun TacticalMap(
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(top = if (compactHudMode) 56.dp else 12.dp, start = 12.dp, end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!compactHudMode) {
             Surface(
@@ -830,7 +830,7 @@ fun TacticalMap(
                 val cardinal = TacticalSensorService.bearingToCardinal(deviceHeadingDeg)
                 val altText = barometricAltitudeMeters?.let { "• ${it.toInt()}m ASL" } ?: ""
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -921,7 +921,7 @@ fun TacticalMap(
                             fontFamily = FontFamily.Monospace,
                             color = Color.White
                         ),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -941,7 +941,7 @@ fun TacticalMap(
                 modifier = Modifier.testTag("map_location_share_selector")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -958,7 +958,7 @@ fun TacticalMap(
                     Text(
                         text = "LOC:",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             color = p.textSecondary,
                             fontWeight = FontWeight.Bold
@@ -977,14 +977,14 @@ fun TacticalMap(
                                 .clip(RoundedCornerShape(5.dp))
                                 .background(if (isSelected) activeBg else p.surfaceVariant.copy(alpha = 0.65f))
                                 .clickable { onSelectLocationShareMode(mode) }
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                                 .testTag("map_loc_mode_${mode.name.lowercase()}"),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = mode.label,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = if (isSelected) Color.Black else p.textPrimary,
                                     fontWeight = FontWeight.ExtraBold
@@ -997,7 +997,7 @@ fun TacticalMap(
 
             // Tactical Map 2.0 Quick Action Strip: Layer / Ruler / Compass Rotate / GPX / ATAK CoT
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
@@ -1023,10 +1023,10 @@ fun TacticalMap(
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_layer_prefix, layerName),
                         color = p.cyan,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
@@ -1038,9 +1038,9 @@ fun TacticalMap(
                     Text(
                         text = com.kostadinosk.pulsemesh.map.TileSourceRegistry.activeAttribution(),
                         color = p.textSecondary,
-                        fontSize = 8.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
@@ -1065,10 +1065,10 @@ fun TacticalMap(
                             if (isRulerMode) R.string.map_ruler_on else R.string.map_ruler_off
                         ),
                         color = if (isRulerMode) Color.Black else p.amber,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
@@ -1087,10 +1087,10 @@ fun TacticalMap(
                             if (compassRotateEnabled) R.string.map_compass_hdg_up else R.string.map_compass_north_up
                         ),
                         color = if (compassRotateEnabled) Color.Black else p.emerald,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
@@ -1118,10 +1118,10 @@ fun TacticalMap(
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_export_gpx),
                         color = p.textPrimary,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
@@ -1136,10 +1136,10 @@ fun TacticalMap(
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_import_gpx_kml),
                         color = p.textPrimary,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
@@ -1154,10 +1154,10 @@ fun TacticalMap(
                     Text(
                         text = AppStrings.resolve(context, appLanguage, R.string.map_import_pack),
                         color = p.emerald,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
@@ -1176,10 +1176,10 @@ fun TacticalMap(
                             if (isCotBridgeEnabled) R.string.map_cot_on else R.string.map_cot_off
                         ),
                         color = if (isCotBridgeEnabled) Color.Black else p.cyan,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -1258,7 +1258,7 @@ fun TacticalMap(
                         )
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             val pinTypes = listOf(
@@ -1285,7 +1285,7 @@ fun TacticalMap(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = {

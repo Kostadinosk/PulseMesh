@@ -124,7 +124,7 @@ fun SafetyNumberSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 28.dp)
             .testTag("safety_number_sheet"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -165,7 +165,7 @@ fun SafetyNumberSheetContent(
                 modifier = Modifier
                     .clip(tokens.cardShape)
                     .background(Color.White)
-                    .padding(10.dp)
+                    .padding(12.dp)
             ) {
                 Image(
                     bitmap = qrBitmap.asImageBitmap(),
@@ -182,7 +182,7 @@ fun SafetyNumberSheetContent(
                 .pulseSurfaceCard()
                 .padding(12.dp)
                 .testTag("safety_number_digits"),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             groups.chunked(4).forEach { rowGroups ->
                 Row(
@@ -205,7 +205,7 @@ fun SafetyNumberSheetContent(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedButton(
                 onClick = {

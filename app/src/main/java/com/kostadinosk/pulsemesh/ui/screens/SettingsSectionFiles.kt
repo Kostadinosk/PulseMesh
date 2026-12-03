@@ -78,7 +78,7 @@ internal fun ColumnScope.SettingsFiles(
                 .fillMaxWidth()
                 .border(1.dp, p.emerald.copy(alpha = 0.7f), cardShape)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = if (isGreek) "Μεταφορά Αρχείων & Εγγράφων εκτός Δικτύου" else "Offline File & Document Transfer",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.emerald)
@@ -148,7 +148,7 @@ internal fun ColumnScope.SettingsFiles(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {

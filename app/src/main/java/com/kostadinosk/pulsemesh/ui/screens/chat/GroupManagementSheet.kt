@@ -78,8 +78,8 @@ fun GroupManagementSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -97,7 +97,7 @@ fun GroupManagementSheet(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
@@ -127,7 +127,7 @@ fun GroupManagementSheet(
                         .fillMaxWidth()
                         .heightIn(max = 200.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     group.memberIds.forEach { memberId ->
                         key(memberId) {
@@ -139,7 +139,7 @@ fun GroupManagementSheet(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -152,7 +152,7 @@ fun GroupManagementSheet(
                                             fontWeight = FontWeight.Bold
                                         )
                                         if (isAdmin) {
-                                            Text("ADMIN", color = p.amber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            Text("ADMIN", color = p.amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Row {
@@ -228,7 +228,7 @@ fun GroupManagementSheet(
                                 text = qrInvitePayload.take(64) + if (qrInvitePayload.length > 64) "..." else "",
                                 color = p.textMuted,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 9.sp
+                                fontSize = 10.sp
                             )
                         }
                     }

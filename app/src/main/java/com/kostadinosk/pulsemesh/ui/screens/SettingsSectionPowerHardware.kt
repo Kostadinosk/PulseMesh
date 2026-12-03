@@ -71,7 +71,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                 .fillMaxWidth()
                 .border(1.dp, if (state.expeditionModeEnabled) p.amber else p.border, cardShape)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,10 +162,10 @@ internal fun ColumnScope.SettingsPowerHardware(
                         onClick = onAutoMatchHardware,
                         colors = ButtonDefaults.buttonColors(containerColor = p.emerald),
                         shape = RoundedCornerShape(6.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.heightIn(min = 36.dp)
                     ) {
-                        Text("AUTO-MATCH", color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("AUTO-MATCH", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -184,7 +184,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val hw = state.detectedHardware
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween

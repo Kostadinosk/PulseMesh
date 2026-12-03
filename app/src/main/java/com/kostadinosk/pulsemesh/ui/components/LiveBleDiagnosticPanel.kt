@@ -125,14 +125,14 @@ fun GattTwoWayLinkDiagnosticCard(
                         .clip(RoundedCornerShape(if (p.isAero) 10.dp else 4.dp))
                         .background(statusColor.copy(alpha = 0.16f))
                         .border(1.dp, statusColor, RoundedCornerShape(if (p.isAero) 10.dp else 4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = statusBadgeText,
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = statusColor,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 8.sp
+                            fontSize = 10.sp
                         )
                     )
                 }
@@ -164,7 +164,7 @@ fun GattTwoWayLinkDiagnosticCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = if (connectedServerDevices.isNotEmpty()) p.emerald else p.textMuted,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 8.sp
+                                fontSize = 10.sp
                             )
                         )
                         Spacer(modifier = Modifier.height(3.dp))
@@ -176,7 +176,7 @@ fun GattTwoWayLinkDiagnosticCard(
                             },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = p.textPrimary,
-                                fontSize = 9.sp
+                                fontSize = 10.sp
                             )
                         )
                     }
@@ -202,7 +202,7 @@ fun GattTwoWayLinkDiagnosticCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = if (connectedGattClients.isNotEmpty()) p.cyan else p.textMuted,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 8.sp
+                                fontSize = 10.sp
                             )
                         )
                         Spacer(modifier = Modifier.height(3.dp))
@@ -214,7 +214,7 @@ fun GattTwoWayLinkDiagnosticCard(
                             },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = p.textPrimary,
-                                fontSize = 9.sp
+                                fontSize = 10.sp
                             )
                         )
                     }
@@ -230,7 +230,7 @@ fun GattTwoWayLinkDiagnosticCard(
                     contentColor = refreshContentColor
                 ),
                 shape = btnShape,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(38.dp)
@@ -248,7 +248,7 @@ fun GattTwoWayLinkDiagnosticCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (isAsymmetricStale) "FORCE 2-WAY GATT RE-DISCOVERY" else "REFRESH 2-WAY GATT LINK",
-                    fontSize = 9.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -339,7 +339,7 @@ fun LiveBleDiagnosticPanel(
                             text = "1-PHONE HARDWARE PROOF: SILICON TX BEACON & RAW RX AIRWAVE CAPTURE",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = p.textSecondary,
-                                fontSize = 8.sp
+                                fontSize = 10.sp
                             )
                         )
                     }
@@ -357,14 +357,14 @@ fun LiveBleDiagnosticPanel(
                             if (isRadioActive) p.emerald else p.border,
                             RoundedCornerShape(if (p.isAero) 10.dp else 4.dp)
                         )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = if (isRadioActive) "RADIO ONLINE" else "STANDBY",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = if (isRadioActive) p.emerald else p.textMuted,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 8.sp
+                            fontSize = 10.sp
                         )
                     )
                 }
@@ -415,7 +415,7 @@ fun LiveBleDiagnosticPanel(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = p.emerald,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp
+                                    fontSize = 10.sp
                                 )
                             )
                         }
@@ -443,7 +443,7 @@ fun LiveBleDiagnosticPanel(
                         ) {
                             Text(
                                 text = if (txState.isAdvertising) "STOP TX BEACON" else "START LIVE TX BEACON",
-                                fontSize = 8.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -463,7 +463,7 @@ fun LiveBleDiagnosticPanel(
                     if (txState.isAdvertising) {
                         Text(
                             text = "Beacon frames pushed: ${txState.txPacketsCount} packets (Coded PHY S=8 / Vendor IE 0xDD payload)",
-                            style = MaterialTheme.typography.labelSmall.copy(color = p.cyan, fontSize = 8.sp)
+                            style = MaterialTheme.typography.labelSmall.copy(color = p.cyan, fontSize = 10.sp)
                         )
                     }
                 }
@@ -505,7 +505,7 @@ fun LiveBleDiagnosticPanel(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = p.cyan,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp
+                                    fontSize = 10.sp
                                 )
                             )
                         }
@@ -516,10 +516,10 @@ fun LiveBleDiagnosticPanel(
                                     onClick = onClearDevices,
                                     shape = btnShape,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
-                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.height(30.dp)
                                 ) {
-                                    Text("CLEAR", fontSize = 8.sp, color = p.textSecondary)
+                                    Text("CLEAR", fontSize = 10.sp, color = p.textSecondary)
                                 }
                             }
 
@@ -542,7 +542,7 @@ fun LiveBleDiagnosticPanel(
                             ) {
                                 Text(
                                     text = if (isRxSnifferActive) "STOP SNIFFER" else "START RAW SNIFFER",
-                                    fontSize = 8.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -559,7 +559,7 @@ fun LiveBleDiagnosticPanel(
                         },
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = if (isRxSnifferActive) p.textPrimary else p.textSecondary,
-                            fontSize = 9.sp
+                            fontSize = 10.sp
                         )
                     )
 
@@ -567,7 +567,7 @@ fun LiveBleDiagnosticPanel(
                     if (scannedDevices.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 140.dp)
@@ -588,13 +588,13 @@ fun LiveBleDiagnosticPanel(
                                             Text(
                                                 text = dev.name,
                                                 color = p.textPrimary,
-                                                fontSize = 9.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
                                                 text = "${dev.address} • ${dev.packetsReceived} pkts",
                                                 color = p.textMuted,
-                                                fontSize = 7.sp
+                                                fontSize = 10.sp
                                             )
                                         }
 
@@ -607,7 +607,7 @@ fun LiveBleDiagnosticPanel(
                                             Text(
                                                 text = "${dev.rssiDbm} dBm",
                                                 color = rssiColor,
-                                                fontSize = 9.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }

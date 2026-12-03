@@ -191,7 +191,7 @@ internal fun ColumnScope.SettingsIdentity(
                                 },
                                 shape = btnShape,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier.testTag("settings_username_account_button")
                             ) {
                                 Text(
@@ -222,7 +222,7 @@ internal fun ColumnScope.SettingsIdentity(
                                         color = if (state.usernameRelayUrl.isNotBlank()) p.emerald else p.cyan,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 9.sp
+                                        fontSize = 10.sp
                                     )
                                 )
                                 val subStatus = state.usernameRelayTestStatus.ifBlank {
@@ -233,7 +233,7 @@ internal fun ColumnScope.SettingsIdentity(
                                     text = subStatus,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = p.textMuted,
-                                        fontSize = 9.sp
+                                        fontSize = 10.sp
                                     ),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -250,7 +250,7 @@ internal fun ColumnScope.SettingsIdentity(
                                 Text(
                                     text = if (state.usernameRelayUrl.isNotBlank()) "EDIT URL" else "CLOUDFLARE URL",
                                     color = p.cyan,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontFamily = FontFamily.Monospace
                                 )
@@ -271,7 +271,7 @@ internal fun ColumnScope.SettingsIdentity(
                                             color = p.emerald,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 9.sp
+                                            fontSize = 10.sp
                                         )
                                     )
                                     Text(
@@ -280,7 +280,7 @@ internal fun ColumnScope.SettingsIdentity(
                                         },
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = p.textMuted,
-                                            fontSize = 9.sp
+                                            fontSize = 10.sp
                                         ),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
@@ -293,7 +293,7 @@ internal fun ColumnScope.SettingsIdentity(
                                     Text(
                                         text = "SYNC NOW",
                                         color = p.emerald,
-                                        fontSize = 9.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -380,7 +380,7 @@ internal fun ColumnScope.SettingsIdentity(
                 .fillMaxWidth()
                 .border(1.dp, p.cyan.copy(alpha = 0.7f), cardShape)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = if (isGreek) "Άμεση Σύνδεση Επαφής & Ομάδας με QR" else "QR Contact & Group Instant Join",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.cyan)

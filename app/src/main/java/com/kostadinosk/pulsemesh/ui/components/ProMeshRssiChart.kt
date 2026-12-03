@@ -194,8 +194,8 @@ fun ProMeshRssiChartCard(
             .testTag("pro_mesh_rssi_chart_card"),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -227,7 +227,7 @@ fun ProMeshRssiChartCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = p.textSecondary,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -242,12 +242,12 @@ fun ProMeshRssiChartCard(
                 ) {
                     Text(
                         text = if (remotePeers.isEmpty()) "RF BASELINE" else "${remotePeers.size} NODES LIVE",
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = p.cyan,
                             fontWeight = FontWeight.ExtraBold,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                         ),
                     )
                 }
@@ -280,8 +280,8 @@ fun ProMeshRssiChartCard(
             // Live Node Metric Pills (RSSI dBm + SNR + Quality Tier)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 activeSeries.forEach { s ->
                     val tier = when {
@@ -298,7 +298,7 @@ fun ProMeshRssiChartCard(
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -312,7 +312,7 @@ fun ProMeshRssiChartCard(
                                     color = p.textPrimary,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -396,7 +396,7 @@ private fun RssiCanvasChart(
     val linePath = remember { Path() }
     val areaPath = remember { Path() }
 
-    Box(modifier = modifier.padding(10.dp)) {
+    Box(modifier = modifier.padding(12.dp)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val leftPad = 36f
             val rightPad = 10f
@@ -494,7 +494,7 @@ private fun RssiCanvasChart(
                     text = lbl,
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = palette.textMuted,
-                        fontSize = 8.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                     ),
                 )

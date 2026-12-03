@@ -154,9 +154,9 @@ fun ContactVerificationBadge(
             .testTag(if (isVerified) "contact_verified_badge" else "contact_unverified_badge")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 imageVector = if (isVerified) Icons.Default.VerifiedUser else Icons.Default.Warning,
@@ -224,7 +224,7 @@ fun GloveQuickStatusBar(
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,

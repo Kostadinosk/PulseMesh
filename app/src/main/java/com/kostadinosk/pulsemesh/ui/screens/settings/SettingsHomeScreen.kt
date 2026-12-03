@@ -94,7 +94,7 @@ fun SettingsHomeScreen(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_home_screen"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OutlinedTextField(
             value = searchQuery,
@@ -120,7 +120,7 @@ fun SettingsHomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             filteredCategories.forEach { cat ->
                 val isSelected = selectedCategory == cat
@@ -136,9 +136,9 @@ fun SettingsHomeScreen(
                         .testTag("settings_cat_${cat.name.lowercase()}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(cat.icon, contentDescription = null, tint = if (isSelected) p.emerald else p.cyan, modifier = Modifier.size(14.dp))
                         Text(
@@ -162,7 +162,7 @@ fun SettingsHomeScreen(
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = selectedCategory?.let { AppStrings.resolve(context, state.appLanguage, it.titleResId).uppercase() }
@@ -222,7 +222,7 @@ fun SettingsHomeScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             BatteryPowerProfile.entries.forEach { profile ->
                                 val selected = state.batteryPowerProfile == profile
@@ -240,7 +240,7 @@ fun SettingsHomeScreen(
                                         color = if (selected) p.emerald else p.textSecondary,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
                                     )
                                 }
                             }
@@ -259,7 +259,7 @@ fun SettingsHomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             AppLockTimeout.entries.forEach { t ->
                                 val selected = state.appLockTimeout == t
@@ -276,7 +276,7 @@ fun SettingsHomeScreen(
                                         color = if (selected) p.cyan else p.textSecondary,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
                                     )
                                 }
                             }
@@ -295,7 +295,7 @@ fun SettingsHomeScreen(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedTextField(

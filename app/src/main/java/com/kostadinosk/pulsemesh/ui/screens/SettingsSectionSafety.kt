@@ -82,7 +82,7 @@ internal fun ColumnScope.SettingsSafety(
                 .fillMaxWidth()
                 .border(1.dp, p.emerald.copy(alpha = 0.7f), cardShape)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -106,8 +106,8 @@ internal fun ColumnScope.SettingsSafety(
                 }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     for (code in com.kostadinosk.pulsemesh.model.QuickStatusCode.entries) {
                         val accent = when (code) {
@@ -120,7 +120,7 @@ internal fun ColumnScope.SettingsSafety(
                         OutlinedButton(
                             onClick = { onSendQuickStatus(code) },
                             border = androidx.compose.foundation.BorderStroke(1.dp, accent),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 text = if (isGreek) code.labelEl else code.labelEn,
@@ -144,7 +144,7 @@ internal fun ColumnScope.SettingsSafety(
                 .fillMaxWidth()
                 .border(1.dp, p.red.copy(alpha = 0.7f), cardShape)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = if (isGreek) "Κάρτα ICE & Διακόπτης Dead-Man" else "Emergency Medical / ICE Card & Dead-Man Switch",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.red)
@@ -210,7 +210,7 @@ internal fun ColumnScope.SettingsSafety(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     for ((mins, label) in listOf(0 to "OFF", 15 to "15m", 30 to "30m", 60 to "60m", 120 to "2h")) {
                         val active = state.deadManSwitchMinutes == mins
@@ -236,7 +236,7 @@ internal fun ColumnScope.SettingsSafety(
                 .fillMaxWidth()
                 .border(1.dp, if (state.geofenceEnabled) p.amber else p.border, cardShape)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -260,7 +260,7 @@ internal fun ColumnScope.SettingsSafety(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     for (radius in listOf(100, 250, 500, 1000, 2000)) {
                         val active = state.geofenceRadiusMeters == radius
@@ -333,10 +333,10 @@ internal fun ColumnScope.SettingsSafety(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = p.emerald,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace
                             ),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -364,7 +364,7 @@ internal fun ColumnScope.SettingsSafety(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            modifier = Modifier.padding(10.dp)
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
 
@@ -422,7 +422,7 @@ internal fun ColumnScope.SettingsSafety(
                         .clip(RoundedCornerShape(8.dp))
                         .background(p.surfaceVariant)
                         .border(1.dp, p.border, RoundedCornerShape(8.dp))
-                        .padding(3.dp),
+                        .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val intervals = listOf(0 to "OFF", 1 to "1 MIN", 5 to "5 MIN", 15 to "15 MIN")

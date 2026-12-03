@@ -72,7 +72,7 @@ internal fun ColumnScope.SettingsModePill(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -125,7 +125,7 @@ internal fun ColumnScope.SettingsModePill(
                             .clip(btnShape)
                             .background(if (state.isSimpleMode) p.cyanDim else p.amberDim)
                             .border(1.dp, if (state.isSimpleMode) p.cyan else p.amber, btnShape)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = if (state.isSimpleMode) "MODE: EASY" else "MODE: PRO",

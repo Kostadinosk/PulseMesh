@@ -92,7 +92,7 @@ internal fun SettingsDuressDialog(
                 }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.hasDuressPin) {
                         Button(
                             onClick = {

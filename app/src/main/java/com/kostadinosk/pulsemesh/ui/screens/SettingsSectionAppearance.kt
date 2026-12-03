@@ -93,8 +93,8 @@ internal fun ColumnScope.SettingsAppearance(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -221,7 +221,7 @@ internal fun ColumnScope.SettingsAppearance(
                                         if (isSelected) activeColor else p.border
                                     ),
                                     shape = btnShape,
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 38.dp)
@@ -260,7 +260,7 @@ internal fun ColumnScope.SettingsAppearance(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -274,11 +274,11 @@ internal fun ColumnScope.SettingsAppearance(
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontSize = 11.sp)
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { onSetAppLanguage("en") },
                         border = androidx.compose.foundation.BorderStroke(1.dp, if (!isGreek) p.emerald else p.border),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("settings_lang_en_button")
                     ) {
                         Text("EN", fontWeight = FontWeight.Bold, color = if (!isGreek) p.emerald else p.textSecondary, fontSize = 11.sp)
@@ -286,7 +286,7 @@ internal fun ColumnScope.SettingsAppearance(
                     OutlinedButton(
                         onClick = { onSetAppLanguage("el") },
                         border = androidx.compose.foundation.BorderStroke(1.dp, if (isGreek) p.cyan else p.border),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("settings_lang_el_button")
                     ) {
                         Text("ΕΛ", fontWeight = FontWeight.Bold, color = if (isGreek) p.cyan else p.textSecondary, fontSize = 11.sp)

@@ -72,7 +72,7 @@ internal fun ColumnScope.SettingsProConsole(
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -103,7 +103,7 @@ internal fun ColumnScope.SettingsProConsole(
                                 color = p.cyan,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 9.sp
+                                fontSize = 10.sp
                             )
                         )
                     }
@@ -111,7 +111,7 @@ internal fun ColumnScope.SettingsProConsole(
                     // 4-Metric High-Density HUD Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ProMetricTile(
                             label = "TX / RX",
@@ -142,8 +142,8 @@ internal fun ColumnScope.SettingsProConsole(
                     // Pro Quick Action Bar (Setup Wizard, Mesh Channel, Caller TTS, Re-Sync Relay)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = onOpenSetupWizard,
@@ -157,7 +157,7 @@ internal fun ColumnScope.SettingsProConsole(
                         ) {
                             Icon(Icons.Default.Shield, contentDescription = null, tint = p.emerald, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("SETUP WIZARD", color = p.emerald, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text("SETUP WIZARD", color = p.emerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         }
 
                         OutlinedButton(
@@ -175,7 +175,7 @@ internal fun ColumnScope.SettingsProConsole(
                         ) {
                             Icon(Icons.Default.Tag, contentDescription = null, tint = p.cyan, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("SET CHANNEL", color = p.cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text("SET CHANNEL", color = p.cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         }
 
                         OutlinedButton(
@@ -201,7 +201,7 @@ internal fun ColumnScope.SettingsProConsole(
                             Text(
                                 text = if (state.isSpokenCallerIdEnabled) "TTS ID: ON" else "TTS ID: OFF",
                                 color = if (state.isSpokenCallerIdEnabled) p.amber else p.textSecondary,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -220,7 +220,7 @@ internal fun ColumnScope.SettingsProConsole(
                             ) {
                                 Icon(Icons.Default.Sync, contentDescription = null, tint = p.cyan, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("SYNC RELAY", color = p.cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                Text("SYNC RELAY", color = p.cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                             }
                         }
                     }

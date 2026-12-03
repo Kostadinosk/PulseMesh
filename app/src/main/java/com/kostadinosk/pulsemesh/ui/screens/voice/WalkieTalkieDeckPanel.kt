@@ -60,7 +60,7 @@ fun WalkieTalkieDeckPanel(
             .testTag("walkie_talkie_deck_panel")
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -77,7 +77,7 @@ fun WalkieTalkieDeckPanel(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Roger Beep",
@@ -96,7 +96,7 @@ fun WalkieTalkieDeckPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 effectiveChannels.forEach { ch ->
                     val selected = ch.channelId == activeChannelId
@@ -114,7 +114,7 @@ fun WalkieTalkieDeckPanel(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -127,7 +127,7 @@ fun WalkieTalkieDeckPanel(
                         .testTag("ptt_join_channel_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "Join Channel", tint = p.cyan, modifier = Modifier.size(13.dp))
@@ -139,7 +139,7 @@ fun WalkieTalkieDeckPanel(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.testTag("ptt_floor_holder_banner")
             ) {
                 Icon(

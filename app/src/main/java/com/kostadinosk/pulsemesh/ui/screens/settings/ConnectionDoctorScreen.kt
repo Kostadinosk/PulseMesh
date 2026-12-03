@@ -53,7 +53,7 @@ fun ConnectionDoctorCard(
         modifier = modifier
             .fillMaxWidth()
             .pulseSurfaceCard(accentBorder = tokens.accentPrimary.copy(alpha = 0.45f))
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("connection_doctor_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

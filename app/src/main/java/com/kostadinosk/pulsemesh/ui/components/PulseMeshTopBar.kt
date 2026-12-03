@@ -170,7 +170,7 @@ fun PulseMeshTopBar(
                     .clickable {
                         if (state.isSosActive) onOpenSosDrawer() else onDismissIncomingSos()
                     }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("top_bar_sos_banner"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -210,7 +210,7 @@ fun PulseMeshTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 54.dp)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -253,7 +253,7 @@ fun PulseMeshTopBar(
                     .testTag("top_bar_mesh_status_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -296,7 +296,7 @@ fun PulseMeshTopBar(
             // Right compact action cluster
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!state.hasRequiredPermissions && state.showPermissionsBanner) {
                     Button(
@@ -306,7 +306,7 @@ fun PulseMeshTopBar(
                             containerColor = tokens.statusWarning,
                             contentColor = Color.Black
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("top_bar_grant_perms_btn")
@@ -394,9 +394,9 @@ fun PulseMeshTopBar(
                         .testTag("top_bar_sos_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (holdProgress.value > 0.02f) {
                             CircularProgressIndicator(

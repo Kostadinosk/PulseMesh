@@ -92,7 +92,7 @@ fun RadioLabDiagnosticsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("radio_lab_diagnostics_screen"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -151,11 +151,11 @@ fun RadioLabDiagnosticsScreen(
                     .fillMaxWidth()
                     .pulseSurfaceCard()
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Default.Memory, contentDescription = null, tint = tokens.accentSecondary, modifier = Modifier.size(16.dp))
                     Text(
@@ -186,7 +186,7 @@ fun RadioLabDiagnosticsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -236,7 +236,7 @@ fun RadioLabDiagnosticsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -246,7 +246,7 @@ fun RadioLabDiagnosticsScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Default.Terminal, contentDescription = null, tint = if (state.isRootGranted) tokens.statusOnline else p.textMuted, modifier = Modifier.size(16.dp))
                     Text(
@@ -277,7 +277,7 @@ fun RadioLabDiagnosticsScreen(
                         border = BorderStroke(1.dp, p.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             state.rootProbeLogs.takeLast(5).forEach { line ->
                                 Text(line, color = p.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                             }

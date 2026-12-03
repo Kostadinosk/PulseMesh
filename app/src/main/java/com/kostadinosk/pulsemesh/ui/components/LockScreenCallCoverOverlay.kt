@@ -104,9 +104,9 @@ fun LockScreenCallCoverOverlay(
                     border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald.copy(alpha = 0.7f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Lock,
@@ -134,7 +134,7 @@ fun LockScreenCallCoverOverlay(
                 ) {
                     Text(
                         text = transportBadge,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         color = if (duplexCallState.isHighSpeedLink) p.cyan else p.emerald,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -146,7 +146,7 @@ fun LockScreenCallCoverOverlay(
             // Center Caller Avatar, Identity & Live Audio Status (scroll-safe on compact viewports)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -237,7 +237,7 @@ fun LockScreenCallCoverOverlay(
                     ) {
                         Text(
                             text = if (ackReady) "HANDSHAKE ACK VERIFIED ✓" else "SYNCING HANDSHAKE ACK…",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             color = if (ackReady) p.emerald else p.amber,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
@@ -256,7 +256,7 @@ fun LockScreenCallCoverOverlay(
                     val lockIncomingShape = RoundedCornerShape(24.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Button(
                             onClick = onDeclineCall,
@@ -265,7 +265,7 @@ fun LockScreenCallCoverOverlay(
                                 contentColor = Color.White
                             ),
                             shape = lockIncomingShape,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(64.dp)
@@ -290,7 +290,7 @@ fun LockScreenCallCoverOverlay(
                                 contentColor = if (p.isLight || p.isAero) Color.White else Color.Black
                             ),
                             shape = lockIncomingShape,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(64.dp)

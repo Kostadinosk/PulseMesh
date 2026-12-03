@@ -63,9 +63,9 @@ fun AppearanceSettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("appearance_settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 1. Visual Theme Preset Picker
         Row(
@@ -81,7 +81,7 @@ fun AppearanceSettingsScreen(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ThemePreset.entries.forEach { preset ->
                 val isSelected = selectedPreset == preset
                 val previewTokens = resolvePulseTokens(preset, selectedBrightness, isDark = tokens.isDark)
@@ -101,7 +101,7 @@ fun AppearanceSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -140,8 +140,8 @@ fun AppearanceSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = AppStrings.tr(appLanguage, "Brightness Mode", "Φωτεινότητα"),
@@ -183,8 +183,8 @@ fun AppearanceSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

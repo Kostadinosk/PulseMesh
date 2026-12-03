@@ -180,7 +180,7 @@ fun ConnectShareSheetContent(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 28.dp)
             .testTag("connect_share_sheet"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -257,7 +257,7 @@ fun ConnectShareSheetContent(
                         .pulseSurfaceCard()
                         .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (inviteQrBitmap != null) {
                         Box(
@@ -290,7 +290,7 @@ fun ConnectShareSheetContent(
                             .fillMaxWidth()
                             .clip(tokens.buttonShape)
                             .background(tokens.statusOnline.copy(alpha = 0.12f))
-                            .padding(10.dp),
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -381,7 +381,7 @@ fun ConnectShareSheetContent(
                         .fillMaxWidth()
                         .pulseSurfaceCard()
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -419,7 +419,7 @@ fun ConnectShareSheetContent(
                                 .align(Alignment.CenterHorizontally)
                                 .clip(tokens.cardShape)
                                 .background(Color.White)
-                                .padding(10.dp)
+                                .padding(12.dp)
                         ) {
                             Image(
                                 bitmap = portalQrBitmap.asImageBitmap(),
@@ -434,7 +434,7 @@ fun ConnectShareSheetContent(
                             .fillMaxWidth()
                             .clip(tokens.buttonShape)
                             .background(p.surfaceVariant)
-                            .padding(10.dp),
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -467,8 +467,8 @@ fun ConnectShareSheetContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .pulseSurfaceCard()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -515,7 +515,7 @@ fun ConnectShareSheetContent(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 7.dp)
+                                    modifier = Modifier.padding(vertical = 8.dp)
                                 )
                             }
                         }

@@ -115,14 +115,14 @@ internal fun ColumnScope.SettingsHotspot(
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (state.isPureOffGridTransport) p.emeraldDim else p.cyanDim)
                             .border(1.dp, if (state.isPureOffGridTransport) p.emerald else p.cyan, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = if (state.isPureOffGridTransport) "100% PURE BLUETOOTH" else "HYBRID RELAY",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = if (state.isPureOffGridTransport) p.emerald else p.cyan,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
+                                fontSize = 10.sp
                             )
                         )
                     }
@@ -150,7 +150,7 @@ internal fun ColumnScope.SettingsHotspot(
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (!state.isInternetEnabled) p.emerald else p.surfaceVariant)
                             .clickable { if (state.isInternetEnabled) onToggleInternetEnabled() }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -168,7 +168,7 @@ internal fun ColumnScope.SettingsHotspot(
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (state.isInternetEnabled) p.amber else p.surfaceVariant)
                             .clickable { if (!state.isInternetEnabled) onToggleInternetEnabled() }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -356,8 +356,8 @@ internal fun ColumnScope.SettingsHotspot(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -401,7 +401,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         color = p.red,
                                                         fontFamily = FontFamily.Monospace,
-                                                        fontSize = 9.sp
+                                                        fontSize = 10.sp
                                                     )
                                                 )
                                             }
@@ -412,7 +412,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         color = p.cyan,
                                                         fontFamily = FontFamily.Monospace,
-                                                        fontSize = 9.sp
+                                                        fontSize = 10.sp
                                                     )
                                                 )
                                             }
@@ -424,7 +424,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                 },
                                                 style = MaterialTheme.typography.bodySmall.copy(
                                                     color = p.textSecondary,
-                                                    fontSize = 9.sp
+                                                    fontSize = 10.sp
                                                 )
                                             )
                                         }
@@ -535,7 +535,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                 color = p.cyan,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = FontFamily.Monospace,
-                                                fontSize = 9.sp,
+                                                fontSize = 10.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -550,7 +550,7 @@ internal fun ColumnScope.SettingsHotspot(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
@@ -566,7 +566,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                     text = apkBeamUrl,
                                                     color = p.textSecondary,
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 9.sp,
+                                                    fontSize = 10.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -581,7 +581,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             ) {
                                                 Text(
                                                     text = AppStrings.resolve(context, state.appLanguage, R.string.apk_beaming_copy),
-                                                    fontSize = 9.sp,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
@@ -642,7 +642,7 @@ internal fun ColumnScope.SettingsHotspot(
                         text = {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -781,7 +781,7 @@ internal fun ColumnScope.SettingsHotspot(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -876,7 +876,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             text = "${state.hotspotButtonText} • UDP: 45888 • TCP: 45889",
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 color = p.textSecondary,
-                                                fontSize = 9.sp,
+                                                fontSize = 10.sp,
                                                 fontFamily = FontFamily.Monospace
                                             )
                                         )
@@ -897,7 +897,7 @@ internal fun ColumnScope.SettingsHotspot(
                                         contentColor = Color.Black
                                     ),
                                     shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .weight(1f, fill = true)
                                         .widthIn(min = 110.dp)
@@ -906,7 +906,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 ) {
                                     Icon(Icons.Default.WifiTethering, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("HOST HOTSPOT", fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    Text("HOST HOTSPOT", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                 }
 
                                 Button(
@@ -916,7 +916,7 @@ internal fun ColumnScope.SettingsHotspot(
                                         contentColor = Color.Black
                                     ),
                                     shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .weight(1f, fill = true)
                                         .widthIn(min = 110.dp)
@@ -925,7 +925,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 ) {
                                     Icon(Icons.Default.WifiFind, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("JOIN HOTSPOT", fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    Text("JOIN HOTSPOT", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                 }
 
                                 if (state.hotspotState.isActive || state.hotspotButtonText != "HOTSPOT: OFF") {
@@ -938,7 +938,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             .heightIn(min = 44.dp)
                                             .testTag("pro_stop_hotspot_button")
                                     ) {
-                                        Text("STOP", color = p.red, fontSize = 9.sp, maxLines = 1, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                        Text("STOP", color = p.red, fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                     }
                                 }
                             }
@@ -978,7 +978,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             text = state.hotspotState.statusMessage,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = p.textSecondary,
-                                                fontSize = 9.sp
+                                                fontSize = 10.sp
                                             )
                                         )
                                     }
@@ -1006,8 +1006,8 @@ internal fun ColumnScope.SettingsHotspot(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1043,7 +1043,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 text = "L1 BLE 1M • L2 BLE Coded LR • L3 BLE 2M • L4 Wi-Fi P2P DNS-SD • L5 NAN • L6 IPv6/mDNS • L7 USB/Eth • L8 eSIM Hybrid",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = p.textSecondary,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace
                                 )
                             )
@@ -1075,7 +1075,7 @@ internal fun ColumnScope.SettingsHotspot(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     com.kostadinosk.pulsemesh.service.LoraProtocol.entries.forEach { proto ->
                         val selected = state.loraBridgeState.protocol == proto

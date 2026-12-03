@@ -78,17 +78,17 @@ fun UpdatesDataSettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("updates_data_settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 1. Verified APK Updater Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = tokens.accentPrimary)
@@ -165,7 +165,7 @@ fun UpdatesDataSettingsScreen(
                             .testTag("update_flavor_$flavorKey")
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
@@ -225,8 +225,8 @@ fun UpdatesDataSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard(accentBorder = tokens.statusOnline.copy(alpha = 0.45f))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = tokens.statusOnline)
@@ -273,7 +273,7 @@ fun UpdatesDataSettingsScreen(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Button(
                     onClick = { onExportEncryptedBackup(passphrase) },

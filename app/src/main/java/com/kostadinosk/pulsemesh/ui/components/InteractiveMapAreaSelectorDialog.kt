@@ -132,7 +132,7 @@ fun InteractiveMapAreaSelectorDialog(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                 // Header
                 Row(
@@ -318,7 +318,7 @@ fun InteractiveMapAreaSelectorDialog(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         SmallFloatingActionButton(
                             onClick = {
@@ -377,9 +377,9 @@ fun InteractiveMapAreaSelectorDialog(
                                 color = p.emerald,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
+                                fontSize = 10.sp
                             ),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -396,8 +396,8 @@ fun InteractiveMapAreaSelectorDialog(
 
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MapDetailLevel.entries.forEach { level ->
                         val isSel = level == selectedDetail
@@ -410,7 +410,7 @@ fun InteractiveMapAreaSelectorDialog(
                                 .clickable(enabled = !downloadProgress.isRunning) {
                                     selectedDetail = level
                                 }
-                                .padding(vertical = 6.dp, horizontal = 10.dp),
+                                .padding(vertical = 8.dp, horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -419,7 +419,7 @@ fun InteractiveMapAreaSelectorDialog(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSel) p.emerald else p.textSecondary,
-                                        fontSize = 9.sp
+                                        fontSize = 10.sp
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -433,7 +433,7 @@ fun InteractiveMapAreaSelectorDialog(
                                     text = zText,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = if (isSel) Color.White else p.textMuted,
-                                        fontSize = 8.sp,
+                                        fontSize = 10.sp,
                                         fontFamily = FontFamily.Monospace
                                     )
                                 )
@@ -445,8 +445,8 @@ fun InteractiveMapAreaSelectorDialog(
                 // Radius Selection Chips: 1 km, 5 km, 10 km, 20 km, 50 km
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "RADIUS:",
@@ -467,7 +467,7 @@ fun InteractiveMapAreaSelectorDialog(
                                 .background(if (isSel) p.emeraldDim else p.card)
                                 .border(1.dp, if (isSel) p.emerald else p.border, RoundedCornerShape(4.dp))
                                 .clickable(enabled = !downloadProgress.isRunning) { selectedRadiusKm = r }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                                 .testTag("radius_chip_${r.toInt()}km"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -493,7 +493,7 @@ fun InteractiveMapAreaSelectorDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -520,7 +520,7 @@ fun InteractiveMapAreaSelectorDialog(
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = p.textMuted,
-                                    fontSize = 9.sp
+                                    fontSize = 10.sp
                                 )
                             )
                         }
@@ -530,7 +530,7 @@ fun InteractiveMapAreaSelectorDialog(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = p.red,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
+                                fontSize = 10.sp
                             ),
                             modifier = Modifier.clickable(enabled = !downloadProgress.isRunning) {
                                 OfflineRegionDownloader.clearDiskCache(context)

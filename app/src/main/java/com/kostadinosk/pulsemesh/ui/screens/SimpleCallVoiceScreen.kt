@@ -319,9 +319,9 @@ fun SimpleCallVoiceScreen(
                         .testTag("voice_clarity_preset_button"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompactHeight) 4.dp else 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = if (isCompactHeight) 4.dp else 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (p.isAero) {
                             AeroGlossBadgeIcon(
@@ -352,7 +352,7 @@ fun SimpleCallVoiceScreen(
                             Text(
                                 text = voiceClarityPreset.label,
                                 color = p.textSecondary,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -375,9 +375,9 @@ fun SimpleCallVoiceScreen(
                         .testTag("heal_hotspot_link_button"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompactHeight) 4.dp else 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = if (isCompactHeight) 4.dp else 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (p.isAero) {
                             AeroGlossBadgeIcon(
@@ -408,7 +408,7 @@ fun SimpleCallVoiceScreen(
                             Text(
                                 text = state.hotspotButtonText.removePrefix("HOTSPOT: "),
                                 color = p.textSecondary,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -428,9 +428,9 @@ fun SimpleCallVoiceScreen(
                             .testTag("lock_screen_call_cover_button"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompactHeight) 4.dp else 7.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (isCompactHeight) 4.dp else 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             if (p.isAero) {
                                 AeroGlossBadgeIcon(
@@ -460,7 +460,7 @@ fun SimpleCallVoiceScreen(
                                 Text(
                                     text = "COVER",
                                     color = p.textSecondary,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     maxLines = 1,
                                 )
                             }
@@ -573,7 +573,7 @@ fun SimpleCallVoiceScreen(
                                             contentColor = Color.White
                                         ),
                                         shape = incomingActionShape,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = if (isCompactHeight) 52.dp else 64.dp)
@@ -603,7 +603,7 @@ fun SimpleCallVoiceScreen(
                                             contentColor = if (p.isLight || p.isAero) Color.White else Color.Black
                                         ),
                                         shape = incomingActionShape,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = if (isCompactHeight) 52.dp else 64.dp)
@@ -726,7 +726,7 @@ fun SimpleCallVoiceScreen(
                                     if (isCompactHeight) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             if (p.isAero) {
@@ -761,7 +761,7 @@ fun SimpleCallVoiceScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     Text(
                                                         text = if (isRingingOut) "CALLING..." else "LIVE • $timerFormatted",
@@ -860,7 +860,7 @@ fun SimpleCallVoiceScreen(
 
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Surface(
                                                     color = if (isRingingOut) p.cyanDim else p.emeraldDim,
@@ -872,7 +872,7 @@ fun SimpleCallVoiceScreen(
                                                 ) {
                                                     Text(
                                                         text = if (isRingingOut) "CALLING..." else "LIVE • $timerFormatted",
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                         maxLines = 1,
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             color = if (isRingingOut) p.cyan else p.emerald,
@@ -898,7 +898,7 @@ fun SimpleCallVoiceScreen(
                                                         } else {
                                                             "BLE 0xCAFF"
                                                         },
-                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                         maxLines = 1,
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             color = if (duplexCallState.isHighSpeedLink) p.cyan else p.emerald,
@@ -923,7 +923,7 @@ fun SimpleCallVoiceScreen(
                                                     ) {
                                                         Text(
                                                             text = if (ackReady) "ACK ✓" else "SYNC…",
-                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                             maxLines = 1,
                                                             style = MaterialTheme.typography.labelSmall.copy(
                                                                 color = if (ackReady) p.emerald else p.amber,
@@ -1019,8 +1019,8 @@ fun SimpleCallVoiceScreen(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -1050,7 +1050,7 @@ fun SimpleCallVoiceScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(18.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 verticalAlignment = Alignment.Bottom
                                             ) {
                                                 val activeActivity = when {
@@ -1110,7 +1110,7 @@ fun SimpleCallVoiceScreen(
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         OutlinedButton(
                                             onClick = onToggleMute,
@@ -1412,7 +1412,7 @@ fun SimpleCallVoiceScreen(
                             }
                         } else {
                             LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                                 contentPadding = PaddingValues(bottom = 76.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
@@ -1432,8 +1432,8 @@ fun SimpleCallVoiceScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(14.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                .padding(16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Row(
@@ -1529,7 +1529,7 @@ fun SimpleCallVoiceScreen(
                                                     contentColor = callBtnFg
                                                 ),
                                                 shape = btnShape,
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                                                 modifier = Modifier
                                                     .heightIn(min = 48.dp)
                                                     .aeroGlossOverlay(p, p.emerald, btnShape, cornerRadius = 18.dp)
@@ -1570,7 +1570,7 @@ fun SimpleCallVoiceScreen(
                         border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 10.dp)
+                            .padding(bottom = 12.dp)
                             .aeroGlassPanel(p, cornerRadius = 18.dp, tint = p.emeraldDim, borderColor = p.emerald)
                             .clickable { voiceMode = VoiceScreenMode.SIMPLE_CALL }
                     ) {
@@ -1702,8 +1702,8 @@ fun SimpleCallVoiceScreen(
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(p.background)
                                         .border(1.dp, p.border, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 4.dp, vertical = 3.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     for (seg in 0 until 16) {
@@ -2044,7 +2044,7 @@ fun SimpleCallVoiceScreen(
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
                                     onClick = {
@@ -2053,7 +2053,7 @@ fun SimpleCallVoiceScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                                     shape = btnShape,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
@@ -2067,7 +2067,7 @@ fun SimpleCallVoiceScreen(
                                     onClick = { onTransmitBell202Message(bell202Draft, true) },
                                     colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White),
                                     shape = btnShape,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
@@ -2084,7 +2084,7 @@ fun SimpleCallVoiceScreen(
                                         1.dp,
                                         if (state.bell202ModemEnabled) p.emerald else p.border
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(

@@ -102,17 +102,17 @@ fun ProfileSettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("profile_settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Callsign & Node Identity Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Badge, contentDescription = null, tint = tokens.accentPrimary)
@@ -157,8 +157,8 @@ fun ProfileSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = AppStrings.tr(lang, "Optional (Recommended): @username", "Προαιρετικό (Προτείνεται): @username"),
@@ -326,18 +326,18 @@ fun RadiosSettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("radios_settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Dedicated Hotspot Link Host Card (HTTP + HTTPS links, 1-tap Copy & QR Share)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp)
+                .padding(16.dp)
                 .testTag("settings_hotspot_host_card"),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val portal = state.webPortalStatus
             Row(
@@ -387,7 +387,7 @@ fun RadiosSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -493,14 +493,14 @@ fun RadiosSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.BatteryChargingFull, contentDescription = null, tint = tokens.statusOnline)
                 Text(AppStrings.tr(lang, "Smart Battery & Mesh Profile", "Προφίλ Ενέργειας & Mesh"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BatteryPowerProfile.entries.forEach { profile ->
                     val active = state.batteryPowerProfile == profile
                     Surface(
@@ -531,7 +531,7 @@ fun RadiosSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -554,7 +554,7 @@ fun RadiosSettingsScreen(
                     border = BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.7f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Internet relay: not configured",
                             color = tokens.statusWarning,
@@ -653,15 +653,15 @@ fun RadiosSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Router, contentDescription = null, tint = tokens.accentSecondary)
                 Text("LoRa Hardware Companion", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             SettingsToggleRow("LoRa USB-OTG / BLE Bridge", state.loraBridgeState.statusText.ifBlank { "Meshtastic / MeshCore hardware companion" }, state.loraBridgeState.isConnected, onToggleLoraBridge)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LoraProtocol.entries.forEach { proto ->
                     val selected = state.loraBridgeState.protocol == proto
                     Surface(
@@ -673,7 +673,7 @@ fun RadiosSettingsScreen(
                             .clip(tokens.pillShape)
                             .clickable { onSelectLoraProtocol(proto) }
                     ) {
-                        Text(proto.name, color = if (selected) tokens.accentSecondary else p.textSecondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
+                        Text(proto.name, color = if (selected) tokens.accentSecondary else p.textSecondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
                     }
                 }
                 OutlinedButton(onClick = onScanLoraDevices, shape = tokens.pillShape) {
@@ -687,8 +687,8 @@ fun RadiosSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.GraphicEq, contentDescription = null, tint = tokens.accentPrimary)
@@ -790,16 +790,16 @@ fun SecuritySettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("security_settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Cryptography Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard(accentBorder = tokens.statusOnline.copy(alpha = 0.45f))
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -825,14 +825,14 @@ fun SecuritySettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.LocationOn, contentDescription = null, tint = tokens.accentSecondary)
                 Text("Location Sharing Privacy", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LocationShareMode.entries.forEach { mode ->
                     val active = state.locationShareMode == mode
                     Surface(
@@ -862,8 +862,8 @@ fun SecuritySettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = tokens.accentPrimary)
@@ -958,9 +958,9 @@ fun SafetySettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("safety_settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Emergency Kit Launcher
         Button(
@@ -979,7 +979,7 @@ fun SafetySettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1007,14 +1007,14 @@ fun SafetySettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Security, contentDescription = null, tint = tokens.statusWarning)
                 Text("Dead-Man Check-In Timer", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0 to "Off", 30 to "30m", 60 to "1h", 180 to "3h").forEach { (mins, label) ->
                     val active = state.deadManSwitchMinutes == mins
                     Surface(
@@ -1075,7 +1075,7 @@ private fun SettingsToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text(subtitle, color = p.textSecondary, fontSize = 11.sp)
         }

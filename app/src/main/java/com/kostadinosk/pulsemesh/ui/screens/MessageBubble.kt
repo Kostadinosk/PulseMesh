@@ -182,7 +182,7 @@ internal fun MessageBubble(
                     borderColor = if (isOutgoing) p.emerald else p.border
                 )
         ) {
-            Column(modifier = Modifier.padding(10.dp)) {
+            Column(modifier = Modifier.padding(12.dp)) {
                 // Header (Accent dot + Sender callsign + timestamp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -191,7 +191,7 @@ internal fun MessageBubble(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(
@@ -218,7 +218,7 @@ internal fun MessageBubble(
                     Text(
                         text = timeString,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             color = p.textSecondary
                         )
@@ -237,11 +237,11 @@ internal fun MessageBubble(
                             .padding(bottom = 4.dp)
                             .testTag("bubble_reply_quote_${packet.id}")
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Text(
                                 text = "↩ ${packet.replyToSender.ifBlank { "Reply" }}",
                                 color = p.cyan,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -278,13 +278,13 @@ internal fun MessageBubble(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Box(
@@ -332,7 +332,7 @@ internal fun MessageBubble(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("chat_photo_bubble"),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
                                 color = p.background,
@@ -407,7 +407,7 @@ internal fun MessageBubble(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -455,9 +455,9 @@ internal fun MessageBubble(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Surface(
                                     color = if (isThisPlaying) p.emerald else p.cyan,
@@ -482,7 +482,7 @@ internal fun MessageBubble(
 
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -542,8 +542,8 @@ internal fun MessageBubble(
                                                 color = p.emerald,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 9.sp,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -585,7 +585,7 @@ internal fun MessageBubble(
                             "δεν ήταν δυνατή η δημιουργία ασφαλούς συνεδρίας"
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             color = p.red
@@ -597,7 +597,7 @@ internal fun MessageBubble(
                     Text(
                         text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Key exchange pending: queued locally", "Εκκρεμεί ανταλλαγή κλειδιού: σε τοπική ουρά"),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             color = p.amber
                         )
@@ -613,7 +613,7 @@ internal fun MessageBubble(
                             "παλαιό πρωτόκολλο, χωρίς εμπρόσθια μυστικότητα"
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             color = p.amber
@@ -629,7 +629,7 @@ internal fun MessageBubble(
                             "παλαιό PMDR2: ο συνομιλητής δεν έχει υπογεγραμμένο prekey"
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             color = p.amber
@@ -665,7 +665,7 @@ internal fun MessageBubble(
                                 Text(
                                     text = transportBadge,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 8.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontFamily = FontFamily.Monospace,
                                         color = badgeColor
@@ -683,7 +683,7 @@ internal fun MessageBubble(
                                 Text(
                                     text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "${packet.hops} HOPS", "${packet.hops} ΑΛΜΑΤΑ"),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 8.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace,
                                         color = p.textSecondary
@@ -734,7 +734,7 @@ internal fun MessageBubble(
                                         .testTag("retry_send_message_prompt_${packet.id}")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
@@ -747,7 +747,7 @@ internal fun MessageBubble(
                                         Text(
                                             text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "RETRY", "ΕΠΑΝΑΛΗΨΗ"),
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 8.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = p.amber
@@ -758,7 +758,7 @@ internal fun MessageBubble(
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.testTag("message_delivery_status_${packet.id}")
                             ) {
                                 Text(
@@ -796,9 +796,9 @@ internal fun MessageBubble(
                         ) {
                             Text(
                                 text = "$emoji ${actors.size}",
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 color = p.textPrimary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -810,7 +810,7 @@ internal fun MessageBubble(
                             color = p.cyan,
                             modifier = Modifier
                                 .clickable { onStartReply(packet) }
-                                .padding(horizontal = 3.dp)
+                                .padding(horizontal = 4.dp)
                                 .testTag("bubble_reply_btn_${packet.id}")
                         )
                         if (isOutgoing) {
@@ -820,7 +820,7 @@ internal fun MessageBubble(
                                 color = p.amber,
                                 modifier = Modifier
                                     .clickable { onStartEdit(packet) }
-                                    .padding(horizontal = 3.dp)
+                                    .padding(horizontal = 4.dp)
                                     .testTag("bubble_edit_btn_${packet.id}")
                             )
                         }
@@ -832,7 +832,7 @@ internal fun MessageBubble(
                                 color = p.red,
                                 modifier = Modifier
                                     .clickable { showDeleteMsgMenu = true }
-                                    .padding(horizontal = 3.dp)
+                                    .padding(horizontal = 4.dp)
                                     .testTag("bubble_unsend_btn_${packet.id}")
                             )
                             DropdownMenu(
@@ -975,7 +975,7 @@ internal fun MessageBubble(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Image(
                         bitmap = imageBitmap,
                         contentDescription = captionText.ifBlank { "Shared Tactical Photo" },

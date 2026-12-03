@@ -100,9 +100,9 @@ fun ModularSettingsHub(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     IconButton(
                         onClick = { onNavigate(null) },
@@ -153,7 +153,7 @@ fun ModularSettingsHub(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("modular_settings_home"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -170,7 +170,7 @@ fun ModularSettingsHub(
                 .fillMaxWidth()
                 .pulseSurfaceCard(accentBorder = tokens.accentPrimary.copy(alpha = 0.45f))
                 .clickable { onNavigate(SettingsDestination.PROFILE) }
-                .padding(14.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -229,7 +229,7 @@ fun ModularSettingsHub(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -283,7 +283,7 @@ fun ModularSettingsHub(
                     .fillMaxWidth()
                     .pulseSurfaceCard()
                     .clickable { onNavigate(dest) }
-                    .padding(horizontal = 14.dp, vertical = 13.dp)
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
                     .testTag("settings_row_${dest.name.lowercase()}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)

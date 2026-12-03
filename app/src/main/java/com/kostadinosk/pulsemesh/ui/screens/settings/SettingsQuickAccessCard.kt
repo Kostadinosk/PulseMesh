@@ -47,9 +47,9 @@ fun SettingsQuickAccessCard(
         modifier = modifier
             .fillMaxWidth()
             .pulseSurfaceCard()
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("settings_quick_access_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = "Quick Accessibility & Visuals",

@@ -64,9 +64,9 @@ fun RootBoosterScreen(
         modifier = modifier
             .fillMaxSize()
             .background(if (p.isAero) Color.Transparent else p.background)
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 16.dp)
             .testTag("live_radio_diagnostics_screen"),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 92.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Live Link-Cost Router & PMB2 Telemetry Card
@@ -78,7 +78,7 @@ fun RootBoosterScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
@@ -109,7 +109,7 @@ fun RootBoosterScreen(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -174,8 +174,8 @@ fun RootBoosterScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = "REAL HARDWARE TRANSPORTS (${Build.MANUFACTURER} ${Build.MODEL} • API ${Build.VERSION.SDK_INT})",
@@ -248,7 +248,7 @@ fun RootBoosterScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
@@ -267,7 +267,7 @@ fun RootBoosterScreen(
                             onClick = onVerifyRoot,
                             enabled = !state.isRootVerifying,
                             shape = btnShape,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text(
@@ -292,7 +292,7 @@ fun RootBoosterScreen(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 state.rootProbeLogs.takeLast(5).forEach { logLine ->
                                     Text(
                                         text = logLine,
@@ -325,14 +325,14 @@ private fun DiagMetricChip(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = label,
                 color = p.textMuted,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
@@ -361,7 +361,7 @@ private fun RealRadioToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(text = title, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text(text = subtitle, color = p.textMuted, fontSize = 11.sp)
         }

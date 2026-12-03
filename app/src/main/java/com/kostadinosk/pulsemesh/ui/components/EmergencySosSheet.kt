@@ -93,7 +93,7 @@ fun EmergencySosSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 28.dp)
             .testTag("emergency_sos_sheet"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -154,7 +154,7 @@ fun EmergencySosSheetContent(
         // Physical Rescue Signals: Morse Torch & Siren
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedButton(
                 onClick = onToggleTorchMorse,
@@ -229,7 +229,7 @@ fun EmergencySosSheetContent(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.HealthAndSafety, contentDescription = null, tint = tokens.statusDanger, modifier = Modifier.size(16.dp))
                 Text(AppStrings.tr(lang, "ICE Medical Summary", "Ιατρική Κάρτα ICE"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }

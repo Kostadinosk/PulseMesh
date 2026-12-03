@@ -231,7 +231,7 @@ internal fun ConversationItemCard(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (conversation.unreadCount > 0) {
                             Surface(
@@ -241,10 +241,10 @@ internal fun ConversationItemCard(
                                 Text(
                                     text = if (conversation.unreadCount > 99) "99+" else "${conversation.unreadCount}",
                                     color = if (p.isLight || p.isAero) Color.White else Color.Black,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
                         }
@@ -282,12 +282,12 @@ internal fun ConversationItemCard(
                         Surface(
                             color = p.surfaceVariant,
                             shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.padding(start = 6.dp)
+                            modifier = Modifier.padding(start = 8.dp)
                         ) {
                             Text(
                                 text = "${conversation.memberIds.size} NODES",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = p.cyan
                                 ),
@@ -298,12 +298,12 @@ internal fun ConversationItemCard(
                         Surface(
                             color = p.surfaceVariant,
                             shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.padding(start = 6.dp)
+                            modifier = Modifier.padding(start = 8.dp)
                         ) {
                             Text(
                                 text = conversation.safetyFingerprint,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = p.emerald
                                 ),
@@ -314,12 +314,12 @@ internal fun ConversationItemCard(
                         Surface(
                             color = p.surfaceVariant,
                             shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.padding(start = 6.dp)
+                            modifier = Modifier.padding(start = 8.dp)
                         ) {
                             Text(
                                 text = "E2EE",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = p.emerald
                                 ),
@@ -330,12 +330,12 @@ internal fun ConversationItemCard(
                         Surface(
                             color = p.surfaceVariant,
                             shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.padding(start = 6.dp)
+                            modifier = Modifier.padding(start = 8.dp)
                         ) {
                             Text(
                                 text = if (conversation.isEncrypted) "AES-256" else "PUBLIC",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = if (conversation.isEncrypted) p.emerald else p.cyan
                                 ),

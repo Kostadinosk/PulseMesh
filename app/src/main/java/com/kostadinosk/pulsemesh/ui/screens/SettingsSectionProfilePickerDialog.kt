@@ -76,7 +76,7 @@ internal fun SettingsProfilePickerDialog(
                 ) {
                     LazyColumn(
                         contentPadding = PaddingValues(bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(DeviceCatalog.allModels) { profile ->
                             val isSelected = profile.id == state.selectedPhoneProfile.id
@@ -94,7 +94,7 @@ internal fun SettingsProfilePickerDialog(
                                         showProfilePickerModal = false
                                     }
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
+                                Column(modifier = Modifier.padding(12.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -116,7 +116,7 @@ internal fun SettingsProfilePickerDialog(
                                         text = "${profile.socName} • ${profile.wifiBleDriver.take(30)}",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = p.textSecondary,
-                                            fontSize = 9.sp
+                                            fontSize = 10.sp
                                         )
                                     )
                                 }

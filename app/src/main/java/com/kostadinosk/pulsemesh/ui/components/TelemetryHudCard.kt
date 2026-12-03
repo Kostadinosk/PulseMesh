@@ -75,7 +75,7 @@ fun TelemetryHudCard(
             modifier = Modifier
                 .heightIn(max = 360.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp)
+                .padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -127,18 +127,18 @@ fun TelemetryHudCard(
                     .clip(RoundedCornerShape(6.dp))
                     .background(p.background)
                     .border(1.dp, p.border, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("DISTANCE", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 8.sp))
+                    Text("DISTANCE", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
                     val distStr = node.distanceMeters?.let {
                         if (it >= 1000) "%.2f km".format(it / 1000.0) else "%.0f m".format(it)
                     } ?: "Direct"
                     Text(distStr, style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("BEARING", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 8.sp))
+                    Text("BEARING", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
                     val bearingDisplay = if (absBearing != null && relBearing != null) {
                         "$arrowStr ${relBearing.toInt()}° ($cardinalStr)"
                     } else {
@@ -147,14 +147,14 @@ fun TelemetryHudCard(
                     Text(bearingDisplay, style = MaterialTheme.typography.labelSmall.copy(color = p.cyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("ALTITUDE", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 8.sp))
+                    Text("ALTITUDE", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
                     Text("${effectiveAltitude.toInt()} m ASL", style = MaterialTheme.typography.labelSmall.copy(color = p.amber, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("BAT / RSSI", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 8.sp))
+                    Text("BAT / RSSI", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
                     Text(
                         "${node.batteryPercent}% • ${node.rssiDbm}dBm",
-                        style = MaterialTheme.typography.labelSmall.copy(color = p.textPrimary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                        style = MaterialTheme.typography.labelSmall.copy(color = p.textPrimary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                     )
                 }
             }
@@ -173,7 +173,7 @@ fun TelemetryHudCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {

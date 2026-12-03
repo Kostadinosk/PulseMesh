@@ -112,7 +112,7 @@ internal fun ColumnScope.SettingsRelayAudio(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -248,7 +248,7 @@ internal fun ColumnScope.SettingsRelayAudio(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = onShareBreadcrumbTrail,
@@ -358,7 +358,7 @@ internal fun ColumnScope.SettingsRelayAudio(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -399,7 +399,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                     color = p.emerald,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                 )
             }
         }
@@ -427,7 +427,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                 text = {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (joinBmp != null) {
@@ -479,7 +479,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                     )
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = if (isAuthenticatedBySession) {
                                 "Signed in as @$activeNormUser. Confirm below to permanently erase your account credentials, keys, claims, and local chat history."
@@ -573,13 +573,13 @@ internal fun ColumnScope.SettingsRelayAudio(
             border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp)
+                .padding(vertical = 8.dp)
                 .testTag("smart_router_updates_card")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(

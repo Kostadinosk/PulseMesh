@@ -132,9 +132,9 @@ fun VoiceHubHeaderCard(
                 modifier = Modifier.testTag("voice_e2ee_badge")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(14.dp))
                     Text(
@@ -158,7 +158,7 @@ fun VoiceHubHeaderCard(
                     fontFamily = tokens.labelFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
             }
         }
@@ -167,7 +167,7 @@ fun VoiceHubHeaderCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             routes.forEach { route ->
                 val selected = route == state.activeAudioRoute
@@ -181,9 +181,9 @@ fun VoiceHubHeaderCard(
                         .testTag("voice_route_${route.name.lowercase()}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = iconForRoute(route),
@@ -214,7 +214,7 @@ fun VoiceHubHeaderCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -317,8 +317,8 @@ fun PulseVoiceHubScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Lock,
@@ -340,7 +340,7 @@ fun PulseVoiceHubScreen(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -424,7 +424,7 @@ fun PulseVoiceHubScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .pulseSurfaceCard()
-                            .padding(vertical = 14.dp, horizontal = 8.dp),
+                            .padding(vertical = 16.dp, horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         PhoneCircleActionButton(
@@ -619,9 +619,9 @@ fun PulseVoiceHubScreen(
                     .testTag("voice_quick_route_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = iconForRoute(state.activeAudioRoute),
@@ -650,7 +650,7 @@ fun PulseVoiceHubScreen(
                 .fillMaxWidth()
                 .clip(tokens.pillShape)
                 .background(p.surfaceVariant)
-                .padding(3.dp),
+                .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             segments.forEachIndexed { idx, label ->
@@ -773,7 +773,7 @@ fun PulseVoiceHubScreen(
                                 .pulseSurfaceCard()
                                 .padding(20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(Icons.Default.Person, contentDescription = null, tint = p.textMuted, modifier = Modifier.size(28.dp))
                             Text(
@@ -808,7 +808,7 @@ fun PulseVoiceHubScreen(
                                                 onStartCall(peer)
                                             }
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .padding(horizontal = 12.dp, vertical = 12.dp)
                                         .testTag("voice_peer_row_${peer.id}"),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -926,7 +926,7 @@ fun PulseVoiceHubScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -962,9 +962,9 @@ fun PulseVoiceHubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .pulseSurfaceCard(accentBorder = if (state.isPttPressed) tokens.statusDanger else p.border)
-                        .padding(18.dp),
+                        .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
                         text = state.activeSpeakingBanner.ifBlank { AppStrings.tr(lang, "Walkie-Talkie Ready", "Ασύρματος Έτοιμος") },
@@ -1009,7 +1009,7 @@ fun PulseVoiceHubScreen(
                             )
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(
                             onClick = {
                                 isPttLocked = !isPttLocked
@@ -1106,13 +1106,13 @@ private fun AudioOutputPickerDialog(
                             .testTag("audio_picker_route_${route.name.lowercase()}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Icon(iconForRoute(route), contentDescription = null, tint = if (active) tokens.accentPrimary else p.textSecondary, modifier = Modifier.size(18.dp))
                                 Text(route.label, color = p.textPrimary, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
@@ -1129,7 +1129,7 @@ private fun AudioOutputPickerDialog(
                     color = p.textSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 6.dp)
+                    modifier = Modifier.padding(top = 8.dp)
                 )
 
                 if (state.bluetoothAudioDevices.isEmpty()) {
@@ -1157,13 +1157,13 @@ private fun AudioOutputPickerDialog(
                                 .testTag("voice_bt_device_${bt.deviceId}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(iconForRoute(bt.route), contentDescription = null, tint = if (bt.isConnected) tokens.statusOnline else p.textMuted, modifier = Modifier.size(18.dp))
@@ -1208,7 +1208,7 @@ private fun PhoneCircleActionButton(
     tag: String
 ) {
     val p = LocalPulseTokens.current.palette
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
             color = containerColor,
             shape = CircleShape,
@@ -1271,7 +1271,7 @@ fun VoiceHubScreen(
 ) {
     Column(
         modifier = modifier.fillMaxSize().testTag("voice_hub_screen"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         VoiceHubHeaderCard(state = state, onSelectAudioRoute = onSelectAudioRoute)
         ConferenceGridPanel(peers = state.conferencePeers, onToggleMutePeer = onToggleConferenceMute, onKickPeer = onKickConferencePeer)

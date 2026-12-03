@@ -105,7 +105,7 @@ fun TelemetryDrawerContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 28.dp)
             .testTag("telemetry_status_drawer"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -138,7 +138,7 @@ fun TelemetryDrawerContent(
         // Quick Mode Controls (Row 1: Hybrid Relay + Hotspot Portal; Row 2: Wi-Fi Direct + Wi-Fi Aware NAN)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val relayConfigured = state.usernameRelayUrl.isNotBlank()
             QuickControlTile(
@@ -171,7 +171,7 @@ fun TelemetryDrawerContent(
             state.hotspotButtonText.contains("STARTING", ignoreCase = true)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             QuickControlTile(
                 title = AppStrings.tr(lang, "Wi-Fi Direct", "Wi-Fi Direct"),
@@ -204,8 +204,8 @@ fun TelemetryDrawerContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = AppStrings.tr(lang, "Active Transports & Telemetry", "Ενεργές Μεταφορές & Τηλεμετρία"),
@@ -246,7 +246,7 @@ fun TelemetryDrawerContent(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TransportChip("BLE", state.bleTxState.isAdvertising || state.activePeerCount > 0, Icons.Default.Bluetooth, Modifier.weight(1f))
                 TransportChip("LoRa", state.loraBridgeState.isConnected, Icons.Default.Router, Modifier.weight(1f))
@@ -265,7 +265,7 @@ fun TelemetryDrawerContent(
         // Bottom Actions
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedButton(
                 onClick = {
@@ -320,7 +320,7 @@ private fun QuickControlTile(
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Icon(icon, contentDescription = title, tint = if (active) accent else p.textSecondary, modifier = Modifier.size(20.dp))
             Column {
@@ -344,11 +344,11 @@ private fun MetricPill(
         modifier = modifier
             .clip(tokens.buttonShape)
             .background(p.surfaceVariant)
-            .padding(vertical = 8.dp, horizontal = 6.dp),
+            .padding(vertical = 8.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(value, color = color, fontFamily = tokens.labelFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Text(label, color = p.textMuted, fontSize = 9.sp)
+        Text(label, color = p.textMuted, fontSize = 10.sp)
     }
 }
 
@@ -365,7 +365,7 @@ private fun TransportChip(
         modifier = modifier
             .clip(tokens.pillShape)
             .background(if (active) tokens.statusOnline.copy(alpha = 0.16f) else p.surfaceVariant)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
