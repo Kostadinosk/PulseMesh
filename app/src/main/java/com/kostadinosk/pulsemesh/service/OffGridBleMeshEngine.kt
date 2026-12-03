@@ -1301,6 +1301,8 @@ class OffGridBleMeshEngine(
 
     val handshakeGuard: BleHandshakeGuard = BleHandshakeGuard()
 
+    private val gattReconnectFailures = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     @Volatile
     private var lastMatchedBleScanMs: Long = 0L
 
@@ -2024,6 +2026,10 @@ class OffGridBleMeshEngine(
                                 }
                             }
                         } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                            // Free the handshake slot: a failed connect (e.g. status 133) must not
+                            // keep counting against the concurrency cap.
+                            handshakeGuard.releaseInFlight(addr)
+                            val wasReady = gattServicesReadyPeers[addr] == true
                             connectedGattPeers.remove(addr)
                             connectedGattClients.remove(addr)
                             gattServicesReadyPeers.remove(addr)
@@ -2032,8 +2038,13 @@ class OffGridBleMeshEngine(
                             clientCharWriteAckMap.remove(addr)?.complete(false)
                             refreshGattConnectionTelemetry()
                             runCatching { gatt?.close() }
+                            // Exponential reconnect backoff (2s, 4s ... 60s) so an out-of-range or
+                            // refusing peer does not burn battery with a reconnect every 2 seconds.
+                            val failures = if (wasReady) 0 else (gattReconnectFailures[addr] ?: 0) + 1
+                            if (failures == 0) gattReconnectFailures.remove(addr) else gattReconnectFailures[addr] = failures
+                            val retryDelayMs = (2_000L shl failures.coerceIn(0, 5)).coerceAtMost(60_000L)
                             scope.launch(Dispatchers.IO) {
-                                delay(2000)
+                                delay(retryDelayMs)
                                 if (isRunning && !connectedGattClients.containsKey(addr) && !pendingGattConnects.contains(addr)) {
                                     triggerGattReverseHandshake(device, peerNodeIdByMac[addr])
                                 }
@@ -2088,6 +2099,7 @@ class OffGridBleMeshEngine(
                                     enableCccd(charTarget)
                                     gattServicesReadyPeers[addr] = true
                                     handshakeGuard.recordSuccess(addr)
+                                    gattReconnectFailures.remove(addr)
                                     refreshGattConnectionTelemetry()
                                     val peerIdHint = peerNodeIdByMac[addr]
                                     ConnectionDoctor.record(

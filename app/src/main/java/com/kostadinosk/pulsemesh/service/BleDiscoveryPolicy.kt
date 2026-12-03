@@ -18,7 +18,9 @@ class BleHandshakeGuard(
     val baseBackoffMs: Long = 5_000L,
     val maxBackoffMs: Long = 300_000L,
     val maxGlobalPerMinute: Int = 20,
-    val failureBlacklistMs: Long = 10L * 60L * 1000L
+    val failureBlacklistMs: Long = 10L * 60L * 1000L,
+    /** Safety net: a slot held longer than this is treated as leaked and reclaimed. */
+    val inFlightTtlMs: Long = 30_000L
 ) {
     sealed class Decision {
         data object Allowed : Decision()
@@ -31,7 +33,7 @@ class BleHandshakeGuard(
         var blacklistedUntilMs: Long = 0L
     )
 
-    private val inFlightMacs = LinkedHashSet<String>()
+    private val inFlightMacs = LinkedHashMap<String, Long>()
     private val macStates = LinkedHashMap<String, MacState>()
     private val globalWindowTimestamps = ArrayDeque<Long>()
 
@@ -44,11 +46,14 @@ class BleHandshakeGuard(
             globalWindowTimestamps.removeFirst()
         }
 
+        // Reclaim slots leaked by connections that never reported success or failure.
+        inFlightMacs.entries.removeAll { nowMs - it.value > inFlightTtlMs }
+
         val state = macStates.getOrPut(normMac) { MacState() }
         if (state.blacklistedUntilMs > nowMs) {
             return Decision.Denied("BLE_HS_BLACKLISTED")
         }
-        if (inFlightMacs.contains(normMac)) {
+        if (inFlightMacs.containsKey(normMac)) {
             return Decision.Denied("BLE_HS_ALREADY_IN_FLIGHT")
         }
         if (inFlightMacs.size >= maxConcurrentHandshakes) {
@@ -65,7 +70,7 @@ class BleHandshakeGuard(
         val cooldown = (baseBackoffMs shl shift).coerceAtMost(maxBackoffMs)
         state.attempts += 1
         state.nextAllowedMs = nowMs + cooldown
-        inFlightMacs.add(normMac)
+        inFlightMacs[normMac] = nowMs
         globalWindowTimestamps.addLast(nowMs)
         return Decision.Allowed
     }
