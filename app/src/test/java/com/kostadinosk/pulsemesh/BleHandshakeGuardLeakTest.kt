@@ -28,4 +28,16 @@ class BleHandshakeGuardLeakTest {
         assertTrue(g.tryAcquire("BB:00:00:00:00:01", later) is BleHandshakeGuard.Decision.Allowed)
         assertEquals(1, g.activeCount())
     }
+
+    @Test
+    fun defaultBackoffNeverExceedsOneMinute() {
+        val g = BleHandshakeGuard()
+        var t = 0L
+        repeat(10) {
+            g.tryAcquire("CC:00:00:00:00:01", t)
+            g.releaseInFlight("CC:00:00:00:00:01")
+            t += 61_000L
+        }
+        assertTrue(g.tryAcquire("CC:00:00:00:00:01", t) is BleHandshakeGuard.Decision.Allowed)
+    }
 }

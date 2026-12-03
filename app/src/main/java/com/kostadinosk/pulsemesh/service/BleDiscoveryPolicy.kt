@@ -9,14 +9,14 @@ import java.util.UUID
 /**
  * Pure, testable abuse-protection guard for unknown-peer BLE handshakes (Task 1):
  * - Caps simultaneous in-flight handshakes (default 3)
- * - Enforces per-MAC exponential backoff cooldown (5s, 10s, 20s, ... up to 5 min)
+ * - Enforces per-MAC exponential backoff cooldown (5s, 10s, 20s, ... up to 1 min)
  * - Enforces a global per-minute handshake ceiling (default 20/min)
  * - Blacklists MACs that fail the authenticated ECDSA handshake for 10 minutes
  */
 class BleHandshakeGuard(
     val maxConcurrentHandshakes: Int = 3,
     val baseBackoffMs: Long = 5_000L,
-    val maxBackoffMs: Long = 300_000L,
+    val maxBackoffMs: Long = 60_000L,
     val maxGlobalPerMinute: Int = 20,
     val failureBlacklistMs: Long = 10L * 60L * 1000L,
     /** Safety net: a slot held longer than this is treated as leaked and reclaimed. */
