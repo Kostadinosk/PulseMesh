@@ -264,18 +264,24 @@ internal fun ConversationItemCard(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                             )
                         }
-                    } else if (!isSimpleMode && conversation.safetyFingerprint.isNotBlank()) {
+                    } else if (conversation.safetyFingerprint.isNotBlank()) {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val verified = remember(conversation.peerNodeId, conversation.safetyFingerprint) {
+                            !conversation.peerNodeId.isNullOrBlank() &&
+                                com.kostadinosk.pulsemesh.util.DevicePreferences(ctx).isPeerExplicitlyVerified(conversation.peerNodeId.orEmpty())
+                        }
                         Surface(
                             color = p.surfaceVariant,
                             shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.padding(start = 8.dp)
                         ) {
                             Text(
-                                text = conversation.safetyFingerprint,
+                                text = (if (verified) "VERIFIED" else "UNVERIFIED") +
+                                    (if (isSimpleMode) "" else " ${conversation.safetyFingerprint}"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = p.emerald
+                                    color = if (verified) p.emerald else p.amber
                                 ),
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                             )
