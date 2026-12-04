@@ -24,6 +24,7 @@ All notable changes to PulseMesh are documented in this file.
 - **Share your internet (guide):** Settings > Radios has a step-by-step guide with a live "this phone has internet" check and shortcuts to the hotspot and Wi-Fi settings. Android does not let apps switch the hotspot on themselves.
 
 ### Changed
+- **iOS groundwork:** the packet duplicate filter, the connection checklist and the safety-number code now live in the shared module, with tests that run on every build. The iOS-specific parts are written but not yet built in CI.
 - **Simpler setup:** the "pick a setup" screen is gone. Setup opens straight on step 1 (name, optional @username), then permissions, then done. The full field-ready setup (offline map, emergency card) is a link under step 1.
 - **Maps work again without any setup.** Satellite (Lite and Full) uses EOX Sentinel-2 cloudless; Street and Topo in Full use OpenFreeMap vector tiles, with Topo adding hillshade from open terrain data. No account or API key, and the attribution is shown on the map. In Lite, Street and Topo still need an offline pack or a custom tile source (no vector renderer). There is no custom tile-server setting any more (the web app field was removed). See `docs/THIRD_PARTY.md`.
 - **Hop counts** shown for peers now go up to 15 instead of stopping at 7, matching the new relay reach.

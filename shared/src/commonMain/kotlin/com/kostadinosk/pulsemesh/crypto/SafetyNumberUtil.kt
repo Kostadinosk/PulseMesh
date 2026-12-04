@@ -3,8 +3,6 @@
 
 package com.kostadinosk.pulsemesh.crypto
 
-import java.security.MessageDigest
-
 /**
  * Signal-inspired symmetric 60-digit Safety Number generator for PulseMesh v2.0.
  * Both peers independently derive the exact same 60-digit number (12 groups of 5 digits)
@@ -47,20 +45,12 @@ object SafetyNumberUtil {
     }
 
     private fun derive30Digits(nodeId: String, publicKey: String): String {
-        val md = MessageDigest.getInstance("SHA-512")
-        val idBytes = nodeId.toByteArray(Charsets.UTF_8)
-        val keyBytes = publicKey.toByteArray(Charsets.UTF_8)
+        val idBytes = nodeId.encodeToByteArray()
+        val keyBytes = publicKey.encodeToByteArray()
 
-        md.update(byteArrayOf(0x00, VERSION_BYTE))
-        md.update(keyBytes)
-        md.update(idBytes)
-        var digest = md.digest()
-
+        var digest = sha512(byteArrayOf(0x00, VERSION_BYTE) + keyBytes + idBytes)
         repeat(HASH_ITERATIONS - 1) {
-            md.reset()
-            md.update(digest)
-            md.update(keyBytes)
-            digest = md.digest()
+            digest = sha512(digest + keyBytes)
         }
 
         // Convert 6 x 5-byte chunks into 6 x 5-digit blocks (30 digits)
@@ -71,7 +61,7 @@ object SafetyNumberUtil {
             for (b in 0 until 5) {
                 value = (value shl 8) or (digest[offset + b].toLong() and 0xFFL)
             }
-            sb.append("%05d".format(value % 100_000L))
+            sb.append((value % 100_000L).toString().padStart(5, '0'))
         }
         return sb.toString()
     }

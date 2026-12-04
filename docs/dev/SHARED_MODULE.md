@@ -29,3 +29,6 @@ A Kotlin Multiplatform module for logic that does not depend on Android. It buil
 Run the tests: `./gradlew :shared:jvmTest` (shared) and `./gradlew :app:testLiteDebugUnitTest :app:testFullDebugUnitTest` (app).
 
 - `service/BoundedPacketDedupCache` and `util/PlatformLock` (expect/actual: `synchronized` on Android and JVM, `NSRecursiveLock` on iOS), used for packet de-duplication.
+- `service/ConnectionDoctorSnapshot` and `service/ConnectionChecklist` (plain-language connection checks), `crypto/SafetyNumberUtil` with `crypto/Sha512` (expect/actual: `MessageDigest` on Android and JVM, CommonCrypto on iOS).
+
+The iOS `actual`s (`PlatformLock`, `Sha512`, `PlatformClock`) are written but not yet compiled in CI: build with `-Ppulsemesh.ios=true` on a Mac with Xcode before relying on them.
