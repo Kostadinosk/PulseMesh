@@ -18,6 +18,7 @@ All notable changes to PulseMesh are documented in this file.
 - Fresh installs share an approximate location (rounded to about 1 km) by default; existing installs keep their choice.
 
 ### Changed
+- **Maps work again without any setup.** Satellite (Lite and Full) uses EOX Sentinel-2 cloudless; Street and Topo in Full use OpenFreeMap vector tiles, with Topo adding hillshade from open terrain data. No account or API key, and the attribution is shown on the map. In Lite, Street and Topo still need an offline pack or a custom tile source (no vector renderer). A custom source overrides the built-in ones. See `docs/THIRD_PARTY.md`.
 - **Relay reach:** new packets start with 10 hops (was 7). The binary frame stores hops in 4 bits, so 15 is the hard maximum; lower the default if the network grows.
 - Developer notes moved from `docs/` to `docs/dev/`; the README no longer carries distribution instructions.
 

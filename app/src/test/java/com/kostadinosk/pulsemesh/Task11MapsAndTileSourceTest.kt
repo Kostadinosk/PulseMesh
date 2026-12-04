@@ -24,12 +24,21 @@ class Task11MapsAndTileSourceTest {
     @Test
     fun defaultBuildTileUrls_returnsEmptyWithZeroHardcodedOsmOrArcgisUrls() {
         TileSourceRegistry.customTileSource = null
+        val banned = listOf("openstreetmap.org", "arcgisonline.com", "opentopomap.org", "tile.osm")
         for (style in MapLayerStyle.entries) {
             val urls = NativeTileMapManager.buildTileUrlsForStyle(style, 12, 2317, 1581)
-            assertTrue("Expected zero hardcoded URLs for $style, got $urls", urls.isEmpty())
+            // Only satellite has a built-in raster source (EOX Sentinel-2 cloudless, no key, attribution shown).
+            if (style == MapLayerStyle.SATELLITE) {
+                assertEquals(1, urls.size)
+                assertTrue(urls[0].startsWith("https://tiles.maps.eox.at/"))
+            } else {
+                assertTrue("Expected zero hardcoded URLs for $style, got $urls", urls.isEmpty())
+            }
+            assertTrue("No OSM, ArcGIS or OpenTopoMap servers for $style", urls.none { u -> banned.any { u.contains(it) } })
         }
         assertNull(TileSourceRegistry.activeBulkDownloadSource())
         assertEquals(TileSourceRegistry.OSM_ODBL_ATTRIBUTION, TileSourceRegistry.activeAttribution())
+        assertEquals(TileSourceRegistry.EOX_ATTRIBUTION, TileSourceRegistry.activeAttribution(MapLayerStyle.SATELLITE))
     }
 
     @Test

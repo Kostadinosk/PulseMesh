@@ -44,9 +44,11 @@ object NativeTileMapManager {
 
     fun buildTileUrlsForStyle(style: MapLayerStyle, z: Int, x: Int, y: Int): List<String> {
         if (style == MapLayerStyle.RADAR) return emptyList()
-        val custom = com.kostadinosk.pulsemesh.map.TileSourceRegistry.customTileSource ?: return emptyList()
-        val url = custom.buildTileUrl(z, x, y) ?: return emptyList()
-        return listOf(url)
+        val custom = com.kostadinosk.pulsemesh.map.TileSourceRegistry.customTileSource
+        val customUrl = custom?.buildTileUrl(z, x, y)
+        if (customUrl != null) return listOf(customUrl)
+        val builtIn = com.kostadinosk.pulsemesh.map.TileSourceRegistry.builtInRasterTileUrl(style, z, x, y)
+        return if (builtIn != null) listOf(builtIn) else emptyList()
     }
 
     private fun hasActiveDeviceInternet(context: Context): Boolean = runCatching {

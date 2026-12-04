@@ -340,7 +340,9 @@ fun TacticalMap(
             val maxWorldTiles = 1 shl intZoom
 
             // 1. Draw per-style raster map tiles cleanly (no wireframe grid clutter; RADAR skips raster completely)
-            if (selectedLayerStyle != com.kostadinosk.pulsemesh.map.MapLayerStyle.RADAR) {
+            val vectorBasemapActive = com.kostadinosk.pulsemesh.map.TileSourceRegistry
+                .vectorBasemapStyleUrl(selectedLayerStyle, isInternetEnabled) != null
+            if (selectedLayerStyle != com.kostadinosk.pulsemesh.map.MapLayerStyle.RADAR && !vectorBasemapActive) {
                 for (tx in minTileX..maxTileX) {
                     for (ty in minTileY..maxTileY) {
                         val wrappedX = ((tx % maxWorldTiles) + maxWorldTiles) % maxWorldTiles
@@ -1036,7 +1038,7 @@ fun TacticalMap(
                     modifier = Modifier.testTag("map_osm_attribution")
                 ) {
                     Text(
-                        text = com.kostadinosk.pulsemesh.map.TileSourceRegistry.activeAttribution(),
+                        text = com.kostadinosk.pulsemesh.map.TileSourceRegistry.activeAttribution(selectedLayerStyle, isInternetEnabled),
                         color = p.textSecondary,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,

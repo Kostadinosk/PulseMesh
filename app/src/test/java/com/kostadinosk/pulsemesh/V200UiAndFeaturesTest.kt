@@ -315,7 +315,10 @@ class V200UiAndFeaturesTest {
         )
         assertTrue("No hardcoded OSM URLs without user TileSource", standardUrls.isEmpty())
         assertTrue("No hardcoded Topo URLs without user TileSource", topoUrls.isEmpty())
-        assertTrue("No hardcoded ArcGIS URLs without user TileSource", satUrls.isEmpty())
+        assertTrue(
+            "Satellite may only use the keyless EOX source, never ArcGIS",
+            satUrls.all { it.startsWith("https://tiles.maps.eox.at/") && !it.contains("arcgisonline") }
+        )
         assertTrue("Radar mode must not fetch raster tiles", radarUrls.isEmpty())
 
         val standardFile = com.kostadinosk.pulsemesh.util.NativeTileMapManager.getTileFile(app, 12, 1, 2, com.kostadinosk.pulsemesh.map.MapLayerStyle.STANDARD)

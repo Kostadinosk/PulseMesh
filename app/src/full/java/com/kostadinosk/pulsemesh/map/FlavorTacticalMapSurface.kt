@@ -30,6 +30,9 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -124,7 +127,8 @@ fun FlavorTacticalMapSurface(
                 it.fileName.endsWith(".pmtiles", ignoreCase = true)
             }
         }
-        if (mapLibreReady && hasVectorPacks && layerStyle != MapLayerStyle.RADAR) {
+        val onlineVectorStyleUrl = TileSourceRegistry.vectorBasemapStyleUrl(layerStyle, isInternetEnabled)
+        if (mapLibreReady && (hasVectorPacks || onlineVectorStyleUrl != null) && layerStyle != MapLayerStyle.RADAR) {
             val lifecycleOwner = LocalLifecycleOwner.current
             var mapController by remember { mutableStateOf<MapLibreMap?>(null) }
             val mapView = remember {
@@ -154,7 +158,8 @@ fun FlavorTacticalMapSurface(
                     }
                 }
 
-                LaunchedEffect(mapView, layerStyle, isInternetEnabled) {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                LaunchedEffect(mapView, layerStyle, isInternetEnabled, onlineVectorStyleUrl) {
                     runCatching {
                         mapView.getMapAsync { mlMap ->
                             mapController = mlMap
@@ -162,8 +167,25 @@ fun FlavorTacticalMapSurface(
                             mlMap.uiSettings.isCompassEnabled = false
                             mlMap.uiSettings.isLogoEnabled = false
                             mlMap.uiSettings.isAttributionEnabled = false
-                            val styleJson = buildLocalVectorOrRasterStyleJson(layerStyle, isInternetEnabled)
-                            mlMap.setStyle(Style.Builder().fromJson(styleJson))
+                            if (onlineVectorStyleUrl != null) {
+                                if (layerStyle == MapLayerStyle.TOPO) {
+                                    // Topo = street map plus hillshade from open elevation tiles.
+                                    scope.launch(Dispatchers.IO) {
+                                        val topoJson = buildTopoStyleJson(onlineVectorStyleUrl)
+                                        withContext(Dispatchers.Main) {
+                                            runCatching {
+                                                if (topoJson != null) mlMap.setStyle(Style.Builder().fromJson(topoJson))
+                                                else mlMap.setStyle(Style.Builder().fromUri(onlineVectorStyleUrl))
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    mlMap.setStyle(Style.Builder().fromUri(onlineVectorStyleUrl))
+                                }
+                            } else {
+                                val styleJson = buildLocalVectorOrRasterStyleJson(layerStyle, isInternetEnabled)
+                                mlMap.setStyle(Style.Builder().fromJson(styleJson))
+                            }
                         }
                     }
                 }
@@ -225,3 +247,49 @@ private fun buildLocalVectorOrRasterStyleJson(style: MapLayerStyle, online: Bool
     }
     """.trimIndent()
 }
+
+/**
+ * Downloads the OpenFreeMap style and adds a hillshade layer from open terrain tiles, placed above the
+ * land fills and below roads and labels. Returns null if the style cannot be fetched or edited.
+ */
+private fun buildTopoStyleJson(styleUrl: String): String? = runCatching {
+    val conn = com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(java.net.URL(styleUrl)).apply {
+        connectTimeout = 6000
+        readTimeout = 8000
+        setRequestProperty("User-Agent", "PulseMesh-Android")
+    }
+    val text = try { conn.inputStream.bufferedReader().use { it.readText() } } finally { runCatching { conn.disconnect() } }
+    val style = org.json.JSONObject(text)
+    style.getJSONObject("sources").put(
+        "terrain-dem",
+        org.json.JSONObject()
+            .put("type", "raster-dem")
+            .put("tiles", org.json.JSONArray().put(TileSourceRegistry.TERRAIN_DEM_TEMPLATE))
+            .put("encoding", "terrarium")
+            .put("tileSize", 256)
+            .put("maxzoom", 14)
+            .put("attribution", TileSourceRegistry.TERRAIN_ATTRIBUTION)
+    )
+    val layers = style.getJSONArray("layers")
+    val hillshade = org.json.JSONObject()
+        .put("id", "pm-hillshade")
+        .put("type", "hillshade")
+        .put("source", "terrain-dem")
+        .put("paint", org.json.JSONObject()
+            .put("hillshade-exaggeration", 0.55)
+            .put("hillshade-shadow-color", "#3b3426")
+            .put("hillshade-highlight-color", "#ffffff"))
+    var insertAt = -1
+    for (i in 0 until layers.length()) {
+        val t = layers.getJSONObject(i).optString("type")
+        if (t == "line" || t == "symbol") { insertAt = i; break }
+    }
+    val out = org.json.JSONArray()
+    for (i in 0 until layers.length()) {
+        if (i == insertAt) out.put(hillshade)
+        out.put(layers.get(i))
+    }
+    if (insertAt < 0) out.put(hillshade)
+    style.put("layers", out)
+    style.toString()
+}.getOrNull()
