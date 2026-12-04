@@ -931,6 +931,22 @@ class DevicePreferences(context: Context) {
 
     companion object {
         const val LEGACY_CLOUDFLARE_RELAY_URL = "https://pulsemesh-username-relay.pulsemesh.workers.dev"
+
+        /** The only relay the app talks to (v2.3.0: no self-hosting). */
+        fun isDefaultRelayUrl(url: String): Boolean {
+            val clean = url.trim().trimEnd('/')
+            if (clean.equals(LEGACY_CLOUDFLARE_RELAY_URL, ignoreCase = true)) return true
+            val testUrl = testRelayUrl?.trim()?.trimEnd('/')
+            return !testUrl.isNullOrEmpty() && clean.equals(testUrl, ignoreCase = true) && isRobolectricRuntime()
+        }
+
+        /** Unit tests only: lets a Robolectric test use a local mock relay. Ignored on real devices. */
+        @Volatile
+        var testRelayUrl: String? = null
+
+        private fun isRobolectricRuntime(): Boolean =
+            android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
+                android.os.Build.MODEL.contains("robolectric", ignoreCase = true)
         private const val SIGNED_PREKEY_ROTATION_MS = 7L * 24L * 60L * 60L * 1000L
         private const val MAX_HISTORICAL_SIGNED_PREKEYS = 3
 
@@ -997,14 +1013,62 @@ class DevicePreferences(context: Context) {
      * a relay in Settings or imports one via QR/link.
      */
     var usernameRelayUrl: String
-        get() = prefs.getString("username_relay_url", "")?.trim()?.trimEnd('/') ?: ""
+        get() {
+            val stored = prefs.getString("username_relay_url", "")?.trim()?.trimEnd('/') ?: ""
+            return if (stored.isEmpty() || isDefaultRelayUrl(stored)) stored else LEGACY_CLOUDFLARE_RELAY_URL
+        }
         set(value) {
+            // v2.3.0: there is one relay. Anything else a caller passes (an old backup, a pasted URL)
+            // becomes the default relay; an empty value still means "relay off".
             val clean = value.trim().trimEnd('/')
-            prefs.edit().putString("username_relay_url", clean).apply()
-            if (clean.isNotEmpty() && relayServerList.none { it.url.equals(clean, ignoreCase = true) }) {
-                addRelayServer(RelayEndpointConfig(url = clean))
+            val effective = if (clean.isEmpty() || isDefaultRelayUrl(clean)) clean else LEGACY_CLOUDFLARE_RELAY_URL
+            prefs.edit().putString("username_relay_url", effective).apply()
+            if (effective.isNotEmpty() && relayServerList.none { it.url.equals(effective, ignoreCase = true) }) {
+                addRelayServer(RelayEndpointConfig(url = effective))
             }
         }
+
+    /** True once the user has been told that their custom relay was replaced by the default one. */
+    var customRelayRemovedNoticePending: Boolean
+        get() = prefs.getBoolean("custom_relay_removed_notice_v230", false)
+        set(value) = prefs.edit().putBoolean("custom_relay_removed_notice_v230", value).apply()
+
+    /** Host of the custom relay that was replaced, for the notice. Empty when none. */
+    var removedCustomRelayHost: String
+        get() = prefs.getString("removed_custom_relay_host_v230", "") ?: ""
+        set(value) = prefs.edit().putString("removed_custom_relay_host_v230", value).apply()
+
+    /**
+     * v2.3.0 migration: self-hosted relays are no longer supported. An install that had saved a
+     * different relay is moved to the default one once, and told. Nothing else is touched.
+     * Returns true when a custom relay was replaced.
+     */
+    fun removeCustomRelaysIfPresent(): Boolean {
+        if (prefs.getBoolean("custom_relay_removed_v230", false)) return false
+        prefs.edit().putBoolean("custom_relay_removed_v230", true).apply()
+        val storedActive = prefs.getString("username_relay_url", "")?.trim()?.trimEnd('/').orEmpty()
+        val rawList = prefs.getString("relay_server_list_json", "")?.trim().orEmpty()
+        val customInList = rawList.isNotEmpty() && runCatching {
+            val arr = org.json.JSONArray(rawList)
+            (0 until arr.length()).any { i ->
+                val u = arr.optJSONObject(i)?.optString("url", "")?.trim()?.trimEnd('/').orEmpty()
+                u.isNotEmpty() && !isDefaultRelayUrl(u)
+            }
+        }.getOrDefault(false)
+        val customActive = storedActive.isNotEmpty() && !isDefaultRelayUrl(storedActive)
+        if (!customActive && !customInList) return false
+        val hadActiveRelay = storedActive.isNotEmpty()
+        removedCustomRelayHost = if (customActive) extractRelayHost(storedActive) else ""
+        prefs.edit().remove("relay_server_list_json").apply()
+        if (hadActiveRelay) {
+            // They were using some relay: keep them online through the default one.
+            prefs.edit().putString("username_relay_url", LEGACY_CLOUDFLARE_RELAY_URL).apply()
+            relayServerList = listOf(RelayEndpointConfig(url = LEGACY_CLOUDFLARE_RELAY_URL, label = "PulseMesh Relay (blind)"))
+            prefs.edit().putString("username_relay_url", LEGACY_CLOUDFLARE_RELAY_URL).apply()
+        }
+        customRelayRemovedNoticePending = true
+        return true
+    }
 
     /** True until the user has seen the first-run notice that Hybrid Internet Mode is on by default. */
     var hybridDefaultNoticePending: Boolean
@@ -1082,7 +1146,7 @@ class DevicePreferences(context: Context) {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val u = obj.optString("url", "").trim().trimEnd('/')
-                    if (u.isNotEmpty()) {
+                    if (u.isNotEmpty() && isDefaultRelayUrl(u)) {
                         out.add(
                             RelayEndpointConfig(
                                 url = u,
@@ -1113,7 +1177,7 @@ class DevicePreferences(context: Context) {
 
     fun addRelayServer(config: RelayEndpointConfig) {
         val cleanUrl = config.url.trim().trimEnd('/')
-        if (cleanUrl.isEmpty()) return
+        if (cleanUrl.isEmpty() || !isDefaultRelayUrl(cleanUrl)) return
         val updated = relayServerList.filterNot { it.url.equals(cleanUrl, ignoreCase = true) } +
             config.copy(url = cleanUrl)
         relayServerList = updated

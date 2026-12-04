@@ -34,12 +34,13 @@ internal fun SettingsRelayUrlDialog(
     var relayUrlInput by relayUrlInputState
     var relayDialogFeedback by relayDialogFeedbackState
     if (showRelayUrlDialog) {
+        val relayOn = state.usernameRelayUrl.isNotBlank()
         AlertDialog(
             onDismissRequest = { showRelayUrlDialog = false },
             containerColor = p.card,
             title = {
                 Text(
-                    text = "FREE ENCRYPTED RELAY URL",
+                    text = "INTERNET RELAY",
                     color = p.cyan,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp,
@@ -49,23 +50,14 @@ internal fun SettingsRelayUrlDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Leave blank for the zero-setup Free Built-in E2EE relay (PBKDF2 vaults + ECDSA signatures + ECDH PMU2 inbox), OR paste your $0/mo Cloudflare Worker URL from cloudflare-username-relay/ for permanent D1 atomic locks.",
+                        text = "PulseMesh uses one relay. It forwards end-to-end encrypted messages and cannot read them, " +
+                            "but it does see who sends to whom and when. Turn it off to stay fully off-grid.",
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontSize = 11.sp)
                     )
-                    OutlinedTextField(
-                        value = relayUrlInput,
-                        onValueChange = { relayUrlInput = it.trim() },
-                        label = { Text("https://pulsemesh-username-relay.<you>.workers.dev", fontSize = 10.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = p.textPrimary,
-                            unfocusedTextColor = p.textPrimary,
-                            focusedBorderColor = p.cyan,
-                            unfocusedBorderColor = p.border
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_relay_url_input")
+                    Text(
+                        text = if (relayOn) "Relay: on" else "Relay: off",
+                        style = MaterialTheme.typography.labelSmall.copy(color = p.textPrimary, fontSize = 11.sp),
+                        modifier = Modifier.testTag("settings_relay_status")
                     )
                     if (relayDialogFeedback.isNotBlank()) {
                         Text(
@@ -78,18 +70,17 @@ internal fun SettingsRelayUrlDialog(
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateUsernameRelayUrl(relayUrlInput) { ok, msg ->
+                        val target = if (relayOn) "" else com.kostadinosk.pulsemesh.util.DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
+                        onUpdateUsernameRelayUrl(target) { ok, msg ->
                             relayDialogFeedback = msg
-                            if (ok) {
-                                showRelayUrlDialog = false
-                            }
+                            if (ok) showRelayUrlDialog = false
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.cyan),
                     modifier = Modifier.testTag("settings_relay_url_save_button")
                 ) {
                     Text(
-                        text = "TEST & SAVE",
+                        text = if (relayOn) "TURN OFF" else "TURN ON",
                         color = if (p.isLight || p.isAero) Color.White else Color.Black,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.sp
@@ -97,20 +88,8 @@ internal fun SettingsRelayUrlDialog(
                 }
             },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (relayUrlInput.isNotBlank()) {
-                        TextButton(onClick = {
-                            relayUrlInput = ""
-                            onUpdateUsernameRelayUrl("") { _, _ ->
-                                showRelayUrlDialog = false
-                            }
-                        }) {
-                            Text("Reset Built-in", color = p.amber, fontSize = 11.sp)
-                        }
-                    }
-                    TextButton(onClick = { showRelayUrlDialog = false }) {
-                        Text("Cancel", color = p.textSecondary)
-                    }
+                TextButton(onClick = { showRelayUrlDialog = false }) {
+                    Text("Close", color = p.textSecondary)
                 }
             }
         )

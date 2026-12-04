@@ -15,7 +15,5 @@ All PulseMesh dependencies are 100% Free and Open-Source Software (FOSS) compati
 - **MapLibre Native Android (`full` flavor)**: `BSD-2-Clause`
 - **Backdrop Glass Blur**: In-house `Modifier.glass(...)` (`GPL-3.0-only`, zero external dependency)
 
-## 3. Self-Hostable Relay Server (`relay-server/`, `AGPL-3.0-only`)
-- **modernc.org/sqlite**: `BSD-3-Clause`
-- **github.com/lib/pq**: `MIT`
-- **nhooyr.io/websocket**: `ISC`
+## 3. Relay server
+The Go relay server was removed in 2.3.0 and is kept on the `archive/go-relay` branch with its own dependencies.

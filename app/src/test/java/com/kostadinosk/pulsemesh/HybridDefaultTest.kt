@@ -56,10 +56,10 @@ class HybridDefaultTest {
         assertEquals("", p.usernameRelayUrl)
     }
 
-    @Test fun existingUserWithTheirOwnRelayKeepsIt() {
+    @Test fun existingUserWithNoRelayChoiceIsNotGivenOne() {
         val p = prefs()
-        p.usernameRelayUrl = "https://relay.example.org"
+        p.usernameRelayUrl = DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
         assertFalse(p.applyHybridDefaultsForFreshInstall())
-        assertEquals("https://relay.example.org", p.usernameRelayUrl)
+        assertEquals(DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL, p.usernameRelayUrl)
     }
 }

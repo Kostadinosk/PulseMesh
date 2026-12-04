@@ -1665,6 +1665,7 @@ class VoiceCallAndResponsiveUiTest {
 
         try {
             val baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
+            com.kostadinosk.pulsemesh.util.DevicePreferences.testRelayUrl = baseUrl
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             var savedCursor = 0L
             val service = com.kostadinosk.pulsemesh.service.LiveMeshNetworkService(
@@ -1859,6 +1860,7 @@ class VoiceCallAndResponsiveUiTest {
         try {
             val app = ApplicationProvider.getApplicationContext<Application>()
             val baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
+            com.kostadinosk.pulsemesh.util.DevicePreferences.testRelayUrl = baseUrl
             val sp = app.getSharedPreferences("pulsemesh_production_v11", Context.MODE_PRIVATE)
             val chatFile = java.io.File(app.filesDir, "chat_history_v7.json")
 

@@ -45,6 +45,6 @@ Please **do not** open public GitHub Issues for undisclosed security vulnerabili
 
 The following are documented design limitations in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) rather than undisclosed vulnerabilities:
 - RF direction-finding or physical proximity correlation of BLE/Wi-Fi/LoRa transmissions
-- Metadata visibility (IP address, timing, payload size) to `ntfy.sh` or Cloudflare when Hybrid Internet Mode is enabled
+- Metadata visibility (IP address, timing, payload size) to the Cloudflare relay when Hybrid Internet Mode is enabled
 - Compromise of a rooted or malware-infected host OS
 - Post-quantum adversaries (current asymmetric primitives use classical NIST `P-256`)

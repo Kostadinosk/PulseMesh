@@ -1,7 +1,7 @@
 # PulseMesh Blind Relay Protocol Specification (`docs/RELAY_PROTOCOL.md`)
 
 > **Protocol Version**: `/v1` (wire-compatible with shipped PulseMesh `v2.1.4` through `v2.1.8+` Android and Web PWA clients).
-> **License & Governance**: Implementation-independent specification. Any operator may self-host a compliant server with zero dependence on Cloudflare, `ntfy.sh`, GitHub, or any single infrastructure provider.
+> **License & Governance**: Implementation-independent specification. The PulseMesh app (2.3.0 and later) talks only to the PulseMesh Cloudflare relay; the protocol stays documented so the relay can be audited. The reference Go server lives on the `archive/go-relay` branch and is no longer supported.
 
 ---
 
@@ -9,7 +9,7 @@
 
 1. **Implementation Independence**: This specification defines the HTTP/JSON and WebSocket wire contract independently of any cloud runtime. Storage is abstracted behind a minimal repository interface so SQLite, PostgreSQL, and Cloudflare D1 adapters are drop-in equivalents verified by one shared contract test suite.
 2. **Blind Relay Property**: A compliant relay stores and forwards **only opaque ciphertext** (`pinVault`, `recoveryVault`, `envelope`, `backupBlob`) plus the minimum routing metadata needed for delivery and abuse prevention. The relay never receives plaintext messages, private identity keys, or vault passphrases.
-3. **Zero Silent Default Operator**: Clients in `v2.1.8+` maintain a user-editable list of relays (configured via Settings or QR/link import) with optional TLS certificate/public-key pinning and explicit active-relay display. `ntfy.sh` is removed from claims and channels.
+3. **One relay, can be turned off**: From `v2.3.0` clients accept only the PulseMesh relay URL; custom relays and relay import links are ignored. `ntfy.sh` was removed from claims and channels in `v2.1.8`.
 4. **Backward Wire Compatibility**: Shipped `v2.1.4` to `v2.1.6` clients continue to interoperate with `/v1` servers without breaking existing accounts or inboxes.
 
 ---
@@ -247,47 +247,6 @@ A relay operator has full access to the host OS, database, and TLS termination. 
 
 ---
 
-## 6. Reference Server Architecture & Implementation Choice
+## 6. Reference server
 
-### 6.1 Go vs TypeScript on Node.js
-
-To replace Cloudflare Workers as the mandatory backend, we will ship a portable open-source reference server under `relay-server/` (Docker + `docker-compose.yml` + `coturn` + Caddy TLS guide). We evaluated **Go** vs **TypeScript on Node.js**:
-
-| Criterion | Option A: Go (`relay-server/` in Go 1.23+) | Option B: TypeScript on Node.js 22+ |
-| :--- | :--- | :--- |
-| **Deployment footprint (Docker image & RAM)** | **Single static binary** (~15 to 20 MB distroless/Alpine image, ~15 to 30 MB idle RAM on a small VPS or Raspberry Pi). | Node runtime + `node_modules` (~120 to 180 MB image, ~60 to 120 MB idle RAM). |
-| **Cryptographic primitives** | Standard library `crypto/ecdsa` (P-256), `crypto/sha256`, `crypto/hmac`, `crypto/subtle.ConstantTimeCompare` with zero external crypto packages. | Built-in Node `crypto` / WebCrypto (mirrors `worker.js` directly). |
-| **Database drivers (SQLite + Postgres)** | `modernc.org/sqlite` (pure-Go BSD-3-Clause, zero CGO cross-compilation pain) + `github.com/jackc/pgx/v5` (MIT). | `node:sqlite` / `better-sqlite3` (native C++ addon rebuilds) + `pg`. |
-| **Concurrency & In-Process WebSocket Hub** | Native goroutines + channels with `github.com/coder/websocket` (ISC); handles thousands of concurrent WebSockets cleanly with low memory. | Single-threaded event loop with `ws` (MIT); also very capable. |
-| **Shared contract testing with `cloudflare-username-relay/`** | Black-box HTTP + WebSocket contract test suite (run against both `relay-server` and `wrangler dev` / worker fetch harness). | Same black-box HTTP + WebSocket contract suite (and can import JS helpers directly). |
-| **Supply-chain & maintenance risk** | Tiny `go.mod` (~3 direct deps), zero npm lockfile churn, deterministic builds. | Larger `node_modules` transitive tree. |
-
-### 6.2 Recommendation: **Go**
-
-We recommend **Go** for `relay-server/`:
-
-1. **Best fit for self-hosters**: Community and disaster-response operators frequently deploy relays on low-memory ARM SBCs (Raspberry Pi) or minimal VPS instances. A single static Go binary in a ~20 MB container with ~20 MB RAM usage and zero runtime dependencies is dramatically simpler and safer to operate long-term than a Node.js container.
-2. **Clean Storage Interface**:
-   ```go
-   type RelayStore interface {
-       ClaimUser(ctx context.Context, rec UserClaimRecord) (created bool, err error)
-       GetUser(ctx context.Context, username string) (*UserRecord, error)
-       UpdateUser(ctx context.Context, username string, upd UserUpdate) error
-       DeleteUser(ctx context.Context, username string) (existed bool, err error)
-       CreateChallenge(ctx context.Context, username, nonce string, createdAt, expiresAt int64) error
-       ConsumeChallenge(ctx context.Context, username, nonce string, now int64) (bool, error)
-       GetVaultLockout(ctx context.Context, username string) (*VaultLockout, error)
-       RecordVaultFailure(ctx context.Context, username string, nextFailures int, lockedUntil int64) error
-       ClearVaultLockout(ctx context.Context, username string) error
-       CheckRateLimit(ctx context.Context, bucket string, maxHits int, windowMs, now int64) (bool, error)
-       EnqueueInbox(ctx context.Context, recipient, envelope string, now, ttlMs int64, maxPerUser int) (int64, error)
-       ListInbox(ctx context.Context, recipient string, afterId int64, limit int) ([]InboxMessage, error)
-       DeleteInbox(ctx context.Context, recipient string, upToId *int64) error
-       UpdateBackup(ctx context.Context, username, blob string, now int64) error
-       UpsertPushSubscription(ctx context.Context, sub PushSubscription, maxPerUser int) error
-       DeletePushSubscription(ctx context.Context, username, endpoint string) error
-       ListPushSubscriptions(ctx context.Context, username string) ([]PushSubscription, error)
-   }
-   ```
-   SQLite (default) and PostgreSQL (optional via `DATABASE_URL`) implement `RelayStore`, while `cloudflare-username-relay/` stays maintained as an optional Cloudflare Workers + D1 + Durable Objects adapter verified by the exact same black-box HTTP/WebSocket contract test suite.
-3. **License Question for Approval**: We recommend licensing `relay-server/` under **`AGPL-3.0-only`** (so public network operators hosting modified relays share improvements back with the community, while remaining 100% compatible with PulseMesh's `GPL-3.0-only` client). Awaiting explicit user approval before creating `relay-server/`.
+The production relay is `cloudflare-username-relay/` (a Cloudflare Worker with D1 and Durable Objects). A Go reference server existed until 2.2.8; it was removed in 2.3.0 together with self-hosting and is kept on the `archive/go-relay` branch for reference only. It is not tested against current protocol changes.

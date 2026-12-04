@@ -1440,6 +1440,49 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                // v2.3.0: self-hosted relays were removed; tell anyone whose custom relay was replaced
+                if (state.showCustomRelayRemovedNotice && !state.showSetupWizard && !state.showCompatibilityModePrivacyNotice) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.acknowledgeCustomRelayRemovedNotice() },
+                        containerColor = p.card,
+                        shape = RoundedCornerShape(14.dp),
+                        title = {
+                            Text(
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                    state.appLanguage,
+                                    "Self-hosted relays were removed",
+                                    "Τα relay αυτοφιλοξενίας αφαιρέθηκαν"
+                                ),
+                                color = p.cyan,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                    state.appLanguage,
+                                    "PulseMesh now uses one relay. " +
+                                        (if (state.removedCustomRelayHost.isNotBlank()) "Your relay (${state.removedCustomRelayHost}) was replaced by it. " else "") +
+                                        "Messages stay end-to-end encrypted. A username claimed on another relay is not on this one, so you may need to claim it again. You can turn the relay off in Settings.",
+                                    "Το PulseMesh χρησιμοποιεί πλέον ένα relay. " +
+                                        (if (state.removedCustomRelayHost.isNotBlank()) "Το relay σας (${state.removedCustomRelayHost}) αντικαταστάθηκε. " else "") +
+                                        "Τα μηνύματα παραμένουν κρυπτογραφημένα από άκρο σε άκρο. Ένα username που δηλώθηκε σε άλλο relay δεν υπάρχει εδώ, οπότε ίσως χρειαστεί να το δηλώσετε ξανά. Μπορείτε να απενεργοποιήσετε το relay στις Ρυθμίσεις."
+                                ),
+                                color = p.textPrimary,
+                                fontSize = 12.sp,
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = { viewModel.acknowledgeCustomRelayRemovedNotice() },
+                                colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
+                                modifier = Modifier.testTag("custom_relay_removed_ok")
+                            ) { Text("OK") }
+                        }
+                    )
+                }
+
                 // One-time notice when an upgraded 2.1.x user was migrated to the explicit Cloudflare blind relay
                 if (state.showLegacyRelayMigratedNotice && !state.showSetupWizard && !state.showCompatibilityModePrivacyNotice) {
                     AlertDialog(

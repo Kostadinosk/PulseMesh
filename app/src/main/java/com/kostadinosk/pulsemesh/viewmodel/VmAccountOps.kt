@@ -1239,8 +1239,8 @@ internal fun MeshViewModel.setUsernameRelayUrlImpl(
     onResult: ((Boolean, String) -> Unit)?
 ) {
     val clean = rawUrl.trim().trimEnd('/')
-    if (clean.isNotBlank() && !clean.startsWith("https://") && !clean.startsWith("http://")) {
-        val err = "Relay URL must start with https:// (or leave blank for Free Built-in Relay)."
+    if (clean.isNotBlank() && !com.kostadinosk.pulsemesh.util.DevicePreferences.isDefaultRelayUrl(clean)) {
+        val err = "Only the PulseMesh relay is supported. Self-hosted relays were removed in 2.3.0."
         _uiState.update { it.copy(usernameRelayTestStatus = err) }
         onResult?.invoke(false, err)
         return

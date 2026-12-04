@@ -184,6 +184,8 @@ data class MeshUiState(
     val showLocationPrivacyUpgradePrompt: Boolean = false,
     val showCompatibilityModePrivacyNotice: Boolean = false,
     val showLegacyRelayMigratedNotice: Boolean = false,
+    val showCustomRelayRemovedNotice: Boolean = false,
+    val removedCustomRelayHost: String = "",
     val showHybridDefaultNotice: Boolean = false,
     val compatibilityModeAdvertiseLegacy: Boolean = true,
     val legacyBleCafeReceiveEnabled: Boolean = true,
@@ -320,6 +322,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     val prefs = DevicePreferences(application).also { p ->
         p.applyHybridDefaultsForFreshInstall()
+        if (p.removeCustomRelaysIfPresent()) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.RELAY,
+                "CUSTOM_RELAY_REMOVED_V230",
+                "Self-hosted relays are no longer supported; moved to the default relay"
+            )
+        }
         if (p.migrateLegacyCloudflareRelayIfNeeded()) {
             ConnectionDoctor.logEvent(
                 ConnectionDoctor.Transport.RELAY,
@@ -372,6 +381,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             showLocationPrivacyUpgradePrompt = prefs.needsLocationPrivacyMigrationPrompt,
             showCompatibilityModePrivacyNotice = prefs.needsCompatibilityModePrivacyNotice,
             showLegacyRelayMigratedNotice = prefs.legacyRelayMigrationNoticePending,
+            showCustomRelayRemovedNotice = prefs.customRelayRemovedNoticePending,
+            removedCustomRelayHost = prefs.removedCustomRelayHost,
             showHybridDefaultNotice = prefs.hybridDefaultNoticePending,
             compatibilityModeAdvertiseLegacy = prefs.compatibilityModeAdvertiseLegacy,
             legacyBleCafeReceiveEnabled = prefs.legacyBleCafeBeaconEnabled,
@@ -5179,6 +5190,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             setUsernameRelayUrl("")
         }
         _uiState.update { it.copy(showHybridDefaultNotice = false) }
+    }
+
+    fun acknowledgeCustomRelayRemovedNotice() {
+        prefs.customRelayRemovedNoticePending = false
+        _uiState.update { it.copy(showCustomRelayRemovedNotice = false) }
     }
 
     fun acknowledgeLegacyRelayMigratedNotice(keepMigratedRelay: Boolean = true) {

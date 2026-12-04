@@ -1,5 +1,7 @@
 # PulseMesh Free Encrypted Username Relay (Cloudflare Workers + D1)
 
+> **Maintainer guide.** The app (2.3.0 and later) only talks to the official PulseMesh deployment of this Worker; custom relay URLs are no longer accepted. These steps are for deploying the official relay.
+
 This is a **100% free ($0/month, no credit card)** serverless backend for PulseMesh's `@username` registry and encrypted distant messaging inbox.
 
 ## What It Gives You

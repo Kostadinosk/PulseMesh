@@ -2,6 +2,15 @@
 
 All notable changes to PulseMesh are documented in this file.
 
+## [Unreleased]
+
+### Removed
+- **Self-hosted relays.** The app now uses one relay, the PulseMesh Cloudflare relay. The custom relay URL field, the relay import link and the relay list are gone; the Go relay server and its self-host guide were removed (the code is kept on the `archive/go-relay` branch). Anyone who had saved a custom relay is moved to the PulseMesh relay once and told so. A username claimed on a custom relay is not on the PulseMesh relay, so it may need to be claimed again.
+
+### Changed
+- Settings > Internet relay is now an on/off switch for the PulseMesh relay.
+- Docs and the website no longer mention ntfy.sh, which the app stopped using in 2.1.8.
+
 ## [2.2.8] - 2026-12-04
 
 ### Changed

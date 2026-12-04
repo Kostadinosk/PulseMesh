@@ -551,7 +551,6 @@ fun RadiosSettingsScreen(
                 SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) "Internet relay: not configured (tap setup below)" else state.usernameRelayUrl.ifBlank { "Extends local mesh globally when configured" }, state.isInternetEnabled, onToggleInternetMode)
                 if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) {
                     val relayPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
-                    var quickRelayUrl by remember { mutableStateOf("") }
                     var quickRelaySaved by remember { mutableStateOf("") }
                     Surface(
                         color = p.surfaceVariant,
@@ -567,40 +566,19 @@ fun RadiosSettingsScreen(
                                 fontSize = 12.sp
                             )
                             Text(
-                                text = "Fresh installs do not connect to a third-party server until you pick one. Enter your self-hosted relay URL or opt into the PulseMesh community blind relay (sees only encrypted ciphertext envelopes).",
+                                text = "The relay is off. PulseMesh still works over Bluetooth and Wi-Fi. Turn it on to reach people over the internet; messages stay end-to-end encrypted.",
                                 color = p.textSecondary,
                                 fontSize = 11.sp
                             )
-                            OutlinedTextField(
-                                value = quickRelayUrl,
-                                onValueChange = { quickRelayUrl = it.trim() },
-                                label = { Text("Self-hosted relay URL (https://...)") },
-                                singleLine = true,
+                            Button(
+                                onClick = {
+                                    relayPrefs.usernameRelayUrl = com.kostadinosk.pulsemesh.util.DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
+                                    quickRelaySaved = "Relay turned on"
+                                },
+                                shape = tokens.pillShape,
                                 modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (quickRelayUrl.startsWith("https://") || quickRelayUrl.startsWith("http://")) {
-                                            relayPrefs.usernameRelayUrl = quickRelayUrl
-                                            quickRelaySaved = "Saved $quickRelayUrl"
-                                        }
-                                    },
-                                    shape = tokens.pillShape,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Save Custom", fontSize = 11.sp)
-                                }
-                                Button(
-                                    onClick = {
-                                        relayPrefs.usernameRelayUrl = com.kostadinosk.pulsemesh.util.DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
-                                        quickRelaySaved = "Enabled community blind relay"
-                                    },
-                                    shape = tokens.pillShape,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Use Community Relay", fontSize = 11.sp)
-                                }
+                            ) {
+                                Text("Turn on the PulseMesh relay", fontSize = 11.sp)
                             }
                             if (quickRelaySaved.isNotBlank()) {
                                 Text(quickRelaySaved, color = tokens.statusOnline, fontSize = 11.sp)

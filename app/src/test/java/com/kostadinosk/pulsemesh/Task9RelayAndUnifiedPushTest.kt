@@ -40,16 +40,19 @@ class Task9RelayAndUnifiedPushTest {
         assertEquals("aabbccdd", imported.certPinSha256)
         assertEquals("TeamAlpha", imported.label)
 
+        // v2.3.0: only the default relay can be saved; imported custom relays are ignored.
         prefs.addRelayServer(imported)
-        assertEquals("https://relay.example.org", prefs.usernameRelayUrl)
-        assertEquals("aabbccdd", prefs.getRelayCertPinSha256("https://relay.example.org"))
+        assertEquals("", prefs.usernameRelayUrl)
+        assertTrue(prefs.relayServerList.isEmpty())
 
-        prefs.addRelayServer(DevicePreferences.RelayEndpointConfig("https://backup.example.org"))
-        assertEquals(2, prefs.relayServerList.size)
-
-        prefs.removeRelayServer("https://relay.example.org")
-        assertEquals("https://backup.example.org", prefs.usernameRelayUrl)
+        val def = DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
+        prefs.addRelayServer(DevicePreferences.RelayEndpointConfig(def))
+        assertEquals(def, prefs.usernameRelayUrl)
         assertEquals(1, prefs.relayServerList.size)
+
+        prefs.removeRelayServer(def)
+        assertEquals("", prefs.usernameRelayUrl)
+        assertTrue(prefs.relayServerList.isEmpty())
     }
 
     @Test

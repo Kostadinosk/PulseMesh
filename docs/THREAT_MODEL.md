@@ -15,7 +15,7 @@
 | **Identity vault confidentiality at Cloudflare Worker (`PV3:`)** | **Yes (subject to passphrase strength)** | `PV3:` vaults require `>= 12` char non-numeric passphrases (`600,000` PBKDF2-HMAC-SHA256 iterations), are never published to public topics, and sit behind a 5-failure Worker lockout. |
 | **Hiding BLE/Wi-Fi/LoRa physical presence or callsign** | **No** | BLE `0xCAFE`/`0xCAFF` beacons and Wi-Fi Direct SSIDs broadcast unencrypted node IDs, callsigns, battery, and optional GPS coordinates. |
 | **Hiding Double Ratchet message headers & traffic patterns** | **No** | `PMDR3:` headers (`dh`, `n`, `pn`, and handshake `ik`/`ek`/`spkId`), message sizes, and timestamps are visible to relays and local mesh forwarders. |
-| **Hiding IP addresses from `ntfy.sh` or Cloudflare relays** | **No** | When Hybrid Internet Mode is enabled, relays see client IPs, `pm3_` topic subscriptions, `@username` inbox fetches, and timing correlation. |
+| **Hiding IP addresses from the Cloudflare relay** | **No** | When Hybrid Internet Mode is enabled, the relay sees client IPs, `pm3_` topic subscriptions, `@username` inbox fetches, and timing correlation. |
 | **Defense against a compromised OS, malware, or live unlocked seizure** | **No** | Malware with root/accessibility access or an adversary who seizes an unlocked device can read active chat history and session keys. |
 | **Post-quantum confidentiality ("harvest now, decrypt later")** | **No** | `PMDR3:` uses classical NIST `P-256` ECDH/ECDSA (no ML-KEM / hybrid PQ layer yet). |
 
@@ -32,9 +32,9 @@
 - `PMDR3:` envelopes authenticate headers via `AES-256-GCM` AAD, but the header fields themselves (`dh`, `n`, `pn`, and on pre-reply messages `ik`, `ek`, `spkId`) are Base64-encoded JSON, **not** encrypted with a header-encryption key.
 - Mesh forwarders and internet relays can therefore correlate which public keys are communicating, how many messages were sent in a chain, and when a session reset occurred.
 
-### 2.3 Internet Relay & Push Metadata (Self-Hosted `/v1` Relays, UnifiedPush, VAPID Web Push)
+### 2.3 Internet Relay & Push Metadata (Cloudflare Relay, UnifiedPush, VAPID Web Push)
 - **Off-Grid Mode**: Hard-blocks all outbound internet sockets (relays, map tile fetches, update checks).
-- **Zero Silent Default Relay**: Clients do not silently fall back to `ntfy.sh` or any hardcoded operator. Users explicitly configure one or more `/v1` blind relays (self-hosted Go `relay-server/` or Cloudflare Worker) via Settings or QR/link import, with optional TLS certificate pinning.
+- **One relay, off switch included**: From 2.3.0 the app talks to a single relay, the PulseMesh Cloudflare Worker. Self-hosted relays and custom relay URLs were removed; the Go server is kept on the `archive/go-relay` branch. New installs start with it on and say so at first run; Settings turns it off. The relay is blind (it cannot read messages) but it can see IP addresses, timing, sizes and who sends to whom, and one operator sees all of it.
 - **Operator-Visible Metadata on Any `/v1` Relay**: Even though the relay is blind to message contents (`PMDR3:`, `PM3:`, `PV3:`, `PMB2:` are opaque ciphertext), the relay operator can observe:
   - Client IP addresses and connection timestamps.
   - Registered local usernames (`name@relay-host`), public identity keys, and claim/update timestamps.
@@ -48,7 +48,7 @@
 
 ## 3. Malicious or Compromised Relays
 
-If `ntfy.sh` or the Cloudflare Worker is compromised or operated by an adversary:
+If the Cloudflare Worker is compromised or operated by an adversary:
 
 - **What a malicious relay CAN do**:
   - Drop, delay, reorder, or deny delivery of messages and `@username` lookups (availability attack).

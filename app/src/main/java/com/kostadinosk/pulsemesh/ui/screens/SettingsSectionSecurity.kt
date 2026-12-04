@@ -222,7 +222,7 @@ internal fun ColumnScope.SettingsSecurity(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Encrypted Hybrid Passphrase (ntfy.sh)",
+                                text = "Encrypted Hybrid Passphrase",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = p.textMuted
                             )
