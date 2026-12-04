@@ -4,9 +4,12 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-04
+
 ### Fixed
 - **A walkie-talkie press can no longer answer a call.** While you were ringing someone, any incoming voice frame (including a walkie-talkie broadcast from anyone nearby) switched the call to "in call". Now only a fresh voice frame addressed to you alone, from the person you called, can do that (a fallback for a lost accept signal).
 - **Late call signals and voice are dropped.** A ring, accept, end or voice frame that arrives more than 45 s (signals) or 15 s (voice) after it was sent, for example after waiting in a queue, is ignored instead of ringing or answering a call minutes later. Chat is never affected.
+- **Group-call sound:** when two or more people talked at once, their audio went into one queue and played back to back, with chunks skipped when it backed up. Simultaneous speakers are now mixed together with a soft limiter; a single speaker plays exactly as before.
 
 ### Added
 - **New app icon**: the project's octagon bezel, mesh lattice, pulse waveform and nodes on a vivid violet, blue and aqua base, for the launcher, the web app, the website and the store listing.
@@ -16,11 +19,6 @@ All notable changes to PulseMesh are documented in this file.
 - **Privacy policy** page on the website (`privacy.html`), linked from the footer and README.
 - Unverified chats: the Wi-Fi button now asks for confirmation with a warning before connecting.
 - Fresh installs share an approximate location (rounded to about 1 km) by default; existing installs keep their choice.
-
-### Fixed
-- **Group-call sound:** when two or more people talked at once, their audio went into one queue and played back to back, with chunks skipped when it backed up. Simultaneous speakers are now mixed together with a soft limiter; a single speaker plays exactly as before.
-
-### Added
 - **Share your internet (guide):** Settings > Radios has a step-by-step guide with a live "this phone has internet" check and shortcuts to the hotspot and Wi-Fi settings. Android does not let apps switch the hotspot on themselves.
 
 ### Changed
@@ -31,6 +29,10 @@ All notable changes to PulseMesh are documented in this file.
 - **Hop counts** shown for peers now go up to 15 instead of stopping at 7, matching the new relay reach.
 - **Relay reach:** new packets start with 10 hops (was 7). The binary frame stores hops in 4 bits, so 15 is the hard maximum; lower the default if the network grows.
 - Developer notes moved from `docs/` to `docs/dev/`; the README no longer carries distribution instructions.
+
+### Known problems
+- Reported on Full: off-grid discovery, calls that do not ring and the automatic Wi-Fi Direct invite. These need retesting with Bluetooth switched on (it was off during the earlier reports); the new Bluetooth banner now warns about it. Send the Connection Doctor log if they still fail.
+- The iOS parts of the shared module (SHA-512, lock, clock) are written but not yet built in CI.
 
 ## [2.3.1] - 2026-12-04
 

@@ -1,0 +1,5 @@
+PulseMesh v2.3.2:
+- Group calls mix people talking at once
+- Maps work with no setup (Sentinel-2, OpenFreeMap)
+- Simpler setup, Bluetooth-off banner, change password, username picker
+- Guided internet sharing, smarter relaying, new icon

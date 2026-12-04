@@ -6,8 +6,8 @@
 
 **Off-Grid Peer-to-Peer Android Mesh Messenger, Full-Duplex Voice Communicator & Tactical Offline Map**
 
-[![Release](https://img.shields.io/github/v/release/Kostadinosk/PulseMesh?style=flat-square&logo=github&label=Release&color=19E68C)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.1)
-[![Platform](https://img.shields.io/badge/Android%20%2B%20iPhone%20PWA-API%2024--36%20%7C%20iOS%20Safari-38CFFF?style=flat-square&logo=android&logoColor=white)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.1)
+[![Release](https://img.shields.io/github/v/release/Kostadinosk/PulseMesh?style=flat-square&logo=github&label=Release&color=19E68C)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.2)
+[![Platform](https://img.shields.io/badge/Android%20%2B%20iPhone%20PWA-API%2024--36%20%7C%20iOS%20Safari-38CFFF?style=flat-square&logo=android&logoColor=white)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.2)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://github.com/Kostadinosk/PulseMesh)
 [![Encryption](https://img.shields.io/badge/Crypto-PMDR3%20Double%20Ratchet%20%2B%20AES--256--GCM-FFB02E?style=flat-square)](docs/PROTOCOL.md)
 [![Audit Status](https://img.shields.io/badge/Audit-Not%20Independently%20Audited-E67E22?style=flat-square)](docs/THREAT_MODEL.md)
@@ -17,8 +17,8 @@
 
 [**Live Website**](https://kostadinosk.github.io/PulseMesh/) &bull;
 [**iPhone PWA & Web Node**](https://kostadinosk.github.io/PulseMesh/web/) &bull;
-[**Download Full APK (v2.3.1)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.1/app-full-release.apk) &bull;
-[**Download Lite APK (v2.3.1)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.1/app-lite-release.apk) &bull;
+[**Download Full APK (v2.3.2)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.2/app-full-release.apk) &bull;
+[**Download Lite APK (v2.3.2)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.2/app-lite-release.apk) &bull;
 [**Protocol Spec**](docs/PROTOCOL.md) &bull;
 [**Threat Model**](docs/THREAT_MODEL.md) &bull;
 [**Security Policy**](SECURITY.md)
@@ -40,11 +40,22 @@
 
 ---
 
-## What's new in 2.3.1
+## What's new in 2.3.2
+
+- **Group calls sound right:** people talking at the same time are mixed instead of played one after another.
+- **Calls are safer:** a walkie-talkie press can no longer answer a call, and late call or voice packets are dropped.
+- **Maps work with no setup:** satellite (Sentinel-2) everywhere, street and topo with hillshade in Full (OpenFreeMap). No account or key.
+- **Simpler setup, a Bluetooth-off banner, change password, and a username picker** with live availability and suggestions.
+- **Share your internet:** a guided screen walks you through the phone's hotspot.
+- **Smarter relaying:** weak-signal phones repeat first and strong ones skip repeats already made; new messages start with 10 hops (max 15).
+- **New icon** and a [privacy policy](https://kostadinosk.github.io/PulseMesh/privacy.html).
+
+### Earlier: 2.3.1
+
 
 - **Pause and resume app updates**, and the downloaded update is kept until it is installed. A broken download continues where it stopped.
 - The Wi-Fi button in a private chat shows only for people who are close and not yet on Wi-Fi with you.
-- Known problem: off-grid discovery, calls and the automatic Wi-Fi Direct invite are being investigated on Full; see the [changelog](CHANGELOG.md).
+- Known problem (see the [changelog](CHANGELOG.md)): off-grid discovery, calls and the automatic Wi-Fi Direct invite need retesting with Bluetooth on.
 
 ### Earlier: 2.3.0
 
@@ -54,7 +65,7 @@
 
 Full list: [CHANGELOG.md](CHANGELOG.md).
 
-## Key Features (v2.3.1)
+## Key Features (v2.3.2)
 
 | Module | Highlights |
 | :--- | :--- |
