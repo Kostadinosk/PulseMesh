@@ -110,7 +110,7 @@ object ReedSolomonFec {
         }
 
         val out = ByteArray(data.size + eccBytes)
-        System.arraycopy(data, 0, out, 0, data.size)
+        data.copyInto(out, 0, 0, data.size)
         for (i in 0 until eccBytes) {
             out[data.size + i] = work[data.size + i].toByte()
         }
@@ -157,7 +157,7 @@ object ReedSolomonFec {
                 val t = c.copyOf()
                 val factor = gfDiv(d, bScalar)
                 val next = IntArray(maxOf(c.size, b.size + m))
-                System.arraycopy(c, 0, next, 0, c.size)
+                c.copyInto(next, 0, 0, c.size)
                 for (i in b.indices) {
                     next[i + m] = next[i + m] xor gfMul(factor, b[i])
                 }

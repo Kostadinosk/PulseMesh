@@ -1,0 +1,25 @@
+# Shared module (`:shared`)
+
+A Kotlin Multiplatform module for logic that does not depend on Android. It builds for Android and the JVM today; iOS targets are added when an iOS app exists.
+
+## Rules for `commonMain`
+- No `android.*` and no `java.*` imports. Use `kotlin.*`, `kotlinx.coroutines` and `kotlin.collections`.
+- Same package names as before (`com.kostadinosk.pulsemesh.service`, `.util`, `.model`), so moving a file needs no import changes in the app.
+- Platform code goes behind `expect`/`actual`.
+- Every moved file keeps (or gains) a test that runs in `:shared:jvmTest`.
+
+## What is in it
+| File | What it does |
+|---|---|
+| `service/CallQualityMeter.kt` | Classifies call quality from dropped and queued voice frames |
+| `service/ReedSolomonFec.kt` | Reed-Solomon forward error correction (matches the web app) |
+| `util/BatterySaverPolicy.kt`, `model/BatteryPowerProfile.kt` | Battery-level rules for power profiles |
+
+## Next candidates (each needs a small change first)
+- Packet wire format (`WireMeshPacket`): needs JSON and `String.format` replaced with `kotlinx.serialization`.
+- Crypto (Double Ratchet, key announce): needs an `expect`/`actual` for AES-GCM, ECDH and HKDF (JCA on Android, CryptoKit on iOS).
+- `BoundedPacketDedupCache`, `LanPeerProof`: need a common lock and clock.
+- `ConnectionChecklist`: needs `ConnectionDoctorSnapshot` moved first.
+- `MeshViewModel` (423 links): split by feature into plain classes that take their inputs, then move what has no Android types.
+
+Run the tests: `./gradlew :shared:jvmTest` (shared) and `./gradlew :app:testLiteDebugUnitTest :app:testFullDebugUnitTest` (app).

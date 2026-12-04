@@ -7,6 +7,9 @@ All notable changes to PulseMesh are documented in this file.
 ### Removed
 - **Self-hosted relays.** The app now uses one relay, the PulseMesh Cloudflare relay. The custom relay URL field, the relay import link and the relay list are gone; the Go relay server and its self-host guide were removed (the code is kept on the `archive/go-relay` branch). Anyone who had saved a custom relay is moved to the PulseMesh relay once and told so. A username claimed on a custom relay is not on the PulseMesh relay, so it may need to be claimed again.
 
+### Added
+- A shared Kotlin Multiplatform module (`:shared`) for platform-neutral logic: call quality, Reed-Solomon error correction and the battery rules moved into it. See `docs/SHARED_MODULE.md`. No change for users.
+
 ### Changed
 - Settings > Internet relay is now an on/off switch for the PulseMesh relay.
 - Docs and the website no longer mention ntfy.sh, which the app stopped using in 2.1.8.

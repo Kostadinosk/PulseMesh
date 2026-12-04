@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "PulseMesh"
 
 include(":app")
+include(":shared")
