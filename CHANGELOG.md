@@ -26,6 +26,7 @@ All notable changes to PulseMesh are documented in this file.
 ### Changed
 - **Simpler setup:** the "pick a setup" screen is gone. Setup opens straight on step 1 (name, optional @username), then permissions, then done. The full field-ready setup (offline map, emergency card) is a link under step 1.
 - **Maps work again without any setup.** Satellite (Lite and Full) uses EOX Sentinel-2 cloudless; Street and Topo in Full use OpenFreeMap vector tiles, with Topo adding hillshade from open terrain data. No account or API key, and the attribution is shown on the map. In Lite, Street and Topo still need an offline pack or a custom tile source (no vector renderer). There is no custom tile-server setting any more (the web app field was removed). See `docs/THIRD_PARTY.md`.
+- **Hop counts** shown for peers now go up to 15 instead of stopping at 7, matching the new relay reach.
 - **Relay reach:** new packets start with 10 hops (was 7). The binary frame stores hops in 4 bits, so 15 is the hard maximum; lower the default if the network grows.
 - Developer notes moved from `docs/` to `docs/dev/`; the README no longer carries distribution instructions.
 

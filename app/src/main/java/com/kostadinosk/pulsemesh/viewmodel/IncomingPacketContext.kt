@@ -287,7 +287,7 @@ internal fun MeshViewModel.buildIncomingContext(packet: com.kostadinosk.pulsemes
         }
 
         // True hop count: direct neighbor sends hops=0 on wire -> 1 hop away; each relay adds +1 hop.
-        val receivedHops = (packet.hops + 1).coerceIn(1, 7)
+        val receivedHops = (packet.hops + 1).coerceIn(1, com.kostadinosk.pulsemesh.mesh.MeshHops.MAX_TTL)
 
         registerOrUpdatePeerInstant(
             peerNodeId = canonicalSrcId,

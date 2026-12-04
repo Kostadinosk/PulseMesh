@@ -74,7 +74,7 @@ internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
 
     val resolvedHopCount = when {
         hopCount != null -> {
-            val cleanHop = hopCount.coerceIn(1, 7)
+            val cleanHop = hopCount.coerceIn(1, com.kostadinosk.pulsemesh.mesh.MeshHops.MAX_TTL)
             // If we recently heard this peer directly (1 hop within 15s), prefer the shorter hop count
             if (existingPeer != null &&
                 existingPeer.hopCount < cleanHop &&
