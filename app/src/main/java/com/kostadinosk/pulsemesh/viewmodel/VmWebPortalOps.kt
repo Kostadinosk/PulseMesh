@@ -4,6 +4,7 @@
 package com.kostadinosk.pulsemesh.viewmodel
 
 import androidx.lifecycle.viewModelScope
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
@@ -607,3 +608,61 @@ internal fun MeshViewModel.handleIncomingRawJsonImpl(
         }
     }
 }
+internal fun MeshViewModel.handleWebClientRegistrationImpl(reg: com.kostadinosk.pulsemesh.service.WebClientRegistration) {
+    viewModelScope.launch(Dispatchers.Main) {
+        val cleanId = reg.nodeId.trim()
+        if (cleanId.isBlank()) return@launch
+        val norm = normalizeId(cleanId)
+        if (norm.isBlank() || norm == normalizeId(_uiState.value.localNodeId)) return@launch
+        if (reg.publicKeyBase64.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(reg.publicKeyBase64)) {
+            val rotated = prefs.trustAndUpdatePeerPublicKey(cleanId, reg.publicKeyBase64)
+            if (rotated) {
+                securityController.resetPeerRatchetSession(cleanId)
+            }
+        }
+        val now = System.currentTimeMillis()
+        val prev = peersBackingMap[norm]
+        val updated = (prev ?: MeshNode(
+            id = cleanId,
+            callsign = reg.callsign,
+            model = "Web Portal Client",
+            batteryPercent = 100,
+            rssiDbm = -32,
+            hopCount = 1
+        )).copy(
+            callsign = reg.callsign.ifBlank { prev?.callsign ?: cleanId },
+            latitude = reg.lat ?: prev?.latitude ?: 0.0,
+            longitude = reg.lng ?: prev?.longitude ?: 0.0,
+            lastSeenMs = now,
+            lastHeardAgoSec = 0,
+            publicKeyBase64 = reg.publicKeyBase64.ifBlank { prev?.publicKeyBase64 ?: "" },
+            transports = (prev?.transports ?: emptySet()) + "WEB PORTAL"
+        )
+        peersBackingMap[norm] = updated
+        _uiState.update { cur ->
+            val mergedNodes = buildMergedNodesList(cur.nodes)
+            cur.copy(nodes = mergedNodes, activePeerCount = mergedNodes.count { !it.isSelf })
+        }
+        refreshConversationsList()
+        flushPendingKeyExchangeDmsForPeer(cleanId)
+
+        // Announce web peer presence to the rest of the BLE / Wi-Fi / Relay mesh
+        val presencePkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "web_hb_${norm}_$now",
+            srcNodeId = cleanId,
+            srcCallsign = reg.callsign,
+            dstNodeId = "BROADCAST",
+            type = if (reg.lat != null && reg.lng != null) "GPS_BEACON" else "HEARTBEAT",
+            payload = "PulseMesh Web Portal Client",
+            ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
+            hops = 1,
+            lat = reg.lat,
+            lng = reg.lng,
+            battery = 100,
+            senderPubKey = reg.publicKeyBase64,
+            timestamp = now
+        )
+        sendOmniPacket(presencePkt)
+    }
+}
+

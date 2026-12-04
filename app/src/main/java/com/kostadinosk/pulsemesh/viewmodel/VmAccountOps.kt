@@ -1342,3 +1342,34 @@ internal fun MeshViewModel.changeAccountPasswordImpl(
         onResult(ok, if (ok) "Password changed. Use the new password on your other devices.$relayNote" else msg)
     }
 }
+internal fun MeshViewModel.syncAccountBackupNowImpl(onResult: ((Boolean, String) -> Unit)? = null) {
+    val uname = prefs.claimedUsername
+    if (uname.isBlank()) {
+        val msg = "Claim or log into a @username first to sync encrypted backups."
+        _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
+        onResult?.invoke(false, msg)
+        return
+    }
+    val canSync = _uiState.value.isInternetEnabled || hasValidatedOsInternet()
+    if (!canSync) {
+        val msg = "Enable Hybrid Internet to upload your encrypted backup."
+        _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
+        onResult?.invoke(false, msg)
+        return
+    }
+    if (!_uiState.value.isInternetEnabled) {
+        toggleInternetEnabled(true)
+    }
+    _uiState.update { it.copy(lastAccountBackupSyncStatus = "Encrypting & syncing all device data...") }
+    viewModelScope.launch(Dispatchers.IO) {
+        val ok = syncAccountBackupNowInternal()
+        val msg = if (ok) {
+            "Encrypted backup synced (chats, contacts, groups & settings)"
+        } else {
+            "Backup sync failed — will retry automatically."
+        }
+        _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
+        onResult?.invoke(ok, msg)
+    }
+}
+

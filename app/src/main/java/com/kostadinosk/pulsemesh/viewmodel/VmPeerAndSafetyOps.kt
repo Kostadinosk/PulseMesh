@@ -534,3 +534,115 @@ internal fun MeshViewModel.dropWaypointImpl(
     }
     triggerHaptic(60)
 }
+internal fun MeshViewModel.pruneStalePeersImpl(nowMs: Long = System.currentTimeMillis()) {
+    val staleKeys = mutableListOf<String>()
+    for ((key, peer) in peersBackingMap) {
+        val elapsedMs = nowMs - peer.lastSeenMs
+        if (elapsedMs > MeshViewModel.PEER_STALE_TIMEOUT_MS) {
+            staleKeys.add(key)
+        } else {
+            peersBackingMap[key] = peer.copy(
+                lastHeardAgoSec = (elapsedMs / 1000L).toInt().coerceAtLeast(0)
+            )
+        }
+    }
+    for (k in staleKeys) {
+        peersBackingMap.remove(k)
+        dtnFlushedPeers.remove(k)
+        relayRateMap.remove(k)
+    }
+    // Prune pendingChatAcks if unbounded
+    if (pendingChatAcks.size > 2000) {
+        val acksIter = pendingChatAcks.keys.iterator()
+        var ackPruned = 0
+        while (acksIter.hasNext() && ackPruned < 500) {
+            acksIter.next()
+            acksIter.remove()
+            ackPruned++
+        }
+    }
+    lastPeerUiSnapshotMs = nowMs
+    _uiState.update { current ->
+        val kept = current.nodes.mapNotNull { node ->
+            if (node.isSelf) {
+                node.copy(lastHeardAgoSec = 0, lastSeenMs = nowMs)
+            } else {
+                val normId = normalizeId(node.id)
+                val backing = peersBackingMap[normId]
+                val elapsedMs = nowMs - (backing?.lastSeenMs ?: node.lastSeenMs)
+                if (elapsedMs > MeshViewModel.PEER_STALE_TIMEOUT_MS) {
+                    peersBackingMap.remove(normId)
+                    dtnFlushedPeers.remove(normId)
+                    null
+                } else {
+                    (backing ?: node).copy(lastHeardAgoSec = (elapsedMs / 1000L).toInt().coerceAtLeast(0))
+                }
+            }
+        }
+        current.copy(
+            nodes = kept,
+            activePeerCount = kept.count { !it.isSelf }
+        )
+    }
+}
+
+internal fun MeshViewModel.evictReplacedPeerNodeImpl(oldIdRaw: String, newNodeId: String) {
+    val oldNorm = normalizeId(oldIdRaw)
+    val newNorm = normalizeId(newNodeId)
+    val normSelf = normalizeId(_uiState.value.localNodeId)
+    if (oldNorm.isBlank() || oldNorm == normSelf || oldNorm == newNorm) return
+
+    retiredPeerNormIds[oldNorm] = System.currentTimeMillis()
+    if (newNorm.isNotBlank()) {
+        retiredPeerNormIds.remove(newNorm)
+    }
+    val prevPeer = peersBackingMap.remove(oldNorm)
+    dtnFlushedPeers.remove(oldNorm)
+    autoHotspotNegotiator.removeReplacedPeer(oldIdRaw, newNodeId)
+    offGridBleEngine.markPeerRetired(oldIdRaw)
+
+    if (prevPeer != null && newNorm.isNotBlank()) {
+        peersBackingMap[newNorm]?.let { curPeer ->
+            val validPrevSsid = prevPeer.hotspotSsid.takeIf { !it.equals("DIRECT-PM-$oldNorm", ignoreCase = true) }.orEmpty()
+            val validPrevPass = if (validPrevSsid.isNotBlank()) prevPeer.hotspotPass else ""
+            peersBackingMap[newNorm] = curPeer.copy(
+                ipAddress = curPeer.ipAddress.ifBlank { prevPeer.ipAddress },
+                isHotspotHost = curPeer.isHotspotHost || prevPeer.isHotspotHost,
+                hotspotSsid = curPeer.hotspotSsid.ifBlank { validPrevSsid },
+                hotspotPass = curPeer.hotspotPass.ifBlank { validPrevPass }
+            )
+        }
+    }
+
+    // Clean up any empty DM thread that had auto-targeted the retired pre-login node ID
+    for (tid in persistentChatManager.getAllThreadIds()) {
+        if (tid.startsWith("dm_") && normalizeId(tid.removePrefix("dm_")) == oldNorm) {
+            if (persistentChatManager.getPacketsForThread(tid).isEmpty()) {
+                persistentChatManager.deleteThread(tid)
+            }
+        }
+    }
+
+    _uiState.update { cur ->
+        val cleaned = buildMergedNodesList(
+            cur.nodes.filterNot { !it.isSelf && normalizeId(it.id) == oldNorm }
+        )
+        val nextSelectedThread = if (
+            cur.selectedThreadId != null &&
+            cur.selectedThreadId.startsWith("dm_") &&
+            normalizeId(cur.selectedThreadId.removePrefix("dm_")) == oldNorm &&
+            newNorm.isNotBlank()
+        ) {
+            "dm_0x$newNorm"
+        } else {
+            cur.selectedThreadId
+        }
+        cur.copy(
+            nodes = cleaned,
+            activePeerCount = cleaned.count { !it.isSelf },
+            selectedThreadId = nextSelectedThread
+        )
+    }
+    refreshConversationsList()
+}
+

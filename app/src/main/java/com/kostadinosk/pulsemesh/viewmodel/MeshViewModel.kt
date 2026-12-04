@@ -1603,57 +1603,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Prunes a peer from `peersBackingMap` and `activePeers` ONLY if (nowMs - peer.lastSeenMs > 45_000L) (45 seconds).
      */
-    fun pruneStalePeers(nowMs: Long = System.currentTimeMillis()) {
-        val staleKeys = mutableListOf<String>()
-        for ((key, peer) in peersBackingMap) {
-            val elapsedMs = nowMs - peer.lastSeenMs
-            if (elapsedMs > PEER_STALE_TIMEOUT_MS) {
-                staleKeys.add(key)
-            } else {
-                peersBackingMap[key] = peer.copy(
-                    lastHeardAgoSec = (elapsedMs / 1000L).toInt().coerceAtLeast(0)
-                )
-            }
-        }
-        for (k in staleKeys) {
-            peersBackingMap.remove(k)
-            dtnFlushedPeers.remove(k)
-            relayRateMap.remove(k)
-        }
-        // Prune pendingChatAcks if unbounded
-        if (pendingChatAcks.size > 2000) {
-            val acksIter = pendingChatAcks.keys.iterator()
-            var ackPruned = 0
-            while (acksIter.hasNext() && ackPruned < 500) {
-                acksIter.next()
-                acksIter.remove()
-                ackPruned++
-            }
-        }
-        lastPeerUiSnapshotMs = nowMs
-        _uiState.update { current ->
-            val kept = current.nodes.mapNotNull { node ->
-                if (node.isSelf) {
-                    node.copy(lastHeardAgoSec = 0, lastSeenMs = nowMs)
-                } else {
-                    val normId = normalizeId(node.id)
-                    val backing = peersBackingMap[normId]
-                    val elapsedMs = nowMs - (backing?.lastSeenMs ?: node.lastSeenMs)
-                    if (elapsedMs > PEER_STALE_TIMEOUT_MS) {
-                        peersBackingMap.remove(normId)
-                        dtnFlushedPeers.remove(normId)
-                        null
-                    } else {
-                        (backing ?: node).copy(lastHeardAgoSec = (elapsedMs / 1000L).toInt().coerceAtLeast(0))
-                    }
-                }
-            }
-            current.copy(
-                nodes = kept,
-                activePeerCount = kept.count { !it.isSelf }
-            )
-        }
-    }
+    fun pruneStalePeers(nowMs: Long = System.currentTimeMillis()) = pruneStalePeersImpl(nowMs)
 
     /**
      * Top-Bar Hotspot Button Action (`toggleOrConnectHotspot`):
@@ -2000,36 +1950,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncAccountBackupNow(onResult: ((Boolean, String) -> Unit)? = null) {
-        val uname = prefs.claimedUsername
-        if (uname.isBlank()) {
-            val msg = "Claim or log into a @username first to sync encrypted backups."
-            _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
-            onResult?.invoke(false, msg)
-            return
-        }
-        val canSync = _uiState.value.isInternetEnabled || hasValidatedOsInternet()
-        if (!canSync) {
-            val msg = "Enable Hybrid Internet to upload your encrypted backup."
-            _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
-            onResult?.invoke(false, msg)
-            return
-        }
-        if (!_uiState.value.isInternetEnabled) {
-            toggleInternetEnabled(true)
-        }
-        _uiState.update { it.copy(lastAccountBackupSyncStatus = "Encrypting & syncing all device data...") }
-        viewModelScope.launch(Dispatchers.IO) {
-            val ok = syncAccountBackupNowInternal()
-            val msg = if (ok) {
-                "Encrypted backup synced (chats, contacts, groups & settings)"
-            } else {
-                "Backup sync failed — will retry automatically."
-            }
-            _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
-            onResult?.invoke(ok, msg)
-        }
-    }
+    fun syncAccountBackupNow(onResult: ((Boolean, String) -> Unit)? = null) = syncAccountBackupNowImpl(onResult)
 
     internal suspend fun syncAccountBackupNowInternal(): Boolean {
         val uname = prefs.claimedUsername
@@ -2116,65 +2037,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    internal fun evictReplacedPeerNode(oldIdRaw: String, newNodeId: String) {
-        val oldNorm = normalizeId(oldIdRaw)
-        val newNorm = normalizeId(newNodeId)
-        val normSelf = normalizeId(_uiState.value.localNodeId)
-        if (oldNorm.isBlank() || oldNorm == normSelf || oldNorm == newNorm) return
-
-        retiredPeerNormIds[oldNorm] = System.currentTimeMillis()
-        if (newNorm.isNotBlank()) {
-            retiredPeerNormIds.remove(newNorm)
-        }
-        val prevPeer = peersBackingMap.remove(oldNorm)
-        dtnFlushedPeers.remove(oldNorm)
-        autoHotspotNegotiator.removeReplacedPeer(oldIdRaw, newNodeId)
-        offGridBleEngine.markPeerRetired(oldIdRaw)
-
-        if (prevPeer != null && newNorm.isNotBlank()) {
-            peersBackingMap[newNorm]?.let { curPeer ->
-                val validPrevSsid = prevPeer.hotspotSsid.takeIf { !it.equals("DIRECT-PM-$oldNorm", ignoreCase = true) }.orEmpty()
-                val validPrevPass = if (validPrevSsid.isNotBlank()) prevPeer.hotspotPass else ""
-                peersBackingMap[newNorm] = curPeer.copy(
-                    ipAddress = curPeer.ipAddress.ifBlank { prevPeer.ipAddress },
-                    isHotspotHost = curPeer.isHotspotHost || prevPeer.isHotspotHost,
-                    hotspotSsid = curPeer.hotspotSsid.ifBlank { validPrevSsid },
-                    hotspotPass = curPeer.hotspotPass.ifBlank { validPrevPass }
-                )
-            }
-        }
-
-        // Clean up any empty DM thread that had auto-targeted the retired pre-login node ID
-        for (tid in persistentChatManager.getAllThreadIds()) {
-            if (tid.startsWith("dm_") && normalizeId(tid.removePrefix("dm_")) == oldNorm) {
-                if (persistentChatManager.getPacketsForThread(tid).isEmpty()) {
-                    persistentChatManager.deleteThread(tid)
-                }
-            }
-        }
-
-        _uiState.update { cur ->
-            val cleaned = buildMergedNodesList(
-                cur.nodes.filterNot { !it.isSelf && normalizeId(it.id) == oldNorm }
-            )
-            val nextSelectedThread = if (
-                cur.selectedThreadId != null &&
-                cur.selectedThreadId.startsWith("dm_") &&
-                normalizeId(cur.selectedThreadId.removePrefix("dm_")) == oldNorm &&
-                newNorm.isNotBlank()
-            ) {
-                "dm_0x$newNorm"
-            } else {
-                cur.selectedThreadId
-            }
-            cur.copy(
-                nodes = cleaned,
-                activePeerCount = cleaned.count { !it.isSelf },
-                selectedThreadId = nextSelectedThread
-            )
-        }
-        refreshConversationsList()
-    }
+    internal fun evictReplacedPeerNode(oldIdRaw: String, newNodeId: String) = evictReplacedPeerNodeImpl(oldIdRaw, newNodeId)
 
     /**
      * Retires a previous local default node ID when signing in, reserving `@username`, or regenerating node ID,
@@ -2545,94 +2408,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * so it fits inside a single encrypted mesh packet (`CHAT` / `E2EE_DM` / `GROUP_CHAT`) over BLE GATT,
      * Swarm Hotspot Wi-Fi, or Hybrid Internet Relay.
      */
-    fun sendPhotoInChat(bitmap: android.graphics.Bitmap, caption: String = "") {
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                val maxDim = 200
-                val w = bitmap.width.coerceAtLeast(1)
-                val h = bitmap.height.coerceAtLeast(1)
-                val scale = minOf(maxDim.toFloat() / w, maxDim.toFloat() / h, 1f)
-                val targetW = (w * scale).toInt().coerceAtLeast(1)
-                val targetH = (h * scale).toInt().coerceAtLeast(1)
-                val scaled = if (targetW != w || targetH != h) {
-                    val out = android.graphics.Bitmap.createBitmap(targetW, targetH, android.graphics.Bitmap.Config.ARGB_8888)
-                    val c = android.graphics.Canvas(out)
-                    val p = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-                    c.drawBitmap(
-                        bitmap,
-                        null,
-                        android.graphics.Rect(0, 0, targetW, targetH),
-                        p
-                    )
-                    out
-                } else {
-                    bitmap
-                }
-                val baos = java.io.ByteArrayOutputStream()
-                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 50, baos)
-                val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
-                val cleanCaption = caption.trim().replace("\n", " ").take(80)
-                val payload = if (cleanCaption.isNotBlank()) {
-                    "[[PM_IMAGE]]:$b64||$cleanCaption"
-                } else {
-                    "[[PM_IMAGE]]:$b64"
-                }
-                viewModelScope.launch(Dispatchers.Main) {
-                    val currentThread = _uiState.value.selectedThreadId ?: "channel_primary"
-                    sendMessageInThread(currentThread, payload)
-                }
-            } catch (_: Throwable) {
-            }
-        }
-    }
+    fun sendPhotoInChat(bitmap: android.graphics.Bitmap, caption: String = "") = sendPhotoInChatImpl(bitmap, caption)
 
     /**
      * Generates and sends a visual Tactical Telemetry Recon Card image into the active chat thread.
      */
-    fun sendTacticalSnapInChat() {
-        val state = _uiState.value
-        val bmp = android.graphics.Bitmap.createBitmap(220, 140, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bmp)
-        canvas.drawColor(0xFF0B1118.toInt())
-
-        val borderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = 3f
-            color = 0xFF00E676.toInt()
-        }
-        canvas.drawRect(3f, 3f, 217f, 137f, borderPaint)
-
-        val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF00E676.toInt()
-            textSize = 14f
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
-        }
-        val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            textSize = 11.5f
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.NORMAL)
-        }
-        val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF00E5FF.toInt()
-            textSize = 11f
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
-        }
-
-        val selfBattery = state.nodes.find { it.isSelf }?.batteryPercent ?: 100
-        val timeFmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-        canvas.drawText("TACTICAL RECON SNAP", 12f, 24f, titlePaint)
-        canvas.drawText("OPR: ${state.operatorCallsign} (${state.localNodeId})", 12f, 48f, bodyPaint)
-        canvas.drawText(
-            String.format(java.util.Locale.US, "LOC: %.4f, %.4f", state.userLatitude, state.userLongitude),
-            12f,
-            70f,
-            subPaint
-        )
-        canvas.drawText("BAT: $selfBattery% | PEERS: ${state.activePeerCount}", 12f, 92f, bodyPaint)
-        canvas.drawText("UTC: $timeFmt • MESH VERIFIED", 12f, 118f, titlePaint)
-
-        sendPhotoInChat(bmp, "Tactical Telemetry Snapshot ($timeFmt)")
-    }
+    fun sendTacticalSnapInChat() = sendTacticalSnapInChatImpl()
 
     fun setVoiceTransportMode(mode: VoiceTransportMode) {
         _uiState.update { it.copy(voiceTransportMode = mode) }
@@ -4588,58 +4369,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun broadcastOfflineMapTilesToPeers(
         centerLat: Double = _uiState.value.userLatitude ?: 37.9838,
         centerLon: Double = _uiState.value.userLongitude ?: 23.7275
-    ): Int {
-        val chunks = com.kostadinosk.pulsemesh.util.NativeTileMapManager.exportCachedTilesNear(
-            context = getApplication(),
-            centerLat = centerLat,
-            centerLon = centerLon,
-            maxTiles = 12
-        )
-        if (chunks.isEmpty()) {
-            _uiState.update {
-                it.copy(p2pTileSyncStatus = "No cached map tiles found at current location to beam")
-            }
-            return 0
-        }
-        val st = _uiState.value
-        _uiState.update {
-            it.copy(p2pTileSyncStatus = "Beaming ${chunks.size} cached map tiles to local mesh peers...")
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            for ((idx, chunk) in chunks.withIndex()) {
-                val payloadJson = org.json.JSONObject().apply {
-                    put("z", chunk.z)
-                    put("x", chunk.x)
-                    put("y", chunk.y)
-                    put("b64", chunk.base64Png)
-                }.toString()
-                val pktJson = org.json.JSONObject().apply {
-                    val pktId = "tile_${chunk.z}_${chunk.x}_${chunk.y}_${System.currentTimeMillis() and 0xFFFF}"
-                    put("id", pktId)
-                    put("packetId", pktId)
-                    put("type", "MAP_TILE_SYNC")
-                    put("t", "MAP_TILE_SYNC")
-                    put("srcId", st.localNodeId)
-                    put("src", st.localNodeId)
-                    put("srcName", st.operatorCallsign)
-                    put("cs", st.operatorCallsign)
-                    put("dstId", "ALL")
-                    put("dst", "ALL")
-                    put("ttl", 2)
-                    put("hops", 0)
-                    put("payload", payloadJson)
-                    put("p", payloadJson)
-                }.toString()
-                autoHotspotNegotiator.sendPacket(pktJson)
-                delay(90L)
-                _uiState.update {
-                    it.copy(p2pTileSyncStatus = "Beamed ${idx + 1}/${chunks.size} map tiles over local mesh")
-                }
-            }
-        }
-        triggerHaptic(45)
-        return chunks.size
-    }
+    ): Int = broadcastOfflineMapTilesToPeersImpl(centerLat, centerLon)
 
     fun transmitUltrasonicKeyVerifyChirp() {
         // Acoustic modem removed in v2.1.1.
@@ -4840,61 +4570,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(20)
     }
 
-    fun sendQuickStatus(status: QuickStatusCode, speakAloud: Boolean = _uiState.value.quickStatusVoiceEnabled) {
-        val st = _uiState.value
-        val now = System.currentTimeMillis()
-        val isGreek = st.appLanguage == "el"
-        val displayLabel = if (isGreek) status.labelEl else status.labelEn
-        val spokenLabel = if (isGreek) status.spokenEl else status.spokenEn
-        val pktId = "qs_${now and 0xFFFFF}"
-        val payloadJson = org.json.JSONObject().apply {
-            put("code", status.code)
-            put("voice", speakAloud)
-        }.toString()
-
-        val localPkt = MeshPacket(
-            id = pktId,
-            sourceId = st.localNodeId,
-            destId = "ALL",
-            sourceCallsign = "${st.operatorCallsign} (Self)",
-            type = PacketType.TEXT,
-            content = "[STATUS] $displayLabel",
-            hops = 0,
-            transport = resolveActiveOutboundTransportAndRssi(null).first,
-            rawHexBadge = "[$pktId | QUICK_STATUS]",
-            isIncoming = false,
-            timestamp = now
-        )
-        persistentChatManager.savePacket("channel_primary", localPkt)
-        _uiState.update { cur ->
-            val updatedNodes = cur.nodes.map { n ->
-                if (n.isSelf) n.copy(quickStatus = displayLabel, quickStatusAtMs = now) else n
-            }
-            cur.copy(lastQuickStatusCode = status.code, nodes = updatedNodes)
-        }
-        refreshConversationsList()
-
-        sendOmniPacket(
-            com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = pktId,
-                srcNodeId = st.localNodeId,
-                srcCallsign = st.operatorCallsign,
-                dstNodeId = "ALL",
-                type = "QUICK_STATUS",
-                payload = payloadJson,
-                ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-                hops = 0,
-                lat = st.userLatitude,
-                lng = st.userLongitude,
-                battery = st.realBatteryPercent,
-                timestamp = now
-            )
-        )
-        if (speakAloud) {
-            speakStatusAnnouncement("${st.operatorCallsign}: $spokenLabel")
-        }
-        triggerHaptic(40)
-    }
+    fun sendQuickStatus(status: QuickStatusCode, speakAloud: Boolean = _uiState.value.quickStatusVoiceEnabled) = sendQuickStatusImpl(status, speakAloud)
 
     // Offline Emergency Medical / ICE Card + Dead-Man's Switch
     fun saveIceMedicalCard(bloodType: String, allergies: String, notes: String, emergencyContact: String) {
@@ -5233,63 +4909,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     internal fun buildWebPortalStateJson(clientNodeId: String) : org.json.JSONObject = buildWebPortalStateJsonImpl(clientNodeId)
 
-    internal fun handleWebClientRegistration(reg: com.kostadinosk.pulsemesh.service.WebClientRegistration) {
-        viewModelScope.launch(Dispatchers.Main) {
-            val cleanId = reg.nodeId.trim()
-            if (cleanId.isBlank()) return@launch
-            val norm = normalizeId(cleanId)
-            if (norm.isBlank() || norm == normalizeId(_uiState.value.localNodeId)) return@launch
-            if (reg.publicKeyBase64.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(reg.publicKeyBase64)) {
-                val rotated = prefs.trustAndUpdatePeerPublicKey(cleanId, reg.publicKeyBase64)
-                if (rotated) {
-                    securityController.resetPeerRatchetSession(cleanId)
-                }
-            }
-            val now = System.currentTimeMillis()
-            val prev = peersBackingMap[norm]
-            val updated = (prev ?: MeshNode(
-                id = cleanId,
-                callsign = reg.callsign,
-                model = "Web Portal Client",
-                batteryPercent = 100,
-                rssiDbm = -32,
-                hopCount = 1
-            )).copy(
-                callsign = reg.callsign.ifBlank { prev?.callsign ?: cleanId },
-                latitude = reg.lat ?: prev?.latitude ?: 0.0,
-                longitude = reg.lng ?: prev?.longitude ?: 0.0,
-                lastSeenMs = now,
-                lastHeardAgoSec = 0,
-                publicKeyBase64 = reg.publicKeyBase64.ifBlank { prev?.publicKeyBase64 ?: "" },
-                transports = (prev?.transports ?: emptySet()) + "WEB PORTAL"
-            )
-            peersBackingMap[norm] = updated
-            _uiState.update { cur ->
-                val mergedNodes = buildMergedNodesList(cur.nodes)
-                cur.copy(nodes = mergedNodes, activePeerCount = mergedNodes.count { !it.isSelf })
-            }
-            refreshConversationsList()
-            flushPendingKeyExchangeDmsForPeer(cleanId)
-
-            // Announce web peer presence to the rest of the BLE / Wi-Fi / Relay mesh
-            val presencePkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = "web_hb_${norm}_$now",
-                srcNodeId = cleanId,
-                srcCallsign = reg.callsign,
-                dstNodeId = "BROADCAST",
-                type = if (reg.lat != null && reg.lng != null) "GPS_BEACON" else "HEARTBEAT",
-                payload = "PulseMesh Web Portal Client",
-                ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-                hops = 1,
-                lat = reg.lat,
-                lng = reg.lng,
-                battery = 100,
-                senderPubKey = reg.publicKeyBase64,
-                timestamp = now
-            )
-            sendOmniPacket(presencePkt)
-        }
-    }
+    internal fun handleWebClientRegistration(reg: com.kostadinosk.pulsemesh.service.WebClientRegistration) = handleWebClientRegistrationImpl(reg)
 
     internal fun handleWebSubmittedPacket(submitted: com.kostadinosk.pulsemesh.service.WebSubmittedPacket) { handleWebSubmittedPacketImpl(submitted) }
 
@@ -5511,65 +5131,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(inChatSearchQuery = query, inChatSearchResults = matches) }
     }
 
-    fun sendFileAttachment(threadId: String, fileName: String, mimeType: String, rawBytes: ByteArray) {
-        if (rawBytes.isEmpty()) return
-        val tid = "ft_${System.currentTimeMillis()}_${(1000..9999).random()}"
-        val dest = when {
-            threadId.startsWith("dm_") -> threadId.removePrefix("dm_")
-            threadId.startsWith("group_") -> threadId.removePrefix("group_")
-            else -> "ALL"
-        }
-        val isHighSpeed = autoHotspotNegotiator.hasHighSpeedLink() || _uiState.value.isInternetEnabled
-        val effectiveBytes = if (mimeType.startsWith("image/", ignoreCase = true)) {
-            chunkedFileTransferManager.prepareAdaptivePhotoBytes(rawBytes, isHighSpeedLink = isHighSpeed)
-        } else {
-            rawBytes
-        }
-        val st = _uiState.value
-        val chunkSize = if (isHighSpeed) ChunkedFileTransferManager.CHUNK_SIZE_BYTES else 2048
-        val wirePackets = chunkedFileTransferManager.startOutboundTransfer(
-            transferId = tid,
-            threadId = threadId,
-            targetNodeId = dest,
-            fileName = fileName,
-            mimeType = mimeType,
-            rawBytes = effectiveBytes,
-            chunkSize = chunkSize
-        )
-        val blobPath = chunkedFileTransferManager.transfers.value[tid]?.blobPath.orEmpty()
-        val msgPkt = MeshPacket(
-            id = tid,
-            sourceId = st.localNodeId,
-            destId = dest,
-            sourceCallsign = st.operatorCallsign,
-            type = PacketType.TEXT,
-            content = "[[PM_FILE]]:$fileName (${effectiveBytes.size}B)",
-            hops = 0,
-            transport = if (isHighSpeed) "Wi-Fi Direct / Hybrid" else "BLE Mesh",
-            rawHexBadge = "[$tid | FILE ${effectiveBytes.size}B]",
-            isIncoming = false,
-            attachmentPath = blobPath,
-            attachmentMime = mimeType,
-            attachmentName = fileName,
-            attachmentSizeBytes = effectiveBytes.size.toLong()
-        )
-        persistentChatManager.savePacket(threadId, msgPkt)
-        if (_uiState.value.selectedThreadId == threadId) {
-            _uiState.update { it.copy(activeThreadPackets = persistentChatManager.getPacketsForThread(threadId)) }
-        }
-        refreshConversationsList()
-        viewModelScope.launch(Dispatchers.IO) {
-            for (pkt in wirePackets) {
-                sendMeshPacket(
-                    pkt.copy(
-                        srcNodeId = st.localNodeId,
-                        srcCallsign = st.operatorCallsign
-                    )
-                )
-                delay(if (isHighSpeed) 12L else 75L)
-            }
-        }
-    }
+    fun sendFileAttachment(threadId: String, fileName: String, mimeType: String, rawBytes: ByteArray) = sendFileAttachmentImpl(threadId, fileName, mimeType, rawBytes)
 
     fun sendVoiceNoteBytes(threadId: String, encodedAudioBytes: ByteArray, durationMs: Long) {
         if (encodedAudioBytes.isEmpty()) return

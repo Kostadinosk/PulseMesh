@@ -1020,3 +1020,205 @@ internal fun MeshViewModel.buildRelayedPacketIfEligibleImpl(
     }
     return packet.copy(ttl = packet.ttl - 1, hops = packet.hops + 1)
 }
+internal fun MeshViewModel.sendFileAttachmentImpl(threadId: String, fileName: String, mimeType: String, rawBytes: ByteArray) {
+    if (rawBytes.isEmpty()) return
+    val tid = "ft_${System.currentTimeMillis()}_${(1000..9999).random()}"
+    val dest = when {
+        threadId.startsWith("dm_") -> threadId.removePrefix("dm_")
+        threadId.startsWith("group_") -> threadId.removePrefix("group_")
+        else -> "ALL"
+    }
+    val isHighSpeed = autoHotspotNegotiator.hasHighSpeedLink() || _uiState.value.isInternetEnabled
+    val effectiveBytes = if (mimeType.startsWith("image/", ignoreCase = true)) {
+        chunkedFileTransferManager.prepareAdaptivePhotoBytes(rawBytes, isHighSpeedLink = isHighSpeed)
+    } else {
+        rawBytes
+    }
+    val st = _uiState.value
+    val chunkSize = if (isHighSpeed) ChunkedFileTransferManager.CHUNK_SIZE_BYTES else 2048
+    val wirePackets = chunkedFileTransferManager.startOutboundTransfer(
+        transferId = tid,
+        threadId = threadId,
+        targetNodeId = dest,
+        fileName = fileName,
+        mimeType = mimeType,
+        rawBytes = effectiveBytes,
+        chunkSize = chunkSize
+    )
+    val blobPath = chunkedFileTransferManager.transfers.value[tid]?.blobPath.orEmpty()
+    val msgPkt = MeshPacket(
+        id = tid,
+        sourceId = st.localNodeId,
+        destId = dest,
+        sourceCallsign = st.operatorCallsign,
+        type = PacketType.TEXT,
+        content = "[[PM_FILE]]:$fileName (${effectiveBytes.size}B)",
+        hops = 0,
+        transport = if (isHighSpeed) "Wi-Fi Direct / Hybrid" else "BLE Mesh",
+        rawHexBadge = "[$tid | FILE ${effectiveBytes.size}B]",
+        isIncoming = false,
+        attachmentPath = blobPath,
+        attachmentMime = mimeType,
+        attachmentName = fileName,
+        attachmentSizeBytes = effectiveBytes.size.toLong()
+    )
+    persistentChatManager.savePacket(threadId, msgPkt)
+    if (_uiState.value.selectedThreadId == threadId) {
+        _uiState.update { it.copy(activeThreadPackets = persistentChatManager.getPacketsForThread(threadId)) }
+    }
+    refreshConversationsList()
+    viewModelScope.launch(Dispatchers.IO) {
+        for (pkt in wirePackets) {
+            sendMeshPacket(
+                pkt.copy(
+                    srcNodeId = st.localNodeId,
+                    srcCallsign = st.operatorCallsign
+                )
+            )
+            delay(if (isHighSpeed) 12L else 75L)
+        }
+    }
+}
+
+internal fun MeshViewModel.sendQuickStatusImpl(status: QuickStatusCode, speakAloud: Boolean = _uiState.value.quickStatusVoiceEnabled) {
+    val st = _uiState.value
+    val now = System.currentTimeMillis()
+    val isGreek = st.appLanguage == "el"
+    val displayLabel = if (isGreek) status.labelEl else status.labelEn
+    val spokenLabel = if (isGreek) status.spokenEl else status.spokenEn
+    val pktId = "qs_${now and 0xFFFFF}"
+    val payloadJson = org.json.JSONObject().apply {
+        put("code", status.code)
+        put("voice", speakAloud)
+    }.toString()
+
+    val localPkt = MeshPacket(
+        id = pktId,
+        sourceId = st.localNodeId,
+        destId = "ALL",
+        sourceCallsign = "${st.operatorCallsign} (Self)",
+        type = PacketType.TEXT,
+        content = "[STATUS] $displayLabel",
+        hops = 0,
+        transport = resolveActiveOutboundTransportAndRssi(null).first,
+        rawHexBadge = "[$pktId | QUICK_STATUS]",
+        isIncoming = false,
+        timestamp = now
+    )
+    persistentChatManager.savePacket("channel_primary", localPkt)
+    _uiState.update { cur ->
+        val updatedNodes = cur.nodes.map { n ->
+            if (n.isSelf) n.copy(quickStatus = displayLabel, quickStatusAtMs = now) else n
+        }
+        cur.copy(lastQuickStatusCode = status.code, nodes = updatedNodes)
+    }
+    refreshConversationsList()
+
+    sendOmniPacket(
+        com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = pktId,
+            srcNodeId = st.localNodeId,
+            srcCallsign = st.operatorCallsign,
+            dstNodeId = "ALL",
+            type = "QUICK_STATUS",
+            payload = payloadJson,
+            ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
+            hops = 0,
+            lat = st.userLatitude,
+            lng = st.userLongitude,
+            battery = st.realBatteryPercent,
+            timestamp = now
+        )
+    )
+    if (speakAloud) {
+        speakStatusAnnouncement("${st.operatorCallsign}: $spokenLabel")
+    }
+    triggerHaptic(40)
+}
+
+internal fun MeshViewModel.sendPhotoInChatImpl(bitmap: android.graphics.Bitmap, caption: String = "") {
+    viewModelScope.launch(Dispatchers.Default) {
+        try {
+            val maxDim = 200
+            val w = bitmap.width.coerceAtLeast(1)
+            val h = bitmap.height.coerceAtLeast(1)
+            val scale = minOf(maxDim.toFloat() / w, maxDim.toFloat() / h, 1f)
+            val targetW = (w * scale).toInt().coerceAtLeast(1)
+            val targetH = (h * scale).toInt().coerceAtLeast(1)
+            val scaled = if (targetW != w || targetH != h) {
+                val out = android.graphics.Bitmap.createBitmap(targetW, targetH, android.graphics.Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(out)
+                val p = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+                c.drawBitmap(
+                    bitmap,
+                    null,
+                    android.graphics.Rect(0, 0, targetW, targetH),
+                    p
+                )
+                out
+            } else {
+                bitmap
+            }
+            val baos = java.io.ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 50, baos)
+            val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+            val cleanCaption = caption.trim().replace("\n", " ").take(80)
+            val payload = if (cleanCaption.isNotBlank()) {
+                "[[PM_IMAGE]]:$b64||$cleanCaption"
+            } else {
+                "[[PM_IMAGE]]:$b64"
+            }
+            viewModelScope.launch(Dispatchers.Main) {
+                val currentThread = _uiState.value.selectedThreadId ?: "channel_primary"
+                sendMessageInThread(currentThread, payload)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+}
+
+internal fun MeshViewModel.sendTacticalSnapInChatImpl() {
+    val state = _uiState.value
+    val bmp = android.graphics.Bitmap.createBitmap(220, 140, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(0xFF0B1118.toInt())
+
+    val borderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 3f
+        color = 0xFF00E676.toInt()
+    }
+    canvas.drawRect(3f, 3f, 217f, 137f, borderPaint)
+
+    val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF00E676.toInt()
+        textSize = 14f
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+    }
+    val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 11.5f
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.NORMAL)
+    }
+    val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF00E5FF.toInt()
+        textSize = 11f
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+    }
+
+    val selfBattery = state.nodes.find { it.isSelf }?.batteryPercent ?: 100
+    val timeFmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+    canvas.drawText("TACTICAL RECON SNAP", 12f, 24f, titlePaint)
+    canvas.drawText("OPR: ${state.operatorCallsign} (${state.localNodeId})", 12f, 48f, bodyPaint)
+    canvas.drawText(
+        String.format(java.util.Locale.US, "LOC: %.4f, %.4f", state.userLatitude, state.userLongitude),
+        12f,
+        70f,
+        subPaint
+    )
+    canvas.drawText("BAT: $selfBattery% | PEERS: ${state.activePeerCount}", 12f, 92f, bodyPaint)
+    canvas.drawText("UTC: $timeFmt • MESH VERIFIED", 12f, 118f, titlePaint)
+
+    sendPhotoInChat(bmp, "Tactical Telemetry Snapshot ($timeFmt)")
+}
+
