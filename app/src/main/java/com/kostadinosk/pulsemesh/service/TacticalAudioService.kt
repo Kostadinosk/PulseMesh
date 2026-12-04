@@ -1483,6 +1483,29 @@ class TacticalAudioService(
         }
     }
 
+    private val groupMixer = com.kostadinosk.pulsemesh.voice.PcmSourceMixer()
+    private var groupMixJob: Job? = null
+
+    /**
+     * Sends decoded call audio to the speaker. One speaker plays straight through as before. When two or more
+     * people speak at once, their chunks are mixed (see [com.kostadinosk.pulsemesh.voice.PcmSourceMixer]) instead
+     * of playing one after the other.
+     */
+    private fun enqueueDecoded(pcm: ShortArray, isCallAudio: Boolean, sourceId: String?) {
+        if (!isCallAudio || sourceId.isNullOrBlank()) { audioPlayQueue.trySend(pcm); return }
+        val now = System.currentTimeMillis()
+        if (!groupMixer.offer(sourceId, pcm, now)) { audioPlayQueue.trySend(pcm); return }
+        if (groupMixJob?.isActive == true) return
+        groupMixJob = scope.launch(Dispatchers.IO) {
+            var idleTicks = 0
+            while (isActive && idleTicks < 10) {
+                val mixed = groupMixer.drain(800, System.currentTimeMillis())
+                if (mixed != null) { idleTicks = 0; audioPlayQueue.trySend(mixed) } else idleTicks++
+                delay(100L)
+            }
+        }
+    }
+
     fun playIncomingPcmBytes(rawBytes: ByteArray, isCallAudio: Boolean = false): ShortArray {
         if (rawBytes.isEmpty()) return ShortArray(0)
         startPlaybackWorker()
@@ -1497,7 +1520,7 @@ class TacticalAudioService(
      * by converting each byte via `muLawToPcm16(b)` and cubic-interpolating (for 4kHz) or direct-decoding (for 8kHz)
      * to `8000` Hz (`ShortArray(1280)`), then pushing `pcm8k` into `audioPlayQueue`.
      */
-    fun playIncomingMuLawBytes(muLawBytes: ByteArray, isCallAudio: Boolean = false): ShortArray {
+    fun playIncomingMuLawBytes(muLawBytes: ByteArray, isCallAudio: Boolean = false, sourceId: String? = null): ShortArray {
         if (muLawBytes.isEmpty()) return ShortArray(0)
         startPlaybackWorker()
         // 800B (100ms @ 8kHz) and 1280B (160ms @ 8kHz) are full-rate 8kHz HD frames;
@@ -1508,17 +1531,17 @@ class TacticalAudioService(
             decodeMuLaw4kHzTo8kHzInterpolated(muLawBytes)
         }
         cacheRxFrameForReplay(pcm8k, isCallAudio = isCallAudio)
-        audioPlayQueue.trySend(pcm8k)
+        enqueueDecoded(pcm8k, isCallAudio, sourceId)
         return pcm8k
     }
 
-    fun playIncomingAdpcmBytes(adpcmBytes: ByteArray, isCallAudio: Boolean = false): ShortArray {
+    fun playIncomingAdpcmBytes(adpcmBytes: ByteArray, isCallAudio: Boolean = false, sourceId: String? = null): ShortArray {
         if (adpcmBytes.size <= 4) return ShortArray(0)
         startPlaybackWorker()
         val pcm8k = decodeImaAdpcm8kHz(adpcmBytes)
         if (pcm8k.isNotEmpty()) {
             cacheRxFrameForReplay(pcm8k, isCallAudio = isCallAudio)
-            audioPlayQueue.trySend(pcm8k)
+            enqueueDecoded(pcm8k, isCallAudio, sourceId)
         }
         return pcm8k
     }
@@ -1527,7 +1550,7 @@ class TacticalAudioService(
         playIncomingPcmBytes(rawBytes)
     }
 
-    fun playAudioBase64(base64Data: String, isCallAudio: Boolean = false): ShortArray {
+    fun playAudioBase64(base64Data: String, isCallAudio: Boolean = false, sourceId: String? = null): ShortArray {
         val stripped = base64Data.trim()
             .removePrefix("[[PM_VOICEDROP]]:")
             .removePrefix("[[PM_AUDIO]]:")
@@ -1549,7 +1572,7 @@ class TacticalAudioService(
                 }
                 if (pcm8k.isNotEmpty()) {
                     cacheRxFrameForReplay(pcm8k, isCallAudio = isCallAudio)
-                    audioPlayQueue.trySend(pcm8k)
+                    enqueueDecoded(pcm8k, isCallAudio, sourceId)
                 }
                 pcm8k
             } else {

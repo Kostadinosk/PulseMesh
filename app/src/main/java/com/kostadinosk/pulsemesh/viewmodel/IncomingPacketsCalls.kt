@@ -114,7 +114,7 @@ internal fun MeshViewModel.handleVoice(c: IncomingPacketContext): Boolean {
         }
         if (packet.payload.isNotBlank()) {
             runCatching {
-                audioService.playAudioBase64(packet.payload, isCallAudio = isCallPacket)
+                audioService.playAudioBase64(packet.payload, isCallAudio = isCallPacket, sourceId = packet.srcNodeId)
                 if (isCallPacket) {
                     tacticalCallService.recordIncomingFramePlayed()
                 }

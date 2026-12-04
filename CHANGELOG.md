@@ -17,6 +17,12 @@ All notable changes to PulseMesh are documented in this file.
 - Unverified chats: the Wi-Fi button now asks for confirmation with a warning before connecting.
 - Fresh installs share an approximate location (rounded to about 1 km) by default; existing installs keep their choice.
 
+### Fixed
+- **Group-call sound:** when two or more people talked at once, their audio went into one queue and played back to back, with chunks skipped when it backed up. Simultaneous speakers are now mixed together with a soft limiter; a single speaker plays exactly as before.
+
+### Added
+- **Share your internet (guide):** Settings > Radios has a step-by-step guide with a live "this phone has internet" check and shortcuts to the hotspot and Wi-Fi settings. Android does not let apps switch the hotspot on themselves.
+
 ### Changed
 - **Maps work again without any setup.** Satellite (Lite and Full) uses EOX Sentinel-2 cloudless; Street and Topo in Full use OpenFreeMap vector tiles, with Topo adding hillshade from open terrain data. No account or API key, and the attribution is shown on the map. In Lite, Street and Topo still need an offline pack or a custom tile source (no vector renderer). There is no custom tile-server setting any more (the web app field was removed). See `docs/THIRD_PARTY.md`.
 - **Relay reach:** new packets start with 10 hops (was 7). The binary frame stores hops in 4 bits, so 15 is the hard maximum; lower the default if the network grows.

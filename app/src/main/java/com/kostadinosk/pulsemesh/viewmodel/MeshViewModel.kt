@@ -962,7 +962,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     shouldAcceptVoiceFrame(unpackedPa.srcNodeId, unpackedPa.seq)
                 ) {
                     runCatching {
-                        audioService.playIncomingAdpcmBytes(unpackedPa.muLawPayload, isCallAudio = isCurrentlyInCall)
+                        audioService.playIncomingAdpcmBytes(unpackedPa.muLawPayload, isCallAudio = isCurrentlyInCall, sourceId = unpackedPa.srcNodeId)
                         if (isCurrentlyInCall) {
                             tacticalCallService.recordIncomingFramePlayed()
                         }
@@ -975,7 +975,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 val muLawPayload = unpackedPv?.muLawPayload ?: rawAudioBytes
                 if (isNewPv && muLawPayload.isNotEmpty()) {
                     runCatching {
-                        audioService.playIncomingMuLawBytes(muLawPayload, isCallAudio = isCurrentlyInCall)
+                        audioService.playIncomingMuLawBytes(muLawPayload, isCallAudio = isCurrentlyInCall, sourceId = unpackedPv?.srcNodeId)
                         if (isCurrentlyInCall) {
                             tacticalCallService.recordIncomingFramePlayed()
                         }

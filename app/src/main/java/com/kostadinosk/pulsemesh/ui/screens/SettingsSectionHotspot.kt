@@ -66,6 +66,7 @@ internal fun ColumnScope.SettingsHotspot(
                 .border(1.dp, if (state.isPureOffGridTransport) p.emerald else p.cyan, cardShape)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                InternetShareGuideRow(lang = state.appLanguage, modifier = Modifier.padding(bottom = 8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
