@@ -28,4 +28,4 @@ No account or API key. Terms checked on 2026-12-04; re-check before changing the
 | Topo (Full) | OpenFreeMap Liberty plus hillshade from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Terrarium) | Hillshade only, no contour lines. |
 | Satellite (Lite and Full) | [EOX Sentinel-2 cloudless](https://cloudless.eox.at/) 2025, raster JPEG, zoom 0 to 14 | Free with attribution; EOX's own post says non-commercial use, which fits this free GPL app. |
 
-Lite has no vector renderer, so Street and Topo there still need an offline pack or a custom tile source. A custom source, when configured, replaces all of the above. The public OpenStreetMap, OpenTopoMap and Esri servers remain unused.
+Lite has no vector renderer, so Street and Topo there still need an offline pack or a custom tile source. There is no user-set tile server. The public OpenStreetMap, OpenTopoMap and Esri servers remain unused.
