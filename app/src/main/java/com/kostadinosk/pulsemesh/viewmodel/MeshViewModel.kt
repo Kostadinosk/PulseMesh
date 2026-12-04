@@ -2283,25 +2283,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun createMeshGroup(groupName: String, memberNodeIds: List<String>) : MeshGroup = createMeshGroupImpl(groupName, memberNodeIds)
 
-    internal fun formatConversationPreview(rawContent: String?): String? {
-        if (rawContent.isNullOrBlank()) return null
-        return when {
-            rawContent.startsWith("[[PM_IMAGE]]:") -> {
-                val payload = rawContent.removePrefix("[[PM_IMAGE]]:").trim()
-                val caption = payload.substringAfter("||", "").trim()
-                if (caption.isNotBlank()) "📷 Photo: $caption" else "📷 Tactical Photo"
-            }
-            rawContent.startsWith("[[PM_VOICENOTE]]:") -> {
-                val parsed = com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(rawContent)
-                val sec = ((parsed?.durationMs ?: 1000L) / 1000L).coerceAtLeast(1L)
-                "🎙️ Voice note (${sec}s)"
-            }
-            rawContent.startsWith("[[PM_VOICEDROP]]:") || rawContent.startsWith("[[PM_AUDIO]]:") -> {
-                "🎙️ Voice note"
-            }
-            else -> rawContent
+    internal fun formatConversationPreview(rawContent: String?): String? =
+        com.kostadinosk.pulsemesh.mesh.ConversationPreview.format(rawContent) { raw ->
+            com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(raw)?.durationMs
         }
-    }
 
     fun refreshConversationsList() { refreshConversationsListImpl() }
 

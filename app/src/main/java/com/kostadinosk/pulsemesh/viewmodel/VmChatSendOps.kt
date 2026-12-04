@@ -983,53 +983,8 @@ internal fun MeshViewModel.buildRelayedPacketIfEligibleImpl(
     packet: com.kostadinosk.pulsemesh.service.WireMeshPacket,
     selfNodeId: String
 ) : com.kostadinosk.pulsemesh.service.WireMeshPacket? {
+    if (!com.kostadinosk.pulsemesh.mesh.ChatRelayEligibility.isEligible(packet, selfNodeId)) return null
     val normSrc = normalizeId(packet.srcNodeId)
-    val normSelf = normalizeId(selfNodeId)
-    val normDst = normalizeId(packet.dstNodeId)
-    if (normSrc.isBlank() || normSrc == normSelf) return null
-    if (packet.ttl <= 1) return null
-    if (packet.packetId.startsWith("ble_") || packet.packetId.startsWith("udp_hb_")) return null
-
-    // Do not relay unicast packets that have already reached their final destination (self),
-    // and never flood-relay broadcast CHAT_ACK packets.
-    val isBroadcastDst = normDst.isBlank() || normDst == "ALL" || normDst == "BROADCAST"
-    if ((packet.type == "CHAT_ACK" || packet.type == "CHAT_READ") && (isBroadcastDst || normDst == normSelf)) return null
-    if ((packet.type == "E2EE_DM" || packet.type == "TILE_REQ" || packet.type == "KEY_RESYNC") && normDst == normSelf) return null
-
-    val allowedRelayType = packet.type == "CHAT" ||
-        packet.type == "E2EE_DM" ||
-        packet.type == "CHAT_ACK" ||
-        packet.type == "CHAT_READ" ||
-        packet.type == "GROUP_INVITE" ||
-        packet.type == "GROUP_CHAT" ||
-        packet.type == "GROUP_LEAVE" ||
-        packet.type == "WAYPOINT" ||
-        packet.type == "SOS" ||
-        packet.type == "SOS_CLEAR" ||
-        packet.type == "QUICK_STATUS" ||
-        packet.type == "REACTION" ||
-        packet.type == "WEATHER_ALERT" ||
-        packet.type == "CALL_RING" ||
-        packet.type == "CALL_RINGING" ||
-        packet.type == "CALL_BUSY" ||
-        packet.type == "GROUP_CALL_INVITE" ||
-        packet.type == "CALL_INVITE" ||
-        packet.type == "CALL_ACCEPT" ||
-        packet.type == "CALL_ACCEPT_ACK" ||
-        packet.type == "CALL_END" ||
-        packet.type == "CALL_DECLINE" ||
-        packet.type == "WEBRTC_SIGNAL" ||
-        packet.type == "WEBRTC_OFFER" ||
-        packet.type == "WEBRTC_ANSWER" ||
-        packet.type == "WEBRTC_ICE" ||
-        packet.type == "KEY_REQ" ||
-        packet.type == "KEY_ANNOUNCE" ||
-        packet.type == "KEY_RESYNC" ||
-        packet.type == "USERNAME_CLAIM" ||
-        packet.type == "USERNAME_LOOKUP" ||
-        packet.type == "NODE_REPLACED" ||
-        packet.type == "TILE_REQ"
-    if (!allowedRelayType) return null
 
     if (packet.type == "KEY_RESYNC") {
         forgetSeenPacketId(packet.payload.trim())

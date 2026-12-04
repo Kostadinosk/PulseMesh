@@ -15,6 +15,7 @@ A Kotlin Multiplatform module for logic that does not depend on Android. It buil
 | `service/ReedSolomonFec.kt` | Reed-Solomon forward error correction (matches the web app) |
 | `service/WireMeshPacket.kt` | The packet data model (JSON encoding stays in the app for now) |
 | `mesh/NodeIds.kt` | Node id normalisation, decryption-placeholder check, static voice-relay rule |
+| `mesh/ChatRelayEligibility.kt` | Static multi-hop relay filter and the chat-list preview text |
 | `util/PlatformClock.kt` | `expect`/`actual` wall clock |
 | `util/BatterySaverPolicy.kt`, `model/BatteryPowerProfile.kt` | Battery-level rules for power profiles |
 
