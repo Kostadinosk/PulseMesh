@@ -631,7 +631,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             dstNodeId = targetDst,
             type = packetType,
             payload = base64Audio,
-            ttl = 7,
+            ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
             hops = 0
         )
         sendVoiceAudioPacket(pkt)
@@ -2961,6 +2961,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     /** Pauses the update download; the partial file stays and [downloadAndInstallVerifiedUpdate] resumes it. */
     fun pauseUpdateDownload() = pauseUpdateDownloadImpl()
 
+    fun changeAccountPassword(currentPassword: String, newPassword: String, onResult: (Boolean, String) -> Unit) =
+        changeAccountPasswordImpl(currentPassword, newPassword, onResult)
+
+    suspend fun checkUsernameAvailability(rawUsername: String): Boolean? = checkUsernameAvailabilityImpl(rawUsername)
+
     fun toggleBell202Modem() {
         // Acoustic modem removed in v2.1.1; always remains disabled.
         _uiState.update { it.copy(bell202ModemEnabled = false) }
@@ -4130,7 +4135,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             dstNodeId = "ALL",
             type = "CHAT",
             payload = checkInMsg,
-            ttl = 7,
+            ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
             hops = 0,
             lat = state.userLatitude,
             lng = state.userLongitude,
@@ -4877,7 +4882,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 dstNodeId = "ALL",
                 type = "QUICK_STATUS",
                 payload = payloadJson,
-                ttl = 7,
+                ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
                 hops = 0,
                 lat = st.userLatitude,
                 lng = st.userLongitude,
@@ -5274,7 +5279,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 dstNodeId = "BROADCAST",
                 type = if (reg.lat != null && reg.lng != null) "GPS_BEACON" else "HEARTBEAT",
                 payload = "PulseMesh Web Portal Client",
-                ttl = 7,
+                ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
                 hops = 1,
                 lat = reg.lat,
                 lng = reg.lng,

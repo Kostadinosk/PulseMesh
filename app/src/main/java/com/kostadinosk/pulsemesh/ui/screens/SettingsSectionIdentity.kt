@@ -188,6 +188,8 @@ internal fun ColumnScope.SettingsIdentity(
                             }
                         }
 
+                        ChangePasswordRow(lang = state.appLanguage, hasAccount = state.claimedUsername.isNotBlank())
+
                         // Encrypted Relay Backend Row (Free Built-in E2EE vs Free Cloudflare D1)
                         HorizontalDivider(color = p.border.copy(alpha = 0.5f))
                         Row(

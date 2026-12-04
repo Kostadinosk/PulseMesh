@@ -9,12 +9,16 @@ All notable changes to PulseMesh are documented in this file.
 - **Late call signals and voice are dropped.** A ring, accept, end or voice frame that arrives more than 45 s (signals) or 15 s (voice) after it was sent, for example after waiting in a queue, is ignored instead of ringing or answering a call minutes later. Chat is never affected.
 
 ### Added
-- **New app icon** (violet to pink to orange with a pulse mark) for the launcher, the web app, the website and the store listing.
+- **New app icon**: the project's octagon bezel, mesh lattice, pulse waveform and nodes on a vivid violet, blue and aqua base, for the launcher, the web app, the website and the store listing.
+- **Bluetooth-off banner** on every tab with a one-tap "Turn on" button. Nearby discovery, calls, off-grid mode and the Wi-Fi Direct invite all depend on Bluetooth.
+- **Change password** in Settings > Account: asks for the current password, then re-wraps your account vault with the new one and updates the relay. The recovery key stays the same.
+- **Username picker** in setup: live "available / taken" check and up to three free alternatives when a name is taken.
 - **Privacy policy** page on the website (`privacy.html`), linked from the footer and README.
 - Unverified chats: the Wi-Fi button now asks for confirmation with a warning before connecting.
 - Fresh installs share an approximate location (rounded to about 1 km) by default; existing installs keep their choice.
 
 ### Changed
+- **Relay reach:** new packets start with 10 hops (was 7). The binary frame stores hops in 4 bits, so 15 is the hard maximum; lower the default if the network grows.
 - Developer notes moved from `docs/` to `docs/dev/`; the README no longer carries distribution instructions.
 
 ## [2.3.1] - 2026-12-04

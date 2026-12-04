@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -42,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +83,7 @@ enum class OnboardingTrack {
  * - Step 0: Choose Fast Setup (3 steps, <30s) OR Custom Field-Ready Setup (5 steps, adds Offline Map + ICE Card).
  * - Powered by runtime HardwareCapabilityDetector (accurate device/codename/SoC & OEM battery tips).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PulseOnboardingScreen(
     state: MeshUiState,
@@ -90,7 +94,8 @@ fun PulseOnboardingScreen(
     onSaveIceInfo: (String) -> Unit,
     onOpenQrScanner: () -> Unit,
     onFinish: () -> Unit,
-    onAuthenticateUsername: ((username: String, secret: String, isLoginMode: Boolean, onResult: (Boolean, String) -> Unit) -> Unit)? = null
+    onAuthenticateUsername: ((username: String, secret: String, isLoginMode: Boolean, onResult: (Boolean, String) -> Unit) -> Unit)? = null,
+    onCheckUsername: (suspend (String) -> Boolean?)? = null
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
@@ -333,6 +338,46 @@ fun PulseOnboardingScreen(
                                 .fillMaxWidth()
                                 .testTag("onboarding_username_input")
                         )
+                        if (!isLoginMode && onCheckUsername != null && usernameInput.isNotBlank() &&
+                            !usernameInput.equals(state.claimedUsername, ignoreCase = true)
+                        ) {
+                            // null = checking or unknown, true = free, false = taken
+                            var availability by remember(usernameInput) { mutableStateOf<Boolean?>(null) }
+                            var checked by remember(usernameInput) { mutableStateOf(false) }
+                            var alternatives by remember(usernameInput) { mutableStateOf<List<String>>(emptyList()) }
+                            val problem = com.kostadinosk.pulsemesh.mesh.UsernameRules.problem(usernameInput)
+                            LaunchedEffect(usernameInput) {
+                                if (problem != null) return@LaunchedEffect
+                                kotlinx.coroutines.delay(500)
+                                availability = onCheckUsername(usernameInput)
+                                checked = true
+                                if (availability == false) {
+                                    alternatives = com.kostadinosk.pulsemesh.mesh.UsernameRules
+                                        .suggestions(usernameInput, 5)
+                                        .filter { onCheckUsername(it) == true }
+                                        .take(3)
+                                }
+                            }
+                            val (msg, col) = when {
+                                problem != null -> AppStrings.tr(lang, "Use at least 3 letters or numbers.", "Χρησιμοποιήστε τουλάχιστον 3 γράμματα ή αριθμούς.") to p.textSecondary
+                                !checked -> AppStrings.tr(lang, "Checking...", "Έλεγχος...") to p.textSecondary
+                                availability == true -> AppStrings.tr(lang, "@${usernameInput.lowercase()} is available.", "Το @${usernameInput.lowercase()} είναι διαθέσιμο.") to p.emerald
+                                availability == false -> AppStrings.tr(lang, "@${usernameInput.lowercase()} is taken. Try one of these:", "Το @${usernameInput.lowercase()} είναι πιασμένο. Δοκιμάστε:") to p.red
+                                else -> AppStrings.tr(lang, "Cannot check right now (offline?). You can still try to claim it.", "Δεν γίνεται έλεγχος τώρα (εκτός δικτύου;). Μπορείτε να το δοκιμάσετε.") to p.textSecondary
+                            }
+                            Text(text = msg, color = col, fontSize = 12.sp, modifier = Modifier.testTag("onboarding_username_status"))
+                            if (availability == false && alternatives.isNotEmpty()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    alternatives.forEach { alt ->
+                                        AssistChip(
+                                            onClick = { usernameInput = alt },
+                                            label = { Text("@$alt", fontSize = 12.sp) },
+                                            modifier = Modifier.testTag("onboarding_username_suggestion")
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         val cleanTypedUser = usernameInput.trim()
                         val isUnchangedClaimedAccount = !isLoginMode &&
                             state.claimedUsername.isNotBlank() &&

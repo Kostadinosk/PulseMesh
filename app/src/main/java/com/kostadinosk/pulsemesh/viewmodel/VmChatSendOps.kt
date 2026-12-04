@@ -730,7 +730,7 @@ internal fun MeshViewModel.createMeshGroupImpl(
         dstNodeId = groupId,
         type = "GROUP_INVITE",
         payload = encryptedInvite,
-        ttl = 7,
+        ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
         hops = 0,
         lat = state.userLatitude,
         lng = state.userLongitude,

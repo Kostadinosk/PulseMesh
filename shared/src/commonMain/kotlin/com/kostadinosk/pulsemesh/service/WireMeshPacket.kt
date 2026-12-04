@@ -12,7 +12,7 @@ data class WireMeshPacket(
     val dstNodeId: String, // "BROADCAST", "ALL", or specific nodeId or groupId
     val type: String,      // "CHAT", "E2EE_DM", "GROUP_INVITE", "GROUP_CHAT", "GPS_BEACON", "SOS", "VOICE_STREAM", "VOICE_PTT", "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END", "HOTSPOT_INFO", "HOTSPOT_AUTO_JOIN", "HEARTBEAT"
     val payload: String,
-    val ttl: Int = 7,
+    val ttl: Int = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
     val hops: Int = 0,
     val lat: Double? = null,
     val lng: Double? = null,

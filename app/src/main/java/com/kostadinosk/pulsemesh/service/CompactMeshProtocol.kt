@@ -117,7 +117,7 @@ object CompactMeshProtocol {
         val typeCode = TYPE_TO_CODE[upperType] ?: 0xFF
         out.writeByte(typeCode)
 
-        val ttlNib = packet.ttl.coerceIn(0, 15)
+        val ttlNib = com.kostadinosk.pulsemesh.mesh.MeshHops.clampTtl(packet.ttl)
         val hopsNib = packet.hops.coerceIn(0, 15)
         out.writeByte((ttlNib shl 4) or hopsNib)
 
@@ -306,7 +306,7 @@ object CompactMeshProtocol {
                 dstNodeId = obj.optString("dstId").ifBlank { obj.optString("dst", "ALL") },
                 type = type,
                 payload = obj.optString("payload").ifBlank { obj.optString("p") },
-                ttl = obj.optInt("ttl", 7),
+                ttl = obj.optInt("ttl", com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL),
                 hops = obj.optInt("hops", 0),
                 lat = if (obj.has("lat") && !obj.isNull("lat")) obj.optDouble("lat") else null,
                 lng = if (obj.has("lng") && !obj.isNull("lng")) obj.optDouble("lng") else null,

@@ -254,7 +254,7 @@ internal fun MeshViewModel.sendCallControlBurstImpl(
                 dstNodeId = targetNodeId,
                 type = type,
                 payload = payload,
-                ttl = 7,
+                ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
                 hops = 0,
                 senderPubKey = prefs.ecPublicKey,
                 srcUsername = state.claimedUsername,

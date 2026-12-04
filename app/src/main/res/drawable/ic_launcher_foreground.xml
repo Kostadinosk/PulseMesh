@@ -5,29 +5,114 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Pulse: a node with two pairs of signal arcs, linked to a second node above it -->
+    <!-- Octagonal tactical bezel: glass fill, bright rim, thin outer halo -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,56m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M41.5,46A16,16 0,0 0,41.5 66M66.5,46A16,16 0,0 1,66.5 66"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="4.6" />
+        android:fillColor="#031026"
+        android:fillAlpha="0.46"
+        android:pathData="M42.5,22L65.5,22L86,42.5L86,65.5L65.5,86L42.5,86L22,65.5L22,42.5Z"
+        android:strokeColor="#8FF3FF"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M34.5,38.5A26,26 0,0 0,34.5 73.5M73.5,38.5A26,26 0,0 1,73.5 73.5"
+        android:pathData="M41.5,19.5L66.5,19.5L88.5,41.5L88.5,66.5L66.5,88.5L41.5,88.5L19.5,66.5L19.5,41.5Z"
         android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="4.6" />
+        android:strokeAlpha="0.55"
+        android:strokeWidth="1.0"
+        android:strokeLineJoin="round" />
+    <!-- Radar range rings -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,26L54,46"
+        android:pathData="M54,54m-31,0a31,31 0,1 1,62,0a31,31 0,1 1,-62,0"
         android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="4.6" />
+        android:strokeAlpha="0.32"
+        android:strokeWidth="1.0" />
     <path
-        android:fillColor="#FFE45E"
-        android:pathData="M54,24m-6.5,0a6.5,6.5 0,1 1,13 0a6.5,6.5 0,1 1,-13 0" />
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-20,0a20,20 0,1 1,40,0a20,20 0,1 1,-40,0"
+        android:strokeColor="#19E68C"
+        android:strokeAlpha="0.5"
+        android:strokeWidth="1.0" />
+    <!-- Amber RF arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,28C47,22 61,22 71,28"
+        android:strokeColor="#FFB02E"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,80C47,86 61,86 71,80"
+        android:strokeColor="#FFB02E"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+    <!-- Diamond mesh lattice -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28L80,54L54,80L28,54Z"
+        android:strokeColor="#C9F6FF"
+        android:strokeAlpha="0.85"
+        android:strokeWidth="2.0"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M35,35L73,73M73,35L35,73"
+        android:strokeColor="#19E68C"
+        android:strokeAlpha="0.7"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+    <!-- Pulse waveform: glow, emerald body, white core -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,54L37,54L43.5,35L51,73L58.5,31L65,63L70.5,54L84,54"
+        android:strokeColor="#19E68C"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,54L37,54L43.5,35L51,73L58.5,31L65,63L70.5,54L84,54"
+        android:strokeColor="#19E68C"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M26,54L37,54L43.5,35L51,73L58.5,31L65,63L70.5,54L82,54"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Mesh nodes and relay beacons -->
+    <path
+        android:fillColor="#FFB02E"
+        android:pathData="M35,35m-5,0a5,5 0,1 1,10,0a5,5 0,1 1,-10,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#38CFFF"
+        android:pathData="M73,35m-5,0a5,5 0,1 1,10,0a5,5 0,1 1,-10,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#38CFFF"
+        android:pathData="M35,73m-5,0a5,5 0,1 1,10,0a5,5 0,1 1,-10,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#FFB02E"
+        android:pathData="M73,73m-5,0a5,5 0,1 1,10,0a5,5 0,1 1,-10,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#19E68C"
+        android:pathData="M54,22m-4,0a4,4 0,1 1,8,0a4,4 0,1 1,-8,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#19E68C"
+        android:pathData="M54,86m-4,0a4,4 0,1 1,8,0a4,4 0,1 1,-8,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6" />
 </vector>

@@ -1293,3 +1293,52 @@ internal fun MeshViewModel.setUsernameRelayUrlImpl(
         onResult?.invoke(ok, msg)
     }
 }
+
+/**
+ * Whether [rawUsername] is free on the PulseMesh relay: true = free, false = taken, null = could not
+ * tell (offline, relay unreachable, or the name is not valid yet).
+ */
+internal suspend fun MeshViewModel.checkUsernameAvailabilityImpl(rawUsername: String): Boolean? {
+    val name = com.kostadinosk.pulsemesh.mesh.UsernameRules.normalize(rawUsername)
+    if (com.kostadinosk.pulsemesh.mesh.UsernameRules.problem(name) != null) return null
+    val res = meshNetworkService.pollUsernameClaimWithStatus(name, allowDirectLookup = true)
+    return when {
+        !res.reachable -> null
+        res.claim == null -> true
+        else -> false
+    }
+}
+
+/**
+ * Changes the account password: checks the current one against the stored vault, then re-wraps the
+ * vault and recovery vault with the new one and updates the relay (see [upgradeAccountVaultPassphraseImpl]).
+ * The recovery key stays the same. Other devices must use the new password afterwards.
+ */
+internal fun MeshViewModel.changeAccountPasswordImpl(
+    currentPassword: String,
+    newPassword: String,
+    onResult: (Boolean, String) -> Unit
+) {
+    val username = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
+    if (username.length < 3) {
+        onResult(false, "No @username account on this device.")
+        return
+    }
+    val claim = prefs.getUsernameClaim(username)
+    val current = currentPassword.trim()
+    val next = newPassword.trim()
+    val currentOk = claim != null && claim.pinVault.isNotBlank() && claim.saltHex.isNotBlank() &&
+        TacticalE2eeManager.decryptAccountVault(username, claim.saltHex, current, claim.pinVault) != null
+    if (!currentOk) {
+        onResult(false, "Current password is not correct.")
+        return
+    }
+    if (next == current) {
+        onResult(false, "The new password must be different from the current one.")
+        return
+    }
+    upgradeAccountVaultPassphraseImpl(next) { ok, msg ->
+        val relayNote = Regex("\\(([^)]*)\\)").find(msg)?.value?.let { " $it" }.orEmpty()
+        onResult(ok, if (ok) "Password changed. Use the new password on your other devices.$relayNote" else msg)
+    }
+}

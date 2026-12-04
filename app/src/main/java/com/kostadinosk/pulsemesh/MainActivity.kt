@@ -475,6 +475,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
                             }
+                            com.kostadinosk.pulsemesh.ui.components.BluetoothOffBanner(lang = state.appLanguage)
                             if (BuildConfig.IS_FULL_FLAVOR) {
                                 PersistentMiniCallBar(
                                     state = state,
@@ -1269,6 +1270,7 @@ class MainActivity : FragmentActivity() {
                         onReserveUsername = { user, pass ->
                             viewModel.claimOrRecoverUsername(user, pass, "", false) { _, _ -> }
                         },
+                        onCheckUsername = { name -> viewModel.checkUsernameAvailability(name) },
                         onAuthenticateUsername = { user, secret, isLoginMode, onResult ->
                             val isRk = isLoginMode && secret.startsWith("PMRK-", ignoreCase = true)
                             viewModel.claimOrRecoverUsername(
