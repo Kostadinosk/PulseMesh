@@ -219,8 +219,7 @@ class V200UiAndFeaturesTest {
                 )
             }
         }
-        composeTestRule.onNodeWithTag("onboarding_track_fast").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("onboarding_track_custom").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("onboarding_track_custom").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("onboarding_callsign_input").assertIsDisplayed()
     }
 
@@ -1024,7 +1023,6 @@ class V200UiAndFeaturesTest {
 
         showSetup.value = true
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("onboarding_track_fast").performClick()
         composeTestRule.waitForIdle()
 
         // Empty @username -> Continue enabled
@@ -1260,7 +1258,6 @@ class V200UiAndFeaturesTest {
                 )
             }
         }
-        composeTestRule.onNodeWithTag("onboarding_track_fast").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("onboarding_mode_signup").assertExists()
         composeTestRule.onNodeWithTag("onboarding_mode_login").assertExists().performClick()

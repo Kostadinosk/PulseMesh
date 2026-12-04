@@ -102,7 +102,8 @@ fun PulseOnboardingScreen(
     val context = LocalContext.current
     val lang = state.appLanguage
 
-    var track by remember { mutableStateOf(OnboardingTrack.CHOOSER) }
+    // Fast setup starts right away: one screen fewer. The full field-ready setup is a link on step 1.
+    var track by remember { mutableStateOf(OnboardingTrack.FAST_3_STEP) }
     var stepIndex by remember { mutableIntStateOf(1) } // 1..3 (fast) or 1..5 (custom)
     var callsignInput by remember(state.operatorCallsign) { mutableStateOf(state.operatorCallsign) }
     var usernameInput by remember(state.claimedUsername) { mutableStateOf(state.claimedUsername) }
@@ -679,15 +680,24 @@ fun PulseOnboardingScreen(
                 }
             }
 
+            if (track == OnboardingTrack.FAST_3_STEP && stepIndex == 1) {
+                TextButton(
+                    onClick = { track = OnboardingTrack.CUSTOM_5_STEP },
+                    modifier = Modifier.fillMaxWidth().testTag("onboarding_track_custom")
+                ) {
+                    Text(
+                        AppStrings.tr(lang, "Want offline maps and an emergency card too? Use the full setup", "Θέλετε και χάρτες εκτός σύνδεσης και κάρτα ICE; Πλήρης ρύθμιση"),
+                        fontSize = 12.sp
+                    )
+                }
+            }
             if (track != OnboardingTrack.CHOOSER) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            if (stepIndex == 1) track = OnboardingTrack.CHOOSER else stepIndex--
-                        },
+                    if (stepIndex > 1) OutlinedButton(
+                        onClick = { stepIndex-- },
                         shape = tokens.buttonShape,
                         modifier = Modifier.weight(1f)
                     ) {
