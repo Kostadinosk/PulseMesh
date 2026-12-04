@@ -637,8 +637,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         sendVoiceAudioPacket(pkt)
     }
 
-    fun normalizeId(id: String): String =
-        id.trim().uppercase().removePrefix("0X").removePrefix("NODE-").removePrefix("PEER-").takeLast(4)
+    fun normalizeId(id: String): String = com.kostadinosk.pulsemesh.mesh.NodeIds.normalize(id)
 
     fun isBlockedFakeCallsign(callsign: String): Boolean {
         return com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.isBlockedFakeCallsign(callsign)
@@ -3191,9 +3190,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun isDmDecryptionErrorPlaceholder(text: String): Boolean {
-        return text == "[Key Exchange Pending / Decryption Failed]" ||
-            text == "[Ratchet Key Desync / Decryption Failed]" ||
-            text == "[Encrypted / Key Verification Failed]"
+        return com.kostadinosk.pulsemesh.mesh.NodeIds.isDmDecryptionErrorPlaceholder(text)
     }
 
     /**
@@ -3219,13 +3216,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         packet: com.kostadinosk.pulsemesh.service.WireMeshPacket,
         selfNodeId: String = _uiState.value.localNodeId
     ): com.kostadinosk.pulsemesh.service.WireMeshPacket? {
-        if (packet.type != "VOICE" && packet.type != "CALL_AUDIO") return null
-        if (packet.hops > 0 || packet.ttl <= 1) return null
+        if (!com.kostadinosk.pulsemesh.mesh.VoiceRelayEligibility.isEligible(packet, selfNodeId)) return null
         val normSrc = normalizeId(packet.srcNodeId)
-        val normSelf = normalizeId(selfNodeId)
-        val normDst = normalizeId(packet.dstNodeId)
-        if (normSrc.isBlank() || normSrc == normSelf) return null
-        if (normDst.isBlank() || normDst == "ALL" || normDst == "BROADCAST" || normDst == normSelf) return null
 
         synchronized(relayedPacketIds) {
             if (packet.packetId.isNotBlank() && !relayedPacketIds.add("vrelay_${packet.packetId}")) {
