@@ -315,7 +315,7 @@ internal fun MeshViewModel.buildIncomingContext(packet: com.kostadinosk.pulsemes
             packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)
         ) {
             val distFromFence = com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
-                curGeo.geofenceLat, curGeo.geofenceLng, packet.lat, packet.lng
+                curGeo.geofenceLat, curGeo.geofenceLng, packet.lat!!, packet.lng!!
             )
             if (distFromFence > curGeo.geofenceRadiusMeters.toDouble()) {
                 val peerLabel = peerNode?.callsign ?: packet.srcCallsign.ifBlank { canonicalSrcId }

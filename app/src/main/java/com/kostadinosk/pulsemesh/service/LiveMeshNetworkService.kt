@@ -24,35 +24,6 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
 
-data class WireMeshPacket(
-    val packetId: String,
-    val srcNodeId: String,
-    val srcCallsign: String,
-    val dstNodeId: String, // "BROADCAST", "ALL", or specific nodeId or groupId
-    val type: String,      // "CHAT", "E2EE_DM", "GROUP_INVITE", "GROUP_CHAT", "GPS_BEACON", "SOS", "VOICE_STREAM", "VOICE_PTT", "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END", "HOTSPOT_INFO", "HOTSPOT_AUTO_JOIN", "HEARTBEAT"
-    val payload: String,
-    val ttl: Int = 7,
-    val hops: Int = 0,
-    val lat: Double? = null,
-    val lng: Double? = null,
-    val accuracy: Float? = null,
-    val altitude: Double? = null,
-    val battery: Int? = null,
-    val timestamp: Long = System.currentTimeMillis(),
-    val sourceTransport: String = "",
-    val rssiDbm: Int? = null,
-    val groupId: String = "",
-    val groupName: String = "",
-    val memberIdsCsv: String = "",
-    val senderPubKey: String = "",
-    val encryptedKeysJson: String = "",
-    val srcUsername: String = "",
-    val dstUsername: String = "",
-    val isGateway: Boolean = false,
-    val srcEphemeralId: String = "",
-    val headerSig: String = ""
-)
-
 /**
  * Live Hybrid Cross-Device Mesh Network Service using ntfy.sh JSON Pub/Sub.
  * Strictly guarded by isInternetEnabled(): when Off-Grid Mode is active (isInternetEnabled == false),

@@ -13,10 +13,12 @@ A Kotlin Multiplatform module for logic that does not depend on Android. It buil
 |---|---|
 | `service/CallQualityMeter.kt` | Classifies call quality from dropped and queued voice frames |
 | `service/ReedSolomonFec.kt` | Reed-Solomon forward error correction (matches the web app) |
+| `service/WireMeshPacket.kt` | The packet data model (JSON encoding stays in the app for now) |
+| `util/PlatformClock.kt` | `expect`/`actual` wall clock |
 | `util/BatterySaverPolicy.kt`, `model/BatteryPowerProfile.kt` | Battery-level rules for power profiles |
 
 ## Next candidates (each needs a small change first)
-- Packet wire format (`WireMeshPacket`): needs JSON and `String.format` replaced with `kotlinx.serialization`.
+- Packet JSON encoding: now done with `org.json` in the app; move it behind `kotlinx.serialization` when iOS needs it.
 - Crypto (Double Ratchet, key announce): needs an `expect`/`actual` for AES-GCM, ECDH and HKDF (JCA on Android, CryptoKit on iOS).
 - `BoundedPacketDedupCache`, `LanPeerProof`: need a common lock and clock.
 - `ConnectionChecklist`: needs `ConnectionDoctorSnapshot` moved first.

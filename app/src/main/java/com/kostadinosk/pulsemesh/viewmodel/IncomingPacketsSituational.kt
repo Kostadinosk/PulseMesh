@@ -90,8 +90,8 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
                 id = "SOS-${normSrc}",
                 title = "SOS: $effectiveCallsign",
                 type = WaypointType.SOS,
-                latitude = packet.lat,
-                longitude = packet.lng,
+                latitude = packet.lat!!,
+                longitude = packet.lng!!,
                 creatorCallsign = effectiveCallsign,
                 timestamp = packet.timestamp,
                 payloadHex = "0xSOS"

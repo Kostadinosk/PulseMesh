@@ -374,7 +374,7 @@ class DtnCourierEngine(context: Context) {
         if (pkt.lat != null) put("lat", pkt.lat)
         if (pkt.lng != null) put("lng", pkt.lng)
         if (pkt.altitude != null) put("alt", pkt.altitude)
-        if (pkt.accuracy != null) put("acc", pkt.accuracy.toDouble())
+        if (pkt.accuracy != null) put("acc", pkt.accuracy?.toDouble())
         if (pkt.battery != null) put("bat", pkt.battery)
         put("timestamp", pkt.timestamp)
         if (pkt.groupId.isNotBlank()) put("groupId", pkt.groupId)
