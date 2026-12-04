@@ -495,11 +495,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
     
 ) {
     val state = _uiState.value
-    val primaryPackets = persistentChatManager.getPacketsForThread("channel_primary")
-    val encPackets = persistentChatManager.getPacketsForThread("channel_encrypted")
-
-    val lastPrimary = primaryPackets.firstOrNull()
-    val lastEnc = encPackets.firstOrNull()
+    val lastPrimary = persistentChatManager.getLastPacket("channel_primary")
+    val lastEnc = persistentChatManager.getLastPacket("channel_encrypted")
 
     val convos = mutableListOf<ChatConversation>()
 
@@ -537,8 +534,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
 
     for (grp in activeGroups) {
         val gThreadId = "group_${grp.groupId}"
-        val gPackets = persistentChatManager.getPacketsForThread(gThreadId)
-        val lastGMsg = gPackets.firstOrNull()
+        val lastGMsg = persistentChatManager.getLastPacket(gThreadId)
         convos.add(
             ChatConversation(
                 threadId = gThreadId,
@@ -582,17 +578,17 @@ internal fun MeshViewModel.refreshConversationsListImpl(
         .distinctBy { normalizeId(it) }
 
     val deletedDmPeerIds = prefs.getDeletedDmPeerIds()
+    val peerNodesByNormId = peerNodes.associateBy { normalizeId(it.id) }
     for (peerId in allPeerIds) {
         val threadId = "dm_$peerId"
         val normPeerId = normalizeId(peerId)
-        val packets = persistentChatManager.getPacketsForThread(threadId)
+        val lastMsg = persistentChatManager.getLastPacket(threadId)
         if (normPeerId in deletedDmPeerIds) {
-            if (packets.isEmpty()) continue
+            if (lastMsg == null) continue
             prefs.removeDeletedDmPeerId(peerId)
         }
-        val peer = peerNodes.find { normalizeId(it.id) == normPeerId }
+        val peer = peerNodesByNormId[normPeerId]
         val claim = prefs.findUsernameClaimByNodeId(peerId)
-        val lastMsg = packets.firstOrNull()
         val candidateCallsign = peer?.callsign
             ?: claim?.let { "@${it.username}" }
             ?: lastMsg?.sourceCallsign
@@ -651,7 +647,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
         val activePackets = if (activeThreadId != null) {
             persistentChatManager.getPacketsForThread(activeThreadId)
         } else {
-            primaryPackets
+            persistentChatManager.getPacketsForThread("channel_primary")
         }
         current.copy(
             meshGroups = activeGroups,

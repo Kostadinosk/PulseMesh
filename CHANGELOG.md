@@ -2,6 +2,21 @@
 
 All notable changes to PulseMesh are documented in this file.
 
+## [2.2.8] - 2026-12-04
+
+### Changed
+- Chat list: reads only the newest message per thread instead of copying whole threads, looks peers up through a map, and parses saved username claims once instead of once per person.
+- Expired-message cleanup runs at most once per second; it ran on every thread read.
+- Message loading dedupes with a set instead of scanning each list.
+
+### Fixed
+- Scanning a QR code with the camera (Full): frames are decoded with the camera's row stride, which previously sheared the picture on many phones. The camera now analyses at 1280x720 (was 640x480), reads QR codes only with extra effort, retries inverted codes, shows a hint when it sees a code that isn't a PulseMesh one, and releases the camera when the sheet closes. Picking a QR image from the gallery gets the same decoder settings.
+- Web app: the message you typed comes back into the box when sending fails (missing key, failed session, no channel passphrase).
+
+### Added
+- Database v2 with indexes on `messages.timestamp` and `messages.expiresAtMs`, applied by a non-destructive migration.
+- Relay server: indexes on `auth_challenges` (expires_at, username) and `push_subscriptions` (username).
+
 ## [2.2.7] - 2026-12-03
 
 ### Fixed

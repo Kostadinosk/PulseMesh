@@ -14,7 +14,7 @@ import androidx.room.RoomDatabase
         DtnBundleEntity::class,
         RatchetSessionEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class PulseMeshDatabase : RoomDatabase() {

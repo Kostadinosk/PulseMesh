@@ -11,6 +11,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import android.util.Size
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
@@ -29,10 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.common.HybridBinarizer
+import com.kostadinosk.pulsemesh.util.QrFrameDecoder
 import com.kostadinosk.pulsemesh.R
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulsePalette
 import com.kostadinosk.pulsemesh.util.AppStrings
@@ -65,6 +65,7 @@ fun FlavorQrScannerSheet(
 
     var manualInput by remember { mutableStateOf("") }
     var statusError by remember { mutableStateOf("") }
+    var scanHint by remember { mutableStateOf("") }
     var handled by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(
@@ -88,7 +89,10 @@ fun FlavorQrScannerSheet(
 
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     DisposableEffect(Unit) {
-        onDispose { analyzerExecutor.shutdown() }
+        onDispose {
+            analyzerExecutor.shutdown()
+            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
+        }
     }
 
     Surface(
@@ -123,35 +127,33 @@ fun FlavorQrScannerSheet(
                                 val preview = Preview.Builder().build().also {
                                     it.surfaceProvider = previewView.surfaceProvider
                                 }
-                                val reader = MultiFormatReader()
+                                val decoder = QrFrameDecoder()
                                 val analysis = ImageAnalysis.Builder()
+                                    .setResolutionSelector(
+                                        ResolutionSelector.Builder()
+                                            .setResolutionStrategy(
+                                                ResolutionStrategy(Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                                            )
+                                            .build()
+                                    )
                                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                     .build()
                                 analysis.setAnalyzer(analyzerExecutor) { proxy ->
                                     try {
                                         if (!handled && proxy.planes.isNotEmpty()) {
-                                            val yBuffer = proxy.planes[0].buffer
-                                            val data = ByteArray(yBuffer.remaining())
-                                            yBuffer.get(data)
-                                            val source = PlanarYUVLuminanceSource(
-                                                data,
-                                                proxy.width,
-                                                proxy.height,
-                                                0,
-                                                0,
-                                                proxy.width,
-                                                proxy.height,
-                                                false
-                                            )
-                                            val text = runCatching {
-                                                reader.decode(BinaryBitmap(HybridBinarizer(source))).text
-                                            }.getOrNull()
+                                            val plane = proxy.planes[0]
+                                            val buf = plane.buffer
+                                            val data = ByteArray(buf.remaining())
+                                            buf.get(data)
+                                            val text = decoder.decode(data, proxy.width, proxy.height, plane.rowStride)
                                             val parsed = text?.let { QrPairingRouter.parsePayload(it) }
                                             if (parsed != null && !handled) {
                                                 handled = true
                                                 ContextCompat.getMainExecutor(context).execute {
                                                     onActionDecoded(parsed)
                                                 }
+                                            } else if (text != null && !handled) {
+                                                scanHint = AppStrings.resolve(context, appLanguage, R.string.qr_invalid_format)
                                             }
                                         }
                                     } finally {
@@ -202,8 +204,8 @@ fun FlavorQrScannerSheet(
                 maxLines = 2,
                 modifier = Modifier.fillMaxWidth().testTag("qr_manual_input")
             )
-            if (statusError.isNotBlank()) {
-                Text(statusError, color = p.red, fontSize = 11.sp)
+            if (statusError.isNotBlank() || scanHint.isNotBlank()) {
+                Text(statusError.ifBlank { scanHint }, color = p.red, fontSize = 11.sp)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

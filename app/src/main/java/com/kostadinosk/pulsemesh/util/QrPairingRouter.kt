@@ -263,7 +263,20 @@ object QrPairingRouter {
             bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
             val source = RGBLuminanceSource(w, h, pixels)
             val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-            MultiFormatReader().decode(binaryBitmap).text
+            val reader = MultiFormatReader().apply {
+                setHints(
+                    mapOf(
+                        com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE),
+                        com.google.zxing.DecodeHintType.TRY_HARDER to true
+                    )
+                )
+            }
+            try {
+                reader.decodeWithState(binaryBitmap).text
+            } catch (_: Exception) {
+                reader.reset()
+                reader.decodeWithState(BinaryBitmap(HybridBinarizer(com.google.zxing.InvertedLuminanceSource(source)))).text
+            }
         }.getOrNull()
     }
 }

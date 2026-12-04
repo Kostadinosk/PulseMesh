@@ -80,6 +80,7 @@ object DatabaseFactory {
         sqlCipherActive = false
         return Room.databaseBuilder(appCtx, PulseMeshDatabase::class.java, dbName)
             .allowMainThreadQueries()
+            .addMigrations(*PulseMeshMigrations.ALL)
             .build()
             .also {
                 instance = it
@@ -96,6 +97,7 @@ object DatabaseFactory {
         return try {
             db = Room.databaseBuilder(appCtx, PulseMeshDatabase::class.java, dbName)
                 .allowMainThreadQueries()
+                .addMigrations(*PulseMeshMigrations.ALL)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
                 .build()
             db.openHelper.readableDatabase

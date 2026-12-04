@@ -1095,6 +1095,8 @@ async function boot() {
     const text = input.value.trim();
     if (!text) return;
     input.value = "";
+    // The box is cleared at once so Send feels instant; give the text back if nothing was sent.
+    const restoreDraft = () => { if (!input.value) input.value = text; };
 
     let wireType = "CHAT";
     let dstNodeId = "ALL";
@@ -1115,6 +1117,7 @@ async function boot() {
           transport: "ZERO-TRUST",
           isSelf: false
         });
+        restoreDraft();
         return;
       }
       let enc = null;
@@ -1160,6 +1163,7 @@ async function boot() {
           transport: "SESSION FAILED",
           isSelf: false
         });
+        restoreDraft();
         return;
       }
       var dmTransportLabel = usedProtocol;
@@ -1173,6 +1177,7 @@ async function boot() {
           transport: "KEY REQUIRED",
           isSelf: false
         });
+        restoreDraft();
         return;
       }
     }

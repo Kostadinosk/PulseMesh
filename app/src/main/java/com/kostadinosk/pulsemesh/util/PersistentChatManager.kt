@@ -17,6 +17,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 private const val MAX_MEMORY_CACHE_PER_THREAD = 200
+private const val PRUNE_MIN_INTERVAL_MS = 1_000L
 
 /**
  * Room-backed unlimited message repository (`PulseMeshDatabase`: SQLCipher on Full flavor,
@@ -130,6 +131,7 @@ class PersistentChatManager(context: Context) {
     private fun loadFromRoom() {
         memoryCache.clear()
         val allEntities = messageDao.getAllMessagesDesc()
+        val seenIdsByThread = HashMap<String, HashSet<String>>()
         var removedFake = false
         for (entity in allEntities) {
             val pkt = fromEntity(entity) ?: continue
@@ -138,7 +140,8 @@ class PersistentChatManager(context: Context) {
                 continue
             }
             val list = memoryCache.getOrPut(entity.threadId) { mutableListOf() }
-            if (list.size < MAX_MEMORY_CACHE_PER_THREAD && list.none { it.id == pkt.id }) {
+            val seen = seenIdsByThread.getOrPut(entity.threadId) { HashSet() }
+            if (list.size < MAX_MEMORY_CACHE_PER_THREAD && seen.add(pkt.id)) {
                 list.add(pkt)
             }
         }
@@ -451,8 +454,28 @@ class PersistentChatManager(context: Context) {
 
     @Synchronized
     fun getPacketsForThread(threadId: String): List<MeshPacket> {
-        pruneExpiredPackets()
+        pruneExpiredPacketsThrottled()
         return memoryCache[threadId]?.toList() ?: emptyList()
+    }
+
+    /** Newest message of a thread without copying the whole list (the chat list needs only this). */
+    @Synchronized
+    fun getLastPacket(threadId: String): MeshPacket? {
+        pruneExpiredPacketsThrottled()
+        return memoryCache[threadId]?.firstOrNull()
+    }
+
+    @Volatile private var lastPruneAtMs = 0L
+
+    /**
+     * Expiry sweep at most once per second. Building the chat list reads every thread, and each
+     * read used to scan every cache and run a DELETE on the database.
+     */
+    private fun pruneExpiredPacketsThrottled() {
+        val now = System.currentTimeMillis()
+        if (now - lastPruneAtMs < PRUNE_MIN_INTERVAL_MS) return
+        lastPruneAtMs = now
+        pruneExpiredPackets(now)
     }
 
     @Synchronized

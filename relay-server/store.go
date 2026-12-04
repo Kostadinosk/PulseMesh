@@ -155,6 +155,8 @@ func (s *SQLStore) InitSchema(ctx context.Context) error {
 			created_at BIGINT NOT NULL,
 			expires_at BIGINT NOT NULL
 		)`,
+		`CREATE INDEX IF NOT EXISTS idx_auth_challenges_expires_at ON auth_challenges (expires_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_auth_challenges_username ON auth_challenges (username)`,
 		`CREATE TABLE IF NOT EXISTS vault_lockouts (
 			username TEXT PRIMARY KEY,
 			failed_attempts INTEGER NOT NULL DEFAULT 0,
@@ -169,6 +171,7 @@ func (s *SQLStore) InitSchema(ctx context.Context) error {
 			created_at BIGINT NOT NULL,
 			updated_at BIGINT NOT NULL
 		)`, idCol),
+		`CREATE INDEX IF NOT EXISTS idx_push_subscriptions_username ON push_subscriptions (username)`,
 	}
 	for _, st := range stmts {
 		if _, err := s.db.ExecContext(ctx, st); err != nil {

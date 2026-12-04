@@ -1329,9 +1329,15 @@ class DevicePreferences(context: Context) {
         get() = prefs.getLong("last_account_backup_sync_at", 0L)
         set(value) = prefs.edit().putLong("last_account_backup_sync_at", value).apply()
 
+    private var claimsCacheRaw: String? = null
+    private var claimsCache: List<com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord> = emptyList()
+
+    /** Parsed once per stored value: this was re-parsed for every person when the chat list was built. */
+    @Synchronized
     fun getAllKnownUsernameClaims(): List<com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord> {
         val raw = prefs.getString("known_username_claims_json", null) ?: return emptyList()
         if (raw.isBlank()) return emptyList()
+        if (raw == claimsCacheRaw) return claimsCache
         val list = mutableListOf<com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord>()
         runCatching {
             val arr = org.json.JSONArray(raw)
@@ -1340,6 +1346,8 @@ class DevicePreferences(context: Context) {
                 com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(obj)?.let { list.add(it) }
             }
         }
+        claimsCacheRaw = raw
+        claimsCache = list
         return list
     }
 

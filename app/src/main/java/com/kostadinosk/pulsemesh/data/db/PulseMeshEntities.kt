@@ -14,7 +14,10 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["threadId", "id"], unique = true),
         Index(value = ["threadId", "timestamp"]),
-        Index(value = ["id"])
+        Index(value = ["id"]),
+        // v2: getAllMessagesDesc() sorts by timestamp; deleteExpired() filters on expiresAtMs
+        Index(value = ["timestamp"]),
+        Index(value = ["expiresAtMs"])
     ]
 )
 data class MessageEntity(

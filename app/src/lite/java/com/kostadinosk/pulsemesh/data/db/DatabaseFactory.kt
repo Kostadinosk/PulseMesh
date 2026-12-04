@@ -43,6 +43,7 @@ object DatabaseFactory {
 
         return Room.databaseBuilder(appCtx, PulseMeshDatabase::class.java, dbName)
             .allowMainThreadQueries()
+            .addMigrations(*PulseMeshMigrations.ALL)
             .build()
             .also {
                 instance = it
