@@ -17,6 +17,17 @@ kotlin {
   }
   jvm()
 
+  // iPhone targets are opt-in (needs Xcode and the Kotlin/Native toolchain, which is a large download):
+  //   ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 -Ppulsemesh.ios=true
+  if (providers.gradleProperty("pulsemesh.ios").orNull == "true") {
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+      target.binaries.framework {
+        baseName = "PulseMeshShared"
+        isStatic = true
+      }
+    }
+  }
+
   sourceSets {
     commonMain.dependencies {
       implementation(libs.kotlinx.coroutines.core)

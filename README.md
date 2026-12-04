@@ -6,8 +6,8 @@
 
 **Off-Grid Peer-to-Peer Android Mesh Messenger, Full-Duplex Voice Communicator & Tactical Offline Map**
 
-[![Release](https://img.shields.io/github/v/release/Kostadinosk/PulseMesh?style=flat-square&logo=github&label=Release&color=19E68C)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.0)
-[![Platform](https://img.shields.io/badge/Android%20%2B%20iPhone%20PWA-API%2024--36%20%7C%20iOS%20Safari-38CFFF?style=flat-square&logo=android&logoColor=white)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.0)
+[![Release](https://img.shields.io/github/v/release/Kostadinosk/PulseMesh?style=flat-square&logo=github&label=Release&color=19E68C)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.1)
+[![Platform](https://img.shields.io/badge/Android%20%2B%20iPhone%20PWA-API%2024--36%20%7C%20iOS%20Safari-38CFFF?style=flat-square&logo=android&logoColor=white)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.1)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://github.com/Kostadinosk/PulseMesh)
 [![Encryption](https://img.shields.io/badge/Crypto-PMDR3%20Double%20Ratchet%20%2B%20AES--256--GCM-FFB02E?style=flat-square)](docs/PROTOCOL.md)
 [![Audit Status](https://img.shields.io/badge/Audit-Not%20Independently%20Audited-E67E22?style=flat-square)](docs/THREAT_MODEL.md)
@@ -17,8 +17,8 @@
 
 [**Live Website**](https://kostadinosk.github.io/PulseMesh/) &bull;
 [**iPhone PWA & Web Node**](https://kostadinosk.github.io/PulseMesh/web/) &bull;
-[**Download Full APK (v2.3.0)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.0/app-full-release.apk) &bull;
-[**Download Lite APK (v2.3.0)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.0/app-lite-release.apk) &bull;
+[**Download Full APK (v2.3.1)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.1/app-full-release.apk) &bull;
+[**Download Lite APK (v2.3.1)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.1/app-lite-release.apk) &bull;
 [**Protocol Spec**](docs/PROTOCOL.md) &bull;
 [**Threat Model**](docs/THREAT_MODEL.md) &bull;
 [**Security Policy**](SECURITY.md)
@@ -40,7 +40,13 @@
 
 ---
 
-## What's new in 2.3.0
+## What's new in 2.3.1
+
+- **Pause and resume app updates**, and the downloaded update is kept until it is installed. A broken download continues where it stopped.
+- The Wi-Fi button in a private chat shows only for people who are close and not yet on Wi-Fi with you.
+- Known problem: off-grid discovery, calls and the automatic Wi-Fi Direct invite are being investigated on Full; see the [changelog](CHANGELOG.md).
+
+### Earlier: 2.3.0
 
 - **One relay.** Self-hosted relays are gone; the app talks only to the PulseMesh relay (still blind to message content, but it sees metadata, see the [Threat Model](docs/THREAT_MODEL.md)). Anyone with a saved custom relay is moved over once and told. The old Go relay is kept on the [`archive/go-relay`](https://github.com/Kostadinosk/PulseMesh/tree/archive/go-relay) branch.
 - **Shared Kotlin module** (`:shared`) holds platform-neutral logic (packet model, relay rules, call quality, error correction) as groundwork for an iPhone app. See [docs/SHARED_MODULE.md](docs/SHARED_MODULE.md).
@@ -48,7 +54,7 @@
 
 Full list: [CHANGELOG.md](CHANGELOG.md).
 
-## Key Features (v2.3.0)
+## Key Features (v2.3.1)
 
 | Module | Highlights |
 | :--- | :--- |

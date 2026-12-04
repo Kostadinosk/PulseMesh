@@ -2901,13 +2901,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * Runs once on app startup. Strictly skipped when Off-Grid Mode is active (`isInternetEnabled == false`)
      * so PulseMesh makes zero outbound HTTP requests while off-grid.
      */
-    fun checkForAppUpdateOnStartup() {
-        if (!_uiState.value.isInternetEnabled) {
-            _uiState.update { it.copy(updateCheckStatus = "Off-Grid Mode — Startup update check paused") }
-            return
-        }
-        checkForAppUpdateNow(userInitiated = false)
-    }
 
     /**
      * Checks GitHub Releases (`Kostadinosk/PulseMesh`) for a newer PulseMesh APK release.
@@ -2959,11 +2952,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun dismissAvailableUpdate() {
-        val ver = _uiState.value.availableUpdate?.latestVersion.orEmpty()
-        if (ver.isNotBlank()) updateBannerDismissedVersion = ver
-        _uiState.update { it.copy(availableUpdate = null) }
-    }
+
+    // Update flow lives in VmUpdateOps.kt
+    fun checkForAppUpdateOnStartup() = checkForAppUpdateOnStartupImpl()
+    fun dismissAvailableUpdate() = dismissAvailableUpdateImpl()
+    fun selectUpdateFlavor(flavor: String) = selectUpdateFlavorImpl(flavor)
+    fun downloadAndInstallVerifiedUpdate(preferredFlavor: String = _uiState.value.selectedUpdateFlavor) = downloadAndInstallVerifiedUpdateImpl(preferredFlavor)
+    /** Pauses the update download; the partial file stays and [downloadAndInstallVerifiedUpdate] resumes it. */
+    fun pauseUpdateDownload() = pauseUpdateDownloadImpl()
 
     fun toggleBell202Modem() {
         // Acoustic modem removed in v2.1.1; always remains disabled.
@@ -3059,22 +3055,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         loraBridge.scanAndConnect()
     }
 
-    fun selectUpdateFlavor(flavor: String) {
-        val norm = flavor.trim().lowercase()
-        if (norm != "lite" && norm != "full") return
-        _uiState.update { it.copy(selectedUpdateFlavor = norm) }
-    }
 
-    fun downloadAndInstallVerifiedUpdate(preferredFlavor: String = _uiState.value.selectedUpdateFlavor) {
-        val baseUpd = _uiState.value.availableUpdate ?: return
-        val upd = baseUpd.forFlavor(preferredFlavor)
-        viewModelScope.launch(Dispatchers.IO) {
-            com.kostadinosk.pulsemesh.service.VerifiedApkUpdater.downloadVerifyAndInstall(
-                context = getApplication(),
-                update = upd
-            )
-        }
-    }
+
+    /** Pauses the update download; the partial file stays and [downloadAndInstallVerifiedUpdate] resumes it. */
 
     fun importGpxOrKmlContent(rawXml: String): Pair<Boolean, String> {
         val imported = com.kostadinosk.pulsemesh.map.GpxKmlInterop.parseGpxOrKml(rawXml)
@@ -4086,6 +4069,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
+        showBatterySaverToast("Asking $peerLabel to connect over Wi-Fi...")
         val peerPub = prefs.getPeerPublicKey(peerId)?.takeIf { it.isNotBlank() }
         val status = autoHotspotNegotiator.status.value
         if (peerPub != null && status.isHotspotHost && status.ssid.isNotBlank() && status.passphrase.isNotBlank()) {

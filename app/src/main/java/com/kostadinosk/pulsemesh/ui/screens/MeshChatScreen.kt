@@ -1295,7 +1295,12 @@ private fun ConversationThreadView(
 
                 // Direct Call & Connect via Wi-Fi buttons for 1-to-1 DMs
                 val dmPeerId = currentConvo?.peerNodeId.orEmpty()
-                if (isDm && dmPeerId.isNotBlank()) {
+                val dmPeerNode = state.nodes.find { it.id == dmPeerId }
+                val showWifiConnect = isDm && dmPeerId.isNotBlank() && dmPeerNode != null &&
+                    com.kostadinosk.pulsemesh.mesh.PeerProximity.shouldOfferWifiConnect(
+                        dmPeerNode.transports, dmPeerNode.lastSeenMs, System.currentTimeMillis()
+                    )
+                if (showWifiConnect) {
                     IconButton(
                         onClick = { onConnectPeerViaWifi(dmPeerId) },
                         modifier = Modifier

@@ -27,6 +27,7 @@ import java.security.MessageDigest
 enum class ApkInstallStage {
     IDLE,
     DOWNLOADING,
+    PAUSED,
     VERIFYING,
     AWAITING_PERMISSION,
     INSTALLING,
@@ -209,7 +210,7 @@ object VerifiedApkUpdater {
         return installedDigests.any { it in candidateDigests }
     }
 
-    private fun openSafeConnection(initialUrl: String): HttpURLConnection {
+    private fun openSafeConnection(initialUrl: String, rangeStart: Long = 0L): HttpURLConnection {
         var current = initialUrl.trim()
         for (hop in 0 until 5) {
             require(isAllowedUpdateUrl(current)) { "Unsafe update URL rejected: $current" }
@@ -219,6 +220,7 @@ object VerifiedApkUpdater {
                 connectTimeout = 8_000
                 readTimeout = 15_000
                 setRequestProperty("User-Agent", "PulseMesh-VerifiedUpdater")
+                if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
             }
             val code = conn.responseCode
             if (code in 300..399) {
@@ -246,21 +248,40 @@ object VerifiedApkUpdater {
         }
     }
 
+    /** Thrown inside the download loop when the user pressed Pause; the partial file is kept. */
+    private class DownloadPaused : RuntimeException("Paused")
+
+    @Volatile private var pauseRequested = false
+
+    /** Asks a running download to stop and keep its partial file. [downloadVerifyAndInstall] resumes from it. */
+    fun pauseDownload() {
+        if (_status.value.stage == ApkInstallStage.DOWNLOADING) pauseRequested = true
+    }
+
+    /**
+     * Downloads to [dest] via a `.part` file. If a `.part` file exists the download resumes from its
+     * size with an HTTP Range request; a server that ignores Range simply restarts from zero.
+     */
     private fun downloadFileWithProgress(
         url: String,
         dest: File,
         onPercent: (Int) -> Unit
     ) {
         dest.parentFile?.mkdirs()
-        val conn = openSafeConnection(url)
+        val part = File(dest.parentFile, dest.name + ".part")
+        var have = if (part.isFile) part.length() else 0L
+        val conn = openSafeConnection(url, rangeStart = have)
         try {
-            val total = conn.contentLengthLong.coerceAtLeast(0L)
+            val resumed = have > 0L && conn.responseCode == 206
+            if (!resumed) have = 0L
+            val total = if (resumed) have + conn.contentLengthLong.coerceAtLeast(0L) else conn.contentLengthLong.coerceAtLeast(0L)
             val buf = ByteArray(16 * 1024)
-            var downloaded = 0L
+            var downloaded = have
             var lastPct = -1
             conn.inputStream.use { input ->
-                FileOutputStream(dest).use { output ->
+                FileOutputStream(part, resumed).use { output ->
                     while (true) {
+                        if (pauseRequested) throw DownloadPaused()
                         val r = input.read(buf)
                         if (r <= 0) break
                         output.write(buf, 0, r)
@@ -276,9 +297,20 @@ object VerifiedApkUpdater {
                     output.flush()
                 }
             }
+            if (total > 0L && part.length() < total) {
+                throw java.io.IOException("Connection lost at ${part.length()} of $total bytes; tap Update to resume.")
+            }
+            if (dest.exists()) dest.delete()
+            if (!part.renameTo(dest)) throw java.io.IOException("Could not finish the downloaded file")
         } finally {
             runCatching { conn.disconnect() }
         }
+    }
+
+    /** Deletes the stored update (finished or partial). Called after a successful install. */
+    fun clearStoredUpdates(context: Context) {
+        runCatching { File(context.filesDir, "updates").deleteRecursively() }
+        runCatching { File(context.cacheDir, "updates").deleteRecursively() }
     }
 
     suspend fun downloadVerifyAndInstall(
@@ -305,13 +337,20 @@ object VerifiedApkUpdater {
             .ifBlank { apkUrl.substringAfterLast('/').substringBefore('?') }
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
             .ifBlank { "pulsemesh-update.apk" }
-        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            .let { name -> val v = update.latestVersion.replace(Regex("[^0-9A-Za-z.]"), ""); if (v.isNotBlank() && !name.contains(v)) "${v}_$name" else name }
+        // App storage, not cache: Android may empty the cache, and a stored update must survive restarts.
+        val updatesDir = File(context.filesDir, "updates").apply { mkdirs() }
         val apkFile = File(updatesDir, safeFileName)
 
         return@withContext runCatching {
-            emit(ApkUpdateInstallState(ApkInstallStage.DOWNLOADING, 0, "Downloading $safeFileName..."))
-            downloadFileWithProgress(apkUrl, apkFile) { pct ->
-                emit(ApkUpdateInstallState(ApkInstallStage.DOWNLOADING, pct, "Downloading $safeFileName ($pct%)..."))
+            pauseRequested = false
+            if (apkFile.isFile && apkFile.length() > 0L) {
+                emit(ApkUpdateInstallState(ApkInstallStage.DOWNLOADING, 100, "Using the update already downloaded."))
+            } else {
+                emit(ApkUpdateInstallState(ApkInstallStage.DOWNLOADING, 0, "Downloading $safeFileName..."))
+                downloadFileWithProgress(apkUrl, apkFile) { pct ->
+                    emit(ApkUpdateInstallState(ApkInstallStage.DOWNLOADING, pct, "Downloading $safeFileName ($pct%)..."))
+                }
             }
 
             emit(ApkUpdateInstallState(ApkInstallStage.VERIFYING, 100, "Verifying SHA-256 & signing certificate..."))
@@ -366,7 +405,14 @@ object VerifiedApkUpdater {
             )
             installVerifiedApkViaSession(context, apkFile)
         }.onFailure { err ->
-            runCatching { apkFile.delete() }
+            if (err is DownloadPaused) {
+                pauseRequested = false
+                val pct = _status.value.progressPercent
+                emit(ApkUpdateInstallState(ApkInstallStage.PAUSED, pct, "Paused at $pct%. Tap Resume to continue; nothing is lost."))
+                return@onFailure
+            }
+            // Integrity failures already deleted the file above. A network error keeps the partial
+            // download so the next try resumes instead of starting again.
             emit(
                 ApkUpdateInstallState(
                     stage = ApkInstallStage.FAILED,
@@ -425,6 +471,7 @@ class ApkInstallStatusReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
+                VerifiedApkUpdater.clearStoredUpdates(context)
                 VerifiedApkUpdater.updateStatusFromReceiver(
                     ApkUpdateInstallState(
                         stage = ApkInstallStage.INSTALLED,

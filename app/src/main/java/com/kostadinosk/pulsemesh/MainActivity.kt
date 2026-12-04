@@ -441,7 +441,17 @@ class MainActivity : FragmentActivity() {
                                             }
                                         }
                                         Spacer(modifier = Modifier.width(6.dp))
+                                        val updStage = state.apkUpdateInstallState.stage
+                                        if (updStage == com.kostadinosk.pulsemesh.service.ApkInstallStage.DOWNLOADING) {
+                                            OutlinedButton(
+                                                onClick = { viewModel.pauseUpdateDownload() },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier.height(30.dp).testTag("banner_update_pause")
+                                            ) { Text("Pause", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.cyan) }
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
                                         Button(
+                                            enabled = updStage != com.kostadinosk.pulsemesh.service.ApkInstallStage.DOWNLOADING,
                                             onClick = { viewModel.downloadAndInstallVerifiedUpdate() },
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = p.emerald,
@@ -451,7 +461,7 @@ class MainActivity : FragmentActivity() {
                                             modifier = Modifier.height(30.dp)
                                         ) {
                                             Text(
-                                                text = AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.update_banner_button) + " (${selectedBannerFlavor.uppercase()})",
+                                                text = (if (updStage == com.kostadinosk.pulsemesh.service.ApkInstallStage.PAUSED) "Resume" else AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.update_banner_button)) + " (${selectedBannerFlavor.uppercase()})",
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )

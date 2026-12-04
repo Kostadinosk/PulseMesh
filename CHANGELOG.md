@@ -2,6 +2,20 @@
 
 All notable changes to PulseMesh are documented in this file.
 
+## [2.3.1] - 2026-12-04
+
+### Added
+- **Pause and resume app updates.** The update banner has Pause while downloading and Resume afterwards. A download continues from where it stopped (HTTP Range), also after a lost connection or a restart, instead of starting again.
+- The downloaded update is kept in the app's storage (not the cache, which Android may empty) and is removed only after it is installed or fails its checksum or signature check. The file name includes the version, so an old download is never reused for a newer release.
+- iPhone groundwork: `:shared` can build an iOS framework with `-Ppulsemesh.ios=true` (off by default). See `docs/IOS_APP.md`.
+
+### Changed
+- The Wi-Fi (hotspot) button in a private chat now shows only when that person is close (heard over Bluetooth recently) and you are not already on Wi-Fi together. Contacts reached only through the internet no longer show it. Tapping it now shows a message saying that it asked the other phone.
+- `MeshViewModel`: the update flow moved to `VmUpdateOps.kt`; the Wi-Fi button rule moved to `:shared` with tests.
+
+### Known problems (not fixed here)
+- Reported on Full: off-grid discovery, calls that do not ring, and Wi-Fi Direct not sending its invite automatically. They also failed in 2.2.8, and no code path changed in 2.3.x explains them. They need a Connection Doctor log from both phones.
+
 ## [2.3.0] - 2026-12-04
 
 ### Removed
