@@ -27,3 +27,5 @@ A Kotlin Multiplatform module for logic that does not depend on Android. It buil
 - `MeshViewModel` (423 links): split by feature into plain classes that take their inputs, then move what has no Android types.
 
 Run the tests: `./gradlew :shared:jvmTest` (shared) and `./gradlew :app:testLiteDebugUnitTest :app:testFullDebugUnitTest` (app).
+
+- `service/BoundedPacketDedupCache` and `util/PlatformLock` (expect/actual: `synchronized` on Android and JVM, `NSRecursiveLock` on iOS), used for packet de-duplication.

@@ -3,6 +3,9 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.PlatformLock
+import com.kostadinosk.pulsemesh.util.currentTimeMillis
+
 /**
  * Thread-safe bounded LRU + TTL deduplication cache for mesh packet IDs.
  * Replaces unbounded ConcurrentHashMap caches so long-running nodes cannot OOM.
@@ -11,10 +14,14 @@ class BoundedPacketDedupCache(
     val maxEntries: Int = 4096,
     val ttlMs: Long = 15L * 60L * 1000L
 ) {
-    private val map = LinkedHashMap<String, Long>(minOf(maxEntries, 256), 0.75f, true)
+    private val map = LinkedHashMap<String, Long>()
+    private val lock = PlatformLock()
 
-    @Synchronized
-    fun markIfNew(packetId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+    fun markIfNew(packetId: String, nowMs: Long = currentTimeMillis()): Boolean = lock.withLock {
+        markIfNewLocked(packetId, nowMs)
+    }
+
+    private fun markIfNewLocked(packetId: String, nowMs: Long): Boolean {
         val clean = packetId.trim()
         if (clean.isEmpty()) return false
         evictExpiredLocked(nowMs)
@@ -22,46 +29,42 @@ class BoundedPacketDedupCache(
         if (existing != null && nowMs - existing < ttlMs) {
             return false
         }
+        map.remove(clean)
         map[clean] = nowMs
         evictOverflowLocked()
         return true
     }
 
-    @Synchronized
-    fun put(packetId: String, nowMs: Long = System.currentTimeMillis()) {
+    fun put(packetId: String, nowMs: Long = currentTimeMillis()) = lock.withLock {
         val clean = packetId.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return@withLock
         evictExpiredLocked(nowMs)
+        map.remove(clean)
         map[clean] = nowMs
         evictOverflowLocked()
     }
 
-    @Synchronized
-    fun getTimestamp(packetId: String, nowMs: Long = System.currentTimeMillis()): Long? {
+    fun getTimestamp(packetId: String, nowMs: Long = currentTimeMillis()): Long? = lock.withLock {
         val clean = packetId.trim()
-        if (clean.isEmpty()) return null
-        val ts = map[clean] ?: return null
+        if (clean.isEmpty()) return@withLock null
+        val ts = map[clean] ?: return@withLock null
         if (nowMs - ts >= ttlMs) {
             map.remove(clean)
-            return null
+            return@withLock null
         }
-        return ts
+        // Access order: re-insert so the entry counts as recently used.
+        map.remove(clean)
+        map[clean] = ts
+        ts
     }
 
-    @Synchronized
-    fun remove(packetId: String) {
-        map.remove(packetId.trim())
-    }
+    fun remove(packetId: String) { lock.withLock { map.remove(packetId.trim()) } }
 
-    @Synchronized
-    fun clear() {
-        map.clear()
-    }
+    fun clear() { lock.withLock { map.clear() } }
 
-    @Synchronized
-    fun size(nowMs: Long = System.currentTimeMillis()): Int {
+    fun size(nowMs: Long = currentTimeMillis()): Int = lock.withLock {
         evictExpiredLocked(nowMs)
-        return map.size
+        map.size
     }
 
     private fun evictExpiredLocked(nowMs: Long) {
