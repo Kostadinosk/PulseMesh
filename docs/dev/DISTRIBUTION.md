@@ -1,4 +1,4 @@
-# PulseMesh Distribution, F-Droid, Mirrors & Static PWA Hosting (`docs/DISTRIBUTION.md`)
+# PulseMesh Distribution, F-Droid, Mirrors & Static PWA Hosting (`docs/dev/DISTRIBUTION.md`)
 
 PulseMesh is designed to be distributed without depending on Google Play, GitHub, Cloudflare, or any single hosting provider.
 

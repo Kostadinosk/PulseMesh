@@ -1091,6 +1091,9 @@ class DevicePreferences(context: Context) {
             usernameRelayUrl.isEmpty() &&
             relayServerList.isEmpty()
         if (!fresh) return false
+        // 2.3.2: new installs share an approximate location (about 1 km grid) by default; existing
+        // installs keep whatever they chose. Exact sharing stays opt-in.
+        if (!prefs.contains("location_share_mode")) locationShareMode = LocationShareMode.COARSE
         addRelayServer(RelayEndpointConfig(url = LEGACY_CLOUDFLARE_RELAY_URL, label = "PulseMesh Community Relay (blind)"))
         usernameRelayUrl = LEGACY_CLOUDFLARE_RELAY_URL
         isInternetEnabled = true

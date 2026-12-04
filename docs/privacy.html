@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PulseMesh Privacy Policy</title>
+  <style>
+    body{margin:0;background:#0b1020;color:#e8eefc;font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    main{max-width:760px;margin:0 auto;padding:32px 20px 80px}
+    h1{font-size:2rem;margin:.2em 0}h2{margin-top:2em;font-size:1.25rem;color:#ffd166}
+    a{color:#7ce0ff}code{background:#1a2342;padding:1px 6px;border-radius:5px}
+    table{border-collapse:collapse;width:100%}td,th{border:1px solid #2b3764;padding:8px;text-align:left;vertical-align:top}
+    .muted{color:#9fb0d8}
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="./">&larr; PulseMesh</a></p>
+  <h1>Privacy Policy</h1>
+  <p class="muted">Last updated: 4 December 2026 &middot; Applies to the PulseMesh Android app (Lite and Full) and the PulseMesh web app.</p>
+
+  <p>PulseMesh is free, open-source software by Konstantinos Kourtis. It has no ads, no analytics and no tracking SDKs. Most of what the app does stays on your phone or travels directly between nearby phones.</p>
+
+  <h2>What stays on your device</h2>
+  <p>Your profile, contacts, chats, group keys, encryption keys, settings and map packs are stored on your phone. Chat history is saved on your phone unless you turn saving off in Settings or during setup. Nobody at PulseMesh can read it.</p>
+
+  <h2>What travels between nearby phones</h2>
+  <p>Over Bluetooth, Wi-Fi Aware, Wi-Fi Direct or a hotspot, your phone sends messages, calls, and presence beacons (your node ID, display name, battery level and, if you allow it, your location) to people near you. Messages and calls are end-to-end encrypted. Beacons are not secret: anyone nearby can see that a PulseMesh device with that node ID and name exists.</p>
+
+  <h2>Location</h2>
+  <p>Location sharing is controlled in Settings. When it is on, your position is shared only with the people you allowed (verified contacts and group members), rounded to about 100 m unless you choose exact. GPS is also used to place your own pin on the map. You can turn sharing off at any time.</p>
+
+  <h2>The PulseMesh relay (internet mode)</h2>
+  <p>When internet mode is on, the app talks to one relay, run by the project on Cloudflare. It is designed so that it cannot read message content, but it does see some metadata. The relay stores or sees:</p>
+  <table>
+    <tr><th>Data</th><th>Why</th></tr>
+    <tr><td>Your <code>@username</code>, public key and a login token, if you claim a username</td><td>So people can find you and verify it is you</td></tr>
+    <tr><td>Encrypted message envelopes waiting for delivery, and encrypted vault backups</td><td>Delivery while you are offline; the relay cannot decrypt them</td></tr>
+    <tr><td>Push subscription details, if you enable push</td><td>To wake your phone for new messages</td></tr>
+    <tr><td>Your IP address, request times and sizes</td><td>Normal for any internet service; Cloudflare also processes this to run the service</td></tr>
+  </table>
+  <p>Turn internet mode off to stop all relay traffic. Details: <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/docs/THREAT_MODEL.md">Threat Model</a>.</p>
+
+  <h2>Other network requests</h2>
+  <ul>
+    <li><b>Update check:</b> the app asks GitHub for the latest release (sideloaded builds only). GitHub sees your IP address.</li>
+    <li><b>Map tiles:</b> if you use an online map, the tile server sees your IP address and which map areas you view. Offline map packs make no requests.</li>
+  </ul>
+
+  <h2>Permissions</h2>
+  <p>Bluetooth (find and talk to nearby phones), location (required by Android for Bluetooth and Wi-Fi discovery, and for map pins), nearby Wi-Fi devices (hotspot links), microphone (calls and voice notes), camera (QR codes, Full only), notifications. Each is used only for the feature it names.</p>
+
+  <h2>Deleting your data</h2>
+  <p>Use Settings &rarr; delete account information to erase your profile, keys and chats from the phone. To remove a claimed username from the relay, delete the account in the app while online. Uninstalling the app removes everything stored on the phone.</p>
+
+  <h2>Children</h2>
+  <p>PulseMesh is not directed at children under 13 and does not knowingly collect their data.</p>
+
+  <h2>Changes and contact</h2>
+  <p>If this policy changes, the date above changes and the change is listed in the <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/CHANGELOG.md">changelog</a>. Questions: <a href="https://github.com/Kostadinosk/PulseMesh/issues">GitHub Issues</a> or the <a href="contact.html">contact page</a>.</p>
+</main>
+</body>
+</html>

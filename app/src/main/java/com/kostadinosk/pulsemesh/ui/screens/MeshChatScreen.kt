@@ -1301,8 +1301,34 @@ private fun ConversationThreadView(
                         dmPeerNode.transports, dmPeerNode.lastSeenMs, System.currentTimeMillis()
                     )
                 if (showWifiConnect) {
+                    var showUnverifiedWifiWarning by remember(dmPeerId) { mutableStateOf(false) }
+                    val peerIsVerified = remember(dmPeerId) {
+                        com.kostadinosk.pulsemesh.util.DevicePreferences(context).isPeerExplicitlyVerified(dmPeerId)
+                    }
+                    if (showUnverifiedWifiWarning) {
+                        AlertDialog(
+                            onDismissRequest = { showUnverifiedWifiWarning = false },
+                            title = { Text("Connect to an unverified person?") },
+                            text = {
+                                Text(
+                                    "You have not verified this contact. A Wi-Fi link puts both phones on the same local network, " +
+                                        "so only continue if you can see that this is the person you expect. " +
+                                        "Verify them first with a QR code or safety number if you are unsure."
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    showUnverifiedWifiWarning = false
+                                    onConnectPeerViaWifi(dmPeerId)
+                                }) { Text("Connect anyway") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showUnverifiedWifiWarning = false }) { Text("Cancel") }
+                            }
+                        )
+                    }
                     IconButton(
-                        onClick = { onConnectPeerViaWifi(dmPeerId) },
+                        onClick = { if (peerIsVerified) onConnectPeerViaWifi(dmPeerId) else showUnverifiedWifiWarning = true },
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)

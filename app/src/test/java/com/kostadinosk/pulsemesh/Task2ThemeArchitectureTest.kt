@@ -104,7 +104,7 @@ class Task2ThemeArchitectureTest {
                 assertEquals("Cleaned file $rel must have ZERO raw Color(0x...) literals", 0, count)
             }
         }
-        // Baseline audited in docs/UI_REFORM.md was 65; PulseMeshTopBar removed 4 -> ceiling is 62.
+        // Baseline audited in docs/dev/UI_REFORM.md was 65; PulseMeshTopBar removed 4 -> ceiling is 62.
         assertTrue(
             "Raw Color(0x...) literals outside ui/theme/ regressed to $totalOutsideTheme (max allowed: 62)",
             totalOutsideTheme <= 62

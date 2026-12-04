@@ -1,4 +1,4 @@
-# PulseMesh UI/UX Reform Audit & Architecture Plan (`docs/UI_REFORM.md`)
+# PulseMesh UI/UX Reform Audit & Architecture Plan (`docs/dev/UI_REFORM.md`)
 
 > **Scope**: UI/UX reform only (no changes to cryptography, transports, or wire formats).
 > **Target Release**: `v2.2.0` (`minSdk = 24`, `targetSdk = 36`, 100% FOSS `GPL-3.0-only`).

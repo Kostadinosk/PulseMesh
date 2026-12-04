@@ -49,10 +49,18 @@ internal fun MeshViewModel.handleVoice(c: IncomingPacketContext): Boolean {
         }
 
         // Receiving matching VOICE while RINGING_OUTGOING switches caller to IN_CALL_ACTIVE
+        // Only a fresh voice frame addressed to us alone, from the person we are calling, may answer
+        // the call (fallback for a lost CALL_ACCEPT). A walkie-talkie broadcast or a delayed frame never does.
+        val voiceMayAnswerCall = com.kostadinosk.pulsemesh.mesh.PacketFreshness.mayVoiceFrameAnswerCall(
+            isBroadcast = isGroupOrPtt,
+            addressedToUs = dstNorm == normSelf,
+            fromCalledPeer = normalizeId(curUi.activeCallTargetId) == normSrc,
+            packetTimestampMs = packet.timestamp,
+            nowMs = nowMs
+        )
         if ((curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
             curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) &&
-            (curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
-                normalizeId(curUi.activeCallTargetId) == normSrc)
+            voiceMayAnswerCall
         ) {
             ringSignalRepeatJob?.cancel()
             ringSignalRepeatJob = null

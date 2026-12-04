@@ -49,7 +49,7 @@
 ### Earlier: 2.3.0
 
 - **One relay.** Self-hosted relays are gone; the app talks only to the PulseMesh relay (still blind to message content, but it sees metadata, see the [Threat Model](docs/THREAT_MODEL.md)). Anyone with a saved custom relay is moved over once and told. The old Go relay is kept on the [`archive/go-relay`](https://github.com/Kostadinosk/PulseMesh/tree/archive/go-relay) branch.
-- **Shared Kotlin module** (`:shared`) holds platform-neutral logic (packet model, relay rules, call quality, error correction) as groundwork for an iPhone app. See [docs/SHARED_MODULE.md](docs/SHARED_MODULE.md).
+- **Shared Kotlin module** (`:shared`) holds platform-neutral logic (packet model, relay rules, call quality, error correction) as groundwork for an iPhone app. See [docs/dev/SHARED_MODULE.md](docs/dev/SHARED_MODULE.md).
 - Carries over 2.2.8: faster chat list, database indexes, QR camera scanning fix.
 
 Full list: [CHANGELOG.md](CHANGELOG.md).
@@ -130,21 +130,22 @@ PulseMesh requests runtime permissions strictly per active capability and gates 
 
 ---
 
-## Distribution, F-Droid & Signing Verification
+## Install & verify
 
-- **Primary Channel (Recommended)**: **F-Droid** (`fdroid` build type: `:app:assembleFullFdroid` / `:app:assembleLiteFdroid`, built without the in-app self-updater and without `REQUEST_INSTALL_PACKAGES`).
-- **Sideloaded Builds (GitHub / Codeberg / Custom Mirror)**: Include the verified SHA-256 + signing-certificate in-app updater with a configurable update feed JSON URL (defaulting to GitHub Releases, or any HTTPS URL serving the same JSON/checksum schema).
-- **Official Release Signing Certificate SHA-256**:
-  ```text
-  d50c0a5f22027b7e44f79f53f7775f38887e4b531de58a078d174aae0845e0f6
-  ```
-- **Self-Hosted F-Droid Repo, Codeberg Mirror & Static PWA Hosting**: See **[docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)**.
+Download the APK from the [latest release](https://github.com/Kostadinosk/PulseMesh/releases/latest) (**Full** has camera QR, maps and calls; **Lite** is small). Every release is signed with the same key, whose SHA-256 is:
+
+```text
+d50c0a5f22027b7e44f79f53f7775f38887e4b531de58a078d174aae0845e0f6
+```
+
+Check it with `apksigner verify --print-certs app-full-release.apk`. For maintainers: build and distribution notes are in [docs/dev/DISTRIBUTION.md](docs/dev/DISTRIBUTION.md).
 
 ---
 
 ## Bug Reports, Security & Contact
 
 - **Security Vulnerability Reporting**: See **[SECURITY.md](SECURITY.md)** (private GitHub Security Advisories)
+- **Privacy Policy**: [kostadinosk.github.io/PulseMesh/privacy.html](https://kostadinosk.github.io/PulseMesh/privacy.html)
 - **Website Contact & Report Builder**: [kostadinosk.github.io/PulseMesh/contact.html](https://kostadinosk.github.io/PulseMesh/contact.html)
 - **GitHub Issues**: [github.com/Kostadinosk/PulseMesh/issues](https://github.com/Kostadinosk/PulseMesh/issues)
 - **Instagram**: [@pulsemesh_app](https://www.instagram.com/pulsemesh_app/)

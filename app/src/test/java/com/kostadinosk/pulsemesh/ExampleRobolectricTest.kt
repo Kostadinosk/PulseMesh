@@ -629,9 +629,10 @@ class ExampleRobolectricTest {
     val b64Voice = android.util.Base64.encodeToString(pcm250ms, android.util.Base64.NO_WRAP)
     val prevRx = viewModel.uiState.value.rxAudioCount
 
+    // A walkie-talkie broadcast (to everyone) must NEVER answer an outgoing call.
     viewModel.handleIncomingMeshPacket(
         com.kostadinosk.pulsemesh.service.WireMeshPacket(
-            packetId = "vstream_250ms_1",
+            packetId = "vstream_250ms_bcast",
             srcNodeId = "0x9B1C",
             srcCallsign = "Sierra-7",
             dstNodeId = "ALL",
@@ -640,10 +641,44 @@ class ExampleRobolectricTest {
         )
     )
     assertEquals(
+        com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING,
+        viewModel.uiState.value.callState
+    )
+
+    // A late (5 minute old) voice frame addressed to us must not answer it either.
+    viewModel.handleIncomingMeshPacket(
+        com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "vstream_250ms_late",
+            srcNodeId = "0x9B1C",
+            srcCallsign = "Sierra-7",
+            dstNodeId = viewModel.uiState.value.localNodeId,
+            type = "VOICE_STREAM",
+            payload = b64Voice,
+            timestamp = System.currentTimeMillis() - 5 * 60_000L
+        )
+    )
+    assertEquals(
+        com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING,
+        viewModel.uiState.value.callState
+    )
+
+    // A fresh frame addressed to us alone from the person we called is the accepted fallback.
+    viewModel.handleIncomingMeshPacket(
+        com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "vstream_250ms_1",
+            srcNodeId = "0x9B1C",
+            srcCallsign = "Sierra-7",
+            dstNodeId = viewModel.uiState.value.localNodeId,
+            type = "VOICE_STREAM",
+            payload = b64Voice
+        )
+    )
+    assertEquals(
         com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
         viewModel.uiState.value.callState
     )
-    assertEquals(prevRx + 1, viewModel.uiState.value.rxAudioCount)
+    // The broadcast frame played as walkie-talkie audio and the fresh frame played; the late frame was dropped.
+    assertEquals(prevRx + 2, viewModel.uiState.value.rxAudioCount)
   }
 
   @Test
@@ -1312,7 +1347,8 @@ class ExampleRobolectricTest {
         pureOffGrid = true,
         internetBridge = false
     )
-    assertTrue("BLE location broadcast must be OFF by default", !viewModel.uiState.value.broadcastCoarseLocationInBle)
+    // 2.3.2: fresh installs share an approximate location by default (see DevicePreferences.applyHybridDefaultsForFreshInstall)
+    assertTrue("BLE location broadcast must be coarse (about 1 km) by default on a fresh install", viewModel.uiState.value.broadcastCoarseLocationInBle)
 
     for (i in 1..5) {
       val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(

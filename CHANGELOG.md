@@ -2,6 +2,21 @@
 
 All notable changes to PulseMesh are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **A walkie-talkie press can no longer answer a call.** While you were ringing someone, any incoming voice frame (including a walkie-talkie broadcast from anyone nearby) switched the call to "in call". Now only a fresh voice frame addressed to you alone, from the person you called, can do that (a fallback for a lost accept signal).
+- **Late call signals and voice are dropped.** A ring, accept, end or voice frame that arrives more than 45 s (signals) or 15 s (voice) after it was sent, for example after waiting in a queue, is ignored instead of ringing or answering a call minutes later. Chat is never affected.
+
+### Added
+- **New app icon** (violet to pink to orange with a pulse mark) for the launcher, the web app, the website and the store listing.
+- **Privacy policy** page on the website (`privacy.html`), linked from the footer and README.
+- Unverified chats: the Wi-Fi button now asks for confirmation with a warning before connecting.
+- Fresh installs share an approximate location (rounded to about 1 km) by default; existing installs keep their choice.
+
+### Changed
+- Developer notes moved from `docs/` to `docs/dev/`; the README no longer carries distribution instructions.
+
 ## [2.3.1] - 2026-12-04
 
 ### Added

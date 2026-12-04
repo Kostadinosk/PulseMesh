@@ -3247,6 +3247,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleIncomingPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
+        // Calls and voice are real-time: a ring, accept or voice frame that arrives late (held in a
+        // queue, courier store or slow relay) is dropped instead of acted on.
+        if (!com.kostadinosk.pulsemesh.mesh.PacketFreshness.isFresh(packet.type, packet.timestamp, System.currentTimeMillis())) {
+            ConnectionDoctor.record("MESH", "STALE_REALTIME_DROPPED", "Dropped late ${packet.type} packet")
+            return
+        }
         val c = buildIncomingContext(packet) ?: return
         val notify = when (packet.type) {
             DtnController.TYPE_DTN_BLOOM_SYNC -> handleDtnBloomSync(c)
