@@ -190,12 +190,6 @@ async function boot() {
   function refreshHeaderIdentity() {
     setCallsignInput.value = state.callsign;
     setPassphraseInput.value = state.passphrase;
-    try {
-      const tuIn = document.getElementById("setTileUrlInput");
-      const taIn = document.getElementById("setTileAttrInput");
-      if (tuIn) tuIn.value = localStorage.getItem("pulsemesh_tile_url") || "";
-      if (taIn) taIn.value = localStorage.getItem("pulsemesh_tile_attr") || "";
-    } catch (_) { /* storage blocked */ }
     setThemeSelect.value = state.theme;
     setLangSelect.value = state.lang;
     const handle = state.claimedUsername ? `@${state.claimedUsername}` : state.callsign;
@@ -1565,12 +1559,6 @@ async function boot() {
     state.callsign = setCallsignInput.value.trim() || state.callsign;
     const rawPass = setPassphraseInput.value.trim();
     state.passphrase = rawPass.toLowerCase() === "pulsemesh-tactical" ? "" : rawPass;
-    try {
-      const tu = (document.getElementById("setTileUrlInput")?.value || "").trim();
-      const ta = (document.getElementById("setTileAttrInput")?.value || "").trim();
-      localStorage.setItem("pulsemesh_tile_url", tu);
-      localStorage.setItem("pulsemesh_tile_attr", ta);
-    } catch (_) { /* storage blocked */ }
     mapCtrl?.render?.();
     applyThemePreset(setPresetSelect?.value || "liquid-glass", true);
     applyColorScheme(setThemeSelect?.value || "system", true);

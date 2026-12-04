@@ -62,19 +62,16 @@ export function exportWaypointsToGpx(waypoints = [], breadcrumbs = []) {
 }
 
 /**
- * Map tiles come only from a tile server the user chooses (Settings > Map tiles) or from the
- * local PulseMesh host. PulseMesh does not point at the public OpenStreetMap volunteer servers:
- * their usage policy forbids that for apps and they answer 403.
+ * The web map uses one built-in keyless source: EOX Sentinel-2 cloudless satellite imagery (zoom 0 to 14),
+ * or the local PulseMesh host's /api/tiles when opened from a phone. There is no user-set tile server.
+ * PulseMesh does not point at the public OpenStreetMap volunteer servers: their usage policy forbids that for apps.
  */
-export function readTileConfig(storage = globalThis.localStorage) {
-  let url = "";
-  let attribution = "";
-  try {
-    url = (storage?.getItem("pulsemesh_tile_url") || "").trim();
-    attribution = (storage?.getItem("pulsemesh_tile_attr") || "").trim();
-  } catch (_) { /* storage blocked */ }
-  const valid = /^https:\/\//i.test(url) && url.includes("{z}") && url.includes("{x}") && url.includes("{y}");
-  return { url: valid ? url : "", attribution };
+export const BUILTIN_TILE_URL = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg";
+export const BUILTIN_TILE_MAX_ZOOM = 14;
+export const BUILTIN_TILE_ATTRIBUTION = "Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)";
+
+export function readTileConfig() {
+  return { url: BUILTIN_TILE_URL, attribution: BUILTIN_TILE_ATTRIBUTION };
 }
 
 export function createTacticalMapController({ canvas, getState, onDropWaypoint, onRulerUpdate }) {
@@ -115,7 +112,7 @@ export function createTacticalMapController({ canvas, getState, onDropWaypoint, 
     const cfg = readTileConfig();
     if (isLocalHost) {
       img.src = `/api/tiles/${z}/${x}/${y}.png`;
-    } else if (cfg.url) {
+    } else if (cfg.url && z <= BUILTIN_TILE_MAX_ZOOM) {
       img.src = cfg.url.replace("{z}", z).replace("{x}", x).replace("{y}", y);
     } else {
       tileCache.delete(key);
@@ -177,7 +174,7 @@ export function createTacticalMapController({ canvas, getState, onDropWaypoint, 
       if (!hasSource) {
         ctx.fillStyle = "rgba(226, 238, 255, 0.85)";
         ctx.textAlign = "center";
-        ctx.fillText("No map tiles yet. Add your own tile server in Settings > Map tiles.", w / 2, h / 2 - 8);
+        ctx.fillText("Map tiles are not available right now.", w / 2, h / 2 - 8);
         ctx.fillText("Positions, waypoints and the ruler still work.", w / 2, h / 2 + 12);
         ctx.textAlign = "start";
       } else if (cfg.url) {

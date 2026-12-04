@@ -487,13 +487,10 @@ async function testStretchedChannelKeysAndTopics() {
 }
 
 function testTileSourcePolicy() {
-  const mk = (url, attr = "") => ({ getItem: (k) => (k === "pulsemesh_tile_url" ? url : k === "pulsemesh_tile_attr" ? attr : null) });
-  assert.equal(readTileConfig(mk("")).url, "", "no source by default");
-  assert.equal(readTileConfig(mk("http://t.example/{z}/{x}/{y}.png")).url, "", "plain http rejected");
-  assert.equal(readTileConfig(mk("https://t.example/tiles.png")).url, "", "template needs {z}/{x}/{y}");
-  assert.equal(readTileConfig(mk("  https://t.example/{z}/{x}/{y}.png ", "(c) me")).url, "https://t.example/{z}/{x}/{y}.png");
-  assert.equal(readTileConfig(mk("https://t.example/{z}/{x}/{y}.png", "(c) me")).attribution, "(c) me");
-  assert.equal(readTileConfig({ getItem() { throw new Error("blocked"); } }).url, "", "blocked storage is safe");
+  const cfg = readTileConfig();
+  assert.ok(cfg.url.startsWith("https://tiles.maps.eox.at/"), "built-in keyless EOX source");
+  assert.ok(cfg.attribution.includes("EOX"), "attribution shown");
+  assert.ok(!cfg.url.includes("openstreetmap.org") && !cfg.url.includes("arcgisonline.com"));
   const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/map/tacticalMap.js"), "utf8");
   assert.ok(!/tile\.openstreetmap\.org\/\$\{/.test(src), "must not hard-code the public OSM tile server");
   console.log("PASS testTileSourcePolicy");
