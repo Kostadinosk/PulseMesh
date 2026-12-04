@@ -2606,6 +2606,7 @@ class OffGridBleMeshEngine(
                 type == "VOICE_PTT"
             if (type != "HEARTBEAT" && type != "GPS_BEACON" && !isCallControl) {
                 if (!seenPacketIds.markIfNew(packetId)) {
+                    RelayHeardTracker.note(packetId, root.optInt("hops", 0))
                     return
                 }
             }

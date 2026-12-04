@@ -745,6 +745,7 @@ class LiveMeshNetworkService(
                 type != "GPS_BEACON"
             ) {
                 if (!seenPacketIds.markIfNew(packetId)) {
+                    RelayHeardTracker.note(packetId, inner.optInt("hops", 0))
                     return
                 }
             }
@@ -1394,7 +1395,7 @@ class LiveMeshNetworkService(
                 .ifBlank { inner.optString("src") }
             if (packetId.isBlank() || srcNodeId.isBlank()) return
             if (OffGridBleMeshEngine.normalizeId(srcNodeId) == OffGridBleMeshEngine.normalizeId(localNodeId())) return
-            if (!seenPacketIds.markIfNew(packetId)) return
+            if (!seenPacketIds.markIfNew(packetId)) { RelayHeardTracker.note(packetId, inner.optInt("hops", 0)); return }
 
             val srcCallsign = inner.optString("srcName")
                 .ifBlank { inner.optString("srcCallsign") }

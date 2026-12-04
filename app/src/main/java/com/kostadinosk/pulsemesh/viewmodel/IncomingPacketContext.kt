@@ -159,7 +159,16 @@ internal fun MeshViewModel.buildIncomingContext(packet: com.kostadinosk.pulsemes
         val isActiveGateway = state.isInternetEnabled && state.internetGatewayBridgeEnabled && hasValidatedOsInternet()
         buildRelayedPacketIfEligible(packet, state.localNodeId)?.let { relayed ->
             viewModelScope.launch(Dispatchers.IO) {
-                delay(Random.nextLong(30L, 81L))
+                // Weak signal repeats first; a strong-signal phone waits and skips if another phone already repeated it.
+                delay(com.kostadinosk.pulsemesh.mesh.RelayDelayPolicy.delayMs(packet.type, packet.rssiDbm, Random.nextDouble()))
+                if (com.kostadinosk.pulsemesh.mesh.RelayDelayPolicy.shouldSkipRepeat(
+                        packet.type, packet.dstNodeId, packet.hops,
+                        com.kostadinosk.pulsemesh.service.RelayHeardTracker.heardHops(packet.packetId)
+                    )
+                ) {
+                    ConnectionDoctor.record("MESH", "RELAY_SKIPPED_ALREADY_REPEATED", "Heard another relay of ${packet.type}")
+                    return@launch
+                }
                 sendMeshPacket(relayed)
                 // If an offline neighbor sent a DM targeting a remote @username, bridge it to their direct internet inbox!
                 if (isActiveGateway && !isFromInternet && relayed.dstUsername.isNotBlank()) {
