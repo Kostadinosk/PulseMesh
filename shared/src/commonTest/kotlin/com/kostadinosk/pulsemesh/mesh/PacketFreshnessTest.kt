@@ -5,6 +5,7 @@ package com.kostadinosk.pulsemesh.mesh
 
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PacketFreshnessTest {
@@ -25,5 +26,38 @@ class PacketFreshnessTest {
         assertFalse(PacketFreshness.mayVoiceFrameAnswerCall(false, true, false, now - 500, now))
         assertFalse(PacketFreshness.mayVoiceFrameAnswerCall(false, true, true, now - 60_000, now))
         assertTrue(PacketFreshness.mayVoiceFrameAnswerCall(false, true, true, now - 500, now))
+    }
+}
+
+class ClockSkewToleranceTest {
+    private val now = 10_000_000L
+
+    @Test fun peerWithClockOneMinuteBehindStillRings() {
+        val t = ClockSkewTracker()
+        // Peer clock is 60 s behind ours: its heartbeats look 60 s old.
+        for (i in 0 until 3) t.record("A", now - 60_000L - i * 5_000L + i * 5_000L, now)
+        val ringTs = now - 60_000L // a ring sent just now by that phone
+        assertTrue(!PacketFreshness.isFresh("CALL_RING", ringTs, now))
+        assertTrue(PacketFreshness.isFresh("CALL_RING", ringTs, now, t.relativeAgeMs("A", ringTs, now)))
+    }
+
+    @Test fun trulyLateRingFromSkewedPeerIsStillDropped() {
+        val t = ClockSkewTracker()
+        for (i in 0 until 3) t.record("A", now - 60_000L, now)
+        val oldRing = now - 60_000L - 5 * 60_000L // sent 5 minutes before now, by the skewed clock
+        assertTrue(!PacketFreshness.isFresh("CALL_RING", oldRing, now, t.relativeAgeMs("A", oldRing, now)))
+    }
+
+    @Test fun unknownPeerOrTooFewSamplesGetsNoTolerance() {
+        val t = ClockSkewTracker()
+        t.record("A", now - 60_000L, now)
+        assertNull(t.relativeAgeMs("A", now - 60_000L, now))
+        assertNull(t.relativeAgeMs("B", now - 60_000L, now))
+    }
+
+    @Test fun hugeSkewIsNotTolerated() {
+        val t = ClockSkewTracker()
+        for (i in 0 until 3) t.record("A", now - 2 * 60 * 60_000L, now)
+        assertNull(t.relativeAgeMs("A", now - 2 * 60 * 60_000L, now))
     }
 }

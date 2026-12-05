@@ -497,6 +497,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     val voiceNoteEngine = com.kostadinosk.pulsemesh.voice.VoiceNoteEngine(application, viewModelScope)
     val pttChannelController = com.kostadinosk.pulsemesh.voice.TacticalPttChannelController()
     val conferenceAudioMixer = com.kostadinosk.pulsemesh.voice.ConferenceAudioMixer()
+    internal val clockSkew = com.kostadinosk.pulsemesh.mesh.ClockSkewTracker()
     val chunkedFileTransferManager = ChunkedFileTransferManager(application)
 
     val notificationManager = com.kostadinosk.pulsemesh.service.TacticalNotificationManager(application)
@@ -3035,7 +3036,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun handleIncomingPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
         // Calls and voice are real-time: a ring, accept or voice frame that arrives late (held in a
         // queue, courier store or slow relay) is dropped instead of acted on.
-        if (!com.kostadinosk.pulsemesh.mesh.PacketFreshness.isFresh(packet.type, packet.timestamp, System.currentTimeMillis())) {
+        val freshNow = System.currentTimeMillis()
+        if (clockSkew.isSampleType(packet.type)) clockSkew.record(normalizeId(packet.srcNodeId), packet.timestamp, freshNow)
+        val relAge = clockSkew.relativeAgeMs(normalizeId(packet.srcNodeId), packet.timestamp, freshNow)
+        if (!com.kostadinosk.pulsemesh.mesh.PacketFreshness.isFresh(packet.type, packet.timestamp, freshNow, relAge)) {
             ConnectionDoctor.record("MESH", "STALE_REALTIME_DROPPED", "Dropped late ${packet.type} packet")
             return
         }

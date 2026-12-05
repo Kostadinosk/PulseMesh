@@ -25,14 +25,16 @@ object PacketFreshness {
     fun isRealtime(type: String): Boolean = type in CALL_SIGNALS || type in VOICE_FRAMES
 
     /** True when the packet may still be acted on. A missing timestamp (0) is not treated as stale. */
-    fun isFresh(type: String, packetTimestampMs: Long, nowMs: Long): Boolean {
+    fun isFresh(type: String, packetTimestampMs: Long, nowMs: Long, relativeAgeMs: Long? = null): Boolean {
         if (packetTimestampMs <= 0L) return true
         val limit = when (type) {
             in CALL_SIGNALS -> CALL_SIGNAL_MAX_AGE_MS
             in VOICE_FRAMES -> VOICE_MAX_AGE_MS
             else -> return true
         }
-        return nowMs - packetTimestampMs <= limit
+        if (nowMs - packetTimestampMs <= limit) return true
+        // Stale by our clock: still fresh if this peer's clock is known to be off and the packet is recent after correcting it.
+        return relativeAgeMs != null && relativeAgeMs <= limit
     }
 
     /**

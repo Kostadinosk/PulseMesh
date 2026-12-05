@@ -4,6 +4,9 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Calls from a phone with a wrong clock.** The 2.3.2 filter that drops late call and voice packets compared the sender's clock with ours, so a phone whose clock was off by more than 45 s (calls) or 15 s (voice) could never ring or be heard. The app now learns each peer's clock offset from its heartbeats and allows for it, while still dropping genuinely late packets.
+
 ## [2.3.2] - 2026-12-04
 
 ### Fixed
