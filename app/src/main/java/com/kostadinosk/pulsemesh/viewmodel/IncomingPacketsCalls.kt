@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.viewmodel
 
+import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import android.os.Build
 import androidx.lifecycle.viewModelScope
 import com.kostadinosk.pulsemesh.model.*
@@ -159,6 +160,7 @@ internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
             return false
         }
         val curUi = _uiState.value
+        ConnectionDoctor.record("CALL", "RING_RECEIVED", "Ring from ${ConnectionDoctor.redactId(normSrc)} via ${resolvedTransport}")
         // If we already accepted and are IN_CALL_ACTIVE with this caller, but the caller is STILL ringing
         // (because our initial CALL_ACCEPT burst dropped), immediately re-send CALL_ACCEPT!
         if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
@@ -195,6 +197,7 @@ internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
         if (curUi.callState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE ||
             curUi.duplexCallState.signalingState != com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
         ) {
+            ConnectionDoctor.record("CALL", "RING_IGNORED_BUSY", "Ring ignored: already in state ${curUi.callState}")
             return false
         }
         val nowMs = System.currentTimeMillis()
@@ -203,6 +206,7 @@ internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
             (lastEndedPeerNormId == null || lastEndedPeerNormId == normSrc)
         ) {
             // 6-second post-action anti-bounce cooldown: suppress stale 0x01 beacons / in-flight CALL_RING
+            ConnectionDoctor.record("CALL", "RING_IGNORED_COOLDOWN", "Ring from ${ConnectionDoctor.redactId(normSrc)} ignored: a call ended moments ago")
             return false
         }
         val isGroupRing = !isFromCafeBeacon && (
@@ -241,6 +245,11 @@ internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
                 )
             }
             triggerHaptic(120)
+        } else {
+            ConnectionDoctor.record(
+                "CALL", "RING_IGNORED_NOT_FOR_US",
+                "Ring addressed to ${ConnectionDoctor.redactId(normalizeId(packet.dstNodeId))}, we are ${ConnectionDoctor.redactId(normSelf)}"
+            )
         }
     }
     return true
@@ -296,6 +305,7 @@ internal fun MeshViewModel.handleCallBusy(c: IncomingPacketContext): Boolean {
 internal fun MeshViewModel.handleCallAccept(c: IncomingPacketContext): Boolean {
     with(c) {
         val curUi = _uiState.value
+        ConnectionDoctor.record("CALL", "ACCEPT_RECEIVED", "Accept from ${ConnectionDoctor.redactId(normSrc)} via ${resolvedTransport}, our state ${curUi.callState}")
         val isAlreadyInCall = curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
             curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
         if (isAlreadyInCall) {
