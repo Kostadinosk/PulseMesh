@@ -4,6 +4,12 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.8] - 2026-12-05
+
+### Changed
+- **Hybrid switches to off-grid by itself.** With Hybrid on and no working internet for 6 seconds, the app stops the relay and runs on the local radios, and it resumes Hybrid as soon as internet returns. Your Hybrid setting is not changed, and Settings says when it is running off-grid.
+- **Removed the Team Channel and Encryption Key card from Settings.** Direct and username chats do not use it.
+
 ## [2.3.7] - 2026-12-05
 
 ### Fixed

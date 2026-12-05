@@ -1,0 +1,1 @@
+Hybrid now switches to off-grid by itself when there is no internet and back when it returns. Removed the Team Channel and Encryption Key card from Settings.

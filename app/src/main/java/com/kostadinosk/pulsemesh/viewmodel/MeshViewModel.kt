@@ -73,6 +73,8 @@ data class MeshUiState(
     val isPureOffGrid: Boolean = true,
     val internetGatewayBridgeEnabled: Boolean = false,
     val isInternetEnabled: Boolean = false,
+    /** Hybrid is on in settings but there is no working internet, so the app runs off-grid until it returns. */
+    val hybridAutoOffGrid: Boolean = false,
     val isSpokenCallerIdEnabled: Boolean = false,
     val encryptionKeyEpoch: Int = 1,
     val ecFingerprint: String = "7A:B2:3F:89:12:44:C0:EE",
@@ -314,6 +316,9 @@ data class MeshUiState(
 class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
+        /** How long Hybrid waits without validated internet before it runs off-grid. */
+        const val HYBRID_OFFLINE_GRACE_MS = 6_000L
+
         const val PEER_STALE_TIMEOUT_MS = 45_000L
         const val PEER_UI_THROTTLE_MS = 1_500L
         const val CHAT_ACK_RETRY_DELAY_MS = 900L
@@ -676,6 +681,55 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     )
 
+    private var hybridRecheckJob: Job? = null
+
+    /**
+     * Hybrid falls back to off-grid on its own. The saved choice (prefs.isInternetEnabled) never changes here,
+     * only the live mode: with no validated internet for a few seconds the relay stops and the mesh runs on
+     * local radios, and when internet returns the relay starts again.
+     */
+    internal fun reevaluateHybridAutoMode() {
+        hybridRecheckJob?.cancel()
+        if (!prefs.isInternetEnabled) {
+            if (_uiState.value.hybridAutoOffGrid) setHybridAutoOffGrid(false)
+            return
+        }
+        if (hasValidatedOsInternet()) {
+            if (_uiState.value.hybridAutoOffGrid) setHybridAutoOffGrid(false)
+        } else if (!_uiState.value.hybridAutoOffGrid) {
+            hybridRecheckJob = viewModelScope.launch {
+                delay(HYBRID_OFFLINE_GRACE_MS)
+                if (prefs.isInternetEnabled && !hasValidatedOsInternet()) setHybridAutoOffGrid(true)
+            }
+        }
+    }
+
+    private fun setHybridAutoOffGrid(offGrid: Boolean) {
+        if (_uiState.value.hybridAutoOffGrid == offGrid) return
+        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.isInternetEnabled = !offGrid
+        if (offGrid) com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.cancelDownload()
+        _uiState.update {
+            it.copy(
+                hybridAutoOffGrid = offGrid,
+                isInternetEnabled = !offGrid,
+                isPureOffGridTransport = offGrid,
+                isPureOffGrid = offGrid,
+                internetGatewayBridgeEnabled = !offGrid
+            )
+        }
+        ConnectionDoctor.logEvent(
+            ConnectionDoctor.Transport.RELAY,
+            if (offGrid) "HYBRID_AUTO_OFFGRID" else "HYBRID_AUTO_RESTORED",
+            if (offGrid) "No internet: running off-grid until it returns" else "Internet is back: Hybrid relay resumed"
+        )
+        meshNetworkService.refreshInternetState()
+        if (!offGrid) {
+            pingMeshNow()
+            syncPendingUsernameHoldIfOnline()
+            refreshSignedUsernameClaimIfNeeded()
+        }
+    }
+
     internal fun hasValidatedOsInternet(): Boolean {
         return runCatching {
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -854,7 +908,16 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     .build()
                 val lastNetKickMs = java.util.concurrent.atomic.AtomicLong(0L)
                 val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onLost(network: Network) {
+                        reevaluateHybridAutoMode()
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                        reevaluateHybridAutoMode()
+                    }
+
                     override fun onAvailable(network: Network) {
+                        reevaluateHybridAutoMode()
                         if (_uiState.value.isInternetEnabled) {
                             val now = System.currentTimeMillis()
                             if (now - lastNetKickMs.get() > 2_000L && lastNetKickMs.compareAndSet(lastNetKickMs.get(), now)) {
@@ -877,6 +940,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         } else if (_uiState.value.isInternetEnabled) {
             refreshSignedUsernameClaimIfNeeded()
         }
+        reevaluateHybridAutoMode()
 
         // Automatic startup update check (strictly skipped when Off-Grid Mode is active)
         checkForAppUpdateOnStartup()
@@ -3806,7 +3870,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleInternetEnabled(enabled: Boolean? = null) {
-        val next = enabled ?: !_uiState.value.isInternetEnabled
+        hybridRecheckJob?.cancel()
+        val next = enabled ?: !(_uiState.value.isInternetEnabled || _uiState.value.hybridAutoOffGrid)
         prefs.isInternetEnabled = next
         prefs.isPureOffGrid = !next
         prefs.internetGatewayBridgeEnabled = next
@@ -3817,6 +3882,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 isInternetEnabled = next,
+                hybridAutoOffGrid = false,
                 isPureOffGridTransport = !next,
                 isPureOffGrid = !next,
                 internetGatewayBridgeEnabled = next
@@ -3824,6 +3890,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         meshNetworkService.refreshInternetState()
         if (next) {
+            reevaluateHybridAutoMode()
             pingMeshNow()
             syncPendingUsernameHoldIfOnline()
             refreshSignedUsernameClaimIfNeeded()

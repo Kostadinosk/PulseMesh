@@ -201,7 +201,7 @@ internal fun ColumnScope.SettingsHotspot(
                             )
                         }
                         Switch(
-                            checked = state.isInternetEnabled,
+                            checked = state.isInternetEnabled || state.hybridAutoOffGrid,
                             onCheckedChange = { onToggleInternetEnabled() },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.Black,

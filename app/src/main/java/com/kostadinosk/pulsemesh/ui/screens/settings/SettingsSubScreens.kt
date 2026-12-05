@@ -309,8 +309,6 @@ fun RadiosSettingsScreen(
     val lang = state.appLanguage
     val context = LocalContext.current
 
-    var channelDraft by remember(state.meshChannel) { mutableStateOf(state.meshChannel) }
-    var passDraft by remember(state.meshPassphrase) { mutableStateOf(state.meshPassphrase) }
     var copiedHostNotice by remember { mutableStateOf("") }
 
     fun copyHostUrl(url: String) {
@@ -548,7 +546,7 @@ fun RadiosSettingsScreen(
             SettingsToggleRow("Background Mesh Relay Service", "Keep store-and-forward DTN relay alive", state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)
             AdvancedRadiosHeader(expanded = showAdvancedRadios, onToggle = { showAdvancedRadios = !showAdvancedRadios })
             if (showAdvancedRadios) {
-                SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) "Internet relay: not configured (tap setup below)" else state.usernameRelayUrl.ifBlank { "Extends local mesh globally when configured" }, state.isInternetEnabled, onToggleInternetMode)
+                SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", if (state.hybridAutoOffGrid) "No internet: running off-grid, Hybrid resumes when it returns" else if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) "Internet relay: not configured (tap setup below)" else state.usernameRelayUrl.ifBlank { "Extends local mesh globally when configured" }, state.isInternetEnabled || state.hybridAutoOffGrid, onToggleInternetMode)
                 if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) {
                     val relayPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
                     var quickRelaySaved by remember { mutableStateOf("") }
@@ -662,86 +660,6 @@ fun RadiosSettingsScreen(
                     OutlinedButton(onClick = onScanLoraDevices, shape = tokens.pillShape) {
                         Text("Scan", fontSize = 11.sp)
                     }
-                }
-            }
-        }
-
-        // Mesh Channel & Shared Passphrase / Random Channel Key QR
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pulseSurfaceCard()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.GraphicEq, contentDescription = null, tint = tokens.accentPrimary)
-                Text("Team Channel & Encryption Key", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            }
-            val isChannelKeyValid = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidChannelSecret(passDraft)
-            if (!isChannelKeyValid) {
-                Text(
-                    text = AppStrings.tr(
-                        lang,
-                        "Set a team passphrase (8+ chars, no shared default) or generate a random 256-bit channel key to enable the encrypted internet relay.",
-                        "Ορίστε κωδικό ομάδας (8+ χαρακτήρες) ή δημιουργήστε τυχαίο κλειδί 256-bit για το κρυπτογραφημένο internet relay."
-                    ),
-                    color = p.amber,
-                    fontSize = 11.sp
-                )
-            }
-            OutlinedTextField(value = channelDraft, onValueChange = { channelDraft = it.take(36) }, label = { Text("Mesh Channel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = passDraft, onValueChange = { passDraft = it.take(96) }, label = { Text("Team Passphrase (8+ chars) or PMCK3: Key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        val generated = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateRandomChannelKey()
-                        passDraft = generated
-                        onUpdateChannelAndPassphrase(channelDraft.trim(), generated)
-                    },
-                    shape = tokens.buttonShape,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Generate Random Key", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-                Button(
-                    onClick = { onUpdateChannelAndPassphrase(channelDraft.trim(), passDraft.trim()) },
-                    enabled = isChannelKeyValid,
-                    shape = tokens.buttonShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = if (tokens.isDark) Color.Black else Color.White),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Apply Channel Key", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (isChannelKeyValid) {
-                val channelQrUri = remember(channelDraft, passDraft) {
-                    "pulsemesh://channel?ck=${java.net.URLEncoder.encode(passDraft.trim(), "UTF-8")}&ch=${java.net.URLEncoder.encode(channelDraft.trim(), "UTF-8")}"
-                }
-                val channelQrBmp = remember(channelQrUri) {
-                    runCatching { com.kostadinosk.pulsemesh.util.QrCodeGenerator.generateBitmap(channelQrUri, 260) }.getOrNull()
-                }
-                if (channelQrBmp != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .clip(tokens.cardShape)
-                            .background(Color.White)
-                            .padding(8.dp)
-                    ) {
-                        androidx.compose.foundation.Image(
-                            bitmap = channelQrBmp.asImageBitmap(),
-                            contentDescription = "Team Channel Key QR",
-                            modifier = Modifier.size(144.dp)
-                        )
-                    }
-                    Text(
-                        text = AppStrings.tr(lang, "Scan with teammates to share this stretched PM3 channel key.", "Σάρωση από συμπαίκτες για κοινοποίηση του κλειδιού PM3."),
-                        color = p.textSecondary,
-                        fontSize = 10.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
