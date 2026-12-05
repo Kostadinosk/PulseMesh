@@ -141,6 +141,7 @@ internal fun MeshViewModel.startDuplexCallImpl(
     if (node.id != "ALL" && (node.callsign.isBlank() || !node.callsign.any { it.isLetterOrDigit() } || isBlockedFakeCallsign(node.callsign))) return
     val targetId = if (node.id.isBlank()) "ALL" else node.id
     lastCallEndedMs = 0L
+    currentCallStartedMs = System.currentTimeMillis()
     lastEndedPeerNormId = null
     callAcceptConfirmedByPeer = false
     acceptSignalRetryJob?.cancel()
@@ -224,8 +225,10 @@ internal fun MeshViewModel.startDuplexCallImpl(
     sendCallControlBurst(type = "CALL_RING", targetNodeId = targetId, payload = "RING", repeatCount = 2, spacingMs = 120L)
     ringSignalRepeatJob?.cancel()
     ringSignalRepeatJob = viewModelScope.launch(Dispatchers.IO) {
+        var ringRetry = 0
         while (isActive && _uiState.value.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) {
-            delay(2000L)
+            // Retry quickly at first so a lost first burst (common on Bluetooth) costs under a second, then every 2 s.
+            delay(if (ringRetry++ < 2) 600L else 2000L)
             if (isActive && _uiState.value.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) {
                 sendCallControlBurst(type = "CALL_RING", targetNodeId = targetId, payload = "RING", repeatCount = 1, spacingMs = 120L)
             }
@@ -342,6 +345,7 @@ internal fun MeshViewModel.startSelectiveGroupCallImpl(
     val groupCallId = "gcall_${System.currentTimeMillis()}"
 
     lastCallEndedMs = 0L
+    currentCallStartedMs = System.currentTimeMillis()
     lastEndedPeerNormId = null
     callAcceptConfirmedByPeer = false
     val initialRoute = audioRouteManager.applyCallStartDefaultRoute()

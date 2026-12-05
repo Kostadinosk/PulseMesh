@@ -31,6 +31,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
@@ -134,7 +135,12 @@ fun FlavorTacticalMapSurface(
             var mapController by remember { mutableStateOf<MapLibreMap?>(null) }
             val mapView = remember {
                 runCatching {
-                    MapView(context).apply {
+                    // TextureView mode draws the map in step with the Compose layer above it, instead of
+                    // a frame behind as a separate SurfaceView does, so the markers do not slide over it.
+                    MapView(
+                        context,
+                        org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(context).textureMode(true)
+                    ).apply {
                         onCreate(null)
                     }
                 }.getOrNull()
@@ -197,14 +203,21 @@ fun FlavorTacticalMapSurface(
                 var zoomOffset by remember(mapController) { mutableStateOf<Double?>(null) }
                 LaunchedEffect(mapController) {
                     val mlMap = mapController ?: return@LaunchedEffect
+                    // Wait for the view to be laid out: the measurement needs its pixel width.
+                    var waited = 0
+                    while (mapView.width <= 0 && waited < 40) {
+                        delay(100L)
+                        waited++
+                    }
                     runCatching {
                         mlMap.cameraPosition = CameraPosition.Builder()
                             .target(LatLng(0.0, 0.0)).zoom(4.0).bearing(0.0).build()
-                        val a = mlMap.projection.toScreenLocation(LatLng(0.0, 0.0))
-                        val b = mlMap.projection.toScreenLocation(LatLng(0.0, 1.0))
-                        val actualPxPerDeg = (b.x - a.x).toDouble()
-                        val expectedPxPerDeg = 256.0 * 2.0.pow(4.0 + 1.0) / 360.0
-                        if (actualPxPerDeg > 0.0) {
+                        // The visible longitude span across the whole view gives pixels per degree in the
+                        // view's own device pixels, independent of whatever unit the projection helpers use.
+                        val lonSpan = mlMap.projection.visibleRegion.latLngBounds.longitudeSpan
+                        if (mapView.width > 0 && lonSpan > 0.0) {
+                            val actualPxPerDeg = mapView.width / lonSpan
+                            val expectedPxPerDeg = 256.0 * 2.0.pow(4.0 + 1.0) / 360.0
                             zoomOffset = (kotlin.math.ln(expectedPxPerDeg / actualPxPerDeg) / kotlin.math.ln(2.0))
                                 .coerceIn(-3.0, 1.0)
                         }

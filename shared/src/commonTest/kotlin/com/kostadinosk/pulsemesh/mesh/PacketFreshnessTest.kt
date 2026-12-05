@@ -20,6 +20,31 @@ class PacketFreshnessTest {
     @Test fun missingTimestampIsNotStale() = assertTrue(PacketFreshness.isFresh("CALL_RING", 0L, now))
     @Test fun smallClockSkewIsTolerated() = assertTrue(PacketFreshness.isFresh("CALL_ACCEPT", now - 30_000, now))
 
+    @Test fun hangUpFromAnEarlierCallDoesNotEndTheNewOne() {
+        val callStart = now - 4_000L
+        // Sent 20 s ago, delivered late: it belongs to the previous attempt.
+        assertTrue(PacketFreshness.endedBeforeThisCall("CALL_END", now - 20_000, now, null, callStart))
+        assertTrue(PacketFreshness.endedBeforeThisCall("CALL_DECLINE", now - 20_000, now, null, callStart))
+    }
+
+    @Test fun hangUpSentDuringTheNewCallStillEndsIt() {
+        val callStart = now - 4_000L
+        assertFalse(PacketFreshness.endedBeforeThisCall("CALL_END", now - 500, now, null, callStart))
+        // Slightly behind our own start (clock jitter) is still honoured.
+        assertFalse(PacketFreshness.endedBeforeThisCall("CALL_DECLINE", now - 6_000, now, null, callStart))
+    }
+
+    @Test fun onlyEndingSignalsAreChecked() {
+        assertFalse(PacketFreshness.endedBeforeThisCall("CALL_ACCEPT", now - 20_000, now, null, now - 4_000L))
+        assertFalse(PacketFreshness.endedBeforeThisCall("CALL_END", 0L, now, null, now - 4_000L))
+        assertFalse(PacketFreshness.endedBeforeThisCall("CALL_END", now - 20_000, now, null, 0L))
+    }
+
+    @Test fun peerClockOffsetIsAllowedFor() {
+        // Peer clock is 60 s behind: its timestamps look a minute old, but relative age says it was sent just now.
+        assertFalse(PacketFreshness.endedBeforeThisCall("CALL_END", now - 60_000, now, 500L, now - 4_000L))
+    }
+
     @Test fun walkieTalkieBroadcastNeverAnswersACall() {
         assertFalse(PacketFreshness.mayVoiceFrameAnswerCall(true, true, true, now - 500, now))
         assertFalse(PacketFreshness.mayVoiceFrameAnswerCall(false, false, true, now - 500, now))

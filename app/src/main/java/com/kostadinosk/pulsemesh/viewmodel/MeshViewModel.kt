@@ -608,6 +608,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     internal var lastCallEndedMs: Long = 0L
 
+    /** When the call now ringing or active began (we dialled it, or its ring reached us). 0 when none. */
+    @Volatile
+    internal var currentCallStartedMs: Long = 0L
+
     @Volatile
     internal var lastEndedPeerNormId: String? = null
 
@@ -3041,6 +3045,16 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val relAge = clockSkew.relativeAgeMs(normalizeId(packet.srcNodeId), packet.timestamp, freshNow)
         if (!com.kostadinosk.pulsemesh.mesh.PacketFreshness.isFresh(packet.type, packet.timestamp, freshNow, relAge)) {
             ConnectionDoctor.record("MESH", "STALE_REALTIME_DROPPED", "Dropped late ${packet.type} packet")
+            return
+        }
+        if (com.kostadinosk.pulsemesh.mesh.PacketFreshness.endedBeforeThisCall(
+                packet.type, packet.timestamp, freshNow, relAge, currentCallStartedMs
+            )
+        ) {
+            ConnectionDoctor.record(
+                "CALL", "STALE_CALL_END_IGNORED",
+                "Ignored ${packet.type} from ${ConnectionDoctor.redactId(normalizeId(packet.srcNodeId))} sent before this call started"
+            )
             return
         }
         val c = buildIncomingContext(packet) ?: return

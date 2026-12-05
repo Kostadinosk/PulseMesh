@@ -4,6 +4,16 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.5] - 2026-12-05
+
+### Fixed
+- **Map still slid a little under the location point on Standard and Topo.** The map now measures its scale from its own visible area, and draws in step with the point instead of a frame behind.
+- **"Recipient hung up" right after the other phone accepts.** A hang-up or decline left over from an earlier call attempt (delivered late by the relay, or repeated) could end the call that was ringing now. Hang-up, decline and busy signals sent before the current call began are now ignored.
+- **Ring reaches the other phone sooner.** If the first ring is lost, the app retries after 0.6 s instead of 2 s.
+
+### Added
+- Connection Doctor now logs received hang-ups (who, how, how far into the call) and how long the other phone took to start ringing, so a slow ring shows where the time went.
+
 ## [2.3.4] - 2026-12-05
 
 ### Fixed

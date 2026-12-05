@@ -218,6 +218,7 @@ internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
         if (isTargetedToMe || isGroupRing) {
             val ringTarget = if (isGroupRing && packet.dstNodeId.equals("ALL", ignoreCase = true)) "ALL" else fallbackCallNode.id
             val displayName = if (isGroupRing) "${fallbackCallNode.callsign} (Group Call)" else fallbackCallNode.callsign
+            currentCallStartedMs = nowMs
             tacticalCallService.startIncomingCall(fallbackCallNode.id, displayName, state.isSpokenCallerIdEnabled)
             // WhatsApp-style CALL_RINGING receipt so caller transitions "Calling..." -> "Ringing..."
             sendCallControlBurst(
@@ -259,6 +260,10 @@ internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
 internal fun MeshViewModel.handleCallRinging(c: IncomingPacketContext): Boolean {
     with(c) {
         val curUi = _uiState.value
+        ConnectionDoctor.record(
+            "CALL", "RINGING_RECEIVED",
+            "Other phone is ringing: ${System.currentTimeMillis() - currentCallStartedMs} ms after we dialled, via ${resolvedTransport}"
+        )
         if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
             curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
         ) {
@@ -498,6 +503,10 @@ internal fun MeshViewModel.handleWebrtcOffer(c: IncomingPacketContext): Boolean 
 internal fun MeshViewModel.handleCallEnd(c: IncomingPacketContext): Boolean {
     with(c) {
         val curUi = _uiState.value
+        ConnectionDoctor.record(
+            "CALL", "END_RECEIVED",
+            "Hang-up from ${ConnectionDoctor.redactId(normSrc)} via ${resolvedTransport}, payload ${packet.payload}, our state ${curUi.callState}, ${System.currentTimeMillis() - currentCallStartedMs} ms into this call"
+        )
         if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
             curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
         ) {

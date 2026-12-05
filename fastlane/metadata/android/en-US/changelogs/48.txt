@@ -1,0 +1,5 @@
+PulseMesh v2.3.5:
+- A hang-up from an earlier call no longer ends a new call right after the other phone accepts
+- Ring is retried sooner if the first one is lost
+- Location point stays put on Standard and Topo maps
+- More call details in Connection Doctor

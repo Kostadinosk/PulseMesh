@@ -37,6 +37,27 @@ object PacketFreshness {
         return relativeAgeMs != null && relativeAgeMs <= limit
     }
 
+    private val CALL_ENDINGS = setOf("CALL_END", "CALL_DECLINE", "CALL_BUSY")
+
+    /**
+     * True for a hang-up, decline or busy signal that the sender sent before the current call began.
+     * Such a packet belongs to an earlier attempt (a late relay delivery or a repeated burst) and must
+     * not end the call that is ringing now. A packet with no timestamp, or no known call start, is kept.
+     */
+    fun endedBeforeThisCall(
+        type: String,
+        packetTimestampMs: Long,
+        nowMs: Long,
+        relativeAgeMs: Long?,
+        currentCallStartedMs: Long,
+        toleranceMs: Long = 3_000L
+    ): Boolean {
+        if (type !in CALL_ENDINGS || packetTimestampMs <= 0L || currentCallStartedMs <= 0L) return false
+        val ageMs = relativeAgeMs ?: (nowMs - packetTimestampMs)
+        val sentAtLocalMs = nowMs - ageMs
+        return sentAtLocalMs < currentCallStartedMs - toleranceMs
+    }
+
     /**
      * Whether a voice frame may switch an outgoing ringing call to "in call" (fallback for a lost
      * CALL_ACCEPT). Only a fresh frame addressed to us alone, from the person we are calling. A
