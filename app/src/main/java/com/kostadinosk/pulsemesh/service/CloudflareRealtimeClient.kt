@@ -147,7 +147,7 @@ class CloudflareRealtimeClient(
                 runCatching { net.bindSocket(rawSocket) }
             }
             rawSocket.connect(InetSocketAddress(host, port), 8_000)
-            rawSocket.soTimeout = 45_000
+            rawSocket.soTimeout = 20_000
 
             val socket: Socket = if (isTls) {
                 val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
@@ -206,7 +206,14 @@ class CloudflareRealtimeClient(
             _isConnected.value = true
 
             while (isInternetEnabled()) {
-                val b0 = inp.read()
+                // Idle socket: send an app-level PING so the relay and NATs keep the link open,
+                // instead of dropping and reconnecting every read timeout.
+                val b0 = try {
+                    inp.read()
+                } catch (_: java.net.SocketTimeoutException) {
+                    if (!writeFrame(0x1, "{\"type\":\"PING\"}".toByteArray(Charsets.UTF_8))) break
+                    continue
+                }
                 if (b0 < 0) break
                 val b1 = inp.read()
                 if (b1 < 0) break

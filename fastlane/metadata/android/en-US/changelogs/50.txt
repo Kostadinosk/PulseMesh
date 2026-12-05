@@ -1,0 +1,1 @@
+Hybrid stays connected: the internet link now sends keepalives instead of dropping and reconnecting when idle. The iPhone web app also re-checks its connection when you reopen it or the network returns.

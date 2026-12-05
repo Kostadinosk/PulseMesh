@@ -4,6 +4,12 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.7] - 2026-12-05
+
+### Fixed
+- **Hybrid kept dropping when idle.** The internet link had a 45 second read timeout and never sent keepalives, so a quiet connection was closed and reopened over and over, and anything sent in the gap was lost. The app now sends a keepalive after 20 seconds of silence.
+- **iPhone web app after sleep.** iOS freezes the connection while the app is in the background or the phone is locked. The web app now checks the connection when you reopen it, when the page is restored, or when the network comes back, and reconnects if the relay does not answer.
+
 ## [2.3.6] - 2026-12-05
 
 ### Fixed

@@ -263,6 +263,44 @@ export function createCloudflareRealtimeClient({
   let pingTimer = null;
   let closedByUser = false;
   let retryMs = 2000;
+  let lastRoom = "";
+  let lastRxAt = 0;
+  let resumeTimer = null;
+
+  // iOS Safari freezes sockets while the PWA is backgrounded or the phone is locked, and
+  // readyState can still say OPEN afterwards. On resume, probe with a PING and reconnect if
+  // nothing comes back.
+  function checkAlive() {
+    if (closedByUser) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      retryMs = 2000;
+      connect(lastRoom);
+      return;
+    }
+    const probeAt = Date.now();
+    try { ws.send(JSON.stringify({ type: "PING", ts: probeAt })); } catch {}
+    if (resumeTimer) clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(() => {
+      resumeTimer = null;
+      if (lastRxAt < probeAt && ws) {
+        try { ws.close(); } catch {}
+        ws = null;
+        retryMs = 2000;
+        connect(lastRoom);
+      }
+    }, 4000);
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkAlive();
+    });
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("pageshow", checkAlive);
+    window.addEventListener("online", checkAlive);
+  }
 
   function disconnect() {
     closedByUser = true;
@@ -279,6 +317,7 @@ export function createCloudflareRealtimeClient({
 
   function connect(room = "") {
     closedByUser = false;
+    lastRoom = room;
     const creds = getCredentials?.();
     if (!creds || !creds.username || !creds.authToken) {
       onStatus?.("idle");
@@ -304,6 +343,7 @@ export function createCloudflareRealtimeClient({
         }, 25000);
       };
       ws.onmessage = (ev) => {
+        lastRxAt = Date.now();
         try {
           const msg = JSON.parse(ev.data);
           onMessage?.(msg);
