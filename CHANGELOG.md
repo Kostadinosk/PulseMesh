@@ -4,6 +4,13 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.6] - 2026-12-05
+
+### Fixed
+- **Bluetooth calls that never connected (a regression from 2.3.2).** When the first accept signal is lost, a voice frame from the person you called is meant to connect the call. 2.3.2 made that check compare the frame's address with our id exactly, which can fail over Bluetooth where a phone has more than one id, so the caller kept ringing and later saw "hung up". Any direct voice frame from the person you dialled now connects the call again.
+- **Garbled or doubled call audio.** 2.3.2 mixed audio per sender id, so one person arriving by two routes under two ids was treated as two people talking at once. Mixing is now used only in group calls.
+- **The map no longer slides under your location point.** On Standard and Topo the point is drawn by the map itself, in the same render pass as the basemap, instead of a separate layer on top.
+
 ## [2.3.5] - 2026-12-05
 
 ### Fixed

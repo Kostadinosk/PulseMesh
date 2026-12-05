@@ -52,6 +52,9 @@ fun FlavorTacticalMapSurface(
     compassRotateEnabled: Boolean,
     layerStyle: MapLayerStyle,
     isInternetEnabled: Boolean,
+    selfLat: Double? = null,
+    selfLon: Double? = null,
+    onSelfPointDrawnByMap: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -226,6 +229,51 @@ fun FlavorTacticalMapSurface(
                     if (zoomOffset == null) zoomOffset = 0.0
                 }
 
+                // The location point is drawn by the map itself, so it is part of the same render pass as the
+                // basemap and cannot slide over it. The Compose layer hides its own copy once this reports true.
+                val latestSelf by androidx.compose.runtime.rememberUpdatedState(
+                    if (selfLat != null && selfLon != null) Pair(selfLat, selfLon) else null
+                )
+                val latestDrawnCallback by androidx.compose.runtime.rememberUpdatedState(onSelfPointDrawnByMap)
+                val density = context.resources.displayMetrics.density
+                DisposableEffect(mapController) {
+                    val mlMap = mapController
+                    if (mlMap == null) return@DisposableEffect onDispose { }
+                    val ensureSelfLayers = {
+                        runCatching {
+                            mlMap.getStyle { style ->
+                                runCatching {
+                                    if (style.getSource(SELF_SOURCE_ID) == null) {
+                                        style.addSource(org.maplibre.android.style.sources.GeoJsonSource(SELF_SOURCE_ID))
+                                        fun dot(id: String, radiusPx: Float, color: String) = style.addLayer(
+                                            org.maplibre.android.style.layers.CircleLayer(id, SELF_SOURCE_ID).withProperties(
+                                                org.maplibre.android.style.layers.PropertyFactory.circleRadius(radiusPx / density),
+                                                org.maplibre.android.style.layers.PropertyFactory.circleColor(color)
+                                            )
+                                        )
+                                        dot("pm-self-outer", 16f, "#00B0FF")
+                                        dot("pm-self-mid", 12f, "#000000")
+                                        dot("pm-self-inner", 8f, "#00E5FF")
+                                    }
+                                    pushSelfPoint(style, latestSelf)
+                                    latestDrawnCallback(true)
+                                }
+                            }
+                        }
+                    }
+                    val styleListener = MapView.OnDidFinishLoadingStyleListener { ensureSelfLayers() }
+                    mapView.addOnDidFinishLoadingStyleListener(styleListener)
+                    ensureSelfLayers()
+                    onDispose {
+                        runCatching { mapView.removeOnDidFinishLoadingStyleListener(styleListener) }
+                        latestDrawnCallback(false)
+                    }
+                }
+                LaunchedEffect(mapController, selfLat, selfLon) {
+                    val mlMap = mapController ?: return@LaunchedEffect
+                    runCatching { mlMap.getStyle { style -> pushSelfPoint(style, latestSelf) } }
+                }
+
                 AndroidView(
                     factory = { mapView },
                     modifier = Modifier.fillMaxSize(),
@@ -246,6 +294,19 @@ fun FlavorTacticalMapSurface(
                 )
             }
         }
+    }
+}
+
+private const val SELF_SOURCE_ID = "pm-self-source"
+
+private fun pushSelfPoint(style: Style, pos: Pair<Double, Double>?) {
+    val source = style.getSourceAs<org.maplibre.android.style.sources.GeoJsonSource>(SELF_SOURCE_ID) ?: return
+    if (pos == null) {
+        source.setGeoJson(org.maplibre.geojson.FeatureCollection.fromFeatures(emptyList<org.maplibre.geojson.Feature>()))
+    } else {
+        source.setGeoJson(
+            org.maplibre.geojson.Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(pos.second, pos.first))
+        )
     }
 }
 

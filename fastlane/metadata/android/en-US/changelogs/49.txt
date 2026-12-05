@@ -1,0 +1,4 @@
+PulseMesh v2.3.6:
+- Bluetooth calls connect again when the first accept signal is lost
+- Call audio is no longer doubled or garbled in 1:1 calls
+- Location point is drawn by the map and no longer slides on Standard and Topo

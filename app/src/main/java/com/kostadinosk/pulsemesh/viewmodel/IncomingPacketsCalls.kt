@@ -54,7 +54,9 @@ internal fun MeshViewModel.handleVoice(c: IncomingPacketContext): Boolean {
         // the call (fallback for a lost CALL_ACCEPT). A walkie-talkie broadcast or a delayed frame never does.
         val voiceMayAnswerCall = com.kostadinosk.pulsemesh.mesh.PacketFreshness.mayVoiceFrameAnswerCall(
             isBroadcast = isGroupOrPtt,
-            addressedToUs = dstNorm == normSelf,
+            // A peer can be known by more than one id over Bluetooth, so an exact id match here could reject the
+            // frame that rescues a lost CALL_ACCEPT. A direct (non-broadcast) frame from the person we dialled is enough.
+            addressedToUs = !isGroupOrPtt,
             fromCalledPeer = normalizeId(curUi.activeCallTargetId) == normSrc,
             packetTimestampMs = packet.timestamp,
             nowMs = nowMs
@@ -63,6 +65,7 @@ internal fun MeshViewModel.handleVoice(c: IncomingPacketContext): Boolean {
             curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) &&
             voiceMayAnswerCall
         ) {
+            ConnectionDoctor.record("CALL", "ANSWERED_BY_VOICE", "No CALL_ACCEPT seen; voice from ${ConnectionDoctor.redactId(normSrc)} via ${resolvedTransport} connected the call")
             ringSignalRepeatJob?.cancel()
             ringSignalRepeatJob = null
             val callTarget = if (curUi.activeCallTargetId.equals("ALL", ignoreCase = true)) {
@@ -115,7 +118,12 @@ internal fun MeshViewModel.handleVoice(c: IncomingPacketContext): Boolean {
         }
         if (packet.payload.isNotBlank()) {
             runCatching {
-                audioService.playAudioBase64(packet.payload, isCallAudio = isCallPacket, sourceId = packet.srcNodeId)
+                // Only a group call mixes speakers. In a 1:1 call the same person can arrive over two routes under two id
+                // forms, which the mixer would take for two speakers and garble.
+                val mixSourceId = if (isCallPacket && (curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
+                        tacticalCallService.callState.value.selectedParticipants.size > 1)
+                ) canonicalSrcId else null
+                audioService.playAudioBase64(packet.payload, isCallAudio = isCallPacket, sourceId = mixSourceId)
                 if (isCallPacket) {
                     tacticalCallService.recordIncomingFramePlayed()
                 }

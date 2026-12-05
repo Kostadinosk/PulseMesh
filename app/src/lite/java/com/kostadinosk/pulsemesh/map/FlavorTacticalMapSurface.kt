@@ -28,6 +28,9 @@ fun FlavorTacticalMapSurface(
     compassRotateEnabled: Boolean,
     layerStyle: MapLayerStyle,
     isInternetEnabled: Boolean,
+    selfLat: Double? = null,
+    selfLon: Double? = null,
+    onSelfPointDrawnByMap: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current

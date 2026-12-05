@@ -123,6 +123,8 @@ fun TacticalMap(
         }
     }
 
+    // True once the MapLibre basemap is drawing the location point itself (Standard and Topo in Full).
+    var selfPointDrawnByMap by remember { mutableStateOf(false) }
     var tileRefreshCounter by remember { mutableIntStateOf(0) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     LaunchedEffect(openDownloadDialogTrigger) {
@@ -187,6 +189,9 @@ fun TacticalMap(
             compassRotateEnabled = compassRotateEnabled,
             layerStyle = selectedLayerStyle,
             isInternetEnabled = isInternetEnabled,
+            selfLat = nodes.firstOrNull { it.isSelf && (it.latitude != 0.0 || it.longitude != 0.0) }?.latitude,
+            selfLon = nodes.firstOrNull { it.isSelf && (it.latitude != 0.0 || it.longitude != 0.0) }?.longitude,
+            onSelfPointDrawnByMap = { selfPointDrawnByMap = it },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -478,22 +483,24 @@ fun TacticalMap(
                         )
                     }
 
-                    // Outer Pin Ring
-                    drawCircle(
-                        color = if (isSelf) Color(0xFF00B0FF) else p.emerald,
-                        radius = 16f,
-                        center = Offset(px, py)
-                    )
-                    drawCircle(
-                        color = Color.Black,
-                        radius = 12f,
-                        center = Offset(px, py)
-                    )
-                    drawCircle(
-                        color = if (isSelf) Color(0xFF00E5FF) else p.emerald,
-                        radius = 8f,
-                        center = Offset(px, py)
-                    )
+                    // Outer Pin Ring (our own point is drawn by the map when it can, so it never drifts)
+                    if (!(isSelf && selfPointDrawnByMap)) {
+                        drawCircle(
+                            color = if (isSelf) Color(0xFF00B0FF) else p.emerald,
+                            radius = 16f,
+                            center = Offset(px, py)
+                        )
+                        drawCircle(
+                            color = Color.Black,
+                            radius = 12f,
+                            center = Offset(px, py)
+                        )
+                        drawCircle(
+                            color = if (isSelf) Color(0xFF00E5FF) else p.emerald,
+                            radius = 8f,
+                            center = Offset(px, py)
+                        )
+                    }
 
                     // Self marker stays clean on canvas (details shown in collapsible chip);
                     // peer markers draw a high-contrast background pill behind text for legibility.
