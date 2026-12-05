@@ -138,7 +138,7 @@ fun PulseOnboardingScreen(
             ) {
                 Column {
                     Text(
-                        text = "PulseMesh v2.2.7",
+                        text = "PulseMesh v${com.kostadinosk.pulsemesh.BuildConfig.VERSION_NAME}",
                         color = tokens.accentPrimary,
                         fontFamily = tokens.labelFontFamily,
                         fontWeight = FontWeight.ExtraBold,

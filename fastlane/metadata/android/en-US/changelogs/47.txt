@@ -1,0 +1,3 @@
+PulseMesh v2.3.4:
+- Location point stays put when you move the Standard and Topo maps
+- Setup screen shows the right version

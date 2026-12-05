@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -190,20 +191,45 @@ fun FlavorTacticalMapSurface(
                     }
                 }
 
-                LaunchedEffect(mapController, centerLat, centerLon, zoomLevel, bearingDeg, compassRotateEnabled) {
+                // MapLibre sizes its world in density-scaled logical pixels (512 per tile), while the Compose
+                // layer that pans and draws markers uses 256 raw pixels per tile. Measure the real scale once
+                // from MapLibre's own projection so the basemap and the markers move together at any density.
+                var zoomOffset by remember(mapController) { mutableStateOf<Double?>(null) }
+                LaunchedEffect(mapController) {
                     val mlMap = mapController ?: return@LaunchedEffect
                     runCatching {
                         mlMap.cameraPosition = CameraPosition.Builder()
-                            .target(LatLng(centerLat, centerLon))
-                            .zoom((zoomLevel - 1f).coerceIn(1f, 20f).toDouble())
-                            .bearing(if (compassRotateEnabled) bearingDeg.toDouble() else 0.0)
-                            .build()
+                            .target(LatLng(0.0, 0.0)).zoom(4.0).bearing(0.0).build()
+                        val a = mlMap.projection.toScreenLocation(LatLng(0.0, 0.0))
+                        val b = mlMap.projection.toScreenLocation(LatLng(0.0, 1.0))
+                        val actualPxPerDeg = (b.x - a.x).toDouble()
+                        val expectedPxPerDeg = 256.0 * 2.0.pow(4.0 + 1.0) / 360.0
+                        if (actualPxPerDeg > 0.0) {
+                            zoomOffset = (kotlin.math.ln(expectedPxPerDeg / actualPxPerDeg) / kotlin.math.ln(2.0))
+                                .coerceIn(-3.0, 1.0)
+                        }
                     }
+                    // Measurement failed: fall back to the uncorrected camera rather than freezing the map.
+                    if (zoomOffset == null) zoomOffset = 0.0
                 }
 
                 AndroidView(
                     factory = { mapView },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    // Applied in the same frame as the Compose markers, not a coroutine later.
+                    update = {
+                        val mlMap = mapController
+                        val offset = zoomOffset
+                        if (mlMap != null && offset != null) {
+                            runCatching {
+                                mlMap.cameraPosition = CameraPosition.Builder()
+                                    .target(LatLng(centerLat, centerLon))
+                                    .zoom((zoomLevel - 1.0 + offset).coerceIn(1.0, 22.0))
+                                    .bearing(if (compassRotateEnabled) bearingDeg.toDouble() else 0.0)
+                                    .build()
+                            }
+                        }
+                    }
                 )
             }
         }

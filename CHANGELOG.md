@@ -4,6 +4,12 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.4] - 2026-12-05
+
+### Fixed
+- **Location point no longer drifts when you move the Standard and Topo maps.** The street-map background scaled with the screen density while the point and pins did not, so on most phones the map slid under them as you panned or zoomed. The map now measures its own scale and stays aligned, and moves in the same frame as the point.
+- The first setup screen showed an old version number; it now shows the real one.
+
 ## [2.3.3] - 2026-12-05
 
 ### Added
