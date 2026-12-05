@@ -4,6 +4,8 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.3] - 2026-12-05
+
 ### Added
 - **Call tracing in Connection Doctor:** a received ring or accept, and every reason a ring is ignored (call just ended, already busy, addressed to another phone), are now logged, so a "never rings" report shows the cause.
 
