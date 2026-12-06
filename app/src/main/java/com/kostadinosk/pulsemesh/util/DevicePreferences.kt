@@ -285,6 +285,11 @@ class DevicePreferences(context: Context) {
         get() = prefs.getBoolean("broadcast_coarse_location_ble", false)
         set(value) = prefs.edit().putBoolean("broadcast_coarse_location_ble", value).apply()
 
+    /** True once the app-wide relay channel key has been applied (done once per install). */
+    var appWideChannelKeyApplied: Boolean
+        get() = prefs.getBoolean("app_wide_channel_key_applied_v1", false)
+        set(value) = prefs.edit().putBoolean("app_wide_channel_key_applied_v1", value).apply()
+
     var meshPassphrase: String
         get() {
             val saved = prefs.getString("mesh_passphrase", "")?.trim().orEmpty()

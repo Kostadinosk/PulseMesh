@@ -200,6 +200,14 @@ object TacticalE2eeManager {
     private const val GROUP_MSG_PREFIX = "GRP_AES_V2:"
     const val CHANNEL_PREFIX_V3 = "PM3:"
     const val CHANNEL_KEY_PREFIX = "PMCK3:"
+
+    /**
+     * The one channel key every PulseMesh phone uses unless a team key was scanned from a QR code.
+     * It is public (it ships in the open-source app), so it only lets phones find each other on the relay
+     * channel. It does not protect that channel's content (presence, shared location) from anyone running
+     * PulseMesh or from the relay. Direct chats use their own end-to-end keys and are not affected.
+     */
+    const val APP_WIDE_CHANNEL_KEY = "PMCK3:vrlL4A+QwIBtJRup+JhN4eg6qWY0Cl6Qmx6AwlTYaR8="
     private const val CHANNEL_PREFIX = "PM2:"
     private const val USER_INBOX_ECDH_PREFIX = "PMU2:"
     private const val VAULT_PREFIX_V3 = "PV3:"

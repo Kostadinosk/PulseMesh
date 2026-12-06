@@ -4,6 +4,14 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-06
+
+### Fixed
+- **Phones on Hybrid could not see each other.** 2.3.9 gave every phone its own random relay channel key, and phones only meet on the relay channel when they share a key, so each phone sat on a channel of its own. All phones now use one app-wide channel key. Phones that got their own random key in 2.3.9 or 2.4.0 move to it once. A team passphrase you typed, or a team key scanned from a QR code later, still wins.
+
+### Security note
+- The app-wide key ships in the open-source app, so it is public. It lets phones find each other, but it does not keep the shared channel private: anyone running PulseMesh, and the relay, can read what is broadcast on it (presence and shared location). Direct chats, groups and calls use their own end-to-end keys and are not affected. Set your location sharing to Off or Coarse in Settings if that matters to you.
+
 ## [2.4.0] - 2026-12-06
 
 ### Fixed

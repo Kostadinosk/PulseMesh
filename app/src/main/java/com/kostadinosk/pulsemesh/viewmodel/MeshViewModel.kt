@@ -942,11 +942,16 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         } else if (_uiState.value.isInternetEnabled) {
             refreshSignedUsernameClaimIfNeeded()
         }
-        // The relay channel key is automatic: a random 256-bit key is made once on first run.
-        if (!TacticalE2eeManager.isValidChannelSecret(prefs.meshPassphrase)) {
-            val autoKey = TacticalE2eeManager.generateRandomChannelKey()
-            prefs.meshPassphrase = autoKey
-            _uiState.update { it.copy(meshPassphrase = autoKey) }
+        // One app-wide relay channel key so every phone lands on the same channel with no setup.
+        // Phones that got their own random key in 2.3.9/2.4.0 move to it once; a team key scanned from a QR
+        // code later still wins. A typed team passphrase is kept.
+        if (!prefs.appWideChannelKeyApplied) {
+            val current = prefs.meshPassphrase
+            if (!TacticalE2eeManager.isValidChannelSecret(current) || TacticalE2eeManager.isRandomChannelKey(current)) {
+                prefs.meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY
+                _uiState.update { it.copy(meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY) }
+            }
+            prefs.appWideChannelKeyApplied = true
         }
         reevaluateHybridAutoMode()
 
