@@ -29,7 +29,7 @@ Nothing below is built yet. It lists what must exist before a native iPhone rele
 **Parity with the web app first**
 - [ ] Port crypto to `expect`/`actual` (CryptoKit): AES-GCM, ECDH, HKDF, then move the Double Ratchet (`PMDR3:`) into `:shared`. Interop vectors come from `web-pwa/scripts/test-web-pwa.mjs`.
 - [ ] Packet JSON through `kotlinx.serialization` so Android, iOS and the web app share one wire format.
-- [ ] Relay client: the WebSocket keepalive (PING every 20 to 25 s) and the resume check from `web-pwa/src/net/cloudflareRealtime.js`. iOS freezes sockets in the background, so reconnect on foreground.
+- [ ] Relay client: use `RealtimeBackoffPolicy` and `HybridAutoModePolicy` from `:shared` (already shared with Android). The WebSocket keepalive (PING every 20 to 25 s) and the resume check from `web-pwa/src/net/cloudflareRealtime.js`. iOS freezes sockets in the background, so reconnect on foreground.
 - [ ] Storage: Keychain for keys, an encrypted database for messages.
 
 **Transports (foreground only)**

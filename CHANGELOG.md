@@ -4,6 +4,14 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.9] - 2026-12-06
+
+### Fixed
+- **"Relay channel key missing" in Connection Doctor.** The app now makes a random 256-bit channel key by itself on first run, so there is nothing to set up. Scanning a team channel QR still replaces it.
+
+### Changed
+- **Groundwork for the iPhone app (2.4.0).** The Hybrid off-grid switch rules, the relay reconnect timing and the relay duplicate tracker now live in the shared module, with tests, so Android and the future iPhone app behave the same.
+
 ## [2.3.8] - 2026-12-05
 
 ### Changed

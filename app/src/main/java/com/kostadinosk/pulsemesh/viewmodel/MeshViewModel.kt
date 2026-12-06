@@ -34,6 +34,7 @@ import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.util.HardwareDetector
 import com.kostadinosk.pulsemesh.util.HardwareMismatchReport
 import com.kostadinosk.pulsemesh.util.RootDetector
+import com.kostadinosk.pulsemesh.service.HybridAutoModePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -316,8 +317,6 @@ data class MeshUiState(
 class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
-        /** How long Hybrid waits without validated internet before it runs off-grid. */
-        const val HYBRID_OFFLINE_GRACE_MS = 6_000L
 
         const val PEER_STALE_TIMEOUT_MS = 45_000L
         const val PEER_UI_THROTTLE_MS = 1_500L
@@ -690,17 +689,20 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      */
     internal fun reevaluateHybridAutoMode() {
         hybridRecheckJob?.cancel()
-        if (!prefs.isInternetEnabled) {
-            if (_uiState.value.hybridAutoOffGrid) setHybridAutoOffGrid(false)
-            return
-        }
-        if (hasValidatedOsInternet()) {
-            if (_uiState.value.hybridAutoOffGrid) setHybridAutoOffGrid(false)
-        } else if (!_uiState.value.hybridAutoOffGrid) {
-            hybridRecheckJob = viewModelScope.launch {
-                delay(HYBRID_OFFLINE_GRACE_MS)
-                if (prefs.isInternetEnabled && !hasValidatedOsInternet()) setHybridAutoOffGrid(true)
+        val chosen = prefs.isInternetEnabled
+        val auto = _uiState.value.hybridAutoOffGrid
+        val hasNet = hasValidatedOsInternet()
+        when (HybridAutoModePolicy.decide(chosen, hasNet, auto, offlineForMs = 0L)) {
+            HybridAutoModePolicy.Action.RESUME_HYBRID -> setHybridAutoOffGrid(false)
+            HybridAutoModePolicy.Action.WAIT -> hybridRecheckJob = viewModelScope.launch {
+                delay(HybridAutoModePolicy.OFFLINE_GRACE_MS)
+                val action = HybridAutoModePolicy.decide(
+                    prefs.isInternetEnabled, hasValidatedOsInternet(), _uiState.value.hybridAutoOffGrid,
+                    HybridAutoModePolicy.OFFLINE_GRACE_MS
+                )
+                if (action == HybridAutoModePolicy.Action.GO_OFF_GRID) setHybridAutoOffGrid(true)
             }
+            else -> if (!chosen && auto) setHybridAutoOffGrid(false)
         }
     }
 
@@ -939,6 +941,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             syncPendingUsernameHoldIfOnline()
         } else if (_uiState.value.isInternetEnabled) {
             refreshSignedUsernameClaimIfNeeded()
+        }
+        // The relay channel key is automatic: a random 256-bit key is made once on first run.
+        if (!TacticalE2eeManager.isValidChannelSecret(prefs.meshPassphrase)) {
+            val autoKey = TacticalE2eeManager.generateRandomChannelKey()
+            prefs.meshPassphrase = autoKey
+            _uiState.update { it.copy(meshPassphrase = autoKey) }
         }
         reevaluateHybridAutoMode()
 

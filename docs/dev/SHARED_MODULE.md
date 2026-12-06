@@ -32,3 +32,5 @@ Run the tests: `./gradlew :shared:jvmTest` (shared) and `./gradlew :app:testLite
 - `service/ConnectionDoctorSnapshot` and `service/ConnectionChecklist` (plain-language connection checks), `crypto/SafetyNumberUtil` with `crypto/Sha512` (expect/actual: `MessageDigest` on Android and JVM, CommonCrypto on iOS).
 
 The iOS `actual`s (`PlatformLock`, `Sha512`, `PlatformClock`) are written but not yet compiled in CI: build with `-Ppulsemesh.ios=true` on a Mac with Xcode before relying on them.
+
+- `service/HybridAutoModePolicy` (when Hybrid runs off-grid and resumes), `service/RealtimeBackoffPolicy` (relay reconnect, keepalive and resume timing) and `service/RelayHeardTracker` (relay duplicate hop tracker). All three have tests in `:shared:jvmTest`.

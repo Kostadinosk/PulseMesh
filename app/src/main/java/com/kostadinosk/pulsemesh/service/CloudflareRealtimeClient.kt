@@ -79,14 +79,10 @@ class CloudflareRealtimeClient(
         if (baseUrl.isEmpty() || uname.length < 3 || token.isBlank()) return
 
         readerJob = scope.launch(Dispatchers.IO) {
-            var backoffMs = 500L
+            var backoffMs = RealtimeBackoffPolicy.INITIAL_MS
             while (isActive && isInternetEnabled()) {
                 val ok = runSessionOnce(baseUrl, uname, token, room.ifBlank { "inbox:$uname" })
-                if (ok) {
-                    backoffMs = 500L
-                } else {
-                    backoffMs = (backoffMs * 2).coerceAtMost(10_000L)
-                }
+                backoffMs = RealtimeBackoffPolicy.next(backoffMs, ok)
                 if (!isActive || !isInternetEnabled()) break
                 delay(backoffMs)
             }
@@ -147,7 +143,7 @@ class CloudflareRealtimeClient(
                 runCatching { net.bindSocket(rawSocket) }
             }
             rawSocket.connect(InetSocketAddress(host, port), 8_000)
-            rawSocket.soTimeout = 20_000
+            rawSocket.soTimeout = RealtimeBackoffPolicy.KEEPALIVE_IDLE_MS.toInt()
 
             val socket: Socket = if (isTls) {
                 val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
