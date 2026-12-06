@@ -4,6 +4,11 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-06
+
+### Fixed
+- **Calls where the caller never saw the accept.** Your phone's node ID has to be the hash of its key, and other phones drop Wi-Fi packets from a phone where the two do not match. Rotate Keys kept the old ID with a new key, and Regenerate Node ID picked a random ID, so after either one the accept and every other Wi-Fi packet from that phone was thrown away. The ID now always follows the key. Regenerate Node ID now makes a new key, and a phone whose ID already drifted is repaired on start (it gets a new ID once).
+
 ## [2.3.9] - 2026-12-06
 
 ### Fixed

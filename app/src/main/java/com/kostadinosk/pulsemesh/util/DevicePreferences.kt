@@ -90,10 +90,24 @@ class DevicePreferences(context: Context) {
         }
         set(value) = prefs.edit().putString("node_id", value).apply()
 
+    /**
+     * A new node ID now means a new key pair: the ID is the hash of the public key, and other phones drop
+     * Wi-Fi packets whose ID does not match the key they carry (LanPeerProof).
+     */
     fun regenerateNodeId(): String {
-        val newId = generateRandomNodeId()
-        nodeId = newId
-        return newId
+        rotateEncryptionKey()
+        return nodeId
+    }
+
+    /** Makes the saved node ID equal the ID derived from the current key. Returns the new ID if it changed. */
+    fun reconcileNodeIdWithKey(): String? {
+        val pub = ecPublicKey
+        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(pub)) return null
+        val derived = TacticalE2eeManager.derive64BitNodeId(pub)
+        val stored = prefs.getString("node_id", null)?.trim().orEmpty()
+        if (stored.uppercase().removePrefix("0X") == derived.uppercase().removePrefix("0X")) return null
+        prefs.edit().putString("node_id", derived).apply()
+        return derived
     }
 
     private fun generateRandomNodeId(): String {
@@ -498,6 +512,8 @@ class DevicePreferences(context: Context) {
         ecPrivateKey = kp.privateKeyBase64
         fingerprint = kp.fingerprint
         rotateSignedPreKey()
+        // Keep the node ID equal to the hash of the new key so other phones keep accepting our Wi-Fi packets.
+        prefs.edit().putString("node_id", TacticalE2eeManager.derive64BitNodeId(kp.publicKeyBase64)).apply()
         val nextEpoch = encryptionKeyEpoch + 1
         prefs.edit().putInt("encryption_key_epoch", nextEpoch).apply()
         return nextEpoch
@@ -1684,6 +1700,9 @@ class DevicePreferences(context: Context) {
         if (storedId.isBlank() || storedId == "0x4F2A" || (hexPart.length <= 4 && TacticalE2eeManager.isValidEcPublicKeyBase64(ecPublicKey))) {
             val derivedId = TacticalE2eeManager.derive64BitNodeId(ecPublicKey)
             prefs.edit().putString("node_id", derivedId).apply()
+        } else {
+            // Repair phones whose ID drifted away from their key (older Rotate Keys / Regenerate Node ID).
+            reconcileNodeIdWithKey()
         }
     }
 }

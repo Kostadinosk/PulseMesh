@@ -3413,6 +3413,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun regenerateNodeId() {
         val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
         val newId = prefs.regenerateNodeId()
+        securityController.clearAllRatchetSessions()
+        applyLocalNodeIdChange(previousNodeId, newId)
+        triggerHaptic(50)
+    }
+
+    /** Moves the app state to a new local node ID (new key, or an ID repaired to match its key). */
+    internal fun applyLocalNodeIdChange(previousNodeId: String, newId: String) {
         val prevNorm = normalizeId(previousNodeId)
         val newNorm = normalizeId(newId)
         if (prevNorm.isNotBlank() && prevNorm != newNorm) {
@@ -3429,7 +3436,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         transitionLocalNodeIdentity(previousNodeId, newId, _uiState.value.operatorCallsign)
-        triggerHaptic(50)
     }
 
     fun updateCallsign(newCallsign: String) {
@@ -3759,7 +3765,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rotateEncryptionKeys(): Int {
+        val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
         val next = prefs.rotateEncryptionKey()
+        if (normalizeId(prefs.nodeId) != normalizeId(previousNodeId)) {
+            applyLocalNodeIdChange(previousNodeId, prefs.nodeId)
+        }
         securityController.clearAllRatchetSessions()
         val newPub = prefs.ecPublicKey
         val newFp = prefs.fingerprint
