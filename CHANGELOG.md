@@ -4,6 +4,12 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-07
+
+### Fixed
+- **Phones on Hybrid could not see each other.** The app announced itself on an HTTP channel inbox that the relay does not have, so those announcements never arrived. This was the real cause; the 2.4.1 key change alone could not fix it. Phones now also join a shared live room on the relay for their channel. Each phone needs a registered @username.
+- **Usernames could not be registered** (fixed on the relay itself, no update needed): the relay database was missing a column and three tables.
+
 ## [2.4.1] - 2026-12-06
 
 ### Fixed

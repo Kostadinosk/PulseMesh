@@ -87,6 +87,50 @@ class LiveMeshNetworkService(
         }
     )
 
+    /**
+     * Second live connection, joined to the room every phone on this channel shares. The relay has no HTTP
+     * channel inbox, so this room is what carries presence and channel packets between Hybrid phones.
+     * It needs a registered @username, like the inbox connection.
+     */
+    private val channelClient: CloudflareRealtimeClient = CloudflareRealtimeClient(
+        scope = scope,
+        isInternetEnabled = isInternetEnabled,
+        activeRelayUrl = { activeUsernameRelayBaseUrl() },
+        localUsername = localUsername,
+        authToken = myAuthToken,
+        boundNetwork = { cellularNetwork },
+        onTextMessage = { raw ->
+            runCatching {
+                val obj = JSONObject(raw)
+                if (obj.optString("type") == "PM_CHANNEL_FRAME" && obj.has("envelope")) {
+                    parseIncomingRelayLine(JSONObject().put("event", "message").put("message", obj.optString("envelope")).toString())
+                }
+            }
+        },
+        onBinaryMessage = { }
+    )
+
+    @Volatile
+    private var channelRoomStarted: String = ""
+
+    /** Joins (or re-joins) the shared channel room. With [force] false it leaves a live connection alone. */
+    private fun startChannelRoom(force: Boolean = true) {
+        val topic = getRelayTopic()
+        if (topic.isBlank()) {
+            stopChannelRoom()
+            return
+        }
+        val room = "ch_$topic"
+        if (!force && channelRoomStarted == room && channelClient.isConnected.value) return
+        channelRoomStarted = room
+        channelClient.startOrReconnect(room = room)
+    }
+
+    private fun stopChannelRoom() {
+        channelRoomStarted = ""
+        channelClient.stop()
+    }
+
     private fun deriveEncryptedInboxFallbackTopic(username: String): String {
         val norm = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(username)
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -291,6 +335,7 @@ class LiveMeshNetworkService(
             runCatching { activeInboxHttpConnection?.disconnect() }
             activeInboxHttpConnection = null
             realtimeClient.stop()
+            stopChannelRoom()
             _relayStatus.value = "Relay: OFF (Pure BLE)"
         } else if (activeUsernameRelayBaseUrl().isEmpty()) {
             _relayStatus.value = "Internet relay: not configured"
@@ -299,6 +344,7 @@ class LiveMeshNetworkService(
             startStreamingListener()
             refreshUsernameInboxListener()
             realtimeClient.startOrReconnect()
+            startChannelRoom()
         }
         startPeriodicHeartbeat()
     }
@@ -312,6 +358,7 @@ class LiveMeshNetworkService(
         heartbeatJob?.cancel()
         heartbeatJob = null
         realtimeClient.stop()
+        stopChannelRoom()
         runCatching { activeHttpConnection?.disconnect() }
         activeHttpConnection = null
         runCatching { activeInboxHttpConnection?.disconnect() }
@@ -328,6 +375,7 @@ class LiveMeshNetworkService(
             usernameInboxJob?.cancel()
             usernameInboxJob = null
             realtimeClient.stop()
+            stopChannelRoom()
             runCatching { activeHttpConnection?.disconnect() }
             activeHttpConnection = null
             runCatching { activeInboxHttpConnection?.disconnect() }
@@ -345,6 +393,7 @@ class LiveMeshNetworkService(
             refreshUsernameInboxListener()
             if (!realtimeClient.isConnected.value) {
                 realtimeClient.startOrReconnect()
+                startChannelRoom()
             }
             pingMeshNow()
         }
@@ -357,6 +406,7 @@ class LiveMeshNetworkService(
             usernameInboxJob?.cancel()
             usernameInboxJob = null
             realtimeClient.stop()
+            stopChannelRoom()
             runCatching { activeHttpConnection?.disconnect() }
             activeHttpConnection = null
             runCatching { activeInboxHttpConnection?.disconnect() }
@@ -373,6 +423,7 @@ class LiveMeshNetworkService(
         startStreamingListener()
         refreshUsernameInboxListener()
         realtimeClient.startOrReconnect()
+        startChannelRoom()
         pingMeshNow()
     }
 
@@ -466,14 +517,12 @@ class LiveMeshNetworkService(
                 }
 
                 if (!isInternetEnabled()) return@launch
-                if (realtimeClient.isConnected.value) {
+                if (channelClient.isConnected.value) {
                     val wsFrame = JSONObject()
                         .put("type", "PM_CHANNEL_FRAME")
                         .put("envelope", encryptedEnvelope)
                         .toString()
-                    // Send on realtime WS as a fast path, AND always continue to HTTP channel relay
-                    // because realtimeClient may be connected to a private inbox:<user> room rather than the shared channel.
-                    runCatching { realtimeClient.sendText(wsFrame) }
+                    runCatching { channelClient.sendText(wsFrame) }
                 }
                 val url = URL(topicUrl)
                 var conn: HttpURLConnection? = null
@@ -547,14 +596,12 @@ class LiveMeshNetworkService(
                 }
 
                 if (!isInternetEnabled()) return@launch
-                if (realtimeClient.isConnected.value) {
+                if (channelClient.isConnected.value) {
                     val wsFrame = JSONObject()
                         .put("type", "PM_CHANNEL_FRAME")
                         .put("envelope", encryptedEnvelope)
                         .toString()
-                    // Send on realtime WS as a fast path, AND always continue to HTTP channel relay
-                    // because realtimeClient may be connected to a private inbox:<user> room rather than the shared channel.
-                    runCatching { realtimeClient.sendText(wsFrame) }
+                    runCatching { channelClient.sendText(wsFrame) }
                 }
                 val url = URL(topicUrl)
                 var conn: HttpURLConnection? = null
@@ -1275,6 +1322,7 @@ class LiveMeshNetworkService(
         val customBase = activeUsernameRelayBaseUrl()
         if (customBase.isEmpty()) return
         realtimeClient.startOrReconnect(room = "inbox:$myUsername")
+        startChannelRoom(force = false)
         usernameInboxJob = scope.launch(Dispatchers.IO) {
             while (isActive && isRunning) {
                 if (!isInternetEnabled()) break

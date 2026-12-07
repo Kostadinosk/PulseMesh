@@ -59,3 +59,7 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_username ON push_subscriptions (username);
+
+-- Upgrading a registry created before unlock_verifier_hash existed (CREATE TABLE IF NOT EXISTS does not add
+-- columns, and registration fails with a 500 without it). Run once, then run this file:
+--   ALTER TABLE users ADD COLUMN unlock_verifier_hash TEXT NOT NULL DEFAULT '';
