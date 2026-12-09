@@ -496,6 +496,27 @@ function testTileSourcePolicy() {
   console.log("PASS testTileSourcePolicy");
 }
 
+async function testAppWideChannelKeyMatchesAndroid() {
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const kt = fs.readFileSync(
+    path.join(here, "../../app/src/main/java/com/kostadinosk/pulsemesh/crypto/TacticalE2eeManager.kt"),
+    "utf8"
+  );
+  const androidKey = /APP_WIDE_CHANNEL_KEY = "([^"]+)"/.exec(kt)?.[1];
+  assert.ok(androidKey, "Android app-wide key constant must exist");
+  assert.equal(dr.APP_WIDE_CHANNEL_KEY, androidKey, "PWA and Android must share the same app-wide channel key");
+  assert.ok(dr.isRandomChannelKey(dr.APP_WIDE_CHANNEL_KEY));
+  assert.equal(dr.effectiveChannelSecret(""), dr.APP_WIDE_CHANNEL_KEY);
+  assert.equal(dr.effectiveChannelSecret("short"), dr.APP_WIDE_CHANNEL_KEY);
+  assert.equal(dr.effectiveChannelSecret("my team passphrase"), "my team passphrase");
+  const topic = await dr.deriveHashedNtfyTopic(dr.APP_WIDE_CHANNEL_KEY);
+  assert.match(topic, /^pm3_[0-9a-f]{24}$/);
+  const sealed = await dr.encryptChannelPayload('{"type":"HEARTBEAT"}', dr.APP_WIDE_CHANNEL_KEY);
+  assert.equal(await dr.decryptChannelPayload(sealed, dr.APP_WIDE_CHANNEL_KEY), '{"type":"HEARTBEAT"}');
+  console.log("PASS testAppWideChannelKeyMatchesAndroid");
+}
+
 await testReedSolomon();
 testTileSourcePolicy();
 await testAcousticV2();
@@ -505,5 +526,6 @@ await testUniversalUsernameSecretAndVault();
 await testPmdr3SignedPrekeyHandshakeAndInterop();
 await testStretchedChannelKeysAndTopics();
 await testTask1LinkSecretHkdfAndQr();
+await testAppWideChannelKeyMatchesAndroid();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

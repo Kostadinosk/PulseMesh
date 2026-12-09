@@ -144,6 +144,19 @@ export async function aesGcmDecryptBytes(b64, rawKeyBytesOrCryptoKey, aadBytes =
 const _channelKeyCache = new Map();
 const _channelTopicCache = new Map();
 
+/**
+ * The same public app-wide channel key the Android app uses (TacticalE2eeManager.APP_WIDE_CHANNEL_KEY), so the
+ * PWA lands in the same relay room as Android phones with no setup. It only lets phones find each other; it
+ * does not keep that channel private from anyone running PulseMesh or from the relay.
+ */
+export const APP_WIDE_CHANNEL_KEY = "PMCK3:vrlL4A+QwIBtJRup+JhN4eg6qWY0Cl6Qmx6AwlTYaR8=";
+
+/** The team passphrase or key when one is set, otherwise the app-wide key. */
+export function effectiveChannelSecret(passphrase) {
+  const s = String(passphrase || "").trim();
+  return isValidChannelSecret(s) ? s : APP_WIDE_CHANNEL_KEY;
+}
+
 export function generateRandomChannelKey() {
   const raw = globalThis.crypto.getRandomValues(new Uint8Array(32));
   return CHANNEL_KEY_PREFIX + bytesToB64(raw);

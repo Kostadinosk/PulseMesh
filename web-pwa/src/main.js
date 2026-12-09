@@ -22,7 +22,9 @@ import {
   initDoubleRatchetV3Initiator,
   parseKeyAnnouncePayload,
   tryHealResponderAndDecrypt,
-  verifySignedPreKey
+  verifySignedPreKey,
+  effectiveChannelSecret,
+  deriveHashedNtfyTopic
 } from "./crypto/doubleRatchet.js";
 import {
   DEFAULT_CLOUDFLARE_RELAY,
@@ -977,9 +979,8 @@ async function boot() {
     relayBase: DEFAULT_CLOUDFLARE_RELAY,
     getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken }),
     onStatus: (st) => {
-      if (!state.isLocalHost) {
-        transportPill.textContent = `CF REALTIME: ${String(st).toUpperCase()}`;
-      }
+      cfStatus = st;
+      updateTransportPill();
     },
     onMessage: (msg) => {
       if (msg && msg.type && msg.type !== "PONG" && msg.type !== "REALTIME_READY") {
@@ -987,6 +988,76 @@ async function boot() {
       }
     }
   });
+
+  // Shared Hybrid channel room: how phones on the relay find each other. Same room and key as the Android app.
+  let cfStatus = "idle";
+  let channelStatus = "idle";
+  function updateTransportPill() {
+    if (state.isLocalHost) return;
+    transportPill.textContent = `CF REALTIME: ${String(cfStatus).toUpperCase()} \u00b7 CHANNEL: ${String(channelStatus).toUpperCase()}`;
+  }
+
+  const CHANNEL_PRESENCE_TYPES = new Set(["HEARTBEAT", "GPS_BEACON", "KEY_ANNOUNCE"]);
+  const cfChannel = createCloudflareRealtimeClient({
+    relayBase: DEFAULT_CLOUDFLARE_RELAY,
+    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken }),
+    onStatus: (st) => {
+      channelStatus = st;
+      updateTransportPill();
+    },
+    onMessage: async (msg) => {
+      if (!msg || msg.type !== "PM_CHANNEL_FRAME" || !msg.envelope) return;
+      const plain = await decryptChannelPayload(msg.envelope, effectiveChannelSecret(state.passphrase));
+      if (!plain || !plain.startsWith("{")) return;
+      let inner;
+      try { inner = JSON.parse(plain); } catch { return; }
+      const type = inner.type || inner.t || "HEARTBEAT";
+      if (!CHANNEL_PRESENCE_TYPES.has(type)) return;
+      const pkt = {
+        ...inner,
+        type,
+        srcNodeId: inner.srcNodeId || inner.srcId || inner.src || "",
+        srcCallsign: inner.srcCallsign || inner.srcName || inner.cs || "",
+        senderPubKey: inner.pk || inner.senderPubKey || ""
+      };
+      if (!pkt.srcNodeId) return;
+      handleIncomingWirePacket(pkt, "CF CHANNEL");
+    }
+  });
+
+  async function startChannelRoom() {
+    if (!state.claimedUsername || !state.authToken) {
+      channelStatus = "needs @username";
+      updateTransportPill();
+      return;
+    }
+    const topic = await deriveHashedNtfyTopic(effectiveChannelSecret(state.passphrase));
+    if (topic) cfChannel.connect(`ch_${topic}`);
+  }
+
+  async function sendChannelPresence() {
+    if (!state.nodeId || !state.claimedUsername) return;
+    const inner = {
+      packetId: `ping_${Date.now()}_${state.nodeId}`,
+      srcNodeId: state.nodeId,
+      srcCallsign: state.callsign,
+      dstNodeId: "BROADCAST",
+      type: "HEARTBEAT",
+      payload: "MESH_HEARTBEAT",
+      ttl: 7,
+      hops: 0,
+      pk: state.pubKeyB64 || "",
+      timestamp: Date.now()
+    };
+    const envelope = await encryptChannelPayload(JSON.stringify(inner), effectiveChannelSecret(state.passphrase));
+    if (envelope) cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope });
+  }
+  setInterval(() => {
+    if (document.visibilityState === "visible") {
+      startChannelRoom();
+      sendChannelPresence();
+    }
+  }, 18000);
 
   // Unified Voice Hub + Active Call native <dialog>
   const callDialog = document.getElementById("callDialog");
@@ -1741,6 +1812,7 @@ async function boot() {
       }
       refreshHeaderIdentity();
       cfRealtime.connect();
+      startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
     } catch (err) {
       accountStatusBox.textContent = `Error: ${err?.message || "Request failed"}`;
     } finally {
@@ -1776,6 +1848,7 @@ async function boot() {
   await probeAndroidHotspotHost();
   if (state.claimedUsername && state.authToken) {
     cfRealtime.connect();
+    startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
     const savedCfg = loadConfig();
     const vaultUpgradeDialog = document.getElementById("vaultUpgradeDialog");
     const vaultUpgradeForm = document.getElementById("vaultUpgradeForm");

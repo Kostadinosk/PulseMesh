@@ -4,6 +4,9 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **iPhone web app joins the Hybrid channel room.** The PWA now uses the same app-wide channel key and the same shared relay room as the Android app, sends a presence heartbeat every 18 seconds while open, and shows phones it hears. It needs a registered @username, and the status pill shows `CHANNEL: NEEDS @USERNAME` when there is none. The app-wide key is public, so it does not keep that channel private.
+
 ## [2.4.3] - 2026-12-09
 
 ### Added
