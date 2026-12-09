@@ -6,8 +6,8 @@
 
 **Off-Grid Peer-to-Peer Android Mesh Messenger, Full-Duplex Voice Communicator & Tactical Offline Map**
 
-[![Release](https://img.shields.io/github/v/release/Kostadinosk/PulseMesh?style=flat-square&logo=github&label=Release&color=19E68C)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.2)
-[![Platform](https://img.shields.io/badge/Android%20%2B%20iPhone%20PWA-API%2024--36%20%7C%20iOS%20Safari-38CFFF?style=flat-square&logo=android&logoColor=white)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.3.2)
+[![Release](https://img.shields.io/github/v/release/Kostadinosk/PulseMesh?style=flat-square&logo=github&label=Release&color=19E68C)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.4.3)
+[![Platform](https://img.shields.io/badge/Android%20%2B%20iPhone%20PWA-API%2024--36%20%7C%20iOS%20Safari-38CFFF?style=flat-square&logo=android&logoColor=white)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.4.3)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://github.com/Kostadinosk/PulseMesh)
 [![Encryption](https://img.shields.io/badge/Crypto-PMDR3%20Double%20Ratchet%20%2B%20AES--256--GCM-FFB02E?style=flat-square)](docs/PROTOCOL.md)
 [![Audit Status](https://img.shields.io/badge/Audit-Not%20Independently%20Audited-E67E22?style=flat-square)](docs/THREAT_MODEL.md)
@@ -17,8 +17,8 @@
 
 [**Live Website**](https://kostadinosk.github.io/PulseMesh/) &bull;
 [**iPhone PWA & Web Node**](https://kostadinosk.github.io/PulseMesh/web/) &bull;
-[**Download Full APK (v2.3.2)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.2/app-full-release.apk) &bull;
-[**Download Lite APK (v2.3.2)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.3.2/app-lite-release.apk) &bull;
+[**Download Full APK (v2.4.3)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.4.3/app-full-release.apk) &bull;
+[**Download Lite APK (v2.4.3)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.4.3/app-lite-release.apk) &bull;
 [**Protocol Spec**](docs/PROTOCOL.md) &bull;
 [**Threat Model**](docs/THREAT_MODEL.md) &bull;
 [**Security Policy**](SECURITY.md)
@@ -39,6 +39,13 @@
 | **Lite** | `app-lite-release.apk` | Pure-AOSP lightweight build (Android Keystore field encryption, Canvas raster + radar map, ZXing gallery/URI pairing; excludes calls and walkie-talkie) | Low-end devices, minimal storage, fast offline APK beaming |
 
 ---
+
+## What's new in 2.4.x
+
+- **Calls connect again over Wi-Fi:** a phone's ID now always matches its key, so other phones no longer drop its call accept (2.4.0).
+- **Hybrid phones find each other:** they join a shared live room on the relay, and every phone uses one app-wide channel key. That key is public, so it does not keep the shared channel private; direct chats, groups and calls keep their own end-to-end keys (2.4.1 and 2.4.2).
+- **Hybrid says what is wrong:** the top bar shows "Hybrid: set @username" when no username is registered, and Connection Doctor shows the channel room status (2.4.3).
+- **Hybrid keeps its connection and goes off-grid by itself** when there is no internet, and resumes when it returns (2.3.7, 2.3.8).
 
 ## What's new in 2.3.2
 
@@ -65,7 +72,7 @@
 
 Full list: [CHANGELOG.md](CHANGELOG.md).
 
-## Key Features (v2.3.2)
+## Key Features (v2.4.3)
 
 | Module | Highlights |
 | :--- | :--- |
