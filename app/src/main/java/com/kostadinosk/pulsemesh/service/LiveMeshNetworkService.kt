@@ -103,6 +103,7 @@ class LiveMeshNetworkService(
             runCatching {
                 val obj = JSONObject(raw)
                 if (obj.optString("type") == "PM_CHANNEL_FRAME" && obj.has("envelope")) {
+                    channelRx.incrementAndGet()
                     parseIncomingRelayLine(JSONObject().put("event", "message").put("message", obj.optString("envelope")).toString())
                 }
             }
@@ -113,22 +114,74 @@ class LiveMeshNetworkService(
     @Volatile
     private var channelRoomStarted: String = ""
 
+    private val channelTx = java.util.concurrent.atomic.AtomicInteger()
+    private val channelRx = java.util.concurrent.atomic.AtomicInteger()
+    private val channelUnreadable = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var channelNote: String = ""
+    @Volatile private var lastUnreadableLogMs = 0L
+
+    private fun updateChannelStatus() {
+        val room = channelRoomStarted
+        val state = when {
+            channelNote.isNotEmpty() -> channelNote
+            channelClient.isConnected.value -> "connected"
+            room.isEmpty() -> "not started"
+            else -> "NOT connected"
+        }
+        ConnectionDoctor.channelStatusLine =
+            "Channel room: $state room=${room.take(12)} tx=${channelTx.get()} rx=${channelRx.get()} unreadable=${channelUnreadable.get()}"
+    }
+
+    init {
+        scope.launch {
+            var last: Boolean? = null
+            channelClient.isConnected.collect { up ->
+                if (last != null && last != up) {
+                    ConnectionDoctor.logEvent(
+                        ConnectionDoctor.Transport.RELAY,
+                        if (up) "CHANNEL_ROOM_CONNECTED" else "CHANNEL_ROOM_DISCONNECTED",
+                        "room=${channelRoomStarted.take(12)}"
+                    )
+                }
+                last = up
+                updateChannelStatus()
+            }
+        }
+    }
+
     /** Joins (or re-joins) the shared channel room. With [force] false it leaves a live connection alone. */
     private fun startChannelRoom(force: Boolean = true) {
         val topic = getRelayTopic()
         if (topic.isBlank()) {
+            channelNote = "no channel key"
             stopChannelRoom()
             return
         }
+        val uname = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(localUsername())
+        if (uname.length < 3 || myAuthToken().isBlank()) {
+            if (channelNote != "NEEDS @username") {
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.RELAY,
+                    "CHANNEL_NEEDS_USERNAME",
+                    "Hybrid finds peers through a registered @username; none is registered on this phone"
+                )
+            }
+            channelNote = "NEEDS @username"
+            stopChannelRoom()
+            return
+        }
+        channelNote = ""
         val room = "ch_$topic"
         if (!force && channelRoomStarted == room && channelClient.isConnected.value) return
         channelRoomStarted = room
         channelClient.startOrReconnect(room = room)
+        updateChannelStatus()
     }
 
     private fun stopChannelRoom() {
         channelRoomStarted = ""
         channelClient.stop()
+        updateChannelStatus()
     }
 
     private fun deriveEncryptedInboxFallbackTopic(username: String): String {
@@ -522,7 +575,7 @@ class LiveMeshNetworkService(
                         .put("type", "PM_CHANNEL_FRAME")
                         .put("envelope", encryptedEnvelope)
                         .toString()
-                    runCatching { channelClient.sendText(wsFrame) }
+                    if (runCatching { channelClient.sendText(wsFrame) }.getOrDefault(false)) channelTx.incrementAndGet()
                 }
                 val url = URL(topicUrl)
                 var conn: HttpURLConnection? = null
@@ -601,7 +654,7 @@ class LiveMeshNetworkService(
                         .put("type", "PM_CHANNEL_FRAME")
                         .put("envelope", encryptedEnvelope)
                         .toString()
-                    runCatching { channelClient.sendText(wsFrame) }
+                    if (runCatching { channelClient.sendText(wsFrame) }.getOrDefault(false)) channelTx.incrementAndGet()
                 }
                 val url = URL(topicUrl)
                 var conn: HttpURLConnection? = null
@@ -655,11 +708,15 @@ class LiveMeshNetworkService(
         heartbeatJob = scope.launch(Dispatchers.IO) {
             delay(1200)
             if (isInternetEnabled()) {
+                startChannelRoom(force = false)
                 pingMeshNow()
             }
             while (isActive && isRunning) {
                 delay(18_000)
                 if (isInternetEnabled()) {
+                    // Also picks the room up after a username gets registered, and reports the status line.
+                    startChannelRoom(force = false)
+                    updateChannelStatus()
                     pingMeshNow()
                 }
             }
@@ -763,7 +820,20 @@ class LiveMeshNetworkService(
             val messageStr = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.decryptChannelPayload(
                 rawMessageStr,
                 meshPassphrase()
-            ) ?: return
+            ) ?: run {
+                channelUnreadable.incrementAndGet()
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastUnreadableLogMs > 30_000L) {
+                    lastUnreadableLogMs = nowMs
+                    ConnectionDoctor.logEvent(
+                        ConnectionDoctor.Transport.RELAY,
+                        "CHANNEL_FRAME_UNREADABLE",
+                        "A frame on this channel could not be decrypted: another phone is using a different channel key"
+                    )
+                }
+                updateChannelStatus()
+                return
+            }
             if (!messageStr.startsWith("{")) return
 
             onRawJsonPacketReceived?.invoke(messageStr)

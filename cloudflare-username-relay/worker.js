@@ -330,13 +330,28 @@ export default {
     const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
 
     if (request.method === "GET" && (path === "/health" || path === "/v1/health")) {
+      // Registration crashes with a 500 when the database is older than this code (missing column or tables).
+      // Report that here so it shows up on a health check instead of on a user's phone.
+      let schemaOk = true;
+      let schemaError = "";
+      try {
+        await env.DB.prepare("SELECT unlock_verifier_hash FROM users LIMIT 1").first();
+        await env.DB.prepare("SELECT nonce FROM auth_challenges LIMIT 1").first();
+        await env.DB.prepare("SELECT username FROM vault_lockouts LIMIT 1").first();
+        await env.DB.prepare("SELECT endpoint FROM push_subscriptions LIMIT 1").first();
+      } catch (e) {
+        schemaOk = false;
+        schemaError = String((e && e.message) || e).slice(0, 120);
+      }
       return jsonResponse({
-        ok: true,
+        ok: schemaOk,
         service: "pulsemesh-e2ee-relay",
         version: 3,
         realtimeWs: Boolean(env.REALTIME_HUB),
         turnConfigured: Boolean(env.CF_CALLS_TURN_TOKEN_ID && env.CF_CALLS_TURN_API_TOKEN),
-      });
+        schemaOk,
+        ...(schemaOk ? {} : { schemaError }),
+      }, schemaOk ? 200 : 503);
     }
 
     // POST /v1/users/claim — Atomic first-come-first-serve claim

@@ -166,6 +166,10 @@ object ConnectionDoctor {
         }
     }
 
+    /** One line about the shared Hybrid channel room, written by the network service and printed in the report. */
+    @Volatile
+    var channelStatusLine: String = "Channel room: not started"
+
     fun exportSafeTextLog(): String {
         val s = _snapshot.value
         val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
@@ -178,6 +182,7 @@ object ConnectionDoctor {
             appendLine("Compat Mode: legacyRx=${s.compatibilityLegacyReceive} legacyTx=${s.compatibilityLegacyAdvertise}")
             appendLine("Wi-Fi: aware=${s.wifiAwareAvailable} directState=${s.wifiDirectState} lastDirectErr=${s.lastWifiDirectFailureReason} lastJoinReason=${s.lastWifiJoinReason}")
             appendLine("Internet/Relay: hybridOn=${s.internetModeEnabled} relayConfigured=${s.relayConfigured} host=${s.activeRelayHost}")
+            appendLine(channelStatusLine)
             appendLine("--- Recent Events (${s.events.size}) ---")
             for (e in s.events.takeLast(50)) {
                 appendLine("${fmt.format(Date(e.timestampMs))} [${e.transport}] ${e.code}: ${e.detail}")

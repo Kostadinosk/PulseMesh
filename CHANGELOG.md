@@ -4,6 +4,12 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.3] - 2026-12-09
+
+### Added
+- **Hybrid tells you why it cannot find peers.** The top bar says "Hybrid: set @username" when no username is registered on the phone, and the Connection Doctor report has a new `Channel room:` line (connected or not, room, frames sent, received and unreadable) plus events for room connected, room disconnected, needs a username, and frames that could not be decrypted.
+- **Relay health check** now reports `schemaOk`, so a relay database that is older than the relay code shows up on a health check instead of as a failed registration. A manual script, `relay-contract-tests/room-live.mjs`, checks that two accounts in one room receive each other's messages.
+
 ## [2.4.2] - 2026-12-07
 
 ### Fixed

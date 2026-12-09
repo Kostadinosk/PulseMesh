@@ -1,0 +1,1 @@
+Hybrid now says why it cannot find peers (for example no @username) and the Connection Doctor report shows the channel room status.
