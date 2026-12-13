@@ -24,7 +24,10 @@ import {
   tryHealResponderAndDecrypt,
   verifySignedPreKey,
   effectiveChannelSecret,
-  deriveHashedNtfyTopic
+  deriveHashedNtfyTopic,
+  encryptInboxEnvelope,
+  decryptInboxEnvelope,
+  normalizeInboxUsername
 } from "./crypto/doubleRatchet.js";
 import {
   DEFAULT_CLOUDFLARE_RELAY,
@@ -597,6 +600,7 @@ async function boot() {
         ...prev,
         nodeId: srcId,
         callsign: pkt.srcCallsign || prev.callsign || srcId,
+        username: normalizeInboxUsername(pkt.su || pkt.srcUsername || prev.username || ""),
         publicKeyBase64: incomingPub || prev.publicKeyBase64 || "",
         lat: typeof pkt.lat === "number" ? pkt.lat : prev.lat,
         lon: typeof pkt.lng === "number" ? pkt.lng : prev.lon
@@ -983,11 +987,92 @@ async function boot() {
       updateTransportPill();
     },
     onMessage: (msg) => {
-      if (msg && msg.type && msg.type !== "PONG" && msg.type !== "REALTIME_READY") {
+      if (msg && msg.type === "INBOX_WAKEUP") {
+        fetchInbox();
+      } else if (msg && msg.type && msg.type !== "PONG" && msg.type !== "REALTIME_READY") {
         handleIncomingWirePacket(msg, "CF DO WS");
       }
+      if (msg && msg.type === "REALTIME_READY") fetchInbox();
     }
   });
+
+  // Direct messages and call signals from Android arrive in the @username inbox, sealed to our public key.
+  let inboxFetching = false;
+  async function fetchInbox() {
+    if (inboxFetching || !state.claimedUsername || !state.authToken || !state.privKeyB64) return;
+    inboxFetching = true;
+    try {
+      const user = normalizeInboxUsername(state.claimedUsername);
+      const cursorKey = `pm_inbox_cursor_${user}`;
+      let cursor = Number(localStorage.getItem(cursorKey) || 0);
+      const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(user)}?after=${cursor}`, {
+        headers: { "X-PulseMesh-Auth": state.authToken }
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      for (const row of data.messages || []) {
+        const plain = await decryptInboxEnvelope(row.envelope, state.privKeyB64, user);
+        cursor = Math.max(cursor, Number(row.id) || 0);
+        if (!plain || !plain.startsWith("{")) continue;
+        let inner;
+        try { inner = JSON.parse(plain); } catch { continue; }
+        inner.srcNodeId = inner.srcNodeId || inner.srcId || "";
+        inner.senderPubKey = inner.pk || inner.senderPubKey || "";
+        await handleIncomingWirePacket(inner, "CF INBOX");
+      }
+      localStorage.setItem(cursorKey, String(cursor));
+      if ((data.messages || []).length) {
+        fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(user)}?upToId=${cursor}`, {
+          method: "DELETE",
+          headers: { "X-PulseMesh-Auth": state.authToken }
+        }).catch(() => {});
+      }
+    } catch {
+      // Network blip: the next wake-up or poll tries again.
+    } finally {
+      inboxFetching = false;
+    }
+  }
+  setInterval(() => { if (document.visibilityState === "visible") fetchInbox(); }, 20000);
+
+  // Route outgoing packets the way Android does: sealed into the peer's inbox for a direct recipient, or into the
+  // shared channel room for a broadcast. The old own-room send is kept for the PWA-to-PWA case.
+  const cfSendRaw = cfRealtime.send.bind(cfRealtime);
+  async function routeRelayPacket(pkt) {
+    if (!pkt || !state.claimedUsername || !state.authToken) return;
+    const out = {
+      ...pkt,
+      packetId: pkt.packetId || `pwa_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
+      srcNodeId: pkt.srcNodeId || state.nodeId,
+      srcCallsign: pkt.srcCallsign || state.callsign,
+      su: normalizeInboxUsername(state.claimedUsername),
+      pk: pkt.pk || state.pubKeyB64 || "",
+      ttl: pkt.ttl ?? 7,
+      hops: pkt.hops ?? 0,
+      timestamp: pkt.timestamp || Date.now()
+    };
+    const dst = String(out.dstNodeId || "ALL");
+    const isBroadcast = /^(ALL|BROADCAST)$/i.test(dst);
+    if (isBroadcast) {
+      const envelope = await encryptChannelPayload(JSON.stringify(out), effectiveChannelSecret(state.passphrase));
+      if (envelope) cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope });
+      return;
+    }
+    const peer = state.peers.get(normId(dst));
+    if (!peer || !peer.username || !peer.publicKeyBase64) return;
+    out.du = peer.username;
+    const envelope = await encryptInboxEnvelope(JSON.stringify(out), peer.publicKeyBase64, peer.username);
+    if (!envelope) return;
+    fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(peer.username)}`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+      body: envelope
+    }).catch(() => {});
+  }
+  cfRealtime.send = (pkt) => {
+    routeRelayPacket(pkt);
+    return cfSendRaw(pkt);
+  };
 
   // Shared Hybrid channel room: how phones on the relay find each other. Same room and key as the Android app.
   let cfStatus = "idle";
@@ -1047,6 +1132,7 @@ async function boot() {
       ttl: 7,
       hops: 0,
       pk: state.pubKeyB64 || "",
+      su: normalizeInboxUsername(state.claimedUsername),
       timestamp: Date.now()
     };
     const envelope = await encryptChannelPayload(JSON.stringify(inner), effectiveChannelSecret(state.passphrase));

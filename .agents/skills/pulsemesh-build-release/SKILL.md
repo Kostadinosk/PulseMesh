@@ -19,11 +19,11 @@ description: >-
 4. Confirm byte-for-byte parity:
    `diff -q app/src/main/assets/pulsemesh_web.html docs/web/index.html`
 
-## 2. Android Unit Tests (MUST Run Sequentially)
-Both flavors bind `PulseMeshWebServer` on port `8080`, so never run Lite and Full unit tests in parallel. Always use Android Studio JBR and `--no-daemon`:
-1. `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:testLiteDebugUnitTest --no-daemon`
-2. `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:testFullDebugUnitTest --no-daemon`
-3. Parse `app/build/test-results/{testLiteDebugUnitTest,testFullDebugUnitTest}/TEST-*.xml` and verify `failures=0`, `errors=0`, `skipped=0`.
+## 2. Android Unit Tests (MUST Run Sequentially & Always Fresh)
+Both flavors bind `PulseMeshWebServer` on port `8080`, so never run Lite and Full unit tests in parallel. Never rely on cached or `UP-TO-DATE` / `FROM-CACHE` test results on a new version or release; always force a fresh test execution with Android Studio JBR, `--rerun`, `--no-build-cache`, and `--no-daemon`:
+1. `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:testLiteDebugUnitTest --rerun --no-build-cache --no-daemon`
+2. `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:testFullDebugUnitTest --rerun --no-build-cache --no-daemon`
+3. Parse `app/build/test-results/{testLiteDebugUnitTest,testFullDebugUnitTest}/TEST-*.xml` and verify `failures=0`, `errors=0`, `skipped=0` from the fresh run (confirming tasks did not report `UP-TO-DATE` or `FROM-CACHE`).
 
 ## 3. Signed Release APKs & Audits
 1. Build with transient signing environment variables (`KEYSTORE_PATH`, `KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`) and `--no-daemon`:
@@ -39,3 +39,9 @@ Both flavors bind `PulseMeshWebServer` on port `8080`, so never run Lite and Ful
 ## 4. Safe Staging & Publishing
 - Confirm staged diff contains zero `.github/workflows/`, `local.properties`, `.jks`, `.keystore`, `node_modules/`, `.apk`, or password strings.
 - For private pre-release testing, stage signed APKs via `gh release create <tag> --draft ...` and wait for explicit user approval before publishing.
+
+## 5. After a public publish: clear caches (always, automatically)
+Right after `gh release edit/create` makes a release public and `gh release view` confirms it (`isDraft` false, assets present), run:
+`SCRATCH_DIR=<scratchpad> .agents/skills/pulsemesh-build-release/post-publish-cleanup.sh`
+It removes only regenerable files (project build output, Gradle build cache, Robolectric temp files, scratch release folders and logs, the npm cache). It never touches keystores, secrets, the Gradle dependency cache or source. Do not run it for draft releases or mid-build, because the staged APKs are needed until the release is public. A full disk makes tests fail with "No space left on device" and a misleading Java heap error, so delete `app/build/test-results` after any disk-full run.
+

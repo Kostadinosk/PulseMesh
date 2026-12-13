@@ -516,7 +516,9 @@ internal fun MeshViewModel.handleCallEnd(c: IncomingPacketContext): Boolean {
             "Hang-up from ${ConnectionDoctor.redactId(normSrc)} via ${resolvedTransport}, payload ${packet.payload}, our state ${curUi.callState}, ${System.currentTimeMillis() - currentCallStartedMs} ms into this call"
         )
         if (curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
-            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
+            curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE &&
+            !tacticalCallService.callState.value.isInCall &&
+            !tacticalCallService.callState.value.isRinging
         ) {
             return false
         }
@@ -528,7 +530,10 @@ internal fun MeshViewModel.handleCallEnd(c: IncomingPacketContext): Boolean {
         val matchesActivePeer = curUi.activeCallTargetId.equals("ALL", ignoreCase = true) ||
             activePeerNorm.isBlank() ||
             activePeerNorm == normSrc ||
-            normalizeId(packet.dstNodeId) == normSelf
+            normalizeId(packet.dstNodeId) == normSelf ||
+            // A Bluetooth peer can show up under a second node ID, so a hang-up signed by the same key still counts.
+            (packet.senderPubKey.isNotBlank() &&
+                packet.senderPubKey == prefs.getPeerPublicKey(curUi.activePrivateCallNode?.id ?: curUi.remoteCallerId))
         if (!matchesActivePeer) return false
 
         // Only trigger Voicemail Recording if the outgoing call was STILL RINGING and had NOT yet been accepted!

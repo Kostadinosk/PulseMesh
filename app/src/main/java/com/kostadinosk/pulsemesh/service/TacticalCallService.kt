@@ -645,6 +645,7 @@ class TacticalCallService(
         peerSpeakingClearJob?.cancel()
         peerSpeakingClearJob = null
         audioService?.isCallModeActive = false
+        audioService?.flushPlayback()
         audioService?.setSpeakerRouting(true)
         _callState.value = DuplexCallState()
         stopAudioCapture()

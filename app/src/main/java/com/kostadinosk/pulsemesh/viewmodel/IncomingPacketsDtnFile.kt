@@ -113,7 +113,7 @@ internal fun MeshViewModel.handleFileAck(c: IncomingPacketContext): Boolean {
 internal fun MeshViewModel.handleTileReq(c: IncomingPacketContext): Boolean {
     with(c) {
         // Gateway Peer serves offline neighbors' map tile requests over BLE/Wi-Fi Direct!
-        if (state.isInternetEnabled && state.internetGatewayBridgeEnabled && hasValidatedOsInternet()) {
+        if (state.isInternetEnabled && hasValidatedOsInternet()) {
             runCatching {
                 val obj = org.json.JSONObject(packet.payload)
                 val z = obj.optInt("z", -1)

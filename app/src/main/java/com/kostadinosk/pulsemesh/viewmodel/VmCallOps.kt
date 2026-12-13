@@ -485,7 +485,7 @@ internal fun MeshViewModel.endDuplexCallImpl(
             it.copy(pttStatus = "VOICEMAIL SENT TO $vmPeerName")
         }
     } else {
-        sendCallControlBurst(type = "CALL_END", targetNodeId = targetId, payload = "ENDED", repeatCount = 3, spacingMs = 150L)
+        sendCallControlBurst(type = "CALL_END", targetNodeId = targetId, payload = "ENDED", repeatCount = 6, spacingMs = 300L)
     }
     triggerHaptic(40)
 }

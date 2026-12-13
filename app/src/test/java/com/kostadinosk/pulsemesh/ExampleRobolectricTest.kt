@@ -1431,9 +1431,10 @@ class ExampleRobolectricTest {
     val pkt2 = com.kostadinosk.pulsemesh.service.WireMeshPacket("v2", "0x1111", "Kilo-1", "ALL", "VOICE", "FRAME_2")
     vm.offGridBleEngine.bleVoiceTxChannel.trySend(vm.offGridBleEngine.packetToJson(pkt1))
     vm.offGridBleEngine.bleVoiceTxChannel.trySend(vm.offGridBleEngine.packetToJson(pkt2))
-    val queuedJson = vm.offGridBleEngine.bleVoiceTxChannel.tryReceive().getOrNull()
-    assertNotNull(queuedJson)
-    assertTrue("1-slot DROP_OLDEST voice channel must keep newest FRAME_2", queuedJson!!.contains("FRAME_2"))
+    // The queue keeps the newest few frames in order (3 slots, DROP_OLDEST), so the newest frame is always last.
+    val queued = generateSequence { vm.offGridBleEngine.bleVoiceTxChannel.tryReceive().getOrNull() }.toList()
+    assertTrue(queued.isNotEmpty())
+    assertTrue("DROP_OLDEST voice channel must keep newest FRAME_2 last", queued.last().contains("FRAME_2"))
 
     // 4. Verify incoming VOICE JSON packet decodes base64 mu-law payload & increments rxAudioCount
     val b64Voice = android.util.Base64.encodeToString(muLaw640, android.util.Base64.NO_WRAP)

@@ -156,7 +156,7 @@ internal fun MeshViewModel.buildIncomingContext(packet: com.kostadinosk.pulsemes
 
         // Universal Multi-Hop Flood Relay Rule (TTL = 7) for eligible user packets only
         val isFromInternet = packet.sourceTransport == "HYBRID CELL"
-        val isActiveGateway = state.isInternetEnabled && state.internetGatewayBridgeEnabled && hasValidatedOsInternet()
+        val isActiveGateway = state.isInternetEnabled && hasValidatedOsInternet()
         buildRelayedPacketIfEligible(packet, state.localNodeId)?.let { relayed ->
             viewModelScope.launch(Dispatchers.IO) {
                 // Weak signal repeats first; a strong-signal phone waits and skips if another phone already repeated it.

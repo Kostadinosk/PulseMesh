@@ -4,8 +4,21 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.5] - 2026-12-13
+
+### Fixed
+- **Hang-up now ends the call on the other phone.** The hang-up signal is sent six times instead of three, the receiver also accepts it when the peer shows up under a second Bluetooth ID, ends the call even if only the call service still thought it was running, and throws away any audio still queued so nothing is heard after the call ends.
+- **Bluetooth call audio is smoother.** The playback side waits briefly at the start of speech so uneven Bluetooth delivery does not stutter, and the Bluetooth voice queue holds 3 frames instead of 1.
+- **Offline phones can see web users through a phone with internet.** The gateway that passes presence between Bluetooth/Wi-Fi and the internet no longer needs a switch turned on; it works whenever the phone has internet.
+- **Web app (PWA) chat with Android.** The PWA now opens its @username inbox, reads messages Android sealed to it, and sends direct messages the same way Android does. Both directions are covered by a test with real sealed messages.
+
 ### Changed
+- **No username is held on the phone while offline.** Registering a username with no connection now says "Offline. Try again later." and saves nothing.
+- **The "Upgrade Account Passphrase" popup is gone.** Existing accounts keep unlocking with their current passphrase.
 - **iPhone web app joins the Hybrid channel room.** The PWA now uses the same app-wide channel key and the same shared relay room as the Android app, sends a presence heartbeat every 18 seconds while open, and shows phones it hears. It needs a registered @username, and the status pill shows `CHANNEL: NEEDS @USERNAME` when there is none. The app-wide key is public, so it does not keep that channel private.
+
+### Known gaps
+- Calls between the web app and Android phones do not work yet: the web app uses WebRTC audio and Android uses its own audio frames.
 
 ## [2.4.3] - 2026-12-09
 

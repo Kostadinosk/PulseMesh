@@ -390,7 +390,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             showHybridDefaultNotice = prefs.hybridDefaultNoticePending,
             compatibilityModeAdvertiseLegacy = prefs.compatibilityModeAdvertiseLegacy,
             legacyBleCafeReceiveEnabled = prefs.legacyBleCafeBeaconEnabled,
-            showVaultPassphraseUpgradePrompt = prefs.needsVaultPassphraseUpgradePrompt,
+            // The upgrade popup is retired: existing accounts keep unlocking with their current passphrase.
+            showVaultPassphraseUpgradePrompt = false,
             meshPassphrase = prefs.meshPassphrase,
             pendingDtnCount = 0,
             meshGroups = prefs.loadMeshGroups(),

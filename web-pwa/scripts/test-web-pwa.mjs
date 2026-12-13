@@ -517,6 +517,21 @@ async function testAppWideChannelKeyMatchesAndroid() {
   console.log("PASS testAppWideChannelKeyMatchesAndroid");
 }
 
+async function testInboxEnvelopeInteropWithAndroid() {
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  const priv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgSM25zuBgexX7YbNPS6PofAafA+AF/ESFaig0CPPYyimhRANCAATAGiZwtkUF7uoQOx9A+o29a9ZYoBKPmE9yIuAFa0qeBCt9jdcHjZw13sRh7c18vu1y+VdccqrTTul84wJdChfL";
+  const pub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwBomcLZFBe7qEDsfQPqNvWvWWKASj5hPciLgBWtKngQrfY3XB42cNd7EYe3NfL7tcvlXXHKq007pfOMCXQoXyw==";
+  const json = "{\"packetId\":\"pwa_1\",\"type\":\"CHAT\",\"payload\":\"hello from the web\"}";
+  // Sealed by the Android app (WebInboxEnvelopeInteropTest prints it); the web app must open it.
+  const androidEnvelope = "PMU2:MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEITqk9YyvbNT4uOIxramGcu9INGstqwhMwKkMtNNZX3ohbj18JUGBnVksDr8FliflmGCmK/5+eZPau64yLRV0QQ==:GTjQVP7kTzGO/hyWIsQf/r3M+uxt0koK8sgphLf09fmkYY3p1x1UY1iJyvTKcfFuSvIRFziCWUXplJT9uQRV4/ygbBWmeqjiFqlIJFwuWqim1f+7228nWTAzJ9CG";
+  assert.equal(await dr.decryptInboxEnvelope(androidEnvelope, priv, "@ZZFixture"), json);
+  const mine = await dr.encryptInboxEnvelope(json, pub, "zzfixture");
+  assert.ok(mine.startsWith("PMU2:"));
+  assert.equal(await dr.decryptInboxEnvelope(mine, priv, "zzfixture"), json);
+  assert.equal(await dr.decryptInboxEnvelope(mine, priv, "someoneelse"), null);
+  console.log("PASS testInboxEnvelopeInteropWithAndroid");
+}
+
 await testReedSolomon();
 testTileSourcePolicy();
 await testAcousticV2();
@@ -527,5 +542,6 @@ await testPmdr3SignedPrekeyHandshakeAndInterop();
 await testStretchedChannelKeysAndTopics();
 await testTask1LinkSecretHkdfAndQr();
 await testAppWideChannelKeyMatchesAndroid();
+await testInboxEnvelopeInteropWithAndroid();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

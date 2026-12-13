@@ -665,7 +665,7 @@ class OffGridBleMeshEngine(
     val gattTxMutex: Mutex get() = gattSendMutex
     val gattTxChannel = Channel<String>(capacity = 30, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     // 1-slot latest-frame buffer for VOICE packets over BLE GATT 0000CAFF
-    val bleVoiceTxChannel = Channel<String>(capacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val bleVoiceTxChannel = Channel<String>(capacity = 3, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private var gattTxConsumerJob: Job? = null
     private val clientDescriptorAckMap = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val clientCharWriteAckMap = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()

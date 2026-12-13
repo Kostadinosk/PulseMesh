@@ -809,6 +809,13 @@ class TacticalAudioService(
         startPlaybackWorker()
     }
 
+    /** Throws away audio that is queued but not yet played, so nothing is heard after a call ends. */
+    fun flushPlayback() {
+        while (audioPlayQueue.tryReceive().isSuccess) { /* drain */ }
+        isPlayoutBurstActive = false
+        lastPlayedPcmFrame = null
+    }
+
     @Synchronized
     private fun startPlaybackWorker() {
         if (playbackJob?.isActive == true) return
@@ -826,6 +833,9 @@ class TacticalAudioService(
                         // Balanced anti-drift jitter queue: play normal 2-3 packet bursts smoothly in order,
                         // and only skip stale frames if backlog exceeds 3 queued frames (~360-480ms).
                         if (!_isReplayingPttRx.value && !_isReplayingCallRx.value) {
+                            // Short pre-buffer at the start of speech: Bluetooth delivers frames unevenly, so wait a
+                            // moment for the next frame instead of playing one and then stuttering on silence.
+                            if (!isPlayoutBurstActive) delay(110L)
                             val burst = ArrayList<ShortArray>(4)
                             burst.add(pcm8k)
                             while (burst.size < 6) {

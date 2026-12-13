@@ -382,12 +382,20 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
             ),
             prefs.ecPrivateKey
         )
-        prefs.accountAuthToken = authToken
+        val previousAuthToken = prefs.accountAuthToken
 
+        // Nothing is kept on the phone when there is no connection: the name is only claimed on the relay.
+        val refuseOffline = {
+            prefs.accountAuthToken = previousAuthToken
+            val msg = "Offline. Try again later."
+            _uiState.update { it.copy(usernameAuthStatus = msg, isReservingUsername = false) }
+            onResult?.invoke(false, msg)
+        }
         if (!isOnlineReachable) {
-            applyOfflineHold(newClaim, recoveryKey)
+            refuseOffline()
             return
         }
+        prefs.accountAuthToken = authToken
 
         viewModelScope.launch {
             val publishRes = meshNetworkService.publishUsernameClaimWithStatus(
@@ -402,7 +410,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                 return@launch
             }
             if (!publishRes.success) {
-                applyOfflineHold(newClaim, recoveryKey)
+                refuseOffline()
                 return@launch
             }
 

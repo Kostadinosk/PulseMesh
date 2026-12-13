@@ -940,51 +940,17 @@ class VoiceCallAndResponsiveUiTest {
 
         val vm = MeshViewModel(app)
 
-        // 1. Reserve unique @alpha_op first-come-first-serve with >=12-char strong passphrase
-        var claimOk = false
+        // 1. With no connection a username is refused and nothing is kept on the phone.
+        var claimOk = true
         var claimMsg = ""
         vm.claimOrRecoverUsername("alpha_op", pin = "AlphaOperator!2468", isRecoveryMode = false) { ok, msg ->
             claimOk = ok
             claimMsg = msg
         }
-        assertTrue("Expected initial username claim to succeed: $claimMsg", claimOk)
-        assertEquals("alpha_op", vm.uiState.value.claimedUsername)
-        assertTrue(vm.uiState.value.hasAccountPin)
-        val savedRecoveryKey = vm.uiState.value.accountRecoveryKey
-        assertTrue(savedRecoveryKey.startsWith("PMRK-"))
-
-        // 2. Duplicate claim with wrong passphrase must fail
-        var dupOk = true
-        var dupMsg = ""
-        vm.claimOrRecoverUsername("alpha_op", pin = "WrongPassphrase!9999", isRecoveryMode = false) { ok, msg ->
-            dupOk = ok
-            dupMsg = msg
-        }
-        assertFalse("Duplicate claim without valid passphrase must be rejected", dupOk)
-        assertTrue(dupMsg.contains("already reserved", ignoreCase = true))
-
-        // 3. Recovery on another session with passphrase succeeds
-        prefs.claimedUsername = ""
-        var pinRecoverOk = false
-        vm.claimOrRecoverUsername("alpha_op", pin = "AlphaOperator!2468", isRecoveryMode = true) { ok, _ ->
-            pinRecoverOk = ok
-        }
-        assertTrue(pinRecoverOk)
-        assertEquals("alpha_op", vm.uiState.value.claimedUsername)
-
-        // 4. Recovery using Recovery Key (without passphrase) succeeds
-        prefs.claimedUsername = ""
-        var keyRecoverOk = false
-        vm.claimOrRecoverUsername(
-            rawUsername = "alpha_op",
-            pin = "",
-            recoveryKeyInput = savedRecoveryKey,
-            isRecoveryMode = true,
-        ) { ok, _ ->
-            keyRecoverOk = ok
-        }
-        assertTrue(keyRecoverOk)
-        assertEquals("alpha_op", vm.uiState.value.claimedUsername)
+        assertFalse("Offline claim must be refused", claimOk)
+        assertTrue(claimMsg.contains("Offline", ignoreCase = true))
+        assertEquals("", vm.uiState.value.claimedUsername)
+        assertFalse(vm.uiState.value.isUsernameOnHold)
 
         // 5. Connect to distant friend @sierra_far via username
         var connectOk = false
@@ -1055,15 +1021,12 @@ class VoiceCallAndResponsiveUiTest {
             holdMsg = msg
         }
 
-        assertTrue("Offline username hold should succeed locally: $holdMsg", holdOk)
+        assertFalse("Offline claim must be refused, not held on the phone: $holdMsg", holdOk)
+        assertTrue(holdMsg.contains("Offline", ignoreCase = true))
         val state = vm.uiState.value
-        assertTrue(state.isUsernameOnHold)
-        assertEquals("offline_op", state.pendingUsernameHold)
-        assertEquals("offline_op", state.claimedUsername)
-        assertTrue(state.showUsernamePopup)
-        assertEquals("USERNAME ON HOLD", state.usernamePopupTitle)
-        assertTrue(state.usernamePopupMessage.contains("on hold", ignoreCase = true))
-        assertTrue(state.usernamePopupMessage.contains("online", ignoreCase = true))
+        assertFalse(state.isUsernameOnHold)
+        assertEquals("", state.claimedUsername)
+        assertEquals("", prefs.pendingUsernameHold)
 
         vm.dismissUsernamePopup()
         assertFalse(vm.uiState.value.showUsernamePopup)

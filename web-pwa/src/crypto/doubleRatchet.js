@@ -536,6 +536,58 @@ export async function decryptDmEcdh(payload, myPrivB64, peerPubB64) {
 // DOUBLE RATCHET ENGINE (PMDR2: - EXACT PARITY WITH ANDROID)
 // =========================================================================
 
+// =========================================================================
+// USERNAME INBOX ENVELOPES (PMU2: ephemeral-static ECDH + HKDF + AES-GCM), same wire format as Android
+// =========================================================================
+
+export const INBOX_PREFIX_PMU2 = "PMU2:";
+
+export function normalizeInboxUsername(raw) {
+  return String(raw || "").trim().replace(/^@+/, "").toLowerCase();
+}
+
+async function deriveInboxAesKey(myPrivB64, peerPubB64, username) {
+  const shared = await ecdhSharedBits(myPrivB64, peerPubB64);
+  const keyBytes = await hkdfDeriveBytes(
+    shared,
+    encUtf8(username),
+    encUtf8(`PULSEMESH_INBOX_HKDF_V2:${username}`),
+    32
+  );
+  return SUBTLE.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+export async function encryptInboxEnvelope(jsonString, recipientPubB64, recipientUsername) {
+  const user = normalizeInboxUsername(recipientUsername);
+  if (!recipientPubB64 || !user) return "";
+  try {
+    const eph = await generateIdentityKeyPair();
+    const key = await deriveInboxAesKey(eph.privKeyB64, recipientPubB64, user);
+    const aad = encUtf8(`PMU2:${user}:${eph.pubKeyB64}`);
+    const cipher = await aesGcmEncryptB64(encUtf8(jsonString), key, aad);
+    return `${INBOX_PREFIX_PMU2}${eph.pubKeyB64}:${cipher}`;
+  } catch {
+    return "";
+  }
+}
+
+export async function decryptInboxEnvelope(envelope, myPrivB64, myUsername) {
+  const trimmed = String(envelope || "").trim();
+  if (!trimmed.startsWith(INBOX_PREFIX_PMU2) || !myPrivB64) return null;
+  const user = normalizeInboxUsername(myUsername);
+  const body = trimmed.slice(INBOX_PREFIX_PMU2.length);
+  const sep = body.indexOf(":");
+  if (sep <= 0 || sep >= body.length - 1) return null;
+  const ephPub = body.slice(0, sep);
+  try {
+    const key = await deriveInboxAesKey(myPrivB64, ephPub, user);
+    const plain = await aesGcmDecryptBytes(body.slice(sep + 1), key, encUtf8(`PMU2:${user}:${ephPub}`));
+    return decUtf8(plain);
+  } catch {
+    return null;
+  }
+}
+
 async function hkdfDeriveBytes(ikmBytes, saltBytes, infoBytes, length = 32) {
   const baseKey = await SUBTLE.importKey("raw", ikmBytes, "HKDF", false, ["deriveBits"]);
   const bits = await SUBTLE.deriveBits(

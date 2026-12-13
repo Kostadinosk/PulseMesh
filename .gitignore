@@ -19,3 +19,8 @@ debug.keystore
 *.zip
 web-pwa/node_modules/
 web-pwa/dist/
+
+.projectmem/events.jsonl
+.projectmem/watch.pid
+.projectmem/watch.log
+.projectmem/structure.json

@@ -1212,31 +1212,15 @@ class V200UiAndFeaturesTest {
         }
         assertFalse("Sign Up mode must reject 4-digit numeric PIN for vault creation", weakSignUpOk)
 
-        var signUpOk = false
-        vm.claimOrRecoverUsername("strict_acct", pin = "StrictPass!7890", isRecoveryMode = false) { ok, _ ->
-            signUpOk = ok
-        }
-        assertTrue("Sign Up mode must create a new account offline on hold", signUpOk)
-
-        // Simulate a second device (different localNodeId) attempting Sign Up on already-reserved @strict_acct even with matching password
-        vm.regenerateNodeId()
-        vm.prefs.isUsernameOnHold = false
-        vm.prefs.pendingUsernameHold = ""
-        var dupSignUpOk = true
-        var dupSignUpMsg = ""
+        var signUpOk = true
+        var signUpMsg = ""
         vm.claimOrRecoverUsername("strict_acct", pin = "StrictPass!7890", isRecoveryMode = false) { ok, msg ->
-            dupSignUpOk = ok
-            dupSignUpMsg = msg
+            signUpOk = ok
+            signUpMsg = msg
         }
-        assertFalse("Sign Up mode must strictly reject already-reserved username instead of logging in", dupSignUpOk)
-        assertTrue(dupSignUpMsg.contains("already reserved", ignoreCase = true))
-        assertTrue(dupSignUpMsg.contains("Log In", ignoreCase = true))
-
-        var properLoginOk = false
-        vm.claimOrRecoverUsername("strict_acct", pin = "StrictPass!7890", isRecoveryMode = true) { ok, _ ->
-            properLoginOk = ok
-        }
-        assertTrue("Log In mode must unlock existing account with valid password", properLoginOk)
+        assertFalse("Sign Up offline must be refused, with nothing held on the phone", signUpOk)
+        assertTrue(signUpMsg.contains("Offline", ignoreCase = true))
+        assertEquals("", vm.uiState.value.claimedUsername)
         vm.meshNetworkService.stop()
 
         var capturedIsLoginMode: Boolean? = null
