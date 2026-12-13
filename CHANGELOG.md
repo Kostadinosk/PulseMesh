@@ -4,6 +4,18 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.6] - 2026-12-13
+
+### Changed
+- **Hotspots only open when you ask.** A call no longer starts Wi-Fi Aware or asks a nearby phone to open or join a hotspot, and discovering a phone over Bluetooth no longer opens a Wi-Fi Direct group. The hotspot starts only from the hotspot button.
+- **The web app and Android phones can call each other.** The web app now uses the same call steps as Android (ring, accept, then a WebRTC offer that the Android phone answers), so a web app and an Android Full phone can talk. The web app shows Accept and Decline buttons for an incoming call, and sends hang-up three times. The Android phone also accepts the offer while it is still ringing out.
+- The web app no longer shows the "Upgrade Account Passphrase" popup either.
+
+### Known gaps
+- Calls with the web app need the **Full** build on the Android phone. The Lite build has no WebRTC audio.
+- If the web app has no inbox key for a phone yet, call signals go through the shared channel room, which uses the public app-wide key.
+- Android answers web calls with the STUN server only, so a call can fail on strict networks that need a relay server.
+
 ## [2.4.5] - 2026-12-13
 
 ### Fixed

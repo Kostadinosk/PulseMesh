@@ -37,7 +37,16 @@ export function createVoiceHub({
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate && activePeerId) {
-        sendSignal?.(activePeerId, "RTC_ICE", JSON.stringify(ev.candidate));
+        if (callRole) {
+          sendSignal?.(activePeerId, "WEBRTC_SIGNAL", JSON.stringify({
+            kind: "ice",
+            sdpMid: ev.candidate.sdpMid,
+            sdpMLineIndex: ev.candidate.sdpMLineIndex,
+            candidate: ev.candidate.candidate
+          }));
+        } else {
+          sendSignal?.(activePeerId, "RTC_ICE", JSON.stringify(ev.candidate));
+        }
       }
     };
 
@@ -68,22 +77,95 @@ export function createVoiceHub({
     return pc;
   }
 
+  // Call flow shared with the Android app (Full flavor): CALL_RING -> CALL_ACCEPT -> the web side sends a WebRTC
+  // offer wrapped as WEBRTC_SIGNAL {kind, sdp | candidate} -> Android answers. Android never sends the offer.
+  let callRole = "";      // "caller" | "callee" | ""
+  let ringingPeerId = null;
+  let offerSent = false;
+  let pendingIce = [];
+
   async function startCall(peerId) {
     if (!peerId) return;
     endCall(false);
+    activePeerId = peerId;
+    callRole = "caller";
+    offerSent = false;
     emit("calling", { peerId });
+    sendSignal?.(peerId, "CALL_RING", "RING");
+  }
+
+  function acceptIncoming() {
+    if (!ringingPeerId) return;
+    const peerId = ringingPeerId;
+    ringingPeerId = null;
+    activePeerId = peerId;
+    callRole = "callee";
+    offerSent = false;
+    emit("connecting", { peerId });
+    sendSignal?.(peerId, "CALL_ACCEPT", "ACCEPT");
+    setTimeout(() => sendSignal?.(peerId, "CALL_ACCEPT", "ACCEPT"), 400);
+    sendOffer(peerId);
+  }
+
+  function declineIncoming() {
+    if (!ringingPeerId) return;
+    const peerId = ringingPeerId;
+    ringingPeerId = null;
+    sendSignal?.(peerId, "CALL_DECLINE", "DECLINE");
+    emit("idle");
+  }
+
+  async function sendOffer(peerId) {
+    if (offerSent) return;
+    offerSent = true;
     try {
       const conn = await ensurePeerConnection(peerId);
       const offer = await conn.createOffer({ offerToReceiveAudio: true });
       await conn.setLocalDescription(offer);
-      sendSignal?.(peerId, "RTC_OFFER", JSON.stringify(offer));
+      sendSignal?.(peerId, "WEBRTC_SIGNAL", JSON.stringify({ kind: "offer", callId: `web_${Date.now()}`, sdp: offer.sdp }));
+      emit("connecting", { peerId });
     } catch (err) {
       emit("error", { error: err?.message || "WebRTC call requires HTTPS microphone access" });
     }
   }
 
+  async function applyIce(c) {
+    if (!pc || !pc.remoteDescription) { pendingIce.push(c); return; }
+    try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
+  }
+
   async function handleIncomingSignal(peerId, type, payload) {
-    if (type === "RTC_OFFER") {
+    if (type === "CALL_RING") {
+      if (activePeerId || ringingPeerId) {
+        sendSignal?.(peerId, "CALL_BUSY", "BUSY");
+        return;
+      }
+      ringingPeerId = peerId;
+      sendSignal?.(peerId, "CALL_RINGING", "RINGING");
+      emit("ringing", { peerId });
+    } else if (type === "CALL_ACCEPT") {
+      if (callRole === "caller" && peerId === activePeerId) {
+        sendSignal?.(peerId, "CALL_ACCEPT_ACK", "ACK");
+        sendOffer(peerId);
+      }
+    } else if (type === "CALL_RINGING") {
+      if (callRole === "caller") emit("calling", { peerId, remoteRinging: true });
+    } else if (type === "CALL_DECLINE" || type === "CALL_BUSY") {
+      endCall(false);
+    } else if (type === "WEBRTC_SIGNAL") {
+      let sig;
+      try { sig = JSON.parse(payload); } catch { return; }
+      if (sig.kind === "answer" && pc) {
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: sig.sdp }));
+          const queued = pendingIce; pendingIce = [];
+          for (const c of queued) await applyIce(c);
+        } catch {}
+      } else if (sig.kind === "ice") {
+        await applyIce({ candidate: sig.candidate, sdpMid: sig.sdpMid, sdpMLineIndex: sig.sdpMLineIndex });
+      }
+    } else if (type === "RTC_OFFER") {
+      // Web-to-web calls keep the original browser-native signalling.
       try {
         const offer = JSON.parse(payload);
         const conn = await ensurePeerConnection(peerId);
@@ -96,17 +178,11 @@ export function createVoiceHub({
         emit("error", { error: err?.message || "Failed to accept WebRTC offer" });
       }
     } else if (type === "RTC_ANSWER" && pc) {
-      try {
-        const answer = JSON.parse(payload);
-        await pc.setRemoteDescription(new RTCSessionDescription(answer));
-      } catch {}
+      try { await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(payload))); } catch {}
     } else if (type === "RTC_ICE" && pc) {
-      try {
-        const cand = JSON.parse(payload);
-        await pc.addIceCandidate(new RTCIceCandidate(cand));
-      } catch {}
+      try { await pc.addIceCandidate(new RTCIceCandidate(JSON.parse(payload))); } catch {}
     } else if (type === "CALL_END") {
-      endCall(false);
+      if (peerId === activePeerId || peerId === ringingPeerId) endCall(false);
     }
   }
 
@@ -122,9 +198,15 @@ export function createVoiceHub({
   }
 
   function endCall(notifyPeer = true) {
-    if (notifyPeer && activePeerId) {
-      sendSignal?.(activePeerId, "CALL_END", "");
+    const toNotify = activePeerId || ringingPeerId;
+    if (notifyPeer && toNotify) {
+      // Sent a few times: the other side may be on a slow link, and a lost hang-up leaves its call open.
+      for (const delay of [0, 300, 700]) setTimeout(() => sendSignal?.(toNotify, "CALL_END", "ENDED"), delay);
     }
+    callRole = "";
+    ringingPeerId = null;
+    offerSent = false;
+    pendingIce = [];
     if (timerHandle) clearInterval(timerHandle);
     timerHandle = null;
     callStartedAt = 0;
@@ -140,6 +222,8 @@ export function createVoiceHub({
   return {
     startCall,
     handleIncomingSignal,
+    acceptIncoming,
+    declineIncoming,
     toggleMute,
     endCall
   };

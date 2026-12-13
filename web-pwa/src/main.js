@@ -580,15 +580,15 @@ async function boot() {
     }
   }
 
+  const VOICE_SIGNAL_TYPES = new Set([
+    "RTC_OFFER", "RTC_ANSWER", "RTC_ICE", "CALL_END", "CALL_RING", "CALL_ACCEPT", "CALL_RINGING",
+    "CALL_DECLINE", "CALL_BUSY", "WEBRTC_SIGNAL"
+  ]);
+
   async function handleIncomingWirePacket(pkt, transportHint = "LOCAL WS") {
     if (!pkt || !pkt.type) return;
     const srcId = pkt.srcNodeId || pkt.srcId || "0x0000";
     if (normId(srcId) === normId(state.nodeId)) return;
-
-    if (pkt.type === "RTC_OFFER" || pkt.type === "RTC_ANSWER" || pkt.type === "RTC_ICE" || pkt.type === "CALL_END") {
-      voiceHub.handleIncomingSignal(srcId, pkt.type, pkt.payload || "");
-      return;
-    }
 
     if (srcId && srcId !== "0x0000") {
       const prev = state.peers.get(normId(srcId)) || { nodeId: srcId };
@@ -607,6 +607,11 @@ async function boot() {
       });
       renderPeersAndThreads();
       mapCtrl.render();
+    }
+
+    if (VOICE_SIGNAL_TYPES.has(pkt.type)) {
+      voiceHub.handleIncomingSignal(srcId, pkt.type, pkt.payload || "");
+      return;
     }
 
     if (pkt.type === "KEY_REQ" && state.pubKeyB64) {
@@ -1059,7 +1064,12 @@ async function boot() {
       return;
     }
     const peer = state.peers.get(normId(dst));
-    if (!peer || !peer.username || !peer.publicKeyBase64) return;
+    if (!peer || !peer.username || !peer.publicKeyBase64) {
+      // No inbox key for this peer yet: send it to them through the shared channel room instead.
+      const chEnvelope = await encryptChannelPayload(JSON.stringify(out), effectiveChannelSecret(state.passphrase));
+      if (chEnvelope) cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope: chEnvelope });
+      return;
+    }
     out.du = peer.username;
     const envelope = await encryptInboxEnvelope(JSON.stringify(out), peer.publicKeyBase64, peer.username);
     if (!envelope) return;
@@ -1097,7 +1107,8 @@ async function boot() {
       let inner;
       try { inner = JSON.parse(plain); } catch { return; }
       const type = inner.type || inner.t || "HEARTBEAT";
-      if (!CHANNEL_PRESENCE_TYPES.has(type)) return;
+      const toMe = normId(inner.dstNodeId || inner.dstId || inner.dst || "") === normId(state.nodeId);
+      if (!CHANNEL_PRESENCE_TYPES.has(type) && !(toMe && type !== "VOICE" && type !== "VOICE_STREAM" && type !== "CALL_AUDIO")) return;
       const pkt = {
         ...inner,
         type,
@@ -1171,7 +1182,13 @@ async function boot() {
       const mm = String(Math.floor((cs.elapsedSec || 0) / 60)).padStart(2, "0");
       const ss = String((cs.elapsedSec || 0) % 60).padStart(2, "0");
       callTimerLabel.textContent = `${mm}:${ss}`;
-      if (cs.status === "calling" || cs.status === "connecting" || cs.status === "connected") {
+      const ringingBtns = document.getElementById("callRingButtons");
+      if (ringingBtns) ringingBtns.style.display = cs.status === "ringing" ? "flex" : "none";
+      if (cs.status === "ringing") {
+        callPeerLabel.textContent = (state.peers.get(normId(cs.peerId))?.callsign) || cs.peerId || "Peer";
+        if (!callDialog.open) callDialog.showModal();
+        voiceStatusBox.textContent = "Incoming call";
+      } else if (cs.status === "calling" || cs.status === "connecting" || cs.status === "connected") {
         callPeerLabel.textContent = cs.peerId || "Peer";
         if (!callDialog.open) callDialog.showModal();
         voiceStatusBox.textContent = `Call ${cs.status.toUpperCase()} (${mm}:${ss})`;
@@ -1195,6 +1212,11 @@ async function boot() {
     e.currentTarget.textContent = muted ? "Unmute" : "Mute";
   });
   document.getElementById("callHangupBtn").addEventListener("click", () => voiceHub.endCall(true));
+  document.getElementById("callAcceptBtn")?.addEventListener("click", () => voiceHub.acceptIncoming());
+  document.getElementById("callDeclineBtn")?.addEventListener("click", () => {
+    voiceHub.declineIncoming();
+    if (callDialog.open) callDialog.close();
+  });
 
   // v2.1.2 Audio Output Routing Selector (Headset / Bluetooth / Speaker via setSinkId where supported)
   const audioOutputSelect = document.getElementById("audioOutputSelect");
@@ -1963,7 +1985,8 @@ async function boot() {
         if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = `Error: ${err?.message || "Update failed"}`;
       }
     });
-    if (!savedCfg.vaultPassphraseV3Upgraded && vaultUpgradeDialog && !vaultUpgradeDialog.open) {
+    // The upgrade popup is retired: existing accounts keep unlocking with their current passphrase.
+    if (false && !savedCfg.vaultPassphraseV3Upgraded && vaultUpgradeDialog && !vaultUpgradeDialog.open) {
       vaultUpgradeDialog.showModal();
     }
   }

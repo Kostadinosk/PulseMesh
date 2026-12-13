@@ -606,7 +606,11 @@ internal fun MeshViewModel.handleWebrtcSignal(c: IncomingPacketContext): Boolean
             val isOffer = runCatching {
                 org.json.JSONObject(packet.payload).optString("kind") == "offer"
             }.getOrDefault(false)
-            if (isOffer && _uiState.value.duplexCallState.isInCall) {
+            val inCallNow = _uiState.value.duplexCallState.isInCall ||
+                _uiState.value.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
+                _uiState.value.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
+            // The web app always sends the offer, even right after it accepts our ring, so accept it while ringing out too.
+            if (isOffer && inCallNow) {
                 val callId = voiceCallController.currentCallId().ifBlank { "call_${System.currentTimeMillis()}" }
                 voiceTransportEngine.startCall(
                     callId = callId,

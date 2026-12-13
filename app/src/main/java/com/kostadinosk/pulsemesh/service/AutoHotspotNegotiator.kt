@@ -795,17 +795,8 @@ class AutoHotspotNegotiator(
             return
         }
 
-        // Only trigger automatic WifiP2pManager.createGroup() AFTER a peer is discovered over BLE
-        // AND neither phone has a shared UDP/TCP IP connection yet (and auto-hotspot popups are enabled).
-        if (isAutoHotspotPopupEnabled && !hasHighSpeedLink() && !isCurrentlyHotspotHost() && shouldElectLocalAsHost(
-                localNodeId = localNodeId(),
-                discoveredPeerIds = allKnownPeerIds + normPeer,
-                peerHostMap = peerIsHotspotHost,
-                alreadyJoinedSsid = joinedHotspotSsid
-            )
-        ) {
-            startHostP2pGroup(manualTrigger = false)
-        }
+        // A hotspot or Wi-Fi Direct group is never opened automatically when a peer shows up.
+        // It starts only from the hotspot button (manual trigger).
     }
 
     fun triggerAutoConnectHotspot(

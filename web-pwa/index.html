@@ -11,8 +11,8 @@
       if (p) document.documentElement.dataset.preset = p;
     } catch (e) {}
   </script>
-  <title>PulseMesh v2.4.5 - Liquid Glass Off-Grid &amp; iPhone PWA</title>
-  <meta name="description" content="Official PulseMesh v2.4.5 Web &amp; iPhone PWA client with Liquid Glass UI, Self-Healing Signal Double Ratchet E2EE, 60-Digit Safety Numbers, Encrypted .pmbackup, Browser QR Scanner, Voice Notes, WebRTC Opus Audio Routing, VAPID Web Push, and Tactical Map 2.0." />
+  <title>PulseMesh v2.4.6 - Liquid Glass Off-Grid &amp; iPhone PWA</title>
+  <meta name="description" content="Official PulseMesh v2.4.6 Web &amp; iPhone PWA client with Liquid Glass UI, Self-Healing Signal Double Ratchet E2EE, 60-Digit Safety Numbers, Encrypted .pmbackup, Browser QR Scanner, Voice Notes, WebRTC Opus Audio Routing, VAPID Web Push, and Tactical Map 2.0." />
   <meta name="theme-color" content="#070b14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -29,7 +29,7 @@
         <img id="brandLogoImg" class="brand-logo" src="../assets/pulsemesh-logo.png" width="34" height="34" alt="PulseMesh logo" />
         <div>
           <h1 class="brand-title" data-i18n="appName">PulseMesh</h1>
-          <p class="brand-sub" id="topNodeIdentity" data-i18n="subtitleOffGrid">v2.4.5 Practical PWA • Self-Healing Double Ratchet • WebRTC Opus</p>
+          <p class="brand-sub" id="topNodeIdentity" data-i18n="subtitleOffGrid">v2.4.6 Practical PWA • Self-Healing Double Ratchet • WebRTC Opus</p>
         </div>
       </div>
       <div class="top-actions">
@@ -326,6 +326,10 @@
     <p id="callPeerLabel" style="font-size:18px;font-weight:800;">Peer</p>
     <p id="callTimerLabel" style="font-family:var(--font-mono);font-size:22px;color:var(--cyan);">00:00</p>
     <select id="callActiveRouteSelect" aria-label="Switch call audio route"></select>
+    <div class="row-wrap" id="callRingButtons" style="display:none;">
+      <button type="button" class="btn" id="callAcceptBtn" style="flex:1;">Accept</button>
+      <button type="button" class="btn btn-danger" id="callDeclineBtn" style="flex:1;">Decline</button>
+    </div>
     <div class="row-wrap">
       <button type="button" class="btn" id="callMuteBtn" style="flex:1;">Mute</button>
       <button type="button" class="btn btn-danger" id="callHangupBtn" style="flex:1;">End Call</button>

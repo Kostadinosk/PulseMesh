@@ -532,6 +532,62 @@ async function testInboxEnvelopeInteropWithAndroid() {
   console.log("PASS testInboxEnvelopeInteropWithAndroid");
 }
 
+async function testVoiceHubAndroidCallFlow() {
+  class FakePc {
+    constructor() { this.remoteDescription = null; this.added = []; FakePc.last = this; }
+    addTrack() {}
+    async createOffer() { return { type: "offer", sdp: "v=0 fake-offer" }; }
+    async setLocalDescription() {}
+    async setRemoteDescription(d) { this.remoteDescription = d; }
+    async addIceCandidate(c) { this.added.push(c); }
+    close() {}
+  }
+  globalThis.RTCPeerConnection = FakePc;
+  globalThis.RTCSessionDescription = class { constructor(d) { Object.assign(this, d); } };
+  globalThis.RTCIceCandidate = class { constructor(d) { Object.assign(this, d); } };
+  Object.defineProperty(globalThis, "navigator", { value: { mediaDevices: null }, configurable: true });
+  const { createVoiceHub } = await import("../src/voice/voiceHub.js");
+  const sent = [];
+  const states = [];
+  const hub = createVoiceHub({
+    getCredentials: () => ({}),
+    sendSignal: (peer, type, payload) => sent.push({ peer, type, payload }),
+    onStateChange: (st) => states.push(st.status),
+    onRemoteAudioStream: () => {}
+  });
+  // Web app calls an Android phone: ring, then the offer only after CALL_ACCEPT, in Android's WEBRTC_SIGNAL format.
+  await hub.startCall("0xA1");
+  assert.equal(sent[0].type, "CALL_RING");
+  assert.ok(!sent.some((m) => m.type === "WEBRTC_SIGNAL"), "no offer before the call is accepted");
+  await hub.handleIncomingSignal("0xA1", "CALL_ACCEPT", "ACCEPT");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(sent.some((m) => m.type === "CALL_ACCEPT_ACK"));
+  const offer = sent.find((m) => m.type === "WEBRTC_SIGNAL");
+  assert.equal(JSON.parse(offer.payload).kind, "offer");
+  assert.equal(JSON.parse(offer.payload).sdp, "v=0 fake-offer");
+  // Android's answer and candidate (its JSON shape) are applied.
+  await hub.handleIncomingSignal("0xA1", "WEBRTC_SIGNAL", JSON.stringify({ kind: "answer", sdp: "v=0 fake-answer" }));
+  assert.equal(FakePc.last.remoteDescription.sdp, "v=0 fake-answer");
+  await hub.handleIncomingSignal("0xA1", "WEBRTC_SIGNAL", JSON.stringify({ kind: "ice", sdpMid: "0", sdpMLineIndex: 0, candidate: "candidate:1 1 udp 1 1.2.3.4 5 typ host" }));
+  assert.equal(FakePc.last.added.length, 1);
+  // Hang-up from Android closes the call.
+  await hub.handleIncomingSignal("0xA1", "CALL_END", "ENDED");
+  assert.equal(states.at(-1), "idle");
+  // Android calls the web app: it rings, and nothing is sent until the user accepts.
+  sent.length = 0;
+  await hub.handleIncomingSignal("0xB2", "CALL_RING", "RING");
+  assert.equal(states.at(-1), "ringing");
+  assert.ok(sent.every((m) => m.type === "CALL_RINGING"));
+  hub.acceptIncoming();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(sent.some((m) => m.type === "CALL_ACCEPT"));
+  assert.ok(sent.some((m) => m.type === "WEBRTC_SIGNAL" && JSON.parse(m.payload).kind === "offer"));
+  hub.endCall(true);
+  await new Promise((r) => setTimeout(r, 900));
+  assert.ok(sent.filter((m) => m.type === "CALL_END").length >= 3, "hang-up is repeated");
+  console.log("PASS testVoiceHubAndroidCallFlow");
+}
+
 await testReedSolomon();
 testTileSourcePolicy();
 await testAcousticV2();
@@ -543,5 +599,6 @@ await testStretchedChannelKeysAndTopics();
 await testTask1LinkSecretHkdfAndQr();
 await testAppWideChannelKeyMatchesAndroid();
 await testInboxEnvelopeInteropWithAndroid();
+await testVoiceHubAndroidCallFlow();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

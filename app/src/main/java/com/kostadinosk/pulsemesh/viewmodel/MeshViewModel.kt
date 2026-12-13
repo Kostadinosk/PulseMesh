@@ -3085,30 +3085,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             }.getOrDefault(false)
     }
 
+    /**
+     * Calls never open or join a hotspot or start Wi-Fi Aware on their own. A call uses whatever link already exists
+     * (Bluetooth, internet, or a Wi-Fi link the user started). The hotspot only starts from its own button.
+     */
     internal fun escalateCallLinkToHighSpeedWifi(targetPeerId: String) {
-        if (autoHotspotNegotiator.hasHighSpeedLink()) return
-        // Ensure zero-AP Wi-Fi Aware (NAN) data-path discovery is live ONLY on devices that actually support Wi-Fi Aware
-        if (isWifiAwareHardwareSupported()) {
-            if (!_uiState.value.wifiAwareEnabled) {
-                autoHotspotNegotiator.setWifiAwareEnabled(true)
-                _uiState.update { it.copy(wifiAwareEnabled = true) }
-            } else {
-                autoHotspotNegotiator.resumeWifiAwareIfSafe()
-            }
-        }
-        // Trigger background Wi-Fi Direct / P2P group negotiation if peer is nearby on BLE
-        val peer = peersBackingMap[normalizeId(targetPeerId)]
-        val isLocalBlePeer = peer != null && (peer.transports.isEmpty() || peer.transports.any { it.contains("BLE", ignoreCase = true) })
-        if (isLocalBlePeer && peer != null) {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching {
-                    autoHotspotNegotiator.triggerAutoConnectHotspot(
-                        peerNodeId = peer.id,
-                        knownPeerIds = peersBackingMap.keys.toList()
-                    )
-                }
-            }
-        }
+        ConnectionDoctor.record("CALL", "HOTSPOT_NOT_AUTO_STARTED", "Call to ${ConnectionDoctor.redactId(targetPeerId)} keeps the current link; hotspot starts only when the user asks")
     }
 
     fun handleIncomingMeshPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
