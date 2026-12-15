@@ -229,6 +229,30 @@ class QrPairingController(
                     }
                 }
             }
+            is QrPairingAction.VerifySafetyNumberDigits -> {
+                val remoteKey = prefs.getPendingChangedPeerPublicKey(action.fromNodeId)
+                    ?: prefs.getPeerPublicKey(action.fromNodeId).orEmpty()
+                val myKey = state.ecPublicKey.ifBlank { prefs.ecPublicKey }
+                if (action.peerNodeId.isNotBlank() && normalizeId(action.peerNodeId) != normalizeId(state.localNodeId)) {
+                    Pair(false, "This safety number QR was made for a different phone.")
+                } else if (remoteKey.isBlank()) {
+                    Pair(false, "No public key on record for ${action.fromNodeId} yet. Add the contact first.")
+                } else {
+                    val mine = com.kostadinosk.pulsemesh.crypto.SafetyNumberUtil.compute60DigitSafetyNumber(
+                        localNodeId = state.localNodeId,
+                        localPublicKey = myKey.ifBlank { state.localNodeId },
+                        peerNodeId = action.fromNodeId,
+                        peerPublicKey = remoteKey
+                    ).replace(" ", "")
+                    if (mine == action.safetyNumber) {
+                        onAcceptChangedPeerKey(action.fromNodeId)
+                        prefs.markPeerExplicitlyVerified(action.fromNodeId, true)
+                        Pair(true, "Safety number matches ${action.fromNodeId}.")
+                    } else {
+                        Pair(false, "Safety number mismatch for ${action.fromNodeId}!")
+                    }
+                }
+            }
             is QrPairingAction.JoinGroup -> {
                 val gid = action.groupId.trim()
                 if (gid.isBlank()) {

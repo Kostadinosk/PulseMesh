@@ -1169,28 +1169,6 @@ fun TacticalMap(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
-
-                Surface(
-                    color = if (isCotBridgeEnabled) p.cyan else p.card.copy(alpha = 0.90f),
-                    shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .clickable { onToggleCotBridge(!isCotBridgeEnabled) }
-                        .testTag("map_cot_toggle")
-                ) {
-                    Text(
-                        text = AppStrings.resolve(
-                            context,
-                            appLanguage,
-                            if (isCotBridgeEnabled) R.string.map_cot_on else R.string.map_cot_off
-                        ),
-                        color = if (isCotBridgeEnabled) Color.Black else p.cyan,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
             }
             }
 

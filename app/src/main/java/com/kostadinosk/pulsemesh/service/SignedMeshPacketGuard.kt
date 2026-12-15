@@ -32,10 +32,22 @@ object SignedMeshPacketGuard {
         "CALL_ACCEPT_ACK",
         "CALL_DECLINE",
         "CALL_END",
+        "CALL_RINGING",
+        "CALL_BUSY",
+        "WEBRTC_SIGNAL",
         "WEBRTC_OFFER",
         "WEBRTC_ANSWER",
         "WEBRTC_ICE"
     )
+
+    /** Call signals that must carry a valid signature from the caller's identity key: unsigned ones are dropped. */
+    val SIGNATURE_REQUIRED_CALL_TYPES: Set<String> = setOf(
+        "CALL_RING", "CALL_RINGING", "CALL_ACCEPT", "CALL_ACCEPT_ACK", "CALL_DECLINE", "CALL_END", "CALL_BUSY",
+        "WEBRTC_SIGNAL"
+    )
+
+    fun requiresCallSignature(type: String): Boolean =
+        type.trim().uppercase() in SIGNATURE_REQUIRED_CALL_TYPES
 
     val ALL_RADIO_FANOUT_TYPES: Set<String> = setOf(
         "SOS",

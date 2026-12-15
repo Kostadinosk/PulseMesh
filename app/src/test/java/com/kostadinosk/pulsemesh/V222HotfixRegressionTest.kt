@@ -276,7 +276,7 @@ class V222HotfixRegressionTest {
         val prompt = vm.uiState.value.pendingHotspotPrompt
         assertNotNull("Unverified peer Wi-Fi invite must show Join / Not now prompt", prompt)
         assertEquals("DIRECT-PM-BRAVO99", prompt!!.ssid)
-        assertEquals("Unverified contact", prompt.trustLabel)
+        assertEquals("Unknown contact", prompt.trustLabel)
     }
 
     @Test

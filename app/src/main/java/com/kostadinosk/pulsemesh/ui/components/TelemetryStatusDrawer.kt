@@ -164,11 +164,7 @@ fun TelemetryDrawerContent(
                 modifier = Modifier.weight(1f).testTag("drawer_toggle_hotspot")
             )
         }
-        val wifiDirectActive = state.hotspotState.isActive ||
-            state.hotspotButtonText.contains("HOST", ignoreCase = true) ||
-            state.hotspotButtonText.contains("LINKED", ignoreCase = true) ||
-            state.hotspotButtonText.contains("CONNECTED", ignoreCase = true) ||
-            state.hotspotButtonText.contains("STARTING", ignoreCase = true)
+        val wifiDirectActive = state.isWifiDirectOn
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)

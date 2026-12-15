@@ -25,6 +25,13 @@ object NativeTileMapManager {
 
     // 320-tile in-memory cache + concurrency cap so fast panning stays 60fps
     private val tileCache = object : LruCache<String, ImageBitmap>(320) {}
+
+    /** Drops cached tiles so a newly chosen external map is not mixed with the old one. */
+    fun clearTileCaches(context: Context) {
+        tileCache.evictAll()
+        runCatching { File(context.filesDir, "osm_tiles").deleteRecursively() }
+        runCatching { File(context.cacheDir, "osm_tiles").deleteRecursively() }
+    }
     private val inFlightKeys = mutableSetOf<String>()
     private val networkFetchSemaphore = Semaphore(6)
 

@@ -569,13 +569,41 @@ internal fun MeshViewModel.refreshConversationsListImpl(
     val knownClaims = prefs.getAllKnownUsernameClaims().filter { claim ->
         normalizeId(claim.nodeId) != selfNormId
     }
-    val allPeerIds = (
+    val allPeerIdsRaw = (
         peerNodes.map { it.id } +
             savedDmThreads.map { it.removePrefix("dm_") } +
             knownClaims.map { it.nodeId }
         )
         .filter { it.isNotBlank() && normalizeId(it) != selfNormId }
         .distinctBy { normalizeId(it) }
+
+    // One person, one chat: the same @username or public key under several node IDs (for example after a
+    // reinstall or a second Bluetooth ID) keeps a single thread, and the older history is moved into it.
+    val peerNodesByNormIdEarly = peerNodes.associateBy { normalizeId(it.id) }
+    val mergedAwayThreads = HashMap<String, String>()
+    val allPeerIds = allPeerIdsRaw
+        .groupBy { id ->
+            val claimName = prefs.findUsernameClaimByNodeId(id)?.username.orEmpty()
+            val key = prefs.getPeerPublicKey(id).orEmpty().ifBlank { peerNodesByNormIdEarly[normalizeId(id)]?.publicKeyBase64.orEmpty() }
+            when {
+                claimName.isNotBlank() -> "u:$claimName"
+                key.isNotBlank() -> "k:$key"
+                else -> "i:${normalizeId(id)}"
+            }
+        }
+        .values
+        .map { group ->
+            if (group.size == 1) return@map group[0]
+            val primary = group.maxByOrNull { id ->
+                persistentChatManager.getLastPacket("dm_$id")?.timestamp ?: if (peerNodesByNormIdEarly.containsKey(normalizeId(id))) 1L else 0L
+            } ?: group[0]
+            for (other in group) {
+                if (other == primary) continue
+                persistentChatManager.mergeThread("dm_$other", "dm_$primary")
+                mergedAwayThreads["dm_$other"] = "dm_$primary"
+            }
+            primary
+        }
 
     val deletedDmPeerIds = prefs.getDeletedDmPeerIds()
     val peerNodesByNormId = peerNodes.associateBy { normalizeId(it.id) }
@@ -589,9 +617,14 @@ internal fun MeshViewModel.refreshConversationsListImpl(
         }
         val peer = peerNodesByNormId[normPeerId]
         val claim = prefs.findUsernameClaimByNodeId(peerId)
+        // The name of someone who is not connected comes from what they last said, never from our own outgoing
+        // messages (those are stored under "<my name> (Self)").
+        val lastFromPeer = persistentChatManager.getLastPeerCallsign(threadId)
         val candidateCallsign = peer?.callsign
             ?: claim?.let { "@${it.username}" }
-            ?: lastMsg?.sourceCallsign
+            ?: lastFromPeer
+            ?: lastMsg?.takeIf { it.isIncoming }?.sourceCallsign
+            ?: peerId.takeIf { lastMsg != null }
             ?: continue
         if (isBlockedFakeCallsign(candidateCallsign)) continue
 
@@ -643,7 +676,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
     }
 
     _uiState.update { current ->
-        val activeThreadId = current.selectedThreadId
+        val activeThreadId = current.selectedThreadId?.let { mergedAwayThreads[it] ?: it }
         val activePackets = if (activeThreadId != null) {
             persistentChatManager.getPacketsForThread(activeThreadId)
         } else {
@@ -652,6 +685,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
         current.copy(
             meshGroups = activeGroups,
             conversations = convos,
+            selectedThreadId = activeThreadId ?: current.selectedThreadId,
             activeThreadPackets = activePackets,
             packets = activePackets
         )

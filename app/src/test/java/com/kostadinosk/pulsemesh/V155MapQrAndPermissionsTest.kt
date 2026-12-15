@@ -293,7 +293,8 @@ class V155MapQrAndPermissionsTest {
         composeTestRule.onNodeWithTag("map_ruler_toggle").assertIsDisplayed()
         composeTestRule.onNodeWithTag("map_compass_rotate_toggle").assertIsDisplayed()
         composeTestRule.onNodeWithTag("map_gpx_export_btn").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("map_cot_toggle").assertIsDisplayed()
+        // The ATAK / CoT switch moved out of the map into Settings > Radios > Advanced.
+        composeTestRule.onNodeWithTag("map_cot_toggle").assertDoesNotExist()
 
         // Tapping drop waypoint opens modal with explicit Manual GPS Override & Ruler Point actions
         composeTestRule.onNodeWithTag("map_drop_waypoint_button").performClick()

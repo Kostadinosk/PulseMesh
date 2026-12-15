@@ -537,11 +537,7 @@ fun RadiosSettingsScreen(
                 Icon(Icons.Default.WifiTethering, contentDescription = null, tint = tokens.accentSecondary)
                 Text("Transport & Radio Stack", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            val wifiDirectActive = state.hotspotState.isActive ||
-                state.hotspotButtonText.contains("HOST", ignoreCase = true) ||
-                state.hotspotButtonText.contains("LINKED", ignoreCase = true) ||
-                state.hotspotButtonText.contains("CONNECTED", ignoreCase = true) ||
-                state.hotspotButtonText.contains("STARTING", ignoreCase = true)
+            val wifiDirectActive = state.isWifiDirectOn
             SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
             SettingsToggleRow("Background Mesh Relay Service", "Keep store-and-forward DTN relay alive", state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)
             AdvancedRadiosHeader(expanded = showAdvancedRadios, onToggle = { showAdvancedRadios = !showAdvancedRadios })
@@ -846,6 +842,8 @@ fun SafetySettingsScreen(
     onSetDeadManMinutes: (Int) -> Unit,
     onCheckInDeadMan: () -> Unit,
     onConfigureGeofence: (enabled: Boolean, radiusMeters: Int) -> Unit,
+    onToggleMapTrailVisible: () -> Unit = {},
+    onToggleBreadcrumbRecording: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalPulseTokens.current
@@ -864,6 +862,29 @@ fun SafetySettingsScreen(
             .testTag("safety_settings_screen"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Map trail: hide the line on the map without deleting or stopping the recording.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pulseSurfaceCard()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Map trail", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            SettingsToggleRow(
+                "Show my trail on the map",
+                "Turn off to hide the line. The trail is still recorded if recording is on.",
+                state.showMapTrail,
+                onToggleMapTrailVisible
+            )
+            SettingsToggleRow(
+                "Record my trail",
+                "${state.breadcrumbs.size} points saved on this phone",
+                state.isBreadcrumbRecording,
+                onToggleBreadcrumbRecording
+            )
+        }
+
         // Emergency Kit Launcher
         Button(
             onClick = onOpenEmergencySosSheet,

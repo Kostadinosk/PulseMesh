@@ -599,6 +599,8 @@ internal fun MeshViewModel.handleCallEnd(c: IncomingPacketContext): Boolean {
     return true
 }
 
+@Volatile private var pendingWebrtcStart: kotlinx.coroutines.Job? = null
+
 /** Handles `"WEBRTC_SIGNAL"`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleWebrtcSignal(c: IncomingPacketContext): Boolean {
     with(c) {
@@ -612,16 +614,37 @@ internal fun MeshViewModel.handleWebrtcSignal(c: IncomingPacketContext): Boolean
             // The web app always sends the offer, even right after it accepts our ring, so accept it while ringing out too.
             if (isOffer && inCallNow) {
                 val callId = voiceCallController.currentCallId().ifBlank { "call_${System.currentTimeMillis()}" }
-                voiceTransportEngine.startCall(
-                    callId = callId,
-                    peerNodeId = fallbackCallNode.id,
-                    isCaller = false,
-                    iceServers = emptyList(),
-                    onOutboundAudio = {},
-                    onSignalMessage = { sigJson ->
-                        sendCallControlBurst(type = "WEBRTC_SIGNAL", targetNodeId = fallbackCallNode.id, payload = sigJson, repeatCount = 1, spacingMs = 50L)
-                    }
-                )
+                val peerId = fallbackCallNode.id
+                val payload = packet.payload
+                // Fetch TURN relay credentials first (short timeout, STUN-only on failure) so strict networks can still connect.
+                pendingWebrtcStart = viewModelScope.launch {
+                    val ice = kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                        runCatching { meshNetworkService.fetchTurnCredentials(allowDirectLookup = true) }.getOrDefault(emptyList())
+                    }.orEmpty().map { com.kostadinosk.pulsemesh.voice.IceServerConfig(it.urls, it.username, it.credential) }
+                    ConnectionDoctor.logEvent(ConnectionDoctor.Transport.CALL, "WEBRTC_ANSWER_ICE", "servers=${ice.size} turn=${ice.any { s -> s.urls.any { it.startsWith("turn") } }}")
+                    voiceTransportEngine.startCall(
+                        callId = callId,
+                        peerNodeId = peerId,
+                        isCaller = false,
+                        iceServers = ice,
+                        onOutboundAudio = {},
+                        onSignalMessage = { sigJson ->
+                            sendCallControlBurst(type = "WEBRTC_SIGNAL", targetNodeId = peerId, payload = sigJson, repeatCount = 1, spacingMs = 50L)
+                        }
+                    )
+                    voiceTransportEngine.onRemoteSignal(payload)
+                }
+                return true
+            }
+            // ICE candidates that arrive while the offer is still waiting on TURN credentials must wait for the engine.
+            val starting = pendingWebrtcStart
+            if (starting != null && starting.isActive) {
+                val payload = packet.payload
+                viewModelScope.launch {
+                    starting.join()
+                    voiceTransportEngine.onRemoteSignal(payload)
+                }
+                return true
             }
             voiceTransportEngine.onRemoteSignal(packet.payload)
         }

@@ -42,11 +42,14 @@ class LiveMeshNetworkService(
     private val localUsername: () -> String = { "" },
     private val usernameRelayBaseUrl: () -> String = { "" },
     private val myPrivateKeyBase64: () -> String = { "" },
+    private val resolvePeerPublicKeyByNodeId: (String) -> String = { "" },
     private val myAuthToken: () -> String = { "" },
     private val resolvePeerPublicKeyByUsername: (String) -> String = { "" },
     private val getInboxCursor: () -> Long = { 0L },
     private val setInboxCursor: (Long) -> Unit = {},
-    private val onInternetRestored: (() -> Unit)? = null
+    private val onInternetRestored: (() -> Unit)? = null,
+    /** Called when the relay accepted a direct (@username) packet into the recipient's inbox. */
+    private val onDirectPacketStored: (String) -> Unit = {}
 ) {
     private val _incomingPackets = MutableSharedFlow<WireMeshPacket>(extraBufferCapacity = 128)
     val incomingPackets: SharedFlow<WireMeshPacket> = _incomingPackets.asSharedFlow()
@@ -553,8 +556,15 @@ class LiveMeshNetworkService(
                     put("timestamp", packet.timestamp)
                 }
 
+                val roomJson: JSONObject = if (com.kostadinosk.pulsemesh.crypto.SealedSignal.isPrivateType(packet.type)) {
+                    // Private call signals never go into the shared room in the clear.
+                    com.kostadinosk.pulsemesh.crypto.SealedSignal.wrapForChannelRoom(
+                        json,
+                        resolvePeerPublicKeyByNodeId(packet.dstNodeId)
+                    ) ?: return@launch
+                } else json
                 val encryptedEnvelope = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptChannelPayload(
-                    json.toString(),
+                    roomJson.toString(),
                     meshPassphrase()
                 )
                 val topicUrl = currentTopicUrl()
@@ -836,9 +846,23 @@ class LiveMeshNetworkService(
             }
             if (!messageStr.startsWith("{")) return
 
-            onRawJsonPacketReceived?.invoke(messageStr)
+            // Private call signals are only accepted sealed to this phone: anything else in the shared room is
+            // readable by every PulseMesh user and could be forged, so it is dropped.
+            val roomJson = JSONObject(messageStr)
+            val roomType = roomJson.optString("type").ifBlank { roomJson.optString("t") }
+            val plainJson: String = when {
+                roomType == com.kostadinosk.pulsemesh.crypto.SealedSignal.TYPE -> {
+                    val dst = roomJson.optString("dstNodeId").ifBlank { roomJson.optString("dstId") }
+                    if (OffGridBleMeshEngine.normalizeId(dst) != OffGridBleMeshEngine.normalizeId(localNodeId())) return
+                    com.kostadinosk.pulsemesh.crypto.SealedSignal.open(roomJson, localNodeId(), myPrivateKeyBase64()) ?: return
+                }
+                com.kostadinosk.pulsemesh.crypto.SealedSignal.isPrivateType(roomType) -> return
+                else -> messageStr
+            }
 
-            val inner = JSONObject(messageStr)
+            onRawJsonPacketReceived?.invoke(plainJson)
+
+            val inner = JSONObject(plainJson)
             val packetId = inner.optString("id").ifBlank { inner.optString("packetId") }
             val srcNodeId = inner.optString("srcId")
                 .ifBlank { inner.optString("srcNodeId") }
@@ -1365,7 +1389,7 @@ class LiveMeshNetworkService(
                 val customBase = activeUsernameRelayBaseUrl()
                 if (customBase.isEmpty()) return@launch
                 val primaryUrl = URL("$customBase/v1/inbox/$normRecipient")
-                runCatching {
+                val storedCode = runCatching {
                     withRelayConnectionFallback(primaryUrl) { conn ->
                         conn.apply {
                             requestMethod = "POST"
@@ -1381,6 +1405,9 @@ class LiveMeshNetworkService(
                         }
                         conn.responseCode
                     }
+                }.getOrNull()
+                if (storedCode != null && storedCode in 200..299) {
+                    runCatching { onDirectPacketStored(packet.packetId) }
                 }
             } catch (_: Exception) {
                 // Silent catch for offline environments

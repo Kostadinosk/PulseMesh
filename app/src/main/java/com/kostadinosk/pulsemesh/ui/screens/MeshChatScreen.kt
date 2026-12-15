@@ -115,6 +115,7 @@ fun MeshChatScreen(
     onConnectPeerViaWifi: (String) -> Unit = {},
     onDeleteThread: (String) -> Unit = {},
     onLeaveAndDeleteGroup: (String) -> Unit = {},
+    onDismissFirstRunGuide: () -> Unit = {},
     onDeleteMessageForMe: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -131,6 +132,7 @@ fun MeshChatScreen(
             onOpenWebPortal = onOpenWebPortal,
             onDeleteThread = onDeleteThread,
             onLeaveAndDeleteGroup = onLeaveAndDeleteGroup,
+            onDismissFirstRunGuide = onDismissFirstRunGuide,
             modifier = modifier
         )
     } else {
@@ -198,6 +200,7 @@ private fun ConversationListView(
     onOpenWebPortal: () -> Unit = {},
     onDeleteThread: (String) -> Unit = {},
     onLeaveAndDeleteGroup: (String) -> Unit = {},
+    onDismissFirstRunGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val p = LocalPulsePalette.current
@@ -521,6 +524,21 @@ private fun ConversationListView(
                         isSimpleMode = state.isSimpleMode,
                         onClick = { onSelectThread(convo.threadId) },
                         onDeleteClick = { pendingDeleteConversation = convo }
+                    )
+                }
+            }
+
+            if (state.showFirstRunGuide && state.searchQuery.isBlank()) {
+                item(key = "first_run_guide") {
+                    val hasSentMessage = state.packets.any { !it.isIncoming && it.type == com.kostadinosk.pulsemesh.model.PacketType.TEXT }
+                    val hasContact = directMessages.isNotEmpty() || groupConversations.isNotEmpty()
+                    FirstRunGuideCard(
+                        language = state.appLanguage,
+                        callsign = state.operatorCallsign,
+                        hasContact = hasContact,
+                        hasSentMessage = hasSentMessage,
+                        onAddContact = { showConnectUsernameDialog = true },
+                        onDismiss = onDismissFirstRunGuide
                     )
                 }
             }
@@ -1279,8 +1297,8 @@ private fun ConversationThreadView(
                     Text(
                         text = when {
                             isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted group · ${currentConvo?.memberIds?.size ?: 0} members", "Κρυπτογραφημένη ομάδα · ${currentConvo?.memberIds?.size ?: 0} μέλη")
-                            isDm && dmVerified -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Verified contact", "Κρυπτογραφημένη · Επαληθευμένη επαφή")
-                            isDm -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Unverified contact", "Κρυπτογραφημένη · Μη επαληθευμένη επαφή")
+                            isDm && dmVerified -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted", "Κρυπτογραφημένη")
+                            isDm -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Unknown contact", "Κρυπτογραφημένη · Άγνωστη επαφή")
                             isEncrypted -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted channel", "Κρυπτογραφημένο κανάλι")
                             else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Public mesh channel", "Δημόσιο κανάλι mesh")
                         },
@@ -2317,5 +2335,65 @@ private fun ConversationThreadView(
             qrInvitePayload = onBuildGroupInviteQr(activeGroupObj.groupId)
         )
     }
+    }
+}
+
+
+/** Three steps for a new person: you have a name, add one contact, send one message. Closes itself for good on "Got it". */
+@Composable
+private fun FirstRunGuideCard(
+    language: String,
+    callsign: String,
+    hasContact: Boolean,
+    hasSentMessage: Boolean,
+    onAddContact: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalPulsePalette.current
+    fun tr(en: String, el: String) = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, en, el)
+    Surface(
+        color = p.card,
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("first_run_guide_card")
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(tr("Getting started", "Ξεκινώντας"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            @Composable
+            fun Step(done: Boolean, title: String, detail: String) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                    Text(if (done) "✓" else "•", color = if (done) p.emerald else p.textMuted, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Column {
+                        Text(title, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(detail, color = p.textSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+            Step(
+                true,
+                tr("1. You are $callsign", "1. Είστε ο/η $callsign"),
+                tr("This is the name others see. Change it any time in Settings.", "Αυτό είναι το όνομα που βλέπουν οι άλλοι. Αλλάξτε το από τις Ρυθμίσεις.")
+            )
+            Step(
+                hasContact,
+                tr("2. Add one person", "2. Προσθέστε ένα άτομο"),
+                tr("Nearby phones show up by themselves. For a friend far away, tap @ and type their username, or scan their QR code.", "Κοντινά τηλέφωνα εμφανίζονται μόνα τους. Για φίλο μακριά, πατήστε @ και γράψτε το username ή σαρώστε το QR.")
+            )
+            Step(
+                hasSentMessage,
+                tr("3. Say hello", "3. Πείτε γεια"),
+                tr("Open the chat and send a message. It stays on your phone until it can be delivered, and shows WAITING, ON ITS WAY, then RECEIVED.", "Ανοίξτε τη συνομιλία και στείλτε μήνυμα. Μένει στο τηλέφωνό σας μέχρι να παραδοθεί και δείχνει ΑΝΑΜΟΝΗ, ΕΝ ΜΕΣΩ, ΠΑΡΑΔΟΘΗΚΕ.")
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!hasContact) {
+                    Button(onClick = onAddContact, modifier = Modifier.testTag("first_run_add_contact")) {
+                        Text(tr("ADD A PERSON", "ΠΡΟΣΘΗΚΗ ΑΤΟΜΟΥ"), fontSize = 12.sp)
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.testTag("first_run_dismiss")) {
+                    Text(tr("GOT IT", "ΤΟ ΚΑΤΑΛΑΒΑ"), color = p.textMuted, fontSize = 12.sp)
+                }
+            }
+        }
     }
 }

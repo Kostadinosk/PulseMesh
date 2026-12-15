@@ -1530,6 +1530,45 @@ class DevicePreferences(context: Context) {
         get() = prefs.getBoolean("dead_reckoning_enabled", false)
         set(value) = prefs.edit().putBoolean("dead_reckoning_enabled", value).apply()
 
+    /** The one external map the user added by web address, or null. Applied to TileSourceRegistry at startup. */
+    fun loadCustomMapSource(): com.kostadinosk.pulsemesh.map.CustomHttpTileSource? {
+        val url = prefs.getString("custom_map_url", "").orEmpty()
+        if (url.isBlank()) return null
+        val kind = runCatching { com.kostadinosk.pulsemesh.map.CustomMapKind.valueOf(prefs.getString("custom_map_kind", "XYZ").orEmpty()) }
+            .getOrDefault(com.kostadinosk.pulsemesh.map.CustomMapKind.XYZ)
+        return com.kostadinosk.pulsemesh.map.CustomHttpTileSource(
+            name = prefs.getString("custom_map_name", "").orEmpty().ifBlank { "External map" },
+            urlTemplate = url,
+            attribution = prefs.getString("custom_map_attribution", "").orEmpty(),
+            allowsBulkDownload = prefs.getBoolean("custom_map_bulk", false),
+            termsAccepted = prefs.getBoolean("custom_map_terms", false),
+            kind = kind
+        )
+    }
+
+    fun saveCustomMapSource(src: com.kostadinosk.pulsemesh.map.CustomHttpTileSource?) {
+        val e = prefs.edit()
+        if (src == null) {
+            e.remove("custom_map_url").remove("custom_map_kind").remove("custom_map_name")
+                .remove("custom_map_attribution").remove("custom_map_bulk").remove("custom_map_terms")
+        } else {
+            e.putString("custom_map_url", src.urlTemplate.trim()).putString("custom_map_kind", src.kind.name)
+                .putString("custom_map_name", src.name).putString("custom_map_attribution", src.attribution)
+                .putBoolean("custom_map_bulk", src.allowsBulkDownload).putBoolean("custom_map_terms", src.termsAccepted)
+        }
+        e.apply()
+    }
+
+    /** Whether the recorded trail is drawn on the map. Recording and sharing are separate switches. */
+    /** The three-step getting-started card on the chat list; set once the person closes it. */
+    var firstRunGuideDismissed: Boolean
+        get() = prefs.getBoolean("first_run_guide_dismissed", false)
+        set(value) = prefs.edit().putBoolean("first_run_guide_dismissed", value).apply()
+
+    var showMapTrail: Boolean
+        get() = prefs.getBoolean("show_map_trail", true)
+        set(value) = prefs.edit().putBoolean("show_map_trail", value).apply()
+
     var isBreadcrumbRecording: Boolean
         get() = prefs.getBoolean("breadcrumb_recording_enabled", true)
         set(value) = prefs.edit().putBoolean("breadcrumb_recording_enabled", value).apply()

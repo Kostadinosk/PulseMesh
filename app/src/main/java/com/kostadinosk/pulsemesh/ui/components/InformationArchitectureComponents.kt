@@ -140,7 +140,8 @@ fun ContactVerificationBadge(
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
     val accent = if (isVerified) tokens.statusOnline else tokens.statusWarning
-    val label = if (isVerified) "Verified" else "Unverified"
+    if (isVerified) return
+    val label = "Unknown"
 
     Surface(
         color = accent.copy(alpha = 0.16f),

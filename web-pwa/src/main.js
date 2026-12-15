@@ -27,6 +27,12 @@ import {
   deriveHashedNtfyTopic,
   encryptInboxEnvelope,
   decryptInboxEnvelope,
+  PRIVATE_SIGNAL_TYPES,
+  SEALED_SIGNAL_TYPE,
+  sealSignalForChannelRoom,
+  openSealedSignal,
+  signCallHeader,
+  verifyCallHeader,
   normalizeInboxUsername
 } from "./crypto/doubleRatchet.js";
 import {
@@ -48,6 +54,7 @@ import { createVoiceHub } from "./voice/voiceHub.js";
 import { createTacticalMapController, exportWaypointsToGpx } from "./map/tacticalMap.js";
 import { compute60DigitSafetyNumber } from "./crypto/safetyNumber.js";
 import { exportEncryptedBackup, importEncryptedBackup } from "./crypto/encryptedBackup.js";
+import { statusFromOutcome, selectDueOutbox } from "./net/outbox.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
 
@@ -113,6 +120,16 @@ async function boot() {
   });
 
   const saved = loadConfig();
+  // Chats survive a reload: the last messages (and the unsent ones, with their already encrypted packet) are kept.
+  const MSG_STORE_KEY = "pm_msgs_v1";
+  function loadStoredMessages() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(MSG_STORE_KEY) || "[]");
+      return Array.isArray(raw) ? raw.filter((m) => m && m.packetId && m.threadId).slice(-400) : [];
+    } catch {
+      return [];
+    }
+  }
   const state = {
     nodeId: saved.nodeId || randomNodeId(),
     callsign: saved.callsign || (isIosDevice() ? "iPhone-Node" : "Web-Node"),
@@ -129,7 +146,7 @@ async function boot() {
     isLocalHost: false,
     activeThreadId: "channel_primary",
     peers: new Map(),
-    messages: [],
+    messages: loadStoredMessages(),
     waypoints: [],
     breadcrumbs: [],
     ratchetSessions: new Map(),
@@ -434,7 +451,20 @@ async function boot() {
     }
   }
 
+  let persistTimer = 0;
+  function persistMessages() {
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(MSG_STORE_KEY, JSON.stringify(state.messages.slice(-400)));
+      } catch {
+        // Storage full or blocked: chats stay in memory for this visit.
+      }
+    }, 400);
+  }
+
   function renderMessages() {
+    persistMessages();
     messageLogEl.textContent = "";
     const filtered = state.messages.filter((m) => m.threadId === state.activeThreadId);
     for (const m of filtered) {
@@ -590,6 +620,15 @@ async function boot() {
     const srcId = pkt.srcNodeId || pkt.srcId || "0x0000";
     if (normId(srcId) === normId(state.nodeId)) return;
 
+    if (VOICE_SIGNAL_TYPES.has(pkt.type)) {
+      // Only act on call signals signed by the caller's key. The key we already hold wins; a new peer's own key is
+      // accepted only if the signature checks out. Unsigned or forged signals are dropped before they touch any state.
+      const known = state.peers.get(normId(srcId))?.publicKeyBase64 || "";
+      const attached = pkt.publicKeyBase64 || pkt.senderPubKey || pkt.pk || "";
+      const ok = await verifyCallHeader(known || attached, pkt);
+      if (!ok) return;
+    }
+
     if (srcId && srcId !== "0x0000") {
       const prev = state.peers.get(normId(srcId)) || { nodeId: srcId };
       const incomingPub = pkt.publicKeyBase64 || pkt.senderPubKey || pkt.pk || "";
@@ -607,6 +646,7 @@ async function boot() {
       });
       renderPeersAndThreads();
       mapCtrl.render();
+      if (pkt.type === "HEARTBEAT" || pkt.type === "KEY_ANNOUNCE") retryOutbox(srcId);
     }
 
     if (VOICE_SIGNAL_TYPES.has(pkt.type)) {
@@ -997,7 +1037,7 @@ async function boot() {
       } else if (msg && msg.type && msg.type !== "PONG" && msg.type !== "REALTIME_READY") {
         handleIncomingWirePacket(msg, "CF DO WS");
       }
-      if (msg && msg.type === "REALTIME_READY") fetchInbox();
+      if (msg && msg.type === "REALTIME_READY") { fetchInbox(); retryOutbox(); }
     }
   });
 
@@ -1044,7 +1084,7 @@ async function boot() {
   // shared channel room for a broadcast. The old own-room send is kept for the PWA-to-PWA case.
   const cfSendRaw = cfRealtime.send.bind(cfRealtime);
   async function routeRelayPacket(pkt) {
-    if (!pkt || !state.claimedUsername || !state.authToken) return;
+    if (!pkt || !state.claimedUsername || !state.authToken) return "none";
     const out = {
       ...pkt,
       packetId: pkt.packetId || `pwa_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
@@ -1056,33 +1096,87 @@ async function boot() {
       hops: pkt.hops ?? 0,
       timestamp: pkt.timestamp || Date.now()
     };
+    if (PRIVATE_SIGNAL_TYPES.has(out.type) && state.privKeyB64) {
+      // Sign the immutable header so a phone can tell a real ring or hang-up from a forged one.
+      out.payload = typeof out.payload === "string" ? out.payload : JSON.stringify(out.payload ?? "");
+      out.sig = await signCallHeader(state.privKeyB64, out);
+    }
     const dst = String(out.dstNodeId || "ALL");
     const isBroadcast = /^(ALL|BROADCAST)$/i.test(dst);
     if (isBroadcast) {
+      if (PRIVATE_SIGNAL_TYPES.has(out.type)) return "none"; // private call signals are never broadcast into the shared room
       const envelope = await encryptChannelPayload(JSON.stringify(out), effectiveChannelSecret(state.passphrase));
       if (envelope) cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope });
-      return;
+      return envelope ? "room" : "none";
     }
     const peer = state.peers.get(normId(dst));
     if (!peer || !peer.username || !peer.publicKeyBase64) {
-      // No inbox key for this peer yet: send it to them through the shared channel room instead.
-      const chEnvelope = await encryptChannelPayload(JSON.stringify(out), effectiveChannelSecret(state.passphrase));
+      // No inbox for this peer yet: use the shared channel room. Private call signals only go there sealed to
+      // the peer's public key; without that key they are not sent at all (the room key is public).
+      let roomPacket = out;
+      if (PRIVATE_SIGNAL_TYPES.has(out.type)) {
+        roomPacket = peer?.publicKeyBase64 ? await sealSignalForChannelRoom(out, peer.publicKeyBase64) : null;
+        if (!roomPacket) {
+          const st = document.getElementById("qrScannerStatus");
+          if (st) st.textContent = "No key for this contact yet, so the call was not sent. Wait for them to appear or scan their QR.";
+          return "none";
+        }
+      }
+      const chEnvelope = await encryptChannelPayload(JSON.stringify(roomPacket), effectiveChannelSecret(state.passphrase));
       if (chEnvelope) cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope: chEnvelope });
-      return;
+      return chEnvelope ? "room" : "none";
     }
     out.du = peer.username;
     const envelope = await encryptInboxEnvelope(JSON.stringify(out), peer.publicKeyBase64, peer.username);
-    if (!envelope) return;
-    fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(peer.username)}`, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-      body: envelope
-    }).catch(() => {});
+    if (!envelope) return "none";
+    try {
+      const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(peer.username)}`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+        body: envelope
+      });
+      // "inbox": the relay now holds it for the recipient, who collects it when they are next online.
+      return res.ok ? "inbox" : "none";
+    } catch {
+      return "none";
+    }
   }
   cfRealtime.send = (pkt) => {
     routeRelayPacket(pkt);
     return cfSendRaw(pkt);
   };
+  // Same as send, but waits to learn where the packet went: "inbox" (held by the relay), "room" or "none".
+  cfRealtime.sendRouted = async (pkt) => {
+    const outcome = await routeRelayPacket(pkt);
+    cfSendRaw(pkt);
+    return outcome || "none";
+  };
+
+  // Store and forward for direct messages: anything not yet confirmed is sent again when the relay connects, when
+  // its recipient shows up, and every minute while the page is open. The packet is already encrypted, and the
+  // receiver ignores a packet ID it has seen, so repeats are harmless.
+  let outboxRunning = false;
+  async function retryOutbox(onlyPeerId = "") {
+    if (outboxRunning) return;
+    outboxRunning = true;
+    try {
+      const now = Date.now();
+      const due = selectDueOutbox(state.messages, now, onlyPeerId, normId);
+      for (const m of due) {
+        m.tries = (m.tries || 1) + 1;
+        m.lastTry = now;
+        const sentLocal = await sendLocalHostPacket(m.outPkt);
+        const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(m.outPkt);
+        if (m.deliveryStatus !== "RECEIVED" && m.deliveryStatus !== "READ") {
+          m.deliveryStatus = statusFromOutcome(outcome);
+        }
+      }
+      if (due.length) renderMessages();
+    } finally {
+      outboxRunning = false;
+    }
+  }
+  setInterval(() => { if (document.visibilityState === "visible") retryOutbox(); }, 60 * 1000);
 
   // Shared Hybrid channel room: how phones on the relay find each other. Same room and key as the Android app.
   let cfStatus = "idle";
@@ -1106,6 +1200,13 @@ async function boot() {
       if (!plain || !plain.startsWith("{")) return;
       let inner;
       try { inner = JSON.parse(plain); } catch { return; }
+      if ((inner.type || inner.t) === SEALED_SIGNAL_TYPE) {
+        // A call signal sealed to us: open it with our key. Anything else private in this room is dropped.
+        inner = await openSealedSignal(inner, state.nodeId, state.privKeyB64);
+        if (!inner) return;
+      } else if (PRIVATE_SIGNAL_TYPES.has(inner.type || inner.t)) {
+        return;
+      }
       const type = inner.type || inner.t || "HEARTBEAT";
       const toMe = normId(inner.dstNodeId || inner.dstId || inner.dst || "") === normId(state.nodeId);
       if (!CHANNEL_PRESENCE_TYPES.has(type) && !(toMe && type !== "VOICE" && type !== "VOICE_STREAM" && type !== "CALL_AUDIO")) return;
@@ -1374,13 +1475,15 @@ async function boot() {
       srcNodeId: state.nodeId,
       srcCallsign: state.callsign
     };
-    const sentLocal = await sendLocalHostPacket(outPkt);
-    let sentCf = false;
-    if (!sentLocal) {
-      sentCf = Boolean(cfRealtime.send(outPkt));
+    if (appended && wireType === "E2EE_DM") {
+      appended.outPkt = outPkt;
+      appended.tries = 1;
+      appended.lastTry = Date.now();
     }
-    if (!sentLocal && !sentCf && appended) {
-      appended.deliveryStatus = "NOT SENT";
+    const sentLocal = await sendLocalHostPacket(outPkt);
+    const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(outPkt);
+    if (appended && appended.deliveryStatus !== "RECEIVED" && appended.deliveryStatus !== "READ") {
+      appended.deliveryStatus = statusFromOutcome(outcome);
       renderMessages();
     }
   });

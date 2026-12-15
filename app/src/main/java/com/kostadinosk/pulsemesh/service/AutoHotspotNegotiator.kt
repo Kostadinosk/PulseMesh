@@ -58,7 +58,7 @@ data class HotspotPromptInfo(
     val passphrase: String,
     val hostIp: String,
     val hostCallsign: String = "",
-    val trustLabel: String = "Unverified contact",
+    val trustLabel: String = "Unknown contact",
     val expiresAtMs: Long = 0L
 )
 
@@ -1154,7 +1154,7 @@ class AutoHotspotNegotiator(
         hostIp: String,
         isManualJoin: Boolean = false,
         hostCallsign: String = "",
-        trustLabel: String = "Unverified contact",
+        trustLabel: String = "Unknown contact",
         expiresAtMs: Long = 0L,
         autoJoinVerified: Boolean = false
     ) {

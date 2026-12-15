@@ -300,6 +300,32 @@ class PersistentChatManager(context: Context) {
         return updatedAny
     }
 
+    /**
+     * Another place now holds the message for the recipient (the relay's inbox or a courier phone), but the
+     * recipient has not confirmed it yet. Never overrides RECEIVED or READ.
+     */
+    @Synchronized
+    fun markPacketRelayed(packetId: String): Boolean {
+        if (packetId.isBlank()) return false
+        var updatedAny = false
+        for ((tid, list) in memoryCache) {
+            for (idx in list.indices) {
+                val existing = list[idx]
+                val status = existing.deliveryStatus.trim().uppercase()
+                if (existing.id == packetId && !existing.isIncoming && !existing.isDelivered &&
+                    status != "RELAYED" && status != "RECEIVED" && status != "READ"
+                ) {
+                    val next = existing.copy(deliveryStatus = "RELAYED")
+                    list[idx] = next
+                    val existingRow = messageDao.getOneInThread(tid, existing.id)
+                    messageDao.upsert(toEntity(tid, next).copy(rowId = existingRow?.rowId ?: 0L))
+                    updatedAny = true
+                }
+            }
+        }
+        return updatedAny
+    }
+
     @Synchronized
     fun markPacketDelivered(packetId: String, ackerCallsign: String = ""): Boolean {
         if (packetId.isBlank()) return false
@@ -383,6 +409,28 @@ class PersistentChatManager(context: Context) {
         return maxOf(removedCount, dbRemoved)
     }
 
+    /**
+     * Moves every message of [fromThread] into [toThread] (skipping ones already there) and removes the
+     * old thread. Used when the same person shows up under two node IDs so one chat holds the history.
+     */
+    @Synchronized
+    fun mergeThread(fromThread: String, toThread: String): Int {
+        if (fromThread == toThread) return 0
+        val src = memoryCache[fromThread]?.toList() ?: return 0
+        val dst = memoryCache.getOrPut(toThread) { mutableListOf() }
+        var moved = 0
+        for (p in src) {
+            if (dst.none { it.id == p.id }) {
+                dst.add(p)
+                messageDao.upsert(toEntity(toThread, p))
+                moved++
+            }
+        }
+        dst.sortByDescending { it.timestamp }
+        deleteThread(fromThread)
+        return moved
+    }
+
     @Synchronized
     fun deleteThread(threadId: String): Boolean {
         val removedMem = memoryCache.remove(threadId) != null
@@ -457,6 +505,13 @@ class PersistentChatManager(context: Context) {
         pruneExpiredPacketsThrottled()
         return memoryCache[threadId]?.toList() ?: emptyList()
     }
+
+    /** Callsign the other person last used in this thread (never our own "(Self)" name), without copying the list. */
+    @Synchronized
+    fun getLastPeerCallsign(threadId: String): String? =
+        memoryCache[threadId]?.firstOrNull {
+            it.isIncoming && it.sourceCallsign.isNotBlank() && !it.sourceCallsign.contains("(Self)", ignoreCase = true)
+        }?.sourceCallsign
 
     /** Newest message of a thread without copying the whole list (the chat list needs only this). */
     @Synchronized

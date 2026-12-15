@@ -285,7 +285,7 @@ class VoiceCallAndResponsiveUiTest {
     @Test
     fun `verify MeshViewModel hangup does not redirect to Group Mesh Call on stale CALL_ACCEPT or 0xCAFE call beacons`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = MeshViewModel(app)
+        val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
 
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2")
         viewModel.startDuplexCall(peer)
@@ -330,7 +330,7 @@ class VoiceCallAndResponsiveUiTest {
     @Test
     fun `verify caller isCapturePermitted immediately true on acceptCall and speakerphone syncs with TacticalAudioService`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = MeshViewModel(app)
+        val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
         viewModel.setAppInForeground(inForeground = true)
 
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2")
@@ -366,7 +366,7 @@ class VoiceCallAndResponsiveUiTest {
     @Test
     fun `verify VOICE packetToJson omits duplicate p field and TacticalAudioService decodes G711 mu-law cleanly`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = MeshViewModel(app)
+        val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
 
         val pcm1280 = ShortArray(1280) { i ->
             (kotlin.math.sin((2.0 * kotlin.math.PI * i * 500.0) / 8000.0) * 12000).toInt().toShort()
@@ -406,7 +406,7 @@ class VoiceCallAndResponsiveUiTest {
     @Test
     fun `verify call audio tones lifecycle, 6-second post-action anti-bounce cooldown, and single-dispatch GATT voice`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = MeshViewModel(app)
+        val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
         viewModel.saveDeviceProfile(
             callsign = "Alpha-1",
             nodeId = "0x4F2A",
@@ -472,7 +472,7 @@ class VoiceCallAndResponsiveUiTest {
         assertEquals(6_000L, MeshViewModel.CALL_POST_ACTION_COOLDOWN_MS)
 
         // 4. Incoming call activates incoming ringtone and stops immediately on decline
-        val freshVm = MeshViewModel(app)
+        val freshVm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         freshVm.handleIncomingMeshPacket(
             WireMeshPacket(
                 packetId = "ring_in_tone_test_1",
@@ -496,7 +496,7 @@ class VoiceCallAndResponsiveUiTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
 
         // Case 1: Peer accepted call (IN_CALL_ACTIVE), then hung up -> MUST NOT enter voicemail
-        val vmActiveHangup = MeshViewModel(app)
+        val vmActiveHangup = MeshViewModel(app).also { it.enforceCallSignatures = false }
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2")
         vmActiveHangup.startDuplexCall(peer)
         vmActiveHangup.handleIncomingMeshPacket(
@@ -528,7 +528,7 @@ class VoiceCallAndResponsiveUiTest {
         )
 
         // Case 2: Outgoing call still ringing (RINGING_OUTGOING), peer declines -> enters voicemail
-        val vmRingingDecline = MeshViewModel(app)
+        val vmRingingDecline = MeshViewModel(app).also { it.enforceCallSignatures = false }
         vmRingingDecline.startDuplexCall(peer)
         assertEquals(CallSignalingState.RINGING_OUTGOING, vmRingingDecline.uiState.value.callState)
 
@@ -760,7 +760,7 @@ class VoiceCallAndResponsiveUiTest {
         assertEquals("0x9B1C", unpacked?.nodeIdHex)
 
         // 3. ViewModel rejects incoming fake-peer packets and never adds them to discovered nodes
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         val initialCount = vm.uiState.value.nodes.size
         vm.handleIncomingMeshPacket(
             WireMeshPacket(
@@ -808,7 +808,7 @@ class VoiceCallAndResponsiveUiTest {
     @Test
     fun `verify voice frame deduplication and speakerphone echo micing suppression`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         val selfId = vm.uiState.value.localNodeId
 
         // 1. Self-originated voice frames must be ignored (anti-loopback)
@@ -938,7 +938,7 @@ class VoiceCallAndResponsiveUiTest {
         prefs.accountRecoveryKey = ""
         prefs.accountRecoveryHash = ""
 
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
 
         // 1. With no connection a username is refused and nothing is kept on the phone.
         var claimOk = true
@@ -1013,7 +1013,7 @@ class VoiceCallAndResponsiveUiTest {
         prefs.accountRecoveryKey = ""
         prefs.accountRecoveryHash = ""
 
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         var holdOk = false
         var holdMsg = ""
         vm.claimOrRecoverUsername("offline_op", pin = "OfflineMesh!1357", isRecoveryMode = false) { ok, msg ->
@@ -1068,7 +1068,7 @@ class VoiceCallAndResponsiveUiTest {
         val receiver = com.kostadinosk.pulsemesh.service.TacticalNotificationActionReceiver()
 
         // 1. Chat notification must expose both MARK AS READ and RemoteInput REPLY actions
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         vm.selectThread("channel_primary")
         val targetThread = "channel_primary"
         val chatNotifId = com.kostadinosk.pulsemesh.service.TacticalNotificationManager.notificationIdForThread(targetThread)
@@ -1830,7 +1830,7 @@ class VoiceCallAndResponsiveUiTest {
             // --- DEVICE A: Create account, chats, contacts, peer keys, groups & settings ---
             sp.edit().clear().commit()
             if (chatFile.exists()) chatFile.delete()
-            val vmA = MeshViewModel(app)
+            val vmA = MeshViewModel(app).also { it.enforceCallSignatures = false }
             vmA.toggleInternetEnabled(true)
             vmA.setUsernameRelayUrl(baseUrl)
             vmA.setAppTheme(com.kostadinosk.pulsemesh.util.AppTheme.FRUTIGER_AERO_DARK)
@@ -1898,7 +1898,7 @@ class VoiceCallAndResponsiveUiTest {
             // --- DEVICE B: Brand-new wiped device logs in with passphrase ONLY ---
             sp.edit().clear().commit()
             if (chatFile.exists()) chatFile.delete()
-            val vmB = MeshViewModel(app)
+            val vmB = MeshViewModel(app).also { it.enforceCallSignatures = false }
             vmB.toggleInternetEnabled(true)
             vmB.setUsernameRelayUrl(baseUrl)
             assertEquals("", vmB.uiState.value.claimedUsername)
@@ -1935,7 +1935,7 @@ class VoiceCallAndResponsiveUiTest {
             // --- DEVICE C: Brand-new wiped device logs in with RECOVERY KEY ONLY (no passphrase) ---
             sp.edit().clear().commit()
             if (chatFile.exists()) chatFile.delete()
-            val vmC = MeshViewModel(app)
+            val vmC = MeshViewModel(app).also { it.enforceCallSignatures = false }
             vmC.toggleInternetEnabled(true)
             vmC.setUsernameRelayUrl(baseUrl)
 
@@ -1977,7 +1977,7 @@ class VoiceCallAndResponsiveUiTest {
         val chatFile = java.io.File(app.filesDir, "chat_history_v7.json")
         if (chatFile.exists()) chatFile.delete()
 
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         assertFalse(
             "Default operator callsign must not be hardcoded Kosta-OP15",
             vm.uiState.value.operatorCallsign.equals("Kosta-OP15", ignoreCase = true),
@@ -2001,7 +2001,7 @@ class VoiceCallAndResponsiveUiTest {
     @Test
     fun `verify USERNAME_LOOKUP relay eligibility and DM inbox messaging resilience`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         vm.toggleInternetEnabled(false) // fresh installs start hybrid (v2.2.6); this case covers the offline path
 
         val lookupPkt = WireMeshPacket(
@@ -2030,7 +2030,7 @@ class VoiceCallAndResponsiveUiTest {
     @Test
     fun `verify call crash resilience with duplicate peers, NaN RMS, rapid call transitions, and voicemail without mic`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2", isSelf = false)
 
         // 1. Rapid outgoing -> accept -> end -> incoming -> decline -> voicemail (no mic permission)

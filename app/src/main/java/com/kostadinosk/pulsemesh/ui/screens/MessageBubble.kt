@@ -674,23 +674,33 @@ internal fun MessageBubble(
                         val isReadReceipt = statusUpper == "READ"
                         val isReceivedReceipt = packet.isDelivered || statusUpper == "RECEIVED" || statusUpper == "DELIVERED"
                         val isNotSent = isQueuedKeyPending || statusUpper == "NOT_SENT" || statusUpper == "FAILED"
+                        // Store-and-forward: WAITING = no route yet, kept on this phone; ON ITS WAY = the relay or a
+                        // courier phone holds it for the recipient.
+                        val isWaiting = !isNotSent && !isReceivedReceipt && !isReadReceipt && statusUpper == "QUEUED"
+                        val isRelayed = !isNotSent && !isReceivedReceipt && !isReadReceipt && statusUpper == "RELAYED"
 
                         // Clean 4-state receipt lifecycle: NOT SENT -> SENT -> RECEIVED -> READ (zero ACK jargon)
                         val receiptIcon = when {
                             isNotSent -> Icons.Default.ErrorOutline
                             isReadReceipt || isReceivedReceipt -> Icons.Default.DoneAll
+                            isWaiting -> Icons.Default.Schedule
+                            isRelayed -> Icons.Default.CloudDone
                             else -> Icons.Default.Check
                         }
                         val receiptTint = when {
                             isNotSent -> p.red
                             isReadReceipt -> p.cyan
                             isReceivedReceipt -> p.emerald
+                            isWaiting -> p.amber
+                            isRelayed -> p.cyan
                             else -> p.textSecondary
                         }
                         val receiptLabel = when {
                             isNotSent -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "NOT SENT", "ΔΕΝ ΣΤΑΛΘΗΚΕ")
                             isReadReceipt -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "READ", "ΑΝΑΓΝΩΣΤΗΚΕ")
                             isReceivedReceipt -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "RECEIVED", "ΠΑΡΑΔΟΘΗΚΕ")
+                            isWaiting -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "WAITING", "ΑΝΑΜΟΝΗ")
+                            isRelayed -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "ON ITS WAY", "ΕΝ ΜΕΣΩ")
                             else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "SENT", "ΣΤΑΛΘΗΚΕ")
                         }
 
@@ -698,7 +708,7 @@ internal fun MessageBubble(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if ((!isReceivedReceipt && !isQueuedKeyPending && retryGraceElapsed) || (isNotSent && !isQueuedKeyPending)) {
+                            if ((!isReceivedReceipt && !isRelayed && !isQueuedKeyPending && retryGraceElapsed) || (isNotSent && !isQueuedKeyPending)) {
                                 Surface(
                                     color = p.amberDim,
                                     shape = RoundedCornerShape(4.dp),

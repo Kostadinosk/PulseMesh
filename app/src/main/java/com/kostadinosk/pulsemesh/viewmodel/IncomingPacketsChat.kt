@@ -410,7 +410,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                     if (ssid.isNotBlank() && pass.isNotBlank()) {
                         val peerCallsign = peersBackingMap[normSrc]?.callsign?.ifBlank { packet.srcCallsign } ?: packet.srcCallsign
                         val isVerified = prefs.isPeerExplicitlyVerified(canonicalSrcId)
-                        val trustLabel = if (isVerified) "Verified contact" else "Unverified contact"
+                        val trustLabel = if (isVerified) "Contact" else "Unknown contact"
                         peersBackingMap[normSrc]?.let { existing ->
                             peersBackingMap[normSrc] = existing.copy(
                                 hotspotSsid = ssid,

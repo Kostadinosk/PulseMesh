@@ -2,7 +2,34 @@
 
 All notable changes to PulseMesh are documented in this file.
 
-## [Unreleased]
+## [2.4.9] - 2026-12-15
+
+### Added
+- **Getting-started card.** New people see a three-step card at the top of the chat list: you have a name, add one person, say hello. "Got it" closes it for good.
+- **Safety number QR codes scan.** The Safety Number sheet and the web app make `pulsemesh://verify?from=..&peer=..&sn=..` codes, and the scanner now reads them (it said "not PulseMesh format" before). A match marks the contact verified.
+- **Show or hide the map trail.** Settings > Safety & SOS > Map trail has "Show my trail on the map" and "Record my trail".
+- **External maps by web address.** In the map sheet (expanded) you can add XYZ tiles, TMS tiles, a WMS server, or a vector style.json (Full build). You accept the server's terms; clear it with Remove.
+- **Web app calls use a relay server (TURN).** Android now asks the relay for TURN credentials when it answers a web call, and the relay has a Cloudflare TURN key.
+
+### Security
+- **Call signals no longer sit in the shared channel room in the clear.** Ring, accept, hang-up and WebRTC offer, answer and ICE packets used to go into the room every PulseMesh user can read with the app-wide key, including phone addresses inside the WebRTC data. They now enter that room only sealed to one phone's public key (`SEALED_SIGNAL`), on Android and in the web app. With no key for the contact, or for a group call, they are not sent through the room at all, and plain call signals arriving from the room are ignored. Calls to a contact with an @username still use the encrypted inbox as before.
+- Known limit: anyone holding a contact's public key can still seal a forged signal to them. Android signs critical packet headers; the web app does not yet.
+- Older app versions (before this change) send call signals to the room unsealed, and this version ignores those. Update both phones.
+
+- **Call signals are signed.** Ring, ringing, accept, decline, busy, hang-up and WebRTC signals carry a signature from the caller's identity key, on Android and in the web app (the two verify each other, proven with fixtures in both directions). A phone or web app now drops an unsigned or forged call signal. A browser on a phone's own hotspot portal is exempt, because the portal session already authenticates it.
+- Known limit: a recorded, signed signal could be replayed within the same packet ID window; there is no freshness check yet.
+
+### Added (store and forward)
+- **Message states now show where a message is.** WAITING (no route yet, kept on your phone), SENT, ON ITS WAY (the relay or a courier phone holds it for the recipient), RECEIVED, READ. Android marks ON ITS WAY when the relay accepts the message into the recipient's inbox or a courier phone takes custody.
+- **The web app keeps your chats and sends again.** Chats survive a reload, and direct messages not yet confirmed are sent again when the relay connects, when the recipient shows up, and every minute while the page is open, for up to 72 hours and 8 tries. The packet is already encrypted and receivers ignore a packet ID they have seen, so repeats are harmless.
+- Android already held undelivered messages in its 72-hour courier outbox; that is unchanged.
+
+### Changed
+- A chat with someone who is not connected is now titled with their name, not your own "(Self)" name.
+- "Unverified" is now "Unknown", and verified contacts show no badge.
+- The ATAK / WinTAK CoT switch is only in Settings > Radios > Advanced, no longer on the map.
+- Wi-Fi Direct shows as on only while hosting, linked or starting; searching for peers now looks off.
+- One person, one chat: the same @username or key under two node IDs is merged into one conversation with all history.
 
 ## [2.4.6] - 2026-12-13
 

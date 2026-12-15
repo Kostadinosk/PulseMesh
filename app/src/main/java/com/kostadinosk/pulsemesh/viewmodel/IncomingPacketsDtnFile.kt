@@ -31,6 +31,7 @@ internal fun MeshViewModel.handleDtnBloomSync(c: IncomingPacketContext): Boolean
 /** Handles `DtnController.TYPE_DTN_CUSTODY_ACK`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleDtnCustodyAck(c: IncomingPacketContext): Boolean {
     with(c) {
+        markOutgoingRelayed(packet.payload.trim())
         val remaining = dtnController.onCustodyAckReceived(packet.payload.trim())
         _uiState.update { it.copy(pendingDtnCount = remaining) }
     }

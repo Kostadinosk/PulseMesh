@@ -588,6 +588,76 @@ export async function decryptInboxEnvelope(envelope, myPrivB64, myUsername) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Signed call signals (same header transcript as Android's SignedMeshPacketGuard)
+// ---------------------------------------------------------------------------
+async function sha256Hex(text) {
+  const d = new Uint8Array(await SUBTLE.digest("SHA-256", encUtf8(text)));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** `PM_HDR_V2|<ephemeral or node id>|<packet id>|<TYPE>|<timestamp>|<sha256 hex of payload>` */
+export async function callHeaderTranscript(pkt) {
+  const src = String(pkt.ep || pkt.srcEphemeralId || pkt.srcNodeId || pkt.srcId || "").trim();
+  const id = String(pkt.packetId || pkt.id || "").trim();
+  const type = String(pkt.type || pkt.t || "").trim().toUpperCase();
+  const ts = Number(pkt.timestamp ?? pkt.ts ?? 0);
+  const payload = String(pkt.payload ?? pkt.p ?? "");
+  return `PM_HDR_V2|${src}|${id}|${type}|${ts}|${await sha256Hex(payload)}`;
+}
+
+export async function signCallHeader(privKeyB64, pkt) {
+  if (!privKeyB64) return "";
+  return signMessageWithEcKey(privKeyB64, await callHeaderTranscript(pkt));
+}
+
+export async function verifyCallHeader(pubKeyB64, pkt) {
+  const sig = String(pkt.sig || pkt.headerSig || "");
+  if (!pubKeyB64 || !sig) return false;
+  return verifyEcSignature(pubKeyB64, await callHeaderTranscript(pkt), sig);
+}
+
+// ---------------------------------------------------------------------------
+// Sealed call signals for the shared channel room (same format as Android's SealedSignal.kt)
+// ---------------------------------------------------------------------------
+export const SEALED_SIGNAL_TYPE = "SEALED_SIGNAL";
+export const PRIVATE_SIGNAL_TYPES = new Set([
+  "CALL_RING", "CALL_RINGING", "CALL_ACCEPT", "CALL_ACCEPT_ACK", "CALL_END", "CALL_DECLINE", "CALL_BUSY",
+  "WEBRTC_SIGNAL", "RTC_OFFER", "RTC_ANSWER", "RTC_ICE"
+]);
+
+export function sealedNodeLabel(nodeId) {
+  return "node-" + String(nodeId || "").trim().toLowerCase().replace(/^0x/, "").replace(/[^a-z0-9]/g, "").slice(0, 18);
+}
+
+/** Wraps a private call signal for the channel room, or returns null if it must not go there. */
+export async function sealSignalForChannelRoom(inner, recipientPubB64) {
+  const dst = String(inner?.dstNodeId || "");
+  if (!dst || /^(ALL|BROADCAST)$/i.test(dst) || !recipientPubB64) return null;
+  const envelope = await encryptInboxEnvelope(JSON.stringify(inner), recipientPubB64, sealedNodeLabel(dst));
+  if (!envelope) return null;
+  return {
+    packetId: inner.packetId,
+    srcNodeId: inner.srcNodeId,
+    srcCallsign: inner.srcCallsign,
+    dstNodeId: dst,
+    type: SEALED_SIGNAL_TYPE,
+    payload: envelope,
+    ttl: inner.ttl ?? 7,
+    hops: inner.hops ?? 0,
+    timestamp: inner.timestamp || Date.now()
+  };
+}
+
+/** The inner packet of a sealed signal addressed to us, or null. */
+export async function openSealedSignal(sealed, myNodeId, myPrivB64) {
+  const dst = sealed?.dstNodeId || sealed?.dstId || "";
+  if (sealedNodeLabel(dst) !== sealedNodeLabel(myNodeId)) return null;
+  const plain = await decryptInboxEnvelope(sealed.payload || sealed.p || "", myPrivB64, sealedNodeLabel(myNodeId));
+  if (!plain || !plain.startsWith("{")) return null;
+  try { return JSON.parse(plain); } catch { return null; }
+}
+
 async function hkdfDeriveBytes(ikmBytes, saltBytes, infoBytes, length = 32) {
   const baseKey = await SUBTLE.importKey("raw", ikmBytes, "HKDF", false, ["deriveBits"]);
   const bits = await SUBTLE.deriveBits(

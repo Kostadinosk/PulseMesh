@@ -398,23 +398,7 @@ fun TacticalMapOverlaySheet(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Default.Radar, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(18.dp))
-                                Column {
-                                    Text("ATAK / WinTAK CoT Bridge", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                    Text("Multicast UDP 239.2.3.1:6969", color = p.textSecondary, fontSize = 10.sp)
-                                }
-                            }
-                            Switch(checked = state.isCotBridgeEnabled, onCheckedChange = onToggleCotBridge)
-                        }
+                        ExternalMapSourceCard()
                     }
                 }
             }

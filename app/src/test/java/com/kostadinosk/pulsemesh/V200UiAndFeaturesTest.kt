@@ -168,7 +168,7 @@ class V200UiAndFeaturesTest {
     @Test
     fun `viewmodel defaults to Chats start tab and supports theme preset and safe check-in`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         assertEquals("Chats tab (1) should be the v2.0 start tab", 1, vm.uiState.value.selectedTabIndex)
 
         vm.setThemePreset(ThemePreset.FIELD_OPS_HUD)
@@ -465,7 +465,7 @@ class V200UiAndFeaturesTest {
 
         // 2. Login / claim strictly requires a PIN or password (no blank secret bypass)
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         var reserveOk = true
         var reserveMsg = ""
         vm.claimOrRecoverUsername("alice_v203", pin = "", recoveryKeyInput = "", isRecoveryMode = false) { ok, msg ->
@@ -568,7 +568,7 @@ class V200UiAndFeaturesTest {
 
         // 3. Clean 4-state receipts (NOT_SENT -> SENT -> RECEIVED -> READ) & VoiceNote never sent as .pcm file text
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         vm.sendVoiceNoteBytes("channel_primary", rawAudio, 2600L)
         val latest = vm.persistentChatManager.getPacketsForThread("channel_primary").firstOrNull()
         assertNotNull("Voice note should be stored in thread", latest)
@@ -619,7 +619,7 @@ class V200UiAndFeaturesTest {
     @Test
     fun `v211 delete chat threads, acoustic modem removed, and battery bypass intent chain`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
 
         // 1. Delete DM chat thread hides it even when peer exists, and clears packets
         vm.registerOrUpdatePeerInstant(peerNodeId = "0xD31E", callsign = "DeltaPeer", sourceTransport = "BLE")
@@ -704,7 +704,7 @@ class V200UiAndFeaturesTest {
     @Test
     fun `v212 e2ee self-healing, call audio dropdown, ble phy gearshift, voice relay, and lite-full updater`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
 
         // 1. Double Ratchet dual-initiator glare & reinstall responder self-healing (Zero Plaintext Downgrade)
         val aliceKp = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
@@ -878,7 +878,7 @@ class V200UiAndFeaturesTest {
     @Test
     fun `v213 calls mic routing, seamless key sync, accurate badges, wifi aware not supported, single host, and 1-char setup gate`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
 
         // 1. Calls & Walkie-Talkie: WebRTC never starves TacticalCallService mic before ICE CONNECTED,
         // incoming CALL_RING triggers ringing, and PTT defaults EARPIECE -> SPEAKER
@@ -1060,7 +1060,7 @@ class V200UiAndFeaturesTest {
     @Test
     fun `v214 off-grid key resync self-healing, retired ghost host tombstone, and strict login vs signup`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         vm.closeSetupWizard()
         vm.toggleInternetEnabled(false)
 
@@ -1261,7 +1261,7 @@ class V200UiAndFeaturesTest {
     @Config(sdk = [34], qualifiers = "w412dp-h915dp")
     fun `task2 ratchet failure never downgrades to static ecdh and legacy dm shows no forward secrecy warning`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
         vm.closeSetupWizard()
         vm.toggleInternetEnabled(false)
 

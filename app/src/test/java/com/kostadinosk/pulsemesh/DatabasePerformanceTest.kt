@@ -59,6 +59,41 @@ class DatabasePerformanceTest {
         assertNull(chat.getLastPacket("dm_nobody_${System.nanoTime()}"))
     }
 
+    @Test fun relayedStatusNeverOverridesReceivedOrRead() {
+        val chat = PersistentChatManager(app)
+        val t = "dm_relay_${System.nanoTime()}"
+        fun out(id: String, status: String, delivered: Boolean = false) =
+            packet(id, 1_000).copy(isIncoming = false, deliveryStatus = status, isDelivered = delivered)
+        chat.savePacket(t, out("q_$t", "QUEUED"))
+        chat.savePacket(t, out("s_$t", "SENT"))
+        chat.savePacket(t, out("r_$t", "RECEIVED", delivered = true))
+        chat.savePacket(t, out("k_$t", "READ", delivered = true))
+        assertTrue(chat.markPacketRelayed("q_$t"))
+        assertTrue(chat.markPacketRelayed("s_$t"))
+        assertEquals(false, chat.markPacketRelayed("r_$t"))
+        assertEquals(false, chat.markPacketRelayed("k_$t"))
+        assertEquals(false, chat.markPacketRelayed("q_$t"))
+        val byId = chat.getPacketsForThread(t).associate { it.id to it.deliveryStatus }
+        assertEquals("RELAYED", byId["q_$t"])
+        assertEquals("RELAYED", byId["s_$t"])
+        assertEquals("RECEIVED", byId["r_$t"])
+        assertEquals("READ", byId["k_$t"])
+    }
+
+    @Test fun mergeThreadMovesHistoryIntoOneChatOldestFirst() {
+        val chat = PersistentChatManager(app)
+        val a = "dm_merge_a_${System.nanoTime()}"
+        val b = "dm_merge_b_${System.nanoTime()}"
+        chat.savePacket(a, packet("m1_$a", 1_000))
+        chat.savePacket(b, packet("m2_$a", 2_000))
+        chat.savePacket(b, packet("m3_$a", 3_000))
+        assertEquals(1, chat.mergeThread(a, b))
+        assertEquals(listOf("m3_$a", "m2_$a", "m1_$a"), chat.getPacketsForThread(b).map { it.id })
+        assertNull(chat.getLastPacket(a))
+        // a fresh manager reads the same history from the database
+        assertEquals(3, PersistentChatManager(app).getPacketsForThread(b).size)
+    }
+
     @Test fun usernameClaimsSeeNewSavesAfterBeingCached() {
         val p = DevicePreferences(app)
         fun claim(u: String, node: String) = UsernameClaimRecord(

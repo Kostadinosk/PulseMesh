@@ -674,7 +674,7 @@ class MainActivity : FragmentActivity() {
                                     onToggleBroadcastCoarseLocation = { viewModel.toggleBroadcastCoarseLocationInBle() },
                                     locationShareMode = state.locationShareMode,
                                     onSelectLocationShareMode = { viewModel.setLocationShareMode(it) },
-                                    breadcrumbs = state.breadcrumbs,
+                                    breadcrumbs = if (state.showMapTrail) state.breadcrumbs else emptyList(),
                                     geofenceEnabled = state.geofenceEnabled,
                                     geofenceLat = state.geofenceLat,
                                     geofenceLng = state.geofenceLng,
@@ -760,6 +760,7 @@ class MainActivity : FragmentActivity() {
                                         onSendTacticalSnap = { viewModel.sendTacticalSnapInChat() },
                                         onRetrySendPacket = { pkt -> viewModel.retrySendChatPacket(pkt) },
                                         onConnectByUsername = { username, cb -> viewModel.connectByUsername(username, cb) },
+                                    onDismissFirstRunGuide = { viewModel.dismissFirstRunGuide() },
                                         onSendQuickStatus = { code -> viewModel.sendQuickStatus(code) },
                                         onToggleQuickStatusVoice = { viewModel.toggleQuickStatusVoice() },
                                         onSendReaction = { pktId, emoji -> viewModel.sendReaction(pktId, emoji) },
@@ -796,6 +797,7 @@ class MainActivity : FragmentActivity() {
                                         onSendTacticalSnap = { viewModel.sendTacticalSnapInChat() },
                                         onRetrySendPacket = { pkt -> viewModel.retrySendChatPacket(pkt) },
                                         onConnectByUsername = { username, cb -> viewModel.connectByUsername(username, cb) },
+                                    onDismissFirstRunGuide = { viewModel.dismissFirstRunGuide() },
                                         onSendQuickStatus = { code -> viewModel.sendQuickStatus(code) },
                                         onToggleQuickStatusVoice = { viewModel.toggleQuickStatusVoice() },
                                         onSendReaction = { pktId, emoji -> viewModel.sendReaction(pktId, emoji) },
@@ -856,6 +858,7 @@ class MainActivity : FragmentActivity() {
                                     onSendTacticalSnap = { viewModel.sendTacticalSnapInChat() },
                                     onRetrySendPacket = { pkt -> viewModel.retrySendChatPacket(pkt) },
                                     onConnectByUsername = { username, cb -> viewModel.connectByUsername(username, cb) },
+                                    onDismissFirstRunGuide = { viewModel.dismissFirstRunGuide() },
                                     onSendQuickStatus = { code -> viewModel.sendQuickStatus(code) },
                                     onToggleQuickStatusVoice = { viewModel.toggleQuickStatusVoice() },
                                     onSendReaction = { pktId, emoji -> viewModel.sendReaction(pktId, emoji) },
@@ -1028,7 +1031,9 @@ class MainActivity : FragmentActivity() {
                                                     onSaveIceCard = { b, a, n, c -> viewModel.saveIceMedicalCard(b, a, n, c) },
                                                     onSetDeadManMinutes = { viewModel.setDeadManSwitchMinutes(it) },
                                                     onCheckInDeadMan = { viewModel.checkInDeadManSwitch() },
-                                                    onConfigureGeofence = { en, rad -> viewModel.configureGeofence(enabled = en, radiusMeters = rad) }
+                                                    onConfigureGeofence = { en, rad -> viewModel.configureGeofence(enabled = en, radiusMeters = rad) },
+                                                    onToggleMapTrailVisible = { viewModel.toggleMapTrailVisible() },
+                                                    onToggleBreadcrumbRecording = { viewModel.toggleBreadcrumbRecording() }
                                                 )
                                         }
                                     }

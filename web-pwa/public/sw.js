@@ -1,4 +1,4 @@
-// PulseMesh v2.4.6 Offline PWA Service Worker (iOS 16.4+ Web Push, Safari & Desktop)
+// PulseMesh v2.4.9 Offline PWA Service Worker (iOS 16.4+ Web Push, Safari & Desktop)
 const CACHE_NAME = "pulsemesh-web-v246";
 const TILE_CACHE = "pulsemesh-tiles-v155";
 const APP_SHELL = [

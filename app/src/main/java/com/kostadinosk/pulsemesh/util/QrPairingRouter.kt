@@ -29,6 +29,13 @@ sealed class QrPairingAction {
         val expectedFingerprint: String
     ) : QrPairingAction()
 
+    /** 60-digit safety number QR (`pulsemesh://verify?from=..&peer=..&sn=..`), as shown in the Safety Number sheet and the web app. */
+    data class VerifySafetyNumberDigits(
+        val fromNodeId: String,
+        val peerNodeId: String,
+        val safetyNumber: String
+    ) : QrPairingAction()
+
     data class JoinGroup(
         val groupId: String,
         val groupName: String,
@@ -177,6 +184,15 @@ object QrPairingRouter {
                     )
                 }
                 "verify" -> {
+                    val sn = uri.getQueryParameter("sn").orEmpty().replace(" ", "").trim()
+                    val from = uri.getQueryParameter("from").orEmpty().trim()
+                    if (sn.isNotBlank() && from.isNotBlank()) {
+                        return@runCatching QrPairingAction.VerifySafetyNumberDigits(
+                            fromNodeId = from,
+                            peerNodeId = uri.getQueryParameter("peer").orEmpty().trim(),
+                            safetyNumber = sn
+                        )
+                    }
                     val id = uri.getQueryParameter("id").orEmpty().trim()
                     val fp = uri.getQueryParameter("fp").orEmpty().trim()
                     if (id.isBlank() || fp.isBlank()) null

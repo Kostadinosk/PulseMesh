@@ -1,0 +1,54 @@
+{
+  "skills": {
+    "android-cli": {
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "computedHash": "8a982e9380aaa40ae06c955308c156942f4937071cd1e12c3d1cf2310d7c00c2",
+      "skillPath": "devtools/android-cli/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "android-kotlin": {
+      "commit": "cba90c4cc94e40a21102a95ef1a2121f5845868e",
+      "computedHash": "17c9b684f47c1ca1da691564f87586e100bac0a3e4758012b460d22c69689a40",
+      "skillPath": "skills/android-kotlin/SKILL.md",
+      "source": "alinaqi/maggy",
+      "sourceType": "github"
+    },
+    "argent-android-emulator-setup": {
+      "commit": "84513e9df3245bb4373587b11f4f2bec0f8af978",
+      "computedHash": "c0a181a75b6f297a08496900eaa17827e047baddb09993733e9fa2e585408471",
+      "skillPath": "packages/skills/skills/argent-android-emulator-setup/SKILL.md",
+      "source": "software-mansion/argent",
+      "sourceType": "github"
+    },
+    "limrun-android-emulator": {
+      "commit": "4b01f10cb08b28e018f6c22d08c775468cd84b00",
+      "computedHash": "488f8f19094dba6ba3dd31d75c13d49abf26212ce5360fa90bd842430af137cc",
+      "skillPath": "skills/limrun-android-emulator/SKILL.md",
+      "source": "limrun-inc/skills",
+      "sourceType": "github"
+    },
+    "mobile-android-design": {
+      "commit": "e66c24f24d475dff3d34cc3042038b4003ced44e",
+      "computedHash": "55efd53301a7dedb208b426587aa66672e3450449c59f4729340f5fa1b96f7ff",
+      "skillPath": "plugins/ui-design/skills/mobile-android-design/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "mobile-app-ui-design": {
+      "commit": "0ad61f025fc647417d4b8fb0ca786cb493c5156a",
+      "computedHash": "a7f5257845f24d24195d41dd2be378dc30843e5a50536ad0e96ebd2c65021341",
+      "skillPath": "SKILL.md",
+      "source": "ceorkm/mobile-app-ui-design",
+      "sourceType": "github"
+    },
+    "unslop-ui": {
+      "commit": "78cf65d311da128c7f0a9ea25f62731056834251",
+      "computedHash": "bca7d731d5dda09a73724c8dd65e4826f14686d28a5a981f61a938fc78ae5b97",
+      "skillPath": "skills/unslop-ui/SKILL.md",
+      "source": "felipebasurto/unslop-ui",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

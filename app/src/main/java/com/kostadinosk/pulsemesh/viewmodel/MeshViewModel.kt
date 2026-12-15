@@ -57,6 +57,7 @@ data class MeshUiState(
     val realBatteryPercent: Int = 85,
     val hotspotButtonText: String = "HOTSPOT: OFF",
 
+
     // Real KernelSU Next Root State (No hardcoded true state)
     val isRootGranted: Boolean = false,
     val isRootVerifying: Boolean = false,
@@ -224,6 +225,8 @@ data class MeshUiState(
     val isRadioVoxBridgeEnabled: Boolean = false,
     val isDeadReckoningEnabled: Boolean = false,
     val isBreadcrumbRecording: Boolean = true,
+    val showMapTrail: Boolean = true,
+    val showFirstRunGuide: Boolean = false,
     val breadcrumbs: List<BreadcrumbPoint> = emptyList(),
     val stepCount: Int = 0,
     val messageBurnTtlSeconds: Int = 0,
@@ -312,7 +315,13 @@ data class MeshUiState(
 
     // Active Navigation Tab (1: Chats [default start], 0: Map, 2: Voice, 3: Settings)
     val selectedTabIndex: Int = 1
-)
+) {
+    /** Wi-Fi Direct is really on: hosting, linked or starting. Searching for peers counts as off. */
+    val isWifiDirectOn: Boolean
+        get() = hotspotButtonText.startsWith("HOTSPOT: HOSTING") ||
+            hotspotButtonText == "HOTSPOT: LINKED" ||
+            hotspotButtonText.startsWith("HOTSPOT: STARTING")
+}
 
 class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -325,6 +334,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val prefs = DevicePreferences(application).also { p ->
+        com.kostadinosk.pulsemesh.map.TileSourceRegistry.setCustomSource(p.loadCustomMapSource())
         p.applyHybridDefaultsForFreshInstall()
         if (p.removeCustomRelaysIfPresent()) {
             ConnectionDoctor.logEvent(
@@ -410,6 +420,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             isRadioVoxBridgeEnabled = prefs.isRadioVoxBridgeEnabled,
             isDeadReckoningEnabled = prefs.isDeadReckoningEnabled,
             isBreadcrumbRecording = prefs.isBreadcrumbRecording,
+            showMapTrail = prefs.showMapTrail,
+            showFirstRunGuide = !prefs.firstRunGuideDismissed,
             appLockTimeout = prefs.appLockTimeout,
             isBiometricUnlockEnabled = prefs.isBiometricUnlockEnabled,
             hasAppLockPin = prefs.appLockPinHash.isNotBlank(),
@@ -666,12 +678,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         localUsername = { _uiState.value.claimedUsername },
         usernameRelayBaseUrl = { _uiState.value.usernameRelayUrl },
         myPrivateKeyBase64 = { prefs.ecPrivateKey },
+        resolvePeerPublicKeyByNodeId = { id -> prefs.getPeerPublicKey(id).orEmpty() },
         myAuthToken = { prefs.accountAuthToken },
         resolvePeerPublicKeyByUsername = { uname ->
             prefs.getUsernameClaim(uname)?.publicKeyBase64.orEmpty()
         },
         getInboxCursor = { prefs.lastUsernameInboxCursor },
         setInboxCursor = { cursor -> prefs.lastUsernameInboxCursor = cursor },
+        onDirectPacketStored = { id -> markOutgoingRelayed(id) },
         onInternetRestored = {
             if (prefs.isUsernameOnHold && _uiState.value.isInternetEnabled) {
                 syncPendingUsernameHoldIfOnline()
@@ -3948,7 +3962,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 hostIp = peer.ipAddress.ifBlank { "192.168.49.1" },
                 isManualJoin = true,
                 hostCallsign = peerLabel,
-                trustLabel = if (prefs.isPeerExplicitlyVerified(peer.id)) "Verified contact" else "Unverified contact"
+                trustLabel = if (prefs.isPeerExplicitlyVerified(peer.id)) "Contact" else "Unknown contact"
             )
             return
         }
@@ -4378,6 +4392,34 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val next = !_uiState.value.isBreadcrumbRecording
         prefs.isBreadcrumbRecording = next
         _uiState.update { it.copy(isBreadcrumbRecording = next) }
+        triggerHaptic(30)
+    }
+
+    /** A relay inbox or courier phone now holds [packetId] for its recipient; show it as on its way. */
+    internal fun markOutgoingRelayed(packetId: String) {
+        if (packetId.isBlank()) return
+        if (!persistentChatManager.markPacketRelayed(packetId)) return
+        fun MeshPacket.relayed() =
+            if (id == packetId && !isIncoming && !isDelivered && deliveryStatus.uppercase() != "READ" && deliveryStatus.uppercase() != "RECEIVED")
+                copy(deliveryStatus = "RELAYED") else this
+        _uiState.update { cur ->
+            cur.copy(packets = cur.packets.map { it.relayed() }, activeThreadPackets = cur.activeThreadPackets.map { it.relayed() })
+        }
+    }
+
+    /** Unsigned call signals are dropped. Only tests that feed hand-built packets switch this off. */
+    @androidx.annotation.VisibleForTesting
+    internal var enforceCallSignatures: Boolean = true
+
+    fun dismissFirstRunGuide() {
+        prefs.firstRunGuideDismissed = true
+        _uiState.update { it.copy(showFirstRunGuide = false) }
+    }
+
+    fun toggleMapTrailVisible() {
+        val next = !_uiState.value.showMapTrail
+        prefs.showMapTrail = next
+        _uiState.update { it.copy(showMapTrail = next) }
         triggerHaptic(30)
     }
 

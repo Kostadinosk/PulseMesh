@@ -517,6 +517,69 @@ async function testAppWideChannelKeyMatchesAndroid() {
   console.log("PASS testAppWideChannelKeyMatchesAndroid");
 }
 
+async function testCallSignatureInteropWithAndroid() {
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  const pub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwBomcLZFBe7qEDsfQPqNvWvWWKASj5hPciLgBWtKngQrfY3XB42cNd7EYe3NfL7tcvlXXHKq007pfOMCXQoXyw==";
+  const priv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgSM25zuBgexX7YbNPS6PofAafA+AF/ESFaig0CPPYyimhRANCAATAGiZwtkUF7uoQOx9A+o29a9ZYoBKPmE9yIuAFa0qeBCt9jdcHjZw13sRh7c18vu1y+VdccqrTTul84wJdChfL";
+  const androidSig = "MEUCIQCE9Ccbi5o/CsUna0ZrL5J7PQ8WcC1/9Adjr5/G087w6wIgG6qDV8J6gEHsPC9TVdcGhNPM48bSO+uRZn4ApM/bZMA=";
+  const pkt = { srcNodeId: "0xAAA1", packetId: "c_1", type: "CALL_END", timestamp: 1700000000000, payload: "CALL_END" };
+  assert.equal(await dr.verifyCallHeader(pub, { ...pkt, sig: androidSig }), true, "Android signature must verify on the web");
+  assert.equal(await dr.verifyCallHeader(pub, { ...pkt, sig: androidSig, type: "CALL_RING" }), false, "type is signed");
+  assert.equal(await dr.verifyCallHeader(pub, { ...pkt, sig: androidSig, payload: "x" }), false, "payload is signed");
+  assert.equal(await dr.verifyCallHeader(pub, pkt), false, "unsigned must fail");
+  const other = await dr.generateIdentityKeyPair();
+  assert.equal(await dr.verifyCallHeader(other.pubKeyB64, { ...pkt, sig: androidSig }), false, "someone else's key must fail");
+  const mine = await dr.signCallHeader(priv, pkt);
+  assert.equal(await dr.verifyCallHeader(pub, { ...pkt, sig: mine }), true, "own signature round trip");
+  console.log("PASS testCallSignatureInteropWithAndroid");
+}
+
+async function testOutboxStoreAndForward() {
+  const ob = await import("../src/net/outbox.js");
+  assert.equal(ob.statusFromOutcome("none"), "WAITING");
+  assert.equal(ob.statusFromOutcome("inbox"), "ON ITS WAY");
+  assert.equal(ob.statusFromOutcome("room"), "SENT");
+  assert.equal(ob.statusFromOutcome("local"), "SENT");
+  const now = 1_000_000_000_000;
+  const base = { isSelf: true, outPkt: { type: "E2EE_DM", dstNodeId: "0xBBB2" }, ts: now - 60_000, tries: 1, lastTry: now - 60_000, deliveryStatus: "WAITING" };
+  const msgs = [
+    { ...base, packetId: "due" },
+    { ...base, packetId: "sent", deliveryStatus: "SENT" },
+    { ...base, packetId: "relay", deliveryStatus: "ON ITS WAY" },
+    { ...base, packetId: "got", deliveryStatus: "RECEIVED" },
+    { ...base, packetId: "read", deliveryStatus: "READ" },
+    { ...base, packetId: "recent", lastTry: now - 5_000 },
+    { ...base, packetId: "old", ts: now - 73 * 3600 * 1000 },
+    { ...base, packetId: "tired", tries: 8 },
+    { ...base, packetId: "other", outPkt: { type: "E2EE_DM", dstNodeId: "0xCCC3" } },
+    { ...base, packetId: "group", outPkt: { type: "GROUP_CHAT", dstNodeId: "g1" } },
+    { ...base, packetId: "incoming", isSelf: false }
+  ];
+  const ids = (list) => list.map((m) => m.packetId).sort().join(",");
+  assert.equal(ids(ob.selectDueOutbox(msgs, now)), "due,other,sent");
+  assert.equal(ids(ob.selectDueOutbox(msgs, now, "0xBBB2")), "due,sent");
+  console.log("PASS testOutboxStoreAndForward");
+}
+
+async function testSealedSignalForChannelRoom() {
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  assert.equal(dr.sealedNodeLabel("0xA1B2C3D4"), "node-a1b2c3d4");
+  assert.equal(dr.sealedNodeLabel("0xA1B2C3D4E5F60718293A4B5C"), "node-a1b2c3d4e5f6071829");
+  const bob = await dr.generateIdentityKeyPair();
+  const inner = { packetId: "p1", srcNodeId: "0xAAA1", srcCallsign: "A", dstNodeId: "0xBBB2", type: "CALL_RING", payload: "x", ttl: 7, hops: 0, timestamp: 1 };
+  assert.equal(await dr.sealSignalForChannelRoom(inner, ""), null, "no key: must not be sent");
+  assert.equal(await dr.sealSignalForChannelRoom({ ...inner, dstNodeId: "ALL" }, bob.pubKeyB64), null, "broadcast: must not be sent");
+  const sealed = await dr.sealSignalForChannelRoom(inner, bob.pubKeyB64);
+  assert.equal(sealed.type, "SEALED_SIGNAL");
+  assert.ok(!JSON.stringify(sealed).includes("CALL_RING"), "inner type must not leak");
+  const opened = await dr.openSealedSignal(sealed, "0xBBB2", bob.privKeyB64);
+  assert.equal(opened.type, "CALL_RING");
+  assert.equal(await dr.openSealedSignal(sealed, "0xCCC3", bob.privKeyB64), null, "wrong recipient");
+  const eve = await dr.generateIdentityKeyPair();
+  assert.equal(await dr.openSealedSignal(sealed, "0xBBB2", eve.privKeyB64), null, "wrong key");
+  console.log("PASS testSealedSignalForChannelRoom");
+}
+
 async function testInboxEnvelopeInteropWithAndroid() {
   const dr = await import("../src/crypto/doubleRatchet.js");
   const priv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgSM25zuBgexX7YbNPS6PofAafA+AF/ESFaig0CPPYyimhRANCAATAGiZwtkUF7uoQOx9A+o29a9ZYoBKPmE9yIuAFa0qeBCt9jdcHjZw13sRh7c18vu1y+VdccqrTTul84wJdChfL";
@@ -599,6 +662,9 @@ await testStretchedChannelKeysAndTopics();
 await testTask1LinkSecretHkdfAndQr();
 await testAppWideChannelKeyMatchesAndroid();
 await testInboxEnvelopeInteropWithAndroid();
+await testSealedSignalForChannelRoom();
+await testCallSignatureInteropWithAndroid();
+await testOutboxStoreAndForward();
 await testVoiceHubAndroidCallFlow();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

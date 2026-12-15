@@ -169,7 +169,7 @@ fun FlavorTacticalMapSurface(
                 }
 
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
-                LaunchedEffect(mapView, layerStyle, isInternetEnabled, onlineVectorStyleUrl) {
+                LaunchedEffect(mapView, layerStyle, isInternetEnabled, onlineVectorStyleUrl, TileSourceRegistry.revision) {
                     runCatching {
                         mapView.getMapAsync { mlMap ->
                             mapController = mlMap
@@ -178,7 +178,7 @@ fun FlavorTacticalMapSurface(
                             mlMap.uiSettings.isLogoEnabled = false
                             mlMap.uiSettings.isAttributionEnabled = false
                             if (onlineVectorStyleUrl != null) {
-                                if (layerStyle == MapLayerStyle.TOPO) {
+                                if (layerStyle == MapLayerStyle.TOPO && TileSourceRegistry.customStyleUrl() == null) {
                                     // Topo = street map plus hillshade from open elevation tiles.
                                     scope.launch(Dispatchers.IO) {
                                         val topoJson = buildTopoStyleJson(onlineVectorStyleUrl)
@@ -323,10 +323,10 @@ private fun buildLocalVectorOrRasterStyleJson(style: MapLayerStyle, online: Bool
     // No public volunteer or proprietary tile servers are hard-coded (see docs/OFFLINE_MAPS.md):
     // online tiles come only from a tile source the user configured and accepted the terms of.
     val custom = com.kostadinosk.pulsemesh.map.TileSourceRegistry.customTileSource
-    val template = custom?.urlTemplate?.trim().orEmpty()
-    val tileUrl = if (custom != null && custom.termsAccepted && template.startsWith("https://") &&
-        template.contains("{z}") && template.contains("{x}") && template.contains("{y}")
-    ) template else {
+    val rasterTemplate = custom?.mapLibreRasterTemplate()
+    val tileUrl = rasterTemplate?.first
+    val tileScheme = rasterTemplate?.second ?: "xyz"
+    if (tileUrl == null) {
         return """{"version":8,"name":"PulseMeshOffline","sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"$bgHex"}}]}"""
     }
     return """
@@ -337,6 +337,7 @@ private fun buildLocalVectorOrRasterStyleJson(style: MapLayerStyle, online: Bool
         "osm-raster": {
           "type": "raster",
           "tiles": ["$tileUrl"],
+          "scheme": "$tileScheme",
           "tileSize": 256
         }
       },

@@ -94,6 +94,15 @@ internal fun MeshViewModel.buildIncomingContext(packet: com.kostadinosk.pulsemes
                     // Accept newly handshaken peer identity key once signature verifies
                     processIncomingPeerPublicKey(packet.srcNodeId, attachedPub)
                 }
+            } else if (enforceCallSignatures && packet.sourceTransport != "WEB PORTAL" && com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.requiresCallSignature(packet.type)) {
+                // (A browser on this phone's own hotspot portal is already authenticated by its portal session.)
+                // An unsigned ring, accept, hang-up or WebRTC signal could be forged by anyone who can reach us.
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.CALL,
+                    "CALL_SIG_MISSING",
+                    "Dropped unsigned ${packet.type} from ${ConnectionDoctor.redactId(packet.srcNodeId)}"
+                )
+                return null
             } else if (packet.type.equals("SOS", ignoreCase = true)) {
                 // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins
                 ConnectionDoctor.logEvent(

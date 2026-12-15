@@ -3,6 +3,9 @@
 
 package com.kostadinosk.pulsemesh.map
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 /**
  * Implementation-independent map tile source abstraction.
  *
@@ -32,24 +35,93 @@ data class LocalArchiveTileSource(
     override fun buildTileUrl(z: Int, x: Int, y: Int): String? = null
 }
 
+/** How a user supplied web address is read as a map. */
+enum class CustomMapKind(val label: String, val hint: String) {
+    /** `https://host/{z}/{x}/{y}.png` (OpenStreetMap style, y counted from the top). */
+    XYZ("XYZ tiles", "https://tiles.example.org/{z}/{x}/{y}.png"),
+    /** Same as XYZ but y counted from the bottom (TMS). */
+    TMS("TMS tiles", "https://tiles.example.org/{z}/{x}/{y}.png"),
+    /** WMS GetMap server. `{bbox}` becomes the tile box in EPSG:3857. */
+    WMS("WMS server", "https://host/wms?service=WMS&version=1.1.1&request=GetMap&layers=NAME&styles=&format=image/png&transparent=false&srs=EPSG:3857&width=256&height=256&bbox={bbox}"),
+    /** MapLibre / Mapbox style.json (vector map). Full build only, needs internet. */
+    STYLE_JSON("Vector style", "https://host/style.json")
+}
+
 data class CustomHttpTileSource(
     override val id: String = "custom_http",
     override val name: String = "Custom Tile Server",
     val urlTemplate: String,
     override val attribution: String = "© OpenStreetMap contributors (ODbL)",
     override val allowsBulkDownload: Boolean = false,
-    override val termsAccepted: Boolean = false
+    override val termsAccepted: Boolean = false,
+    val kind: CustomMapKind = CustomMapKind.XYZ
 ) : TileSource {
-    override fun buildTileUrl(z: Int, x: Int, y: Int): String? {
-        if (!termsAccepted) return null
+
+    private fun urlAllowed(clean: String): Boolean =
+        clean.startsWith("https://") || clean.startsWith("http://127.0.0.1") || clean.startsWith("http://localhost")
+
+    /** True when the address is usable for [kind] (right placeholders, safe scheme). */
+    fun isValid(): Boolean {
         val clean = urlTemplate.trim()
-        if (!clean.startsWith("https://") && !clean.startsWith("http://127.0.0.1") && !clean.startsWith("http://localhost")) {
-            return null
+        if (!urlAllowed(clean)) return false
+        return when (kind) {
+            CustomMapKind.XYZ, CustomMapKind.TMS ->
+                clean.contains("{z}") && clean.contains("{x}") && (clean.contains("{y}") || clean.contains("{-y}"))
+            CustomMapKind.WMS -> clean.contains("{bbox}")
+            CustomMapKind.STYLE_JSON -> true
         }
-        return clean
+    }
+
+    /** The style.json address for a vector style source, otherwise null. */
+    fun styleUrl(): String? =
+        if (termsAccepted && kind == CustomMapKind.STYLE_JSON && isValid()) urlTemplate.trim() else null
+
+    override fun buildTileUrl(z: Int, x: Int, y: Int): String? {
+        if (!termsAccepted || kind == CustomMapKind.STYLE_JSON || !isValid()) return null
+        val clean = urlTemplate.trim()
+        val max = 1 shl z
+        val flipped = max - 1 - y
+        val yValue = if (kind == CustomMapKind.TMS) flipped else y
+        var out = clean
             .replace("{z}", z.toString())
             .replace("{x}", x.toString())
-            .replace("{y}", y.toString())
+            .replace("{-y}", flipped.toString())
+            .replace("{y}", yValue.toString())
+            .replace("{s}", "abc"[(x + y) % 3].toString())
+        if (out.contains("{q}")) out = out.replace("{q}", quadKey(z, x, y))
+        if (out.contains("{bbox}")) out = out.replace("{bbox}", webMercatorBbox(z, x, y))
+        return out
+    }
+
+    /** Address in MapLibre's own placeholder style, and its scheme, for the vector renderer. */
+    fun mapLibreRasterTemplate(): Pair<String, String>? {
+        if (!termsAccepted || kind == CustomMapKind.STYLE_JSON || !isValid()) return null
+        val t = urlTemplate.trim().replace("{bbox}", "{bbox-epsg-3857}").replace("{q}", "{quadkey}")
+            .replace("{s}", "a")
+        return t to (if (kind == CustomMapKind.TMS) "tms" else "xyz")
+    }
+
+    companion object {
+        fun quadKey(z: Int, x: Int, y: Int): String {
+            val sb = StringBuilder()
+            for (i in z downTo 1) {
+                var digit = 0
+                val mask = 1 shl (i - 1)
+                if (x and mask != 0) digit += 1
+                if (y and mask != 0) digit += 2
+                sb.append(digit)
+            }
+            return sb.toString()
+        }
+
+        /** minx,miny,maxx,maxy of the tile in EPSG:3857 metres. */
+        fun webMercatorBbox(z: Int, x: Int, y: Int): String {
+            val world = 20037508.342789244
+            val size = world * 2 / (1 shl z)
+            val minX = -world + x * size
+            val maxY = world - y * size
+            return "%.6f,%.6f,%.6f,%.6f".format(java.util.Locale.US, minX, maxY - size, minX + size, maxY)
+        }
     }
 }
 
@@ -71,17 +143,34 @@ object TileSourceRegistry {
     const val TERRAIN_DEM_TEMPLATE = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
     const val TERRAIN_ATTRIBUTION = "Terrain: Mapzen/AWS Terrain Tiles"
 
+    /** Bumped whenever the user changes the external map, so the map screens redraw. */
+    var revision by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    fun setCustomSource(source: CustomHttpTileSource?) {
+        // Only a real change bumps the counter, and the read is not observed: this is called while a
+        // ViewModel is being built, which can be inside a composition.
+        if (source == customTileSource) return
+        customTileSource = source
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { revision += 1 }
+    }
+
     private fun hasUsableCustomSource(): Boolean {
         val c = customTileSource ?: return false
-        return c.termsAccepted && c.buildTileUrl(0, 0, 0) != null
+        return c.termsAccepted && (c.buildTileUrl(0, 0, 0) != null || c.styleUrl() != null)
     }
+
+    /** A user supplied vector style.json is active (it replaces the built in styles). */
+    fun customStyleUrl(): String? = customTileSource?.styleUrl()
 
     /**
      * Full only: street and topo maps use OpenFreeMap vector tiles through MapLibre when online and
      * no custom tile source is configured. Lite has no vector renderer, so it returns null.
      */
     fun vectorBasemapStyleUrl(style: MapLayerStyle, online: Boolean): String? {
-        if (!online || !com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR || hasUsableCustomSource()) return null
+        if (!online || !com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) return null
+        if (style != MapLayerStyle.RADAR) customStyleUrl()?.let { return it }
+        if (hasUsableCustomSource()) return null
         return if (style == MapLayerStyle.STANDARD || style == MapLayerStyle.TOPO) OPENFREEMAP_LIBERTY_STYLE else null
     }
 
