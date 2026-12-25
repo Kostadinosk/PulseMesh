@@ -4005,21 +4005,24 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * On the public key the text never holds a position, even off-grid: a nearby gateway phone forwards
+     * chat text into the public internet room.
+     */
     private fun checkInPositionText(state: MeshUiState): String =
         com.kostadinosk.pulsemesh.service.RelayLocationPolicy.checkInPositionText(
             lat = state.userLatitude,
             lng = state.userLongitude,
             mode = state.locationShareMode,
-            goesToPublicRoom = state.isInternetEnabled &&
-                com.kostadinosk.pulsemesh.service.RelayLocationPolicy.isPublicRoom(state.meshPassphrase)
+            isPublicRoom = com.kostadinosk.pulsemesh.service.RelayLocationPolicy.isPublicRoom(state.meshPassphrase)
         )
 
-    internal fun broadcastAutomatedCheckInBeacon(intervalMin: Int) {
-        pingMeshNow()
-        val state = _uiState.value
-        val coordsStr = checkInPositionText(state)
-        val checkInMsg = "AUTO CHECK-IN (${intervalMin}m): Operator ${state.operatorCallsign} OK • ⚡${state.realBatteryPercent}% • $coordsStr"
-        val checkInPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+    internal fun buildAutoCheckInPacket(
+        state: MeshUiState,
+        intervalMin: Int
+    ): com.kostadinosk.pulsemesh.service.WireMeshPacket {
+        val checkInMsg = "AUTO CHECK-IN (${intervalMin}m): Operator ${state.operatorCallsign} OK • ⚡${state.realBatteryPercent}% • ${checkInPositionText(state)}"
+        return com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = "chk_${System.currentTimeMillis() % 1000000}",
             srcNodeId = state.localNodeId,
             srcCallsign = state.operatorCallsign,
@@ -4032,12 +4035,17 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             lng = state.userLongitude,
             battery = state.realBatteryPercent
         )
-        sendMeshPacket(checkInPkt)
+    }
+
+    internal fun broadcastAutomatedCheckInBeacon(intervalMin: Int) {
+        pingMeshNow()
+        val state = _uiState.value
+        sendMeshPacket(buildAutoCheckInPacket(state, intervalMin))
         notificationManager.showSilentAutoCheckInNotification(
             callsign = state.operatorCallsign,
             intervalMin = intervalMin,
             batteryPct = state.realBatteryPercent,
-            locationSummary = coordsStr
+            locationSummary = checkInPositionText(state)
         )
     }
 

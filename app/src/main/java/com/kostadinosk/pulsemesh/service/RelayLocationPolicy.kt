@@ -34,8 +34,8 @@ object RelayLocationPolicy {
     }
 
     /** The position part of a check-in message, which travels as text and so escapes [filter]. */
-    fun checkInPositionText(lat: Double?, lng: Double?, mode: LocationShareMode, goesToPublicRoom: Boolean): String {
-        if (mode == LocationShareMode.OFF || goesToPublicRoom) return "Location not shared"
+    fun checkInPositionText(lat: Double?, lng: Double?, mode: LocationShareMode, isPublicRoom: Boolean): String {
+        if (mode == LocationShareMode.OFF || isPublicRoom) return "Location not shared"
         val (outLat, outLng) = OffGridBleMeshEngine.applyLocationShareMode(lat, lng, mode)
         if (outLat == 0.0 && outLng == 0.0) return "GPS pending"
         val format = if (mode == LocationShareMode.COARSE) "GPS %.2f, %.2f" else "GPS %.4f, %.4f"

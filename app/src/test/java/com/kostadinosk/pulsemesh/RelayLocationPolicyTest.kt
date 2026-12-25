@@ -4,8 +4,6 @@
 package com.kostadinosk.pulsemesh
 
 import android.app.Application
-import android.app.Notification
-import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
@@ -24,7 +22,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -155,7 +152,7 @@ class RelayLocationPolicyTest {
     }
 
     private fun checkIn(mode: LocationShareMode, public: Boolean = false, lat: Double? = 37.983812, lng: Double? = 23.727539) =
-        RelayLocationPolicy.checkInPositionText(lat, lng, mode, goesToPublicRoom = public)
+        RelayLocationPolicy.checkInPositionText(lat, lng, mode, isPublicRoom = public)
 
     @Test
     fun `check-in text hides the position when sharing is off or the room is public`() {
@@ -215,27 +212,40 @@ class RelayLocationPolicyTest {
         assertTrue(msg, msg.contains("• Location not shared • Battery"))
     }
 
+    private fun checkInTexts(passphrase: String, internet: Boolean): List<String> {
+        val vm = viewModel(LocationShareMode.EXACT, passphrase)
+        vm._uiState.update { it.copy(isInternetEnabled = internet) }
+        vm.sendImSafeCheckIn()
+        return listOf(sentCheckIn(vm, "I AM SAFE"), vm.buildAutoCheckInPacket(vm._uiState.value, 5).payload)
+    }
+
     @Test
-    fun `check-ins hide the position when they go to the public internet room`() {
+    fun `check-ins on the public key hide the position, online or off-grid`() {
         DevicePreferences.testRelayUrl = "http://127.0.0.1:1"
         try {
-            shadowOf(ApplicationProvider.getApplicationContext<Application>())
-                .grantPermissions("android.permission.POST_NOTIFICATIONS")
-            val vm = viewModel(LocationShareMode.EXACT, TacticalE2eeManager.APP_WIDE_CHANNEL_KEY)
-            vm._uiState.update { it.copy(isInternetEnabled = true) }
-            vm.sendImSafeCheckIn()
-            vm.broadcastAutomatedCheckInBeacon(5)
-            // The auto check-in is not saved to a thread; its notification shows the same position text.
-            val app = ApplicationProvider.getApplicationContext<Application>()
-            val notified = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications
-                .mapNotNull { it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() }
-                .filter { "User-" in it }
-            for (msg in listOf(sentCheckIn(vm, "I AM SAFE"), notified.last())) {
-                assertFalse(msg, msg.contains("37.98"))
-                assertTrue(msg, msg.contains("Location not shared"))
+            for (internet in listOf(false, true)) {
+                for (msg in checkInTexts(TacticalE2eeManager.APP_WIDE_CHANNEL_KEY, internet)) {
+                    assertFalse(msg, msg.contains("37.98"))
+                    assertTrue(msg, msg.contains("Location not shared"))
+                }
             }
         } finally {
             DevicePreferences.testRelayUrl = null
         }
+    }
+
+    @Test
+    fun `check-ins on a private key carry the position`() {
+        for (msg in checkInTexts(privateKey, internet = false)) {
+            assertTrue(msg, msg.contains("GPS 37.9838, 23.7275"))
+        }
+    }
+
+    @Test
+    fun `auto check-in keeps the position fields for nearby radios`() {
+        val vm = viewModel(LocationShareMode.EXACT, TacticalE2eeManager.APP_WIDE_CHANNEL_KEY)
+        val packet = vm.buildAutoCheckInPacket(vm._uiState.value, 5)
+        assertEquals(37.983812, packet.lat!!, 1e-9)
+        assertEquals(23.727539, packet.lng!!, 1e-9)
     }
 }
