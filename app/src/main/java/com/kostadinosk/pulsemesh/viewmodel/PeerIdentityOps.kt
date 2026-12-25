@@ -115,11 +115,22 @@ internal fun MeshViewModel.identifySosSigner(packet: WireMeshPacket, who: PeerId
 /** Checks a signed call signal or position. False if it must be dropped. */
 internal fun MeshViewModel.acceptsSignature(packet: WireMeshPacket, who: PeerIdentity): Boolean {
     val known = prefs.getPeerPublicKey(who.id)
-    if (known != null && SignedMeshPacketGuard.verifyPacketHeader(packet, known)) return true
+    if (known != null && SignedMeshPacketGuard.verifyPacketHeader(packet, known)) {
+        noteSignature(packet, who, known)
+        return true
+    }
     val attached = packet.senderPubKey.trim()
     if (!isValidKey(attached) || !SignedMeshPacketGuard.verifyPacketHeader(packet, attached)) return false
     if (!signatureCoversSource(packet) && !PeerKeyPolicy.certifies(who.id, attached)) return false
-    return isKeyInUse(prefs.offerPeerPublicKey(who.id, attached, proven = provesAttachedKey(packet)))
+    val isAccepted = isKeyInUse(prefs.offerPeerPublicKey(who.id, attached, proven = provesAttachedKey(packet)))
+    if (isAccepted) noteSignature(packet, who, attached)
+    return isAccepted
+}
+
+/** An old packet sent again says only where the contact was at that time, so the signed time counts. */
+private fun MeshViewModel.noteSignature(packet: WireMeshPacket, who: PeerIdentity, key: String) {
+    if (!signatureCoversSource(packet) || !PeerKeyPolicy.sameId(packet.srcNodeId, who.id)) return
+    prefs.peerIds.markProven(who.id, key, minOf(packet.timestamp, System.currentTimeMillis()))
 }
 
 internal fun isKeyInUse(decision: Decision): Boolean =

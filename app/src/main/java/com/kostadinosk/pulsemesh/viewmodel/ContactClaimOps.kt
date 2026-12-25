@@ -49,18 +49,17 @@ private fun MeshViewModel.giveSavedContact(srcId: String, key: String) {
     val fullId = "0x" + PeerKeyPolicy.idHex(srcId)
     // Someone else used this ID before with another key. What they wrote does not go into the contact's chat.
     prefs.getPeerPublicKey(fullId)?.takeIf { it != key }?.let { otherKey ->
-        val otherThread = "dm_" + TacticalE2eeManager.derive64BitNodeId(otherKey)
-        moveChat("dm_$fullId", otherThread)
-        _uiState.update { if (it.selectedThreadId == "dm_$fullId") it.copy(selectedThreadId = otherThread) else it }
+        moveChatOf("dm_$fullId", "dm_" + TacticalE2eeManager.derive64BitNodeId(otherKey))
     }
     // The session that is in use is the saved one. It moves with the contact.
     securityController.resetPeerRatchetSession(fullId)
     prefs.peerIds.claim(fullId)
+    prefs.peerIds.markProven(fullId, key, System.currentTimeMillis())
 }
 
 /** A message from [id] was decrypted with [key]. */
 internal fun MeshViewModel.onKeyProven(id: String, key: String) {
-    prefs.peerIds.markProven(id, key)
+    prefs.peerIds.markProven(id, key, System.currentTimeMillis())
     if (prefs.peerIds.unclaimedKey(id) == key) prefs.peerIds.claim(id)
 }
 
@@ -76,6 +75,12 @@ internal fun MeshViewModel.moveChat(fromThread: String, toThread: String) {
     if (fromThread == toThread) return
     persistentChatManager.mergeThread(fromThread, toThread)
     unreadCountsByThread.remove(fromThread)?.let { unreadCountsByThread.merge(toThread, it, Int::plus) }
+}
+
+/** Moves a chat that turned out to be with someone else. If it is open, it stays open. */
+internal fun MeshViewModel.moveChatOf(fromThread: String, toThread: String) {
+    moveChat(fromThread, toThread)
+    _uiState.update { if (it.selectedThreadId == fromThread) it.copy(selectedThreadId = toThread) else it }
 }
 
 /**
@@ -102,18 +107,18 @@ internal fun MeshViewModel.joinChats(ids: List<String>): Pair<List<String>, Map<
 }
 
 /**
- * The ID that the key of [id] stands for, if messages from [id] were encrypted with that key and the contact uses
- * the other ID now. 2.4.9 changes its ID when a name is reserved and returns to the ID of its key later.
+ * The ID that the key of [id] stands for, if the contact uses that ID now. 2.4.9 changes its ID when a name is
+ * reserved and returns to the ID of its key later. Everyone can work out this ID and send that key from it, so both
+ * IDs must have proved the key, and the other one more recently. What anyone wrote unencrypted counts for neither.
  */
 private fun MeshViewModel.provenOtherIdOf(id: String): String? {
-    val key = prefs.peerIds.provenKey(fullIdOf(id)) ?: return null
-    if (key != prefs.getPeerPublicKey(fullIdOf(id))) return null
+    val fullId = fullIdOf(id)
+    val key = prefs.getPeerPublicKey(fullId) ?: return null
     val other = TacticalE2eeManager.derive64BitNodeId(key)
-    if (PeerKeyPolicy.idHex(other) == PeerKeyPolicy.idHex(fullIdOf(id)) || prefs.getPeerPublicKey(other) != key) return null
-    val otherUiId = prefs.peerIds.uiIdOf(other)
-    val heardThere = persistentChatManager.getLastIncomingAt("dm_$otherUiId") ?: return null
-    val heardHere = persistentChatManager.getLastIncomingAt("dm_$id") ?: return null
-    return otherUiId.takeIf { heardThere > heardHere }
+    if (PeerKeyPolicy.idHex(other) == PeerKeyPolicy.idHex(fullId) || prefs.getPeerPublicKey(other) != key) return null
+    val provenHere = prefs.peerIds.provenAt(fullId, key) ?: return null
+    val provenThere = prefs.peerIds.provenAt(other, key) ?: return null
+    return prefs.peerIds.uiIdOf(other).takeIf { provenThere > provenHere }
 }
 
 /**

@@ -313,6 +313,18 @@ class AttachedKeyIsNoProofTest : PeerIdentityTestBase() {
         assertEquals(listOf("private history"), vm.contents(thread))
     }
 
+    @Test
+    fun `an old chat without a key is not given to a newcomer at the next start`() {
+        val (real, attacker) = lookAlikes()
+        newViewModel().run { oldMessage("dm_${real.short}", "private history", incoming = true); idle() }
+        newViewModel().receive(announce(attacker), dm(newViewModel(), attacker, "hello"))
+        val vm = newViewModel()
+        idle()
+        vm.refreshConversationsList()
+        assertEquals(listOf("private history"), vm.contents("dm_${real.short}"))
+        assertEquals(real.short, vm.prefs.peerIds.resolve(real.short))
+    }
+
     // --- NODE_REPLACED ---
 
     @Test
@@ -419,6 +431,68 @@ class AttachedKeyIsNoProofTest : PeerIdentityTestBase() {
         Thread.sleep(5)
         vm.receive(dm(vm, byKey, "three"))
         assertEquals(setOf("one", "two", "three"), vm.contents("dm_${byKey.short}").toSet())
+    }
+
+    @Test
+    fun `a chat does not move to the ID that a copied key stands for`() {
+        for (verified in listOf(true, false)) {
+            setUp()
+            val vm = newViewModel()
+            val web = browser(if (verified) "0x00C0FFEE1234A7D1" else "0x00C0FFEE1234A7D2")
+            val madeUp = Phone(web.keys)
+            val thread = "dm_${web.short}"
+            vm.receive(announce(web), dm(vm, web, "old private talk"))
+            if (verified) vm.prefs.markPeerExplicitlyVerified(web.id, true)
+            vm.selectThread(thread)
+            Thread.sleep(5)
+            // Nothing here is signed or encrypted: the attacker has only the public key.
+            vm.receive(
+                packet(madeUp, "CHAT", "plaintext from the attacker", dst = vm.uiState.value.localNodeId),
+                announce(madeUp),
+                packet(madeUp, "GPS_BEACON", id = "unsigned")
+            )
+            vm.refreshConversationsList()
+            assertEquals(listOf("old private talk"), vm.contents(thread))
+            assertEquals(thread, vm.uiState.value.selectedThreadId)
+            assertEquals(listOf(web.short), vm.write(thread, "my reply").map { it.dstNodeId }.distinct())
+            vm.receive(dm(vm, web, "web writes again"))
+            assertEquals(setOf("old private talk", "my reply", "web writes again"), vm.contents(thread).toSet())
+            assertEquals(verified, vm.prefs.isContactVerified(web.short))
+        }
+    }
+
+    @Test
+    fun `only a new signed or encrypted message shows that a contact went back to the ID of its key`() {
+        val vm = newViewModel()
+        val byKey = phone()
+        val byName = Phone(byKey.keys, "0x00000000ABCD5678")
+        vm.receive(announce(byKey), dm(vm, byKey, "one"))
+        val old = packet(byKey, "GPS_BEACON", id = "old").copy(timestamp = System.currentTimeMillis() - 1).signedBy(byKey)
+        Thread.sleep(5)
+        vm.receive(announce(byName), dm(vm, byName, "two"))
+        Thread.sleep(5)
+        vm.receive(
+            packet(byKey, "CHAT", "forged", dst = vm.uiState.value.localNodeId),
+            announce(byKey),
+            old
+        )
+        vm.refreshConversationsList()
+        assertEquals("the target proved itself long ago, that is not enough", listOf("two"), vm.contents("dm_${byName.short}"))
+        vm.receive(packet(byKey, "GPS_BEACON", id = "new").signedBy(byKey))
+        vm.refreshConversationsList()
+        assertEquals(setOf("one", "two", "forged"), vm.contents("dm_${byKey.short}").toSet())
+    }
+
+    @Test
+    fun `forged plaintext does not hold a chat back`() {
+        val vm = newViewModel()
+        val byKey = phone()
+        val byName = Phone(byKey.keys, "0x00000000ABCD9ABC")
+        vm.receive(announce(byKey), announce(byName), dm(vm, byName, "one"))
+        Thread.sleep(5)
+        vm.receive(dm(vm, byKey, "two"), packet(byName, "CHAT", "forged", dst = vm.uiState.value.localNodeId))
+        vm.refreshConversationsList()
+        assertTrue(vm.contents("dm_${byKey.short}").containsAll(listOf("one", "two")))
     }
 
     private fun claim(name: String, nodeId: String, p: Phone, displayName: String = "Alpha") =

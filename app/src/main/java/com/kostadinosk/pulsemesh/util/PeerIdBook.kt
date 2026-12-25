@@ -90,6 +90,7 @@ class PeerIdBook(
         when {
             ownerOf(short) == hex -> adopt(hex)
             isFree(short) -> prefs.edit().putString(BIND + short, hex).apply()
+            !prefs.contains(NEWCOMER + hex) -> noteNewcomer(hex)
         }
     }
 
@@ -103,7 +104,7 @@ class PeerIdBook(
         prefs.all.keys
             .filter { it.startsWith(KEY) }
             .map { it.removePrefix(KEY) }
-            .filter { it.length == 16 && !it.startsWith(STRANGER_PREFIX) }
+            .filter { it.length == 16 && !isStranger(it) }
             .groupBy { it.takeLast(4) }
             .forEach { (short, ids) -> if (ownerOf(short) == null) bindBest(short, ids, hasChat) }
     }
@@ -118,6 +119,7 @@ class PeerIdBook(
         val (rank, best) = ids.groupBy { (if (isMarked(it)) 2 else 0) + (if (hasChat("0x$it")) 1 else 0) }.maxBy { it.key }
         // Nothing says which of them the chat under the short ID is with: rather no one's than the wrong one's.
         if (ids.size > 1 && (rank < 2 || best.size > 1) && hasChat("0x$short")) return
+        if (prefs.contains(NEWCOMER + best.min()) && hasChat("0x$short")) return
         prefs.edit().putString(BIND + short, best.min()).apply()
     }
 
@@ -159,13 +161,34 @@ class PeerIdBook(
     /** True for a contact that came here through [claim]: a key that matches the ID is then a different person's. */
     fun isClaimed(id: String): Boolean = prefs.getBoolean(CLAIMED + PeerKeyPolicy.idHex(id), false)
 
-    /** Notes that whoever uses [id] holds [key]: a message from there was encrypted with it. */
-    fun markProven(id: String, key: String) {
-        val slot = PROVEN + PeerKeyPolicy.idHex(id)
-        if (prefs.getString(slot, null) != key) prefs.edit().putString(slot, key).apply()
+    /** Notes that whoever used [id] at [atMs] holds [key]: a message was encrypted with it, or signed for this ID. */
+    fun markProven(id: String, key: String, atMs: Long) {
+        val hex = PeerKeyPolicy.idHex(id)
+        val last = provenAt(id, key)
+        if (last == null || atMs > last) prefs.edit().putString(PROVEN + hex, key).putLong(PROVEN_AT + hex, atMs).apply()
     }
 
     fun provenKey(id: String): String? = prefs.getString(PROVEN + PeerKeyPolicy.idHex(id), null)
+
+    /** When [id] last proved [key], or null if it never did. */
+    fun provenAt(id: String, key: String): Long? =
+        if (provenKey(id) == key) prefs.getLong(PROVEN_AT + PeerKeyPolicy.idHex(id), 0L) else null
+
+    /** The place for a restored chat when the short ID is taken and nothing says whose chat it is. */
+    fun unknownContactId(shortId: String): String = "0x" + UNKNOWN_PREFIX + PeerKeyPolicy.idHex(shortId)
+
+    /** True for an ID of [unknownContactId]. Nobody can send from it or give it a key. */
+    fun isUnknownContact(id: String): Boolean =
+        PeerKeyPolicy.idHex(id).let { it.length == 16 && it.startsWith(UNKNOWN_PREFIX) }
+
+    /** See [slotOf]. */
+    fun isStranger(hex: String): Boolean = hex.length == 16 && hex.startsWith(STRANGER_PREFIX)
+
+    /** Takes a short ID back from someone who has it only because of an attached key. */
+    fun release(shortId: String) = prefs.edit().remove(BIND + PeerKeyPolicy.idHex(shortId)).apply()
+
+    /** [id] became known while the chat under its short ID was already with someone, so it never gets that chat. */
+    fun noteNewcomer(id: String) = prefs.edit().putBoolean(NEWCOMER + PeerKeyPolicy.idHex(id), true).apply()
 
     private fun isMarked(slot: String): Boolean =
         if (prefs.contains(VERIFIED + slot)) prefs.getBoolean(VERIFIED + slot, false) else prefs.contains(LINK_SECRET + slot)
@@ -214,6 +237,9 @@ class PeerIdBook(
         private const val BIND = "peer_bind_"
         private const val CLAIMED = "peer_claimed_"
         private const val PROVEN = "peer_proven_"
+        private const val PROVEN_AT = "peer_proven_at_"
+        private const val NEWCOMER = "peer_newcomer_"
+        private const val UNKNOWN_PREFIX = "FFFFFFFFFFFF"
 
         /** See [slotOf]: the place for someone who uses only a short ID that belongs to another contact. */
         private const val STRANGER_PREFIX = "000000000000"

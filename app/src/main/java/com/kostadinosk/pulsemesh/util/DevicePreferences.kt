@@ -671,6 +671,7 @@ class DevicePreferences(context: Context) {
     fun offerPeerPublicKey(nodeId: String, offeredKeyBase64: String, proven: Boolean = false): PeerKeyPolicy.Decision {
         val offered = offeredKeyBase64.trim()
         if (!TacticalE2eeManager.isValidEcPublicKeyBase64(offered)) return PeerKeyPolicy.Decision.REJECT
+        if (peerIds.isUnknownContact(nodeId)) return PeerKeyPolicy.Decision.REJECT
         peerIds.adoptSaved(nodeId)
         val norm = normalizePeerKeyId(nodeId)
         val cached = getPeerPublicKey(nodeId)

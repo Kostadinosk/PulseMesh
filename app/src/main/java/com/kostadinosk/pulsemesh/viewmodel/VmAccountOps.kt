@@ -508,6 +508,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
 
     runCatching {
         val root = org.json.JSONObject(snapshotJson)
+        val backupIds = BackupIds(this, root)
 
         // 1. Settings & Preferences
         val settings = root.optJSONObject("settings")
@@ -568,20 +569,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
         }
 
         // 2. Trusted Peer Public Keys (TOFU)
-        val peerKeysObj = root.optJSONObject("peerPublicKeys")
-        if (peerKeysObj != null) {
-            val map = LinkedHashMap<String, String>()
-            val keysIter = peerKeysObj.keys()
-            while (keysIter.hasNext()) {
-                val k = keysIter.next()
-                val v = peerKeysObj.optString(k, "")
-                if (v.isNotBlank()) map[k] = v
-            }
-            prefs.restorePeerPublicKeys(map)
-            val owners = root.optJSONObject("shortIdOwners")
-            prefs.peerIds.restoreOwners(owners?.keys()?.asSequence()?.associateWith { owners.optString(it) }.orEmpty())
-            bindSavedContacts { root.optJSONObject("threads")?.has(it) == true }
-        }
+        backupIds.restoreContacts()
 
         // 3. Known @Username Contacts
         val claimsArr = root.optJSONArray("knownClaims")
@@ -589,7 +577,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
             for (i in 0 until claimsArr.length()) {
                 val obj = claimsArr.optJSONObject(i) ?: continue
                 val rec = com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(obj) ?: continue
-                prefs.saveUsernameClaim(rec)
+                prefs.saveUsernameClaim(backupIds.claimHere(rec))
                 if (rec.username != prefs.claimedUsername) {
                     restoredContacts++
                 }
@@ -608,6 +596,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
                     .split(",")
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
+                    .map { backupIds.memberHere(it) }
                     .distinct()
                 val gKey = obj.optString("groupKeyBase64", "").trim()
                 if (gid.isNotBlank() && gname.isNotBlank()) {
@@ -663,7 +652,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
                     )
                 }
                 if (list.isNotEmpty()) {
-                    threadsMap[tid] = list
+                    threadsMap.merge(backupIds.threadHere(tid), list) { a, b -> a + b }
                     restoredThreads++
                 }
             }
