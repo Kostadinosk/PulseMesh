@@ -182,10 +182,12 @@ object CompactMeshProtocol {
     }
 
     /**
-     * False for a signed packet: the binary format has no signature field, so receivers would refuse it.
-     * Such a packet travels as JSON. The wire format stays as it is because older phones read it.
+     * The binary format has no signature field. False when losing the signature would get the packet refused,
+     * so it travels as JSON. Other signed packets (GPS beacons) stay binary, which is how they reach L2CAP.
+     * The wire format stays as it is because older phones read it.
      */
-    fun canCarry(packet: WireMeshPacket): Boolean = packet.headerSig.isBlank()
+    fun canCarry(packet: WireMeshPacket): Boolean =
+        packet.headerSig.isBlank() || !SignedMeshPacketGuard.refusedWhenUnsigned(packet.type)
 
     fun encodeCompactLine(packet: WireMeshPacket): String {
         val raw = encodeCompact(packet)

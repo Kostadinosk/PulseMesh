@@ -323,6 +323,9 @@ class OffGridBleMeshEngine(
             return baos.toByteArray()
         }
 
+        /** Longest unfinished GATT line kept: 32768 characters at up to 3 UTF-8 bytes each. */
+        private const val MAX_GATT_PARTIAL_LINE_BYTES = 3 * 32_768
+
         /**
          * Returns true ONLY for user-triggered packet types allowed on BLE GATT.
          * NEVER sends `HEARTBEAT`, `GPS_BEACON`, or `MUTUAL_PING` over BLE GATT!
@@ -1433,7 +1436,6 @@ class OffGridBleMeshEngine(
         return l2capTransport.sendCompactOrJson(packet, useCompactBinary = useCompactBinary)
     }
 
-    @SuppressLint("MissingPermission")
     /** The text line that goes over GATT for [packet]. */
     internal fun gattWireLine(packet: WireMeshPacket, useCompactBinary: Boolean): String =
         if (useCompactBinary && CompactMeshProtocol.canCarry(packet)) {
@@ -1442,6 +1444,7 @@ class OffGridBleMeshEngine(
             packetToJson(packet)
         }
 
+    @SuppressLint("MissingPermission")
     fun sendOverGatt(packet: WireMeshPacket, useCompactBinary: Boolean = false) {
         scope.launch(Dispatchers.IO) {
             if (!isEligibleForBleGattPipe(packet.type)) {
@@ -2438,13 +2441,17 @@ class OffGridBleMeshEngine(
         synchronized(pending) {
             // Decode whole lines only: a chunk may end inside a multi-byte character, and decoding it
             // alone would change the signed text.
-            pending.write(payload)
-            val bytes = pending.toByteArray()
-            val end = bytes.lastIndexOf('\n'.code.toByte()) + 1
-            if (end == 0) return
+            val end = payload.lastIndexOf('\n'.code.toByte()) + 1
+            if (end == 0) {
+                // No line finished. A peer that never sends a newline must not grow the buffer for ever.
+                if (pending.size() + payload.size > MAX_GATT_PARTIAL_LINE_BYTES) pending.reset() else pending.write(payload)
+                return
+            }
+            pending.write(payload, 0, end)
+            val sb = StringBuilder(String(pending.toByteArray(), Charsets.UTF_8))
             pending.reset()
-            pending.write(bytes, end, bytes.size - end)
-            val sb = StringBuilder(String(bytes, 0, end, Charsets.UTF_8))
+            pending.write(payload, end, payload.size - end)
+            if (pending.size() > MAX_GATT_PARTIAL_LINE_BYTES) pending.reset()
             var newlineIdx = sb.indexOf("\n")
             while (newlineIdx >= 0) {
                 val rawLine = sb.substring(0, newlineIdx).trim()
@@ -2502,9 +2509,6 @@ class OffGridBleMeshEngine(
                     }
                 }
                 newlineIdx = sb.indexOf("\n")
-            }
-            if (sb.length > 32768) {
-                sb.clear()
             }
         }
     }

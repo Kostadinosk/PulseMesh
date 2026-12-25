@@ -49,6 +49,13 @@ object SignedMeshPacketGuard {
     fun requiresCallSignature(type: String): Boolean =
         type.trim().uppercase() in SIGNATURE_REQUIRED_CALL_TYPES
 
+    /**
+     * Types a receiver drops when unsigned, so a sender must never use a format that loses the signature.
+     * Both sides use this. (A receiver can switch the call part off; a sender cannot know that.)
+     */
+    fun refusedWhenUnsigned(type: String): Boolean =
+        requiresCallSignature(type) || type.trim().uppercase().let { it == "SOS" || it == "SOS_CLEAR" }
+
     val ALL_RADIO_FANOUT_TYPES: Set<String> = setOf(
         "SOS",
         "CALL_RING",

@@ -110,31 +110,28 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
                     // Accept newly handshaken peer identity key once signature verifies
                     processIncomingPeerPublicKey(received.srcNodeId, attachedPub)
                 }
-            } else if (enforceCallSignatures && received.sourceTransport != "WEB PORTAL" && com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.requiresCallSignature(received.type)) {
-                // (A browser on this phone's own hotspot portal is already authenticated by its portal session.)
-                // An unsigned ring, accept, hang-up or WebRTC signal could be forged by anyone who can reach us.
-                ConnectionDoctor.logEvent(
-                    ConnectionDoctor.Transport.CALL,
-                    "CALL_SIG_MISSING",
-                    "Dropped unsigned ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}"
-                )
-                return null
-            } else if (received.type.equals("SOS", ignoreCase = true)) {
-                // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins
-                ConnectionDoctor.logEvent(
-                    ConnectionDoctor.Transport.DM,
-                    "SOS_UNSIGNED_REJECTED",
-                    "Blocked unsigned SOS from ${ConnectionDoctor.redactId(received.srcNodeId)} before alarm trigger"
-                )
-                return null
-            } else if (received.type.equals("SOS_CLEAR", ignoreCase = true)) {
-                // Nor may one silence a real SOS: anyone who can reach us could forge it.
-                ConnectionDoctor.logEvent(
-                    ConnectionDoctor.Transport.DM,
-                    "SOS_CLEAR_UNSIGNED_REJECTED",
-                    "Blocked unsigned SOS clear from ${ConnectionDoctor.redactId(received.srcNodeId)}"
-                )
-                return null
+            } else if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {
+                if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.requiresCallSignature(received.type)) {
+                    // An unsigned ring, accept, hang-up or WebRTC signal could be forged by anyone who can reach us.
+                    // (A browser on this phone's own hotspot portal is already authenticated by its portal session.)
+                    if (enforceCallSignatures && received.sourceTransport != "WEB PORTAL") {
+                        ConnectionDoctor.logEvent(
+                            ConnectionDoctor.Transport.CALL,
+                            "CALL_SIG_MISSING",
+                            "Dropped unsigned ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}"
+                        )
+                        return null
+                    }
+                } else {
+                    // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins, and an unsigned clear
+                    // must never silence one.
+                    ConnectionDoctor.logEvent(
+                        ConnectionDoctor.Transport.DM,
+                        if (received.type.equals("SOS", ignoreCase = true)) "SOS_UNSIGNED_REJECTED" else "SOS_CLEAR_UNSIGNED_REJECTED",
+                        "Blocked unsigned ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}"
+                    )
+                    return null
+                }
             }
         }
 

@@ -20,6 +20,7 @@ import com.kostadinosk.pulsemesh.service.WebSubmittedPacket
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.bridgedPresenceCopy
+import com.kostadinosk.pulsemesh.viewmodel.buildIncomingContext
 import com.kostadinosk.pulsemesh.viewmodel.buildOutgoingPacket
 import java.util.Locale
 import kotlinx.coroutines.flow.update
@@ -670,5 +671,62 @@ class SosLocationTest {
             deliver(vm, bridged)
             assertEquals(40.0 to 22.0, marker(vm))
         }
+    }
+
+    // --- Which types may lose their signature ---
+
+    @Test
+    fun `a signed GPS beacon goes over L2CAP and the receiver accepts it`() {
+        val sender = newViewModel()
+        val sink = fakeL2capChannel(sender)
+        val beacon = signed(type = "GPS_BEACON", payload = "10.0.0.2", id = "ping_2").copy(lat = 40.0, lng = 22.0)
+        assertTrue(sender.offGridBleEngine.sendOverL2cap(beacon))
+        val deadline = System.currentTimeMillis() + 5_000
+        while (synchronized(sink) { sink.size() } == 0 && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        Thread.sleep(200)
+        val frame = BleL2capTransport.readLengthPrefixedFrame(synchronized(sink) { sink.toByteArray() }.inputStream())!!
+
+        val receiver = newViewModel()
+        deliver(receiver, CompactMeshProtocol.decodeCompact(frame.payload, "BLE L2CAP (PMB2)")!!)
+        assertEquals(40.0 to 22.0, marker(receiver))
+    }
+
+    @Test
+    fun `every type a receiver refuses unsigned keeps its signature on the wire`() {
+        val vm = newViewModel()
+        val refused = SignedMeshPacketGuard.CRITICAL_SIGNED_TYPES.filter { type ->
+            val packet = signed(type = type, payload = "x", id = "id_$type", dst = vm.uiState.value.localNodeId)
+            val isRefused = vm.buildIncomingContext(packet.copy(headerSig = "")) == null
+            val compact = CompactMeshProtocol.isCompactLine(vm.offGridBleEngine.gattWireLine(packet, useCompactBinary = true))
+            assertEquals(type, isRefused, !compact)
+            isRefused
+        }
+        assertEquals(setOf("SOS", "SOS_CLEAR") + SignedMeshPacketGuard.SIGNATURE_REQUIRED_CALL_TYPES, refused.toSet())
+    }
+
+    // --- GATT receive buffer ---
+
+    private fun gattBufferedBytes(vm: MeshViewModel): Int {
+        val field = vm.offGridBleEngine.javaClass.getDeclaredField("gattRxBuffers").apply { isAccessible = true }
+        return (field.get(vm.offGridBleEngine) as Map<*, *>).values.sumOf { (it as java.io.ByteArrayOutputStream).size() }
+    }
+
+    @Test
+    fun `a peer that never sends a newline cannot grow the buffer without bound`() {
+        val vm = newViewModel()
+        val chunk = ByteArray(512) { 'a'.code.toByte() }
+        repeat(200) { vm.offGridBleEngine.handleIncomingGattPayload(chunk, null) }
+        assertTrue("buffered ${gattBufferedBytes(vm)}", gattBufferedBytes(vm) <= 98_304)
+
+        receiveGattChunks(vm, vm.offGridBleEngine.gattWireLine(signed(), useCompactBinary = false), 182)
+        assertPinAt(vm, athens)
+    }
+
+    @Test
+    fun `a line of 30000 Greek characters still arrives`() {
+        val vm = newViewModel()
+        val sos = signed(payload = sosText("37.9838°, 23.7275°", ice = " | ICE [Med: " + "α".repeat(30_000) + "]"))
+        receiveGattChunks(vm, vm.offGridBleEngine.gattWireLine(sos, useCompactBinary = false), 509)
+        assertPinAt(vm, athens)
     }
 }
