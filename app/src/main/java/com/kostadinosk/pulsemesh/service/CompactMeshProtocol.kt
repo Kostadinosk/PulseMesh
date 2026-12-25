@@ -181,6 +181,12 @@ object CompactMeshProtocol {
         return baos.toByteArray()
     }
 
+    /**
+     * False for a signed packet: the binary format has no signature field, so receivers would refuse it.
+     * Such a packet travels as JSON. The wire format stays as it is because older phones read it.
+     */
+    fun canCarry(packet: WireMeshPacket): Boolean = packet.headerSig.isBlank()
+
     fun encodeCompactLine(packet: WireMeshPacket): String {
         val raw = encodeCompact(packet)
         val b64 = Base64.encodeToString(raw, Base64.NO_WRAP)

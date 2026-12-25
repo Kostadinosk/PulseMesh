@@ -153,9 +153,11 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     sourceTransport = "WEB PORTAL",
                     timestamp = now
                 )
-                // The portal session is the authentication here. The packet is unsigned, so the incoming
-                // path would refuse it, and other phones do.
-                clearSosOf(normalizeId(srcId))
+                // A browser picks its own node ID, so it may clear only what the portal raised: never a
+                // pin, and never a radio SOS. The packet is unsigned, so other phones refuse it.
+                _uiState.update {
+                    if (it.incomingSosAlertNodeId == PORTAL_SOS_OWNER) it.copy(incomingSosAlert = "") else it
+                }
                 persistentChatManager.savePacket(
                     "channel_primary",
                     MeshPacket(
@@ -301,7 +303,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     it.copy(
                         packets = listOf(pkt) + it.packets,
                         incomingSosAlert = content,
-                        incomingSosAlertNodeId = normalizeId(srcId)
+                        incomingSosAlertNodeId = PORTAL_SOS_OWNER
                     )
                 }
                 audioService.playSosAlarmPulse()

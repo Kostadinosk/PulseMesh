@@ -283,6 +283,8 @@ class BleL2capTransport(
      * Broadcasts a compact binary `PMB2` length-prefixed frame across all authenticated BLE L2CAP CoC sockets.
      */
     fun sendCompactOrJson(packet: WireMeshPacket, @Suppress("UNUSED_PARAMETER") useCompactBinary: Boolean = true): Boolean {
+        // L2CAP carries only the binary format. Returning false sends the caller to GATT.
+        if (!CompactMeshProtocol.canCarry(packet)) return false
         val binaryPmb2 = CompactMeshProtocol.encodeCompact(packet)
         return sendBinaryPmb2Frame(binaryPmb2)
     }

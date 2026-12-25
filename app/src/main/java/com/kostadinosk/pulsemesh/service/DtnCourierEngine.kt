@@ -385,6 +385,8 @@ class DtnCourierEngine(context: Context) {
         if (pkt.srcUsername.isNotBlank()) put("srcUsername", pkt.srcUsername)
         if (pkt.dstUsername.isNotBlank()) put("dstUsername", pkt.dstUsername)
         if (pkt.isGateway) put("isGateway", true)
+        if (pkt.srcEphemeralId.isNotBlank()) put("ep", pkt.srcEphemeralId)
+        if (pkt.headerSig.isNotBlank()) put("sig", pkt.headerSig)
     }.toString()
 
     private fun deserializeWirePacket(raw: String): WireMeshPacket? {
@@ -415,7 +417,9 @@ class DtnCourierEngine(context: Context) {
                 encryptedKeysJson = obj.optString("encryptedKeysJson", ""),
                 srcUsername = obj.optString("srcUsername", ""),
                 dstUsername = obj.optString("dstUsername", ""),
-                isGateway = obj.optBoolean("isGateway", false)
+                isGateway = obj.optBoolean("isGateway", false),
+                srcEphemeralId = obj.optString("ep", ""),
+                headerSig = obj.optString("sig", "")
             )
         }.getOrNull()
     }

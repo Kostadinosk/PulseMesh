@@ -2688,7 +2688,7 @@ class AutoHotspotNegotiator(
      * on TCP when targeting v1.4+ peers, or standard JSON for v1.3.x / broadcast compatibility.
      */
     fun sendCompactPacket(packet: WireMeshPacket, useCompactBinary: Boolean) {
-        if (!useCompactBinary) {
+        if (!useCompactBinary || !CompactMeshProtocol.canCarry(packet)) {
             sendPacket(CompactMeshProtocol.toCanonicalJson(packet))
             return
         }

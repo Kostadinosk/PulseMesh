@@ -63,6 +63,22 @@ internal class IncomingPacketContext(
     val fallbackCallNode: MeshNode,
 )
 
+/** A peer's presence beacon as a gateway phone passes it on, under a new packet ID. */
+internal fun bridgedPresenceCopy(
+    packet: com.kostadinosk.pulsemesh.service.WireMeshPacket,
+    isFromInternet: Boolean,
+    normSrc: String,
+    nowMs: Long
+): com.kostadinosk.pulsemesh.service.WireMeshPacket = packet.copy(
+    packetId = "gw_${if (isFromInternet) "dl" else "ul"}_${normSrc}_${nowMs and 0xFFFFF}",
+    ttl = (packet.ttl - 1).coerceAtLeast(1),
+    hops = packet.hops + 1,
+    // The signature covers the packet ID, so it cannot verify under the new one. Only presence beacons
+    // are bridged, and those are accepted unsigned.
+    headerSig = "",
+    srcEphemeralId = ""
+)
+
 /** Guards, signature checks and peer registration for an incoming packet. Null means the packet was dropped. */
 internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsemesh.service.WireMeshPacket): IncomingPacketContext? {
         val state = _uiState.value
@@ -220,11 +236,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             val lastBridge = lastGatewayHeartbeatBridgeMs[bridgeKey] ?: 0L
             if (nowBridge - lastBridge >= 20_000L) {
                 lastGatewayHeartbeatBridgeMs[bridgeKey] = nowBridge
-                val bridgedPresence = packet.copy(
-                    packetId = "gw_${if (isFromInternet) "dl" else "ul"}_${normSrc}_${nowBridge and 0xFFFFF}",
-                    ttl = (packet.ttl - 1).coerceAtLeast(1),
-                    hops = packet.hops + 1
-                )
+                val bridgedPresence = bridgedPresenceCopy(packet, isFromInternet, normSrc, nowBridge)
                 viewModelScope.launch(Dispatchers.IO) {
                     if (!isFromInternet) {
                         // Offline local peer -> Internet mesh

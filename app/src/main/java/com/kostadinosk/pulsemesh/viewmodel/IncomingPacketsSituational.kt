@@ -132,6 +132,12 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
 }
 
 /**
+ * Banner owner for an SOS raised in the web portal. A radio node's normalized ID has at most 4 characters,
+ * so it can never equal this.
+ */
+internal const val PORTAL_SOS_OWNER = "PORTAL"
+
+/**
  * Removes the SOS pin of [normNodeId], and the banner if it shows that node's SOS. Callsigns are not
  * compared: anyone can choose the same one.
  */

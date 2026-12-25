@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.model.PacketType
+import com.kostadinosk.pulsemesh.service.BleL2capTransport
 import com.kostadinosk.pulsemesh.service.CallSignalingState
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
@@ -18,6 +19,7 @@ import com.kostadinosk.pulsemesh.service.SosLocation
 import com.kostadinosk.pulsemesh.service.WebSubmittedPacket
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.bridgedPresenceCopy
 import com.kostadinosk.pulsemesh.viewmodel.buildOutgoingPacket
 import java.util.Locale
 import kotlinx.coroutines.flow.update
@@ -484,5 +486,189 @@ class SosLocationTest {
         )
         idle()
         assertEquals("", vm.uiState.value.incomingSosAlert)
+    }
+
+    // --- Web portal clear ---
+
+    private fun sendWebClear(vm: MeshViewModel, clientNodeId: String) {
+        vm.handleWebSubmittedPacket(
+            WebSubmittedPacket(
+                packetId = "web_clr_$clientNodeId", clientNodeId = clientNodeId, callsign = "Alpha", publicKeyBase64 = "",
+                threadId = "channel_primary", dstNodeId = "ALL", type = "SOS_CLEAR", text = "", payload = "",
+                lat = null, lng = null, waypointTitle = "", waypointType = "RALLY", waypointLat = null, waypointLng = null
+            )
+        )
+        idle()
+    }
+
+    @Test
+    fun `a browser claiming a radio node's ID cannot clear its SOS`() {
+        val vm = newViewModel()
+        deliver(vm, signed())
+        sendWebClear(vm, "0xCAFE")
+        assertPinAt(vm, athens)
+    }
+
+    @Test
+    fun `a radio SOS takes the banner back from a portal SOS with the same node ID`() {
+        val vm = newViewModel()
+        vm.handleWebSubmittedPacket(
+            WebSubmittedPacket(
+                packetId = "web_sos_cafe", clientNodeId = "0xCAFE", callsign = "Alpha", publicKeyBase64 = "",
+                threadId = "channel_primary", dstNodeId = "ALL", type = "SOS", text = "HELP", payload = "",
+                lat = null, lng = null, waypointTitle = "", waypointType = "RALLY", waypointLat = null, waypointLng = null
+            )
+        )
+        idle()
+        deliver(vm, signed())
+        sendWebClear(vm, "0xCAFE")
+        assertPinAt(vm, athens)
+    }
+
+    @Test
+    fun `a radio clear does not remove a portal SOS banner`() {
+        val vm = newViewModel()
+        vm.handleWebSubmittedPacket(
+            WebSubmittedPacket(
+                packetId = "web_sos_cafe", clientNodeId = "0xCAFE", callsign = "Alpha", publicKeyBase64 = "",
+                threadId = "channel_primary", dstNodeId = "ALL", type = "SOS", text = "HELP", payload = "",
+                lat = null, lng = null, waypointTitle = "", waypointType = "RALLY", waypointLat = null, waypointLng = null
+            )
+        )
+        idle()
+        deliver(vm, clear())
+        assertEquals("HELP", vm.uiState.value.incomingSosAlert)
+    }
+
+    // --- Signatures survive every path ---
+
+    private val longNote = " | ICE [Med: " + "Αλλεργία στην πενικιλίνη. ".repeat(23) + "]"
+
+    private fun longSos() = signed(payload = sosText("37.9838°, 23.7275°", ice = longNote))
+
+    private fun assertSignatureValid(p: WireMeshPacket) =
+        assertTrue("signature", SignedMeshPacketGuard.verifyPacketHeader(p, senderKeys.publicKeyBase64))
+
+    /** Feeds [line] to the real GATT reassembler in [size] byte pieces, as a small-MTU link would. */
+    private fun receiveGattChunks(vm: MeshViewModel, line: String, size: Int) {
+        val bytes = "\n$line\n".toByteArray(Charsets.UTF_8)
+        for (from in bytes.indices step size) {
+            vm.offGridBleEngine.handleIncomingGattPayload(bytes.copyOfRange(from, minOf(from + size, bytes.size)), null)
+        }
+        idle()
+    }
+
+    @Test
+    fun `a long SOS with Greek medical notes survives chunked GATT`() {
+        listOf(20, 182, 509).forEach { size ->
+            val vm = newViewModel()
+            val sos = longSos()
+            assertTrue(sos.payload.length > 600)
+            receiveGattChunks(vm, vm.offGridBleEngine.gattWireLine(sos, useCompactBinary = false), size)
+            assertPinAt(vm, athens)
+            assertTrue("chunk size $size", vm.uiState.value.incomingSosAlert.contains(longNote))
+        }
+    }
+
+    @Test
+    fun `a signed packet is never put on GATT in the compact format`() {
+        val vm = newViewModel()
+        val ring = signed(type = "CALL_RING", payload = "RING", id = "call_c_2", dst = "0xBEEF")
+        listOf(longSos(), ring).forEach { p ->
+            val line = vm.offGridBleEngine.gattWireLine(p, useCompactBinary = true)
+            assertSignatureValid(CompactMeshProtocol.decodeLineAuto(line)!!)
+        }
+        val chat = ring.copy(type = "CHAT", headerSig = "")
+        assertTrue(CompactMeshProtocol.isCompactLine(vm.offGridBleEngine.gattWireLine(chat, useCompactBinary = true)))
+    }
+
+    /** An authenticated, connected L2CAP channel whose output can be read. */
+    private fun fakeL2capChannel(vm: MeshViewModel): java.io.ByteArrayOutputStream {
+        val sink = java.io.ByteArrayOutputStream()
+        @Suppress("DEPRECATION")
+        val socket = android.bluetooth.BluetoothAdapter.getDefaultAdapter()
+            .getRemoteDevice("AA:BB:CC:DD:EE:FF")
+            .createRfcommSocketToServiceRecord(java.util.UUID.randomUUID())
+        socket.connect()
+        // The shadow's pipe is small, so drain it as it fills.
+        val written = Shadows.shadowOf(socket).outputStreamSink
+        kotlin.concurrent.thread(isDaemon = true) {
+            val buffer = ByteArray(512)
+            runCatching {
+                while (true) {
+                    val n = written.read(buffer)
+                    if (n < 0) break
+                    synchronized(sink) { sink.write(buffer, 0, n) }
+                }
+            }
+        }
+        val transport = vm.offGridBleEngine.l2capTransport
+        val stateClass = Class.forName(transport.javaClass.name + "\$ChannelState")
+        val constructor = stateClass.declaredConstructors.first { it.parameterCount == 4 }
+        constructor.isAccessible = true
+        val channels = transport.javaClass.getDeclaredField("activeChannels").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (channels.get(transport) as MutableMap<String, Any>)["AA:BB"] = constructor.newInstance(socket, true, "", 0)
+        return sink
+    }
+
+    @Test
+    fun `a signed packet is never put on L2CAP`() {
+        val vm = newViewModel()
+        val sink = fakeL2capChannel(vm)
+        assertEquals(false, vm.offGridBleEngine.sendOverL2cap(longSos()))
+        Thread.sleep(200)
+        assertEquals(0, sink.size())
+
+        // The long SOS goes to GATT instead; an unsigned chat behind it still uses compact on L2CAP.
+        vm.offGridBleEngine.broadcastPacketChunked(longSos())
+        vm.offGridBleEngine.broadcastPacketChunked(
+            WireMeshPacket(packetId = "chat_1", srcNodeId = "0xCAFE", srcCallsign = "Alpha", dstNodeId = "ALL", type = "CHAT", payload = "hi")
+        )
+        val deadline = System.currentTimeMillis() + 5_000
+        while (sink.size() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        Thread.sleep(300)
+        val input = synchronized(sink) { sink.toByteArray() }.inputStream()
+        val types = generateSequence { if (input.available() > 0) BleL2capTransport.readLengthPrefixedFrame(input) else null }
+            .map { CompactMeshProtocol.decodeCompact(it.payload)!!.type }
+            .toList()
+        assertTrue("$types", types.isNotEmpty() && types.all { it == "CHAT" })
+    }
+
+    @Test
+    fun `a signed packet goes over Wi-Fi as JSON even when compact is asked for`() {
+        val vm = newViewModel()
+        val sink = java.io.ByteArrayOutputStream()
+        val socket = object : java.net.Socket() {
+            override fun getOutputStream(): java.io.OutputStream = sink
+        }
+        val field = vm.autoHotspotNegotiator.javaClass.getDeclaredField("activeTcpSockets").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (field.get(vm.autoHotspotNegotiator) as MutableCollection<java.net.Socket>).add(socket)
+        vm.autoHotspotNegotiator.sendCompactPacket(longSos(), useCompactBinary = true)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!sink.toString("UTF-8").contains("sos_c_1\"") && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        val line = sink.toString("UTF-8").lines().first { it.contains("sos_c_1") }
+        assertSignatureValid(CompactMeshProtocol.decodeLineAuto(line)!!)
+    }
+
+    @Test
+    fun `a stored courier bundle keeps its signature`() {
+        val vm = newViewModel()
+        vm.dtnController.enqueue(signed())
+        assertSignatureValid(vm.dtnController.activeBundles().single { it.packetId == "sos_c_1" })
+    }
+
+    // --- Internet bridge ---
+
+    @Test
+    fun `a bridged beacon is accepted under its new packet ID`() {
+        val beacon = signed(type = "GPS_BEACON", payload = "10.0.0.2", id = "ping_1").copy(lat = 40.0, lng = 22.0)
+        listOf(false, true).forEach { fromInternet ->
+            val bridged = bridgedPresenceCopy(beacon, fromInternet, "CAFE", System.currentTimeMillis())
+            val vm = newViewModel()
+            deliver(vm, bridged)
+            assertEquals(40.0 to 22.0, marker(vm))
+        }
     }
 }

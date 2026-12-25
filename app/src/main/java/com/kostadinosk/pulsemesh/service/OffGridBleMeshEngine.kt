@@ -657,7 +657,7 @@ class OffGridBleMeshEngine(
     val pendingGattConnects: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val gattServicesReadyPeers = ConcurrentHashMap<String, Boolean>()
     val clientNegotiatedMtuMap = ConcurrentHashMap<String, Int>()
-    private val gattRxStringBuilders = ConcurrentHashMap<String, StringBuilder>()
+    private val gattRxBuffers = ConcurrentHashMap<String, java.io.ByteArrayOutputStream>()
     private val lastReverseHeartbeatSentMs = ConcurrentHashMap<String, Long>()
 
     // Single Mutex + dedicated channels for strictly serialized BLE GATT JSON transmissions
@@ -1073,7 +1073,7 @@ class OffGridBleMeshEngine(
         gattServicesReadyPeers.clear()
         gattReconnectFailures.clear()
         clientNegotiatedMtuMap.clear()
-        gattRxStringBuilders.clear()
+        gattRxBuffers.clear()
         clientDescriptorAckMap.clear()
         clientCharWriteAckMap.clear()
         refreshGattConnectionTelemetry()
@@ -1434,18 +1434,21 @@ class OffGridBleMeshEngine(
     }
 
     @SuppressLint("MissingPermission")
+    /** The text line that goes over GATT for [packet]. */
+    internal fun gattWireLine(packet: WireMeshPacket, useCompactBinary: Boolean): String =
+        if (useCompactBinary && CompactMeshProtocol.canCarry(packet)) {
+            CompactMeshProtocol.encodeCompactLine(packet)
+        } else {
+            packetToJson(packet)
+        }
+
     fun sendOverGatt(packet: WireMeshPacket, useCompactBinary: Boolean = false) {
         scope.launch(Dispatchers.IO) {
             if (!isEligibleForBleGattPipe(packet.type)) {
                 startIdleCafeAdvertising(packet)
                 return@launch
             }
-            val wireLine = if (useCompactBinary) {
-                CompactMeshProtocol.encodeCompactLine(packet)
-            } else {
-                packetToJson(packet)
-            }
-            sendGattFrameChunked(wireLine, packet.type)
+            sendGattFrameChunked(gattWireLine(packet, useCompactBinary), packet.type)
         }
     }
 
@@ -1474,12 +1477,7 @@ class OffGridBleMeshEngine(
                     val sentViaL2cap = l2capTransport.sendCompactOrJson(packet, useCompactBinary = useCompactBinary)
                     if (sentViaL2cap) return@launch
                 }
-                val wireLine = if (useCompactBinary) {
-                    CompactMeshProtocol.encodeCompactLine(packet)
-                } else {
-                    packetToJson(packet)
-                }
-                sendGattFrameChunked(wireLine, packet.type)
+                sendGattFrameChunked(gattWireLine(packet, useCompactBinary), packet.type)
             } else {
                 startIdleCafeAdvertising(packet)
             }
@@ -2436,10 +2434,17 @@ class OffGridBleMeshEngine(
         }
 
         val key = devAddr ?: "default"
-        val sb = gattRxStringBuilders.getOrPut(key) { StringBuilder() }
-        synchronized(sb) {
-            val incomingText = String(payload, Charsets.UTF_8)
-            sb.append(incomingText)
+        val pending = gattRxBuffers.getOrPut(key) { java.io.ByteArrayOutputStream() }
+        synchronized(pending) {
+            // Decode whole lines only: a chunk may end inside a multi-byte character, and decoding it
+            // alone would change the signed text.
+            pending.write(payload)
+            val bytes = pending.toByteArray()
+            val end = bytes.lastIndexOf('\n'.code.toByte()) + 1
+            if (end == 0) return
+            pending.reset()
+            pending.write(bytes, end, bytes.size - end)
+            val sb = StringBuilder(String(bytes, 0, end, Charsets.UTF_8))
             var newlineIdx = sb.indexOf("\n")
             while (newlineIdx >= 0) {
                 val rawLine = sb.substring(0, newlineIdx).trim()
