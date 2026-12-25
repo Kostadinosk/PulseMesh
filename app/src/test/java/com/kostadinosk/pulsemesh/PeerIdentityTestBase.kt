@@ -176,14 +176,14 @@ abstract class PeerIdentityTestBase {
     protected fun MeshViewModel.contents(thread: String) =
         persistentChatManager.getPacketsForThread(thread).map { it.content }
 
-    /** A message that is in a chat from an earlier run. */
+    /** A message that is in a chat from an earlier run, with the badge that 2.4.9 gave it: one of ours was encrypted. */
     protected fun MeshViewModel.oldMessage(thread: String, text: String, incoming: Boolean = false) =
         persistentChatManager.savePacket(
             thread,
             MeshPacket(
                 id = "old_${++seq}", sourceId = thread.removePrefix("dm_"), destId = thread.removePrefix("dm_"),
                 sourceCallsign = "Alpha", type = PacketType.TEXT, content = text, hops = 0,
-                rawHexBadge = "[old]", isIncoming = incoming, isDelivered = true,
+                rawHexBadge = if (incoming) "[old | 0x1->0x2 | Hop 1]" else "[old | 0x2->0x1 | DOUBLE RATCHET PMDR3 FS + AES-256-GCM]", isIncoming = incoming, isDelivered = true,
                 timestamp = System.currentTimeMillis() - 3_600_000L
             )
         )

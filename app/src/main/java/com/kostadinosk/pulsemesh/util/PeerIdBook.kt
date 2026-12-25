@@ -27,8 +27,8 @@ class PeerIdBook(
     private val onAdopted: (shortId: String, fullId: String) -> Unit
 ) {
     /**
-     * True if the chat under this ID is with someone already: a message came in, or one was sent. Messages that still
-     * wait for a first key do not count, they are how a first contact can start. Set by the view model.
+     * True if the chat under this ID is with someone already: a message came in, or one was encrypted for someone. Set
+     * by the view model.
      */
     var isChatInUse: (id: String) -> Boolean = { false }
 
@@ -48,7 +48,7 @@ class PeerIdBook(
     /** The ID under which the chat with [id] is shown. */
     fun uiIdOf(id: String): String = if (PeerKeyPolicy.isShort(id)) "0x" + PeerKeyPolicy.idHex(id) else identify(id).uiId
 
-    /** True if nobody is known under this short ID: no key, no owner, nothing received and nothing sent. */
+    /** True if nobody is known under this short ID: no key, no owner, and no chat with someone. */
     fun isFree(shortId: String): Boolean {
         val short = PeerKeyPolicy.idHex(shortId)
         return !prefs.contains(BIND + short) && !prefs.contains(KEY + short) && !isChatInUse("0x$short")

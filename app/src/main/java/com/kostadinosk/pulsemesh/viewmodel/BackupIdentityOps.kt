@@ -86,7 +86,7 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
         val owner = ownerInBackup(short)
         val key = owner?.let { keys[it] } ?: keys[short]
         if (here == null && savedHere == null && short != self) {
-            if (!isWithSomeoneElse("dm_0x$short", "dm_0x$short")) return short
+            if (!isWithSomeoneElse("dm_0x$short", hasKey = key != null)) return short
             if (key == null) return owner ?: PeerKeyPolicy.idHex(book.unknownContactId(short))
             strangers += short
             return short
@@ -105,13 +105,28 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
     private fun isTakenByOther(full: String): Boolean {
         if (book.isUnknownContact(full)) return false
         val keyHere = vm.prefs.getPeerPublicKey(full)
-        if (keyHere == null) return isWithSomeoneElse("dm_0x$full", "dm_0x$full")
+        if (keyHere == null) return isWithSomeoneElse("dm_0x$full", hasKey = full in keys)
         if (full in keys || PeerKeyPolicy.certifies(full, keyHere) || vm.prefs.isPeerExplicitlyVerified(full)) return false
         return !sharesOwnMessages("dm_0x$full", "dm_" + book.uiIdOf(full))
     }
 
-    private fun isWithSomeoneElse(inBackup: String, here: String): Boolean =
-        book.isChatInUse(here.removePrefix("dm_")) && !sharesOwnMessages(inBackup, here)
+    /** For a chat that has no key here. [hasKey]: the backup has one for it. */
+    private fun isWithSomeoneElse(thread: String, hasKey: Boolean): Boolean =
+        book.isChatInUse(thread.removePrefix("dm_")) && !sharesOwnMessages(thread, thread) && !isSameChat(thread, hasKey)
+
+    /**
+     * True if one of the two chats is completely in the other, word for word. Anyone can send a contact's old packets
+     * again, but gets nothing from it: either everything here is the contact's, as if the chat was not here before, or
+     * the backup adds nothing to what is here. In the second case a stranger's messages can be among them, so such a
+     * chat does not get the contact's key.
+     */
+    private fun isSameChat(thread: String, hasKey: Boolean): Boolean {
+        val array = root.optJSONObject("threads")?.optJSONArray(thread) ?: return false
+        val saved = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            .map { listOf(it.optString("id"), it.optBoolean("isIncoming", false), it.optLong("timestamp"), it.optString("content")) }.toSet()
+        val here = vm.persistentChatManager.getPacketsForThread(thread).map { listOf(it.id, it.isIncoming, it.timestamp, it.content) }.toSet()
+        return saved.isNotEmpty() && (saved.containsAll(here) || (!hasKey && here.containsAll(saved)))
+    }
 
     /** True if both chats hold a message that this phone's user wrote. Nobody else can cause that. */
     private fun sharesOwnMessages(inBackup: String, here: String): Boolean {

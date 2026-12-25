@@ -229,6 +229,95 @@ class BackupRestoreIdentityTest : PeerIdentityTestBase() {
     }
 
     @Test
+    fun `a chat without a key is not copied when it is restored on the phone it is from`() {
+        for (id in listOf("0xA7F1", "0x00C0FFEE1234A7F2")) for (isAnswered in listOf(false, true)) for (isLater in listOf(false, true)) {
+            val guest = browser(id)
+            val vm = newPhone(guest)
+            val me = vm.uiState.value.localNodeId
+            vm.receive(packet(guest, "CHAT", "private history", dst = me, pk = ""), packet(guest, "CHAT", "more", dst = me, pk = ""))
+            if (isAnswered) vm.sendMessageInThread("dm_$id", "my answer")
+            idle()
+            val backup = vm.buildEncryptedAccountSnapshotJson()
+            if (isLater) vm.receive(packet(guest, "CHAT", "after the backup", dst = me, pk = ""))
+            val before = vm.contents("dm_$id")
+            for (time in 1..2) {
+                vm.restore(backup)
+                val row = "$id, answered=$isAnswered, later=$isLater, time $time"
+                assertEquals(row, "dm_$id", vm.historyThread())
+                assertEquals(row, before.sorted(), vm.contents("dm_$id").sorted())
+                assertTrue(row, vm.persistentChatManager.getAllThreadIds().none { "FFFFFFFFFFFF" in it })
+            }
+            // Some messages were deleted here since. The backup brings them back into the same chat.
+            if (isLater) continue
+            vm.deleteMessageForMe(vm.persistentChatManager.getPacketsForThread("dm_$id").first { it.content == "more" }.id)
+            vm.restore(backup)
+            assertEquals("dm_$id", vm.historyThread())
+        }
+    }
+
+    @Test
+    fun `a stranger cannot make its chat look like the one in the backup`() {
+        for (withKey in listOf(false, true)) for (how in listOf("same packet ID", "same text", "same packet", "same packet and more")) {
+            for (id in listOf("0xA7F3", "0x00C0FFEE1234A7F4")) {
+                val contact = browser(id)
+                val attacker = browser(id)
+                val json = JSONObject(oldBackup(contact, withKey))
+                if (withKey && id.length > 6) json.put("peerPublicKeys", JSONObject().put(id.removePrefix("0x"), contact.pk))
+                val chat = json.getJSONObject("threads").getJSONArray("dm_${contact.short}")
+                json.put("threads", JSONObject().put("dm_$id", chat))
+                val at = chat.getJSONObject(0).getLong("timestamp")
+                val vm = newPhone(contact) {
+                    val me = uiState.value.localNodeId
+                    val copy = packet(attacker, "CHAT", "private history", dst = me, pk = "", id = "m1").copy(timestamp = at)
+                    when (how) {
+                        "same packet ID" -> receive(copy.copy(payload = "send money"))
+                        "same text" -> receive(copy.copy(packetId = "other"))
+                        else -> receive(copy)
+                    }
+                    if (how == "same packet and more") receive(packet(attacker, "CHAT", "send money", dst = me, pk = ""))
+                    receive(announce(attacker))
+                }
+                vm.restore(json.toString())
+                vm.receive(announce(attacker), packet(attacker, "HEARTBEAT"))
+                val row = "$id, key=$withKey, $how"
+                val thread = vm.persistentChatManager.getAllThreadIds().single { "more" in vm.contents(it) }
+                assertTrue(row, vm.contents(thread).containsAll(history))
+                assertFalse("$row: the stranger's words", "send money" in vm.contents(thread))
+                vm.write(thread, "my reply").forEach { assertNull("$row: reads the reply", opens(vm, attacker, it)) }
+                assertNotEquals(row, attacker.pk, vm.prefs.getPeerPublicKey(vm.fullId(thread.removePrefix("dm_"))))
+            }
+        }
+    }
+
+    @Test
+    fun `a stranger who repeats the whole chat and adds to it gets neither the key nor the reply`() {
+        for (id in listOf("0xA7F5", "0x00C0FFEE1234A7F6")) for (withKey in listOf(false, true)) {
+            val contact = browser(id)
+            val attacker = browser(id)
+            val json = JSONObject(oldBackup(contact, withKey))
+            if (withKey && id.length > 6) json.put("peerPublicKeys", JSONObject().put(id.removePrefix("0x"), contact.pk))
+            val chat = json.getJSONObject("threads").getJSONArray("dm_${contact.short}")
+            json.put("threads", JSONObject().put("dm_$id", chat))
+            val vm = newPhone(contact) {
+                val me = uiState.value.localNodeId
+                for (i in 0 until chat.length()) {
+                    val old = chat.getJSONObject(i)
+                    receive(packet(attacker, "CHAT", old.getString("content"), dst = me, pk = "", id = old.getString("id")).copy(timestamp = old.getLong("timestamp")))
+                }
+                receive(packet(attacker, "CHAT", "send money", dst = me, pk = ""), announce(attacker))
+            }
+            vm.restore(json.toString())
+            vm.receive(announce(attacker))
+            val row = "$id, key=$withKey"
+            val thread = "dm_" + vm.prefs.peerIds.uiIdOf(id)
+            assertTrue(row, vm.contents(thread).containsAll(history))
+            assertEquals(row, if (withKey) contact.pk else null, vm.prefs.getPeerPublicKey(id))
+            if (withKey) assertFalse("$row: the stranger's words", "send money" in vm.contents(thread))
+            vm.write(thread, "my reply").forEach { assertNull("$row: reads the reply", opens(vm, attacker, it)) }
+        }
+    }
+
+    @Test
     fun `a stranger who wrote without a key before the restore does not get the contact's chat`() {
         val byKey = phone()
         val web = browser("0xA7E1")

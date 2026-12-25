@@ -17,12 +17,30 @@ import kotlinx.coroutines.flow.update
  * which chats a backup brings.
  */
 internal fun MeshViewModel.bindSavedContacts(isBeingRestored: (threadId: String) -> Boolean = { false }) {
-    // A message that was encrypted once means the chat is with someone, also if the key is gone.
     prefs.peerIds.isChatInUse = { id ->
-        isBeingRestored("dm_$id") || persistentChatManager.hasPacket("dm_$id") { it.isIncoming || !it.waitsForKey() }
+        isBeingRestored("dm_$id") || persistentChatManager.hasPacket("dm_$id") { it.showsChatIsWithSomeone(id) }
     }
     prefs.peerIds.bindSaved { persistentChatManager.getLastPacket("dm_$it") != null || isBeingRestored("dm_$it") }
 }
+
+/**
+ * True if this entry means that the chat with [chatId] is with a certain person already, also if the key is gone.
+ *
+ * An own message does if it was encrypted for someone. Its badge says so in all versions since 2.2.6 at least, also
+ * in a backup. Calls, files and waiting messages have other badges: they are how a first contact can start. Without
+ * a badge nothing is known, and then a stranger must not get the chat.
+ *
+ * An incoming entry does unless it is one that this person did not write as a message: a call note or system line of
+ * this app, a file (its sender names the chat, so it can be anyone), or what a guest of the web portal wrote to them.
+ */
+private fun MeshPacket.showsChatIsWithSomeone(chatId: String): Boolean = when {
+    !isIncoming -> "RATCHET" in rawHexBadge || "E2EE" in rawHexBadge || (rawHexBadge.isBlank() && !waitsForKey())
+    rawHexBadge == "[VOICE CALL]" || rawHexBadge == "[KEY MOVED | PROVEN]" || FILE_BADGE.containsMatchIn(rawHexBadge) -> false
+    else -> transport != "WEB PORTAL" || !PeerKeyPolicy.sameId(destId, chatId)
+}
+
+/** The end of the badge of a received file. The start holds the packet ID, which the sender chooses. */
+private val FILE_BADGE = Regex(""" \| (FILE|VOICENOTE) \w*]$""")
 
 /** True for an own message that could not be encrypted yet because no key is known. */
 internal fun MeshPacket.waitsForKey(): Boolean =
@@ -134,12 +152,12 @@ private fun MeshViewModel.provenOtherIdOf(id: String): String? {
 
 /**
  * A chat opened by typing a name that nobody had announced yet waits under a made-up ID, without a key. It goes to
- * the first contact that signs for the name, as long as nobody answered in it.
+ * the first contact that signs for the name, as long as it is not with someone.
  */
 private fun MeshViewModel.chosenByNameOf(ids: List<String>): Map<String, String> {
     val waiting = ids.filter {
         prefs.getPeerPublicKey(fullIdOf(it)) == null && persistentChatManager.getLastPacket("dm_$it") != null &&
-            persistentChatManager.getLastIncomingAt("dm_$it") == null
+            !prefs.peerIds.isChatInUse(it)
     }
     if (waiting.isEmpty()) return emptyMap()
     val out = HashMap<String, String>()

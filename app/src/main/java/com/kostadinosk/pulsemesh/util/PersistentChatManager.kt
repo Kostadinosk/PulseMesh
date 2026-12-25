@@ -513,10 +513,6 @@ class PersistentChatManager(context: Context) {
             it.isIncoming && it.sourceCallsign.isNotBlank() && !it.sourceCallsign.contains("(Self)", ignoreCase = true)
         }?.sourceCallsign
 
-    /** Time of the newest message from the other person, or null if nothing came from there. */
-    @Synchronized
-    fun getLastIncomingAt(threadId: String): Long? = memoryCache[threadId]?.firstOrNull { it.isIncoming }?.timestamp
-
     @Synchronized
     fun hasPacket(threadId: String, test: (MeshPacket) -> Boolean): Boolean = memoryCache[threadId]?.any(test) == true
 
