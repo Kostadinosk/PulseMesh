@@ -2405,9 +2405,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val pending = matchingThreads.flatMap { persistentChatManager.getPacketsForThread(it) }.filter { pkt ->
             !pkt.isIncoming &&
                 !pkt.isDelivered &&
-                (pkt.transport == "ECDH KEY PENDING" ||
-                    pkt.transport == "Waiting for key exchange" ||
-                    pkt.rawHexBadge.contains("KEY EXCHANGE PENDING"))
+                pkt.waitsForKey()
         }
         if (pending.isNotEmpty()) {
             ConnectionDoctor.logEvent(
@@ -3244,6 +3242,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         securityController.resetPeerRatchetSession(full)
         showPeerKey(full, acceptedKey)
         refreshConversationsList()
+        flushPendingKeyExchangeDmsForPeer(full)
         announcePublicKey(force = true)
         triggerHaptic(45)
     }

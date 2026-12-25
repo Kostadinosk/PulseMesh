@@ -98,8 +98,9 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         // Strictly ignore our own packets, retired pre-login ghost nodes, blank node IDs, and blocked fake/server callsigns
         if (normSrc.isBlank() || PeerKeyPolicy.isOwnPacket(received.srcNodeId, state.localNodeId, received.type)) return null
         if (PeerKeyPolicy.idHex(received.srcNodeId) in peerIdentity.formerOwnIds) return null
-        if (prefs.peerIds.isUnknownContact(received.srcNodeId)) return null
         val isSosFamily = PeerKeyPolicy.isSosFamily(received.type)
+        // A signed SOS always alarms. Nothing else can come from the placeholder for a contact nobody can name.
+        if (!isSosFamily && prefs.peerIds.isUnknownContact(received.srcNodeId)) return null
         if (isPeerNodeRetired(received.srcNodeId)) {
             if (isSignedByItsSource(received)) {
                 endRetirement(received.srcNodeId)

@@ -229,6 +229,70 @@ class BackupRestoreIdentityTest : PeerIdentityTestBase() {
     }
 
     @Test
+    fun `a stranger who wrote without a key before the restore does not get the contact's chat`() {
+        val byKey = phone()
+        val web = browser("0xA7E1")
+        val unknown = phone()
+        val source = newPhone(byKey)
+        source.receive(announce(byKey), dm(source, byKey, "private history"), dm(source, byKey, "more"))
+        val backup = source.buildEncryptedAccountSnapshotJson()
+        val cases = listOf(
+            byKey to backup, byKey to oldBackup(byKey), web to oldBackup(web),
+            unknown to oldBackup(unknown, withKey = false),
+            unknown to JSONObject(oldBackup(unknown, withKey = false)).put("shortIdOwners", JSONObject()).toString()
+        )
+        for ((contact, json) in cases) {
+            val attacker = phone()
+            val vm = newPhone(contact) {
+                receive(packet(attacker, "CHAT", "from the stranger", dst = uiState.value.localNodeId, srcId = contact.short, pk = ""))
+            }
+            assertEquals(listOf("from the stranger"), vm.contents("dm_${contact.short}"))
+            vm.restore(json)
+            // A message encrypted with another key replaces the key of an unverified browser contact, with a warning
+            // (PeerKeyPolicyTest). That is about contacts with a key, so it is left out for the browser here.
+            vm.receive(announce(attacker, srcId = contact.short), packet(attacker, "HEARTBEAT", srcId = contact.short))
+            if (contact !== web) vm.receive(dm(vm, attacker, "hello", srcId = contact.short))
+            val thread = vm.historyThread()
+            assertFalse("from the stranger" in vm.contents(thread))
+            assertTrue("no message is lost", vm.persistentChatManager.getAllThreadIds().any { "from the stranger" in vm.contents(it) })
+            vm.write(thread, "my reply").forEach { assertNull(opens(vm, attacker, it)) }
+            if (contact === unknown) continue
+            assertEquals("dm_${contact.short}", thread)
+            vm.receive(announce(contact), dm(vm, contact, "it is me"))
+            assertTrue("it is me" in vm.contents(thread))
+            assertTrue(vm.write(thread, "for the contact").any { opens(vm, contact, it) == "for the contact" })
+        }
+    }
+
+    @Test
+    fun `a backup chat without a key does not go to someone who used its full ID here`() {
+        val attacker = browser("0x00C0FFEE1234A7E2")
+        val json = JSONObject().put("v", 1).put("shortIdOwners", JSONObject()).put(
+            "threads", JSONObject().put("dm_${attacker.id}", JSONArray().put(message("m1", "private history")).put(message("m2", "more")))
+        ).toString()
+        for (wrote in listOf(false, true)) {
+            val vm = newPhone(attacker) { receive(announce(attacker)); if (wrote) receive(dm(this, attacker, "hello")) }
+            vm.restore(json)
+            assertAttackerGetsNothing(vm, attacker)
+        }
+    }
+
+    @Test
+    fun `this phone's own group entry stays when an account is restored`() {
+        for (heardOldPhone in listOf(false, true)) {
+            val old = phone()
+            val friend = phone()
+            val vm = newPhone(old, friend) { if (heardOldPhone) receive(announce(old), packet(old, "HEARTBEAT")) }
+            // A login sets the ID of the account before the restore, and the one on the screen only afterwards.
+            vm.prefs.nodeId = old.id
+            val root = JSONObject(oldBackup(friend, group = "GRP-3"))
+            root.getJSONArray("groups").getJSONObject(0).put("memberIdsCsv", "${friend.short},${old.short}")
+            vm.restore(root.toString())
+            assertEquals(listOf(friend.short, old.short), vm.prefs.loadMeshGroups().single { it.groupId == "GRP-3" }.memberIds)
+        }
+    }
+
+    @Test
     fun `names and group members of a backup mean the contact and not the look-alike`() {
         val (real, attacker) = lookAlikes()
         val vm = newPhone(real, attacker) { receive(announce(attacker)) }

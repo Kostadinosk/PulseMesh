@@ -127,10 +127,13 @@ internal fun MeshViewModel.acceptsSignature(packet: WireMeshPacket, who: PeerIde
     return isAccepted
 }
 
-/** An old packet sent again says only where the contact was at that time, so the signed time counts. */
+/**
+ * An old packet sent again says only where the contact was at that time, so the signed time counts. A time later
+ * than now says nothing: the packet can be sent again until then.
+ */
 private fun MeshViewModel.noteSignature(packet: WireMeshPacket, who: PeerIdentity, key: String) {
     if (!signatureCoversSource(packet) || !PeerKeyPolicy.sameId(packet.srcNodeId, who.id)) return
-    prefs.peerIds.markProven(who.id, key, minOf(packet.timestamp, System.currentTimeMillis()))
+    if (packet.timestamp <= System.currentTimeMillis()) prefs.peerIds.markProven(who.id, key, packet.timestamp)
 }
 
 internal fun isKeyInUse(decision: Decision): Boolean =
@@ -196,7 +199,12 @@ internal fun MeshViewModel.processIncomingPeerPublicKeyImpl(peerNodeId: String, 
 
 /** Updates rows and waiting messages after [decision]. Returns the key in use. */
 internal fun MeshViewModel.onPeerKeyDecided(peerNodeId: String, decision: Decision): String? {
-    val effectiveKey = prefs.getPeerPublicKey(peerNodeId) ?: return null
+    val effectiveKey = prefs.getPeerPublicKey(peerNodeId)
+    if (effectiveKey == null) {
+        // The key waits for the user, and the chat shows that.
+        if (decision == Decision.HOLD_PENDING) refreshConversationsList()
+        return null
+    }
     if (decision == Decision.REJECT) return effectiveKey
     showPeerKey(peerNodeId, effectiveKey)
     refreshConversationsList()

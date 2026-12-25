@@ -26,8 +26,11 @@ class PeerIdBook(
     private val prefs: SharedPreferences,
     private val onAdopted: (shortId: String, fullId: String) -> Unit
 ) {
-    /** True if the chat under this short ID holds messages from someone. Set by the view model. */
-    var hasIncomingChat: (shortId: String) -> Boolean = { false }
+    /**
+     * True if the chat under this ID is with someone already: a message came in, or one was sent. Messages that still
+     * wait for a first key do not count, they are how a first contact can start. Set by the view model.
+     */
+    var isChatInUse: (id: String) -> Boolean = { false }
 
     /** The full ID (16 hex characters) that owns this short ID, or null. */
     private fun ownerOf(short: String): String? {
@@ -45,11 +48,14 @@ class PeerIdBook(
     /** The ID under which the chat with [id] is shown. */
     fun uiIdOf(id: String): String = if (PeerKeyPolicy.isShort(id)) "0x" + PeerKeyPolicy.idHex(id) else identify(id).uiId
 
-    /** True if nobody is known under this short ID: no key, no owner and nothing received. */
+    /** True if nobody is known under this short ID: no key, no owner, nothing received and nothing sent. */
     fun isFree(shortId: String): Boolean {
         val short = PeerKeyPolicy.idHex(shortId)
-        return !prefs.contains(BIND + short) && !prefs.contains(KEY + short) && !hasIncomingChat("0x$short")
+        return !prefs.contains(BIND + short) && !prefs.contains(KEY + short) && !isChatInUse("0x$short")
     }
+
+    /** True if a key for [id] would open a chat that is already with someone. */
+    fun isSomeonesChat(id: String): Boolean = isChatInUse(uiIdOf(slotOf(id)))
 
     /**
      * Where data about [id] is saved. Once a short ID belongs to a full ID, anything else that arrives under the
@@ -74,8 +80,7 @@ class PeerIdBook(
         val fullId = "0x$hex"
         val owner = ownerOf(short)
         if (hex.length <= 4) {
-            val stranger = "0x" + short.padStart(16, '0')
-            return if (owner == null) PeerIdentity(shortId, shortId) else PeerIdentity(stranger, stranger)
+            return if (owner == null) PeerIdentity(shortId, shortId) else strangerId(short).let { PeerIdentity(it, it) }
         }
         if (owner != hex) return PeerIdentity(fullId, fullId)
         adoptSaved(hex)
@@ -161,11 +166,16 @@ class PeerIdBook(
     /** True for a contact that came here through [claim]: a key that matches the ID is then a different person's. */
     fun isClaimed(id: String): Boolean = prefs.getBoolean(CLAIMED + PeerKeyPolicy.idHex(id), false)
 
-    /** Notes that whoever used [id] at [atMs] holds [key]: a message was encrypted with it, or signed for this ID. */
+    /**
+     * Notes that whoever used [id] at [atMs] holds [key]: a message was encrypted with it, or signed for this ID. A
+     * saved time later than now comes from a wrong clock and is replaced.
+     */
     fun markProven(id: String, key: String, atMs: Long) {
         val hex = PeerKeyPolicy.idHex(id)
         val last = provenAt(id, key)
-        if (last == null || atMs > last) prefs.edit().putString(PROVEN + hex, key).putLong(PROVEN_AT + hex, atMs).apply()
+        if (last == null || atMs > last || last > System.currentTimeMillis()) {
+            prefs.edit().putString(PROVEN + hex, key).putLong(PROVEN_AT + hex, atMs).apply()
+        }
     }
 
     fun provenKey(id: String): String? = prefs.getString(PROVEN + PeerKeyPolicy.idHex(id), null)
@@ -181,7 +191,9 @@ class PeerIdBook(
     fun isUnknownContact(id: String): Boolean =
         PeerKeyPolicy.idHex(id).let { it.length == 16 && it.startsWith(UNKNOWN_PREFIX) }
 
-    /** See [slotOf]. */
+    /** The place for someone who uses only a short ID that belongs to another contact, see [slotOf]. */
+    fun strangerId(shortId: String): String = "0x" + PeerKeyPolicy.idHex(shortId).padStart(16, '0')
+
     fun isStranger(hex: String): Boolean = hex.length == 16 && hex.startsWith(STRANGER_PREFIX)
 
     /** Takes a short ID back from someone who has it only because of an attached key. */

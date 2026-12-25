@@ -15,13 +15,16 @@ import org.json.JSONObject
  * A backup names chats and contacts by four characters, which can already belong to someone else here. Such data
  * goes under the full ID of the backup's contact. If the backup does not say who that is, it goes under the ID its
  * saved key stands for, and without a key under an ID nobody can use ([PeerIdBook.unknownContactId]). It is never
- * added to the chat of the contact who has the short ID here.
+ * added to the chat of the contact who has the short ID here. If the short ID here has only a chat and no key, the
+ * contact of the backup gets it and that chat moves away.
  *
  * Everything is decided when this is created, before the restore changes anything.
  */
 internal class BackupIds(private val vm: MeshViewModel, private val root: JSONObject) {
     private val book = vm.prefs.peerIds
-    private val self = PeerKeyPolicy.idHex(vm.uiState.value.localNodeId).takeLast(4)
+
+    /** A login has set the account's ID already. The one on the screen follows after the restore. */
+    private val self = PeerKeyPolicy.idHex(vm.prefs.nodeId).takeLast(4)
 
     private val keys: Map<String, String> = strings("peerPublicKeys")
         .filterValues { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
@@ -30,11 +33,14 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
     private val hasOwners = root.has("shortIdOwners")
     private val owners = strings("shortIdOwners").filter { (short, full) -> full.length == 16 && full.endsWith(short) }
 
-    /** Short ID in the backup to the ID on this phone, where they differ. */
+    /** ID in the backup to the ID on this phone, where they differ. */
     private val moved = HashMap<String, String>()
 
     /** Short IDs whose contact here has the backup's key but never proved it. A copied key looks the same. */
     private val unproven = HashSet<String>()
+
+    /** IDs whose chat here is with someone who never showed a key, while the backup knows the contact. */
+    private val strangers = HashSet<String>()
 
     init {
         val claims = root.optJSONArray("knownClaims")
@@ -43,6 +49,11 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
             groupMembers()
         used.filter { it.isNotBlank() && PeerKeyPolicy.isShort(it) }.map { PeerKeyPolicy.idHex(it) }.distinct()
             .forEach { short -> placeOf(short).takeIf { it != short }?.let { moved[short] = it } }
+        threadIds().map { PeerKeyPolicy.idHex(it.removePrefix("dm_")) }.filter { it.length > 4 }.forEach { full ->
+            if (isTakenByOther(full)) {
+                if (full in keys) strangers += full else moved[full] = PeerKeyPolicy.idHex(book.unknownContactId(full.takeLast(4)))
+            }
+        }
     }
 
     private fun strings(name: String): Map<String, String> {
@@ -72,10 +83,15 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
     private fun placeOf(short: String): String {
         val here = PeerKeyPolicy.idHex(book.resolve(short)).takeIf { it.length > 4 }
         val savedHere = vm.prefs.getPeerPublicKey(here ?: short)
-        if (here == null && savedHere == null && short != self) return short
         val owner = ownerInBackup(short)
-        if (owner != null && owner == here) return short
         val key = owner?.let { keys[it] } ?: keys[short]
+        if (here == null && savedHere == null && short != self) {
+            if (!isWithSomeoneElse("dm_0x$short", "dm_0x$short")) return short
+            if (key == null) return owner ?: PeerKeyPolicy.idHex(book.unknownContactId(short))
+            strangers += short
+            return short
+        }
+        if (owner != null && owner == here) return short
         if (key != null && here == null && key == savedHere) return short
         if (owner == null && key != null && key == savedHere) {
             if (book.provenKey(here!!) != key && !vm.prefs.isPeerExplicitlyVerified(here)) unproven += short
@@ -84,6 +100,18 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
         if (owner == null && sharesOwnMessages("dm_0x$short", "dm_0x$short")) return short
         return owner ?: key?.let { idOfKey(it) } ?: PeerKeyPolicy.idHex(book.unknownContactId(short))
     }
+
+    /** True if the chat under this full ID here is someone's of whom nothing shows that it is the backup's contact. */
+    private fun isTakenByOther(full: String): Boolean {
+        if (book.isUnknownContact(full)) return false
+        val keyHere = vm.prefs.getPeerPublicKey(full)
+        if (keyHere == null) return isWithSomeoneElse("dm_0x$full", "dm_0x$full")
+        if (full in keys || PeerKeyPolicy.certifies(full, keyHere) || vm.prefs.isPeerExplicitlyVerified(full)) return false
+        return !sharesOwnMessages("dm_0x$full", "dm_" + book.uiIdOf(full))
+    }
+
+    private fun isWithSomeoneElse(inBackup: String, here: String): Boolean =
+        book.isChatInUse(here.removePrefix("dm_")) && !sharesOwnMessages(inBackup, here)
 
     /** True if both chats hold a message that this phone's user wrote. Nobody else can cause that. */
     private fun sharesOwnMessages(inBackup: String, here: String): Boolean {
@@ -94,7 +122,7 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
     }
 
     fun idHere(id: String): String =
-        if (id.isBlank() || !PeerKeyPolicy.isShort(id)) id else moved[PeerKeyPolicy.idHex(id)]?.let { "0x$it" } ?: id
+        if (id.isBlank()) id else moved[PeerKeyPolicy.idHex(id)]?.let { "0x$it" } ?: id
 
     fun threadHere(threadId: String): String =
         if (threadId.startsWith("dm_")) "dm_" + idHere(threadId.removePrefix("dm_")) else threadId
@@ -117,6 +145,11 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
             val here = book.resolve(short)
             vm.moveChatOf("dm_0x$short", "dm_$here")
             book.release(short)
+        }
+        strangers.forEach { id ->
+            // The full form of a stranger's short ID can be taken too: then nothing says who it was.
+            val place = if (id.length <= 4) book.strangerId(id) else book.unknownContactId(id.takeLast(4))
+            vm.moveChatOf("dm_0x$id", "dm_$place")
         }
         val saved = LinkedHashMap<String, String>()
         keys.forEach { (id, key) -> if (id.length > 4) saved[id] = key }

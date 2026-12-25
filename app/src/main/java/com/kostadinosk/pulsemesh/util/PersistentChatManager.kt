@@ -517,6 +517,9 @@ class PersistentChatManager(context: Context) {
     @Synchronized
     fun getLastIncomingAt(threadId: String): Long? = memoryCache[threadId]?.firstOrNull { it.isIncoming }?.timestamp
 
+    @Synchronized
+    fun hasPacket(threadId: String, test: (MeshPacket) -> Boolean): Boolean = memoryCache[threadId]?.any(test) == true
+
     /** Newest message of a thread without copying the whole list (the chat list needs only this). */
     @Synchronized
     fun getLastPacket(threadId: String): MeshPacket? {

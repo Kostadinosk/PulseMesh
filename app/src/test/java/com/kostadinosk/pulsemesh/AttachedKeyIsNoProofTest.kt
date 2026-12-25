@@ -495,6 +495,69 @@ class AttachedKeyIsNoProofTest : PeerIdentityTestBase() {
         assertTrue(vm.contents("dm_${byKey.short}").containsAll(listOf("one", "two")))
     }
 
+    @Test
+    fun `an SOS from an ID like the placeholder for unknown contacts still alarms`() {
+        val vm = newViewModel()
+        val caller = browser("0xFFFFFFFFFFFF7A7A")
+        vm.receive(sos(caller))
+        assertTrue(vm.uiState.value.incomingSosAlert, "Alpha" in vm.uiState.value.incomingSosAlert)
+        assertEquals(1, vm.pins().size)
+        vm.receive(clear(caller))
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+    }
+
+    @Test
+    fun `a signed time in the future proves nothing now`() {
+        val vm = newViewModel()
+        val byKey = phone()
+        val byName = Phone(byKey.keys, "0x00000000ABCD9ABD")
+        val fromFastClock = packet(byKey, "GPS_BEACON", id = "fast").copy(timestamp = System.currentTimeMillis() + 86_400_000L).signedBy(byKey)
+        vm.receive(announce(byKey), dm(vm, byKey, "one"), fromFastClock)
+        Thread.sleep(5)
+        vm.receive(announce(byName), dm(vm, byName, "two"))
+        Thread.sleep(5)
+        vm.receive(fromFastClock)
+        vm.refreshConversationsList()
+        assertEquals("sent again by anyone", listOf("two"), vm.contents("dm_${byName.short}"))
+        vm.receive(dm(vm, byKey, "three"))
+        assertTrue(vm.contents("dm_${byKey.short}").containsAll(listOf("one", "two", "three")))
+    }
+
+    @Test
+    fun `a proof time from a wrong clock does not last`() {
+        val day = 86_400_000L
+        for (isTargetWrong in listOf(true, false)) {
+            setUp()
+            val vm = newViewModel()
+            val byKey = phone()
+            val byName = Phone(byKey.keys, if (isTargetWrong) "0x00000000ABCD9ABE" else "0x00000000ABCD9ABF")
+            vm.receive(announce(byKey), dm(vm, byKey, "one"), announce(byName))
+            // This phone's own clock was a day ahead.
+            vm.prefs.peerIds.markProven(if (isTargetWrong) byKey.id else byName.id, byKey.pk, System.currentTimeMillis() + day)
+            vm.receive(dm(vm, byName, "two"))
+            vm.refreshConversationsList()
+            assertEquals(listOf("two"), vm.contents("dm_${byName.short}"))
+            Thread.sleep(5)
+            vm.receive(dm(vm, byKey, "three"))
+            assertTrue(vm.contents("dm_${byKey.short}").containsAll(listOf("one", "two", "three")))
+        }
+    }
+
+    @Test
+    fun `a proof time from a wrong clock on the ID left behind does not hold the chat back`() {
+        val vm = newViewModel()
+        val byKey = phone()
+        val byName = Phone(byKey.keys, "0x00000000ABCD9AC1")
+        vm.receive(announce(byKey), dm(vm, byKey, "one"), announce(byName), dm(vm, byName, "two"))
+        vm.prefs.peerIds.markProven(byName.id, byKey.pk, System.currentTimeMillis() + 86_400_000L)
+        // The contact never uses the old ID again, so nothing else corrects the time.
+        for (text in listOf("three", "four")) {
+            Thread.sleep(5)
+            vm.receive(dm(vm, byKey, text))
+        }
+        assertTrue(vm.contents("dm_${byKey.short}").containsAll(listOf("one", "two", "three", "four")))
+    }
+
     private fun claim(name: String, nodeId: String, p: Phone, displayName: String = "Alpha") =
         TacticalE2eeManager.signUsernameClaim(
             UsernameClaimRecord(

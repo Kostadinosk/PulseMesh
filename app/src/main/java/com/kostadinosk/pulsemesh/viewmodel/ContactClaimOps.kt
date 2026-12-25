@@ -5,6 +5,7 @@ package com.kostadinosk.pulsemesh.viewmodel
 
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
@@ -16,9 +17,16 @@ import kotlinx.coroutines.flow.update
  * which chats a backup brings.
  */
 internal fun MeshViewModel.bindSavedContacts(isBeingRestored: (threadId: String) -> Boolean = { false }) {
-    prefs.peerIds.hasIncomingChat = { persistentChatManager.getLastIncomingAt("dm_$it") != null || isBeingRestored("dm_$it") }
+    // A message that was encrypted once means the chat is with someone, also if the key is gone.
+    prefs.peerIds.isChatInUse = { id ->
+        isBeingRestored("dm_$id") || persistentChatManager.hasPacket("dm_$id") { it.isIncoming || !it.waitsForKey() }
+    }
     prefs.peerIds.bindSaved { persistentChatManager.getLastPacket("dm_$it") != null || isBeingRestored("dm_$it") }
 }
+
+/** True for an own message that could not be encrypted yet because no key is known. */
+internal fun MeshPacket.waitsForKey(): Boolean =
+    transport == "ECDH KEY PENDING" || transport == "Waiting for key exchange" || rawHexBadge.contains("KEY EXCHANGE PENDING")
 
 /**
  * Up to 2.4.9 contacts were saved under four characters. If the key of such a contact does not show its full ID (a
@@ -116,8 +124,11 @@ private fun MeshViewModel.provenOtherIdOf(id: String): String? {
     val key = prefs.getPeerPublicKey(fullId) ?: return null
     val other = TacticalE2eeManager.derive64BitNodeId(key)
     if (PeerKeyPolicy.idHex(other) == PeerKeyPolicy.idHex(fullId) || prefs.getPeerPublicKey(other) != key) return null
+    val now = System.currentTimeMillis()
     val provenHere = prefs.peerIds.provenAt(fullId, key) ?: return null
-    val provenThere = prefs.peerIds.provenAt(other, key) ?: return null
+    // A time later than now is from a wrong clock. Whatever proves the other ID from now on is more recent.
+    if (provenHere > now) prefs.peerIds.markProven(fullId, key, now)
+    val provenThere = prefs.peerIds.provenAt(other, key)?.takeIf { it <= now } ?: return null
     return prefs.peerIds.uiIdOf(other).takeIf { provenThere > provenHere }
 }
 

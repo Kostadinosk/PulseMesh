@@ -677,7 +677,9 @@ class DevicePreferences(context: Context) {
         val cached = getPeerPublicKey(nodeId)
         val isAskedFirst = isPeerExplicitlyVerified(nodeId) ||
             (peerIds.isClaimed(nodeId) && PeerKeyPolicy.certifies(nodeId, offered))
-        val decision = PeerKeyPolicy.decide(nodeId, cached, offered, isAskedFirst, proven)
+        val decision = PeerKeyPolicy.decide(
+            nodeId, cached, offered, isAskedFirst, proven, isSomeonesChat = cached == null && peerIds.isSomeonesChat(nodeId)
+        )
         when (decision) {
             PeerKeyPolicy.Decision.KEEP -> peerIds.settle(nodeId)
             PeerKeyPolicy.Decision.ACCEPT, PeerKeyPolicy.Decision.ACCEPT_CHANGED -> {

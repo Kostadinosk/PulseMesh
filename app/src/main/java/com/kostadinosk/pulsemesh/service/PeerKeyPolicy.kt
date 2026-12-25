@@ -45,17 +45,23 @@ object PeerKeyPolicy {
     fun isOwnPacket(src: String, self: String, type: String): Boolean =
         sameId(src, self) || (idHex(src).takeLast(4) == idHex(self).takeLast(4) && !isSosFamily(type))
 
-    /** [proven]: the packet shows its sender holds [offeredKey] (valid signature, or it decrypts with that key). */
+    /**
+     * [proven]: the packet shows its sender holds [offeredKey] (valid signature, or it decrypts with that key).
+     * [isSomeonesChat]: there is a chat under this ID, but no key. A proof says who holds the key, not that this is
+     * the person in the chat, so only the user can say that.
+     */
     fun decide(
         nodeId: String,
         cachedKey: String?,
         offeredKey: String,
         verified: Boolean,
-        proven: Boolean = false
+        proven: Boolean = false,
+        isSomeonesChat: Boolean = false
     ): Decision = when {
         cachedKey == offeredKey -> Decision.KEEP
         certifies(nodeId, cachedKey) -> Decision.REJECT
-        cachedKey.isNullOrBlank() -> Decision.ACCEPT
+        cachedKey.isNullOrBlank() ->
+            if (isSomeonesChat && !certifies(nodeId, offeredKey)) Decision.HOLD_PENDING else Decision.ACCEPT
         verified -> Decision.HOLD_PENDING
         certifies(nodeId, offeredKey) -> Decision.ACCEPT
         proven -> Decision.ACCEPT_CHANGED
