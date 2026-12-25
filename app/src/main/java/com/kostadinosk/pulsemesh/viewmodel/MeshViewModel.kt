@@ -236,6 +236,8 @@ data class MeshUiState(
     // Wi-Fi Direct Embedded Web Portal & High-Visibility SOS State
     val webPortalStatus: com.kostadinosk.pulsemesh.service.WebPortalStatus = com.kostadinosk.pulsemesh.service.WebPortalStatus(),
     val incomingSosAlert: String = "",
+    /** Normalized node ID whose SOS [incomingSosAlert] shows; only that node's clear removes it. */
+    val incomingSosAlertNodeId: String = "",
 
     // PulseMesh Field Upgrades State
     val appLanguage: String = "en",

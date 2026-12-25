@@ -111,6 +111,14 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
                     "Blocked unsigned SOS from ${ConnectionDoctor.redactId(received.srcNodeId)} before alarm trigger"
                 )
                 return null
+            } else if (received.type.equals("SOS_CLEAR", ignoreCase = true)) {
+                // Nor may one silence a real SOS: anyone who can reach us could forge it.
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.DM,
+                    "SOS_CLEAR_UNSIGNED_REJECTED",
+                    "Blocked unsigned SOS clear from ${ConnectionDoctor.redactId(received.srcNodeId)}"
+                )
+                return null
             }
         }
 

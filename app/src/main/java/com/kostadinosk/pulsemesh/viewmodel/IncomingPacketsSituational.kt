@@ -111,7 +111,8 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
                 activePeerCount = peerCount,
                 waypoints = updatedWps,
                 packets = listOf(sosPkt) + it.packets,
-                incomingSosAlert = "SOS FROM $effectiveCallsign: ${packet.payload.ifBlank { "EMERGENCY DISTRESS" }}"
+                incomingSosAlert = "SOS FROM $effectiveCallsign: ${packet.payload.ifBlank { "EMERGENCY DISTRESS" }}",
+                incomingSosAlertNodeId = normSrc
             )
         }
         audioService.playSosAlarmPulse()
@@ -130,25 +131,29 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
     return true
 }
 
+/**
+ * Removes the SOS pin of [normNodeId], and the banner if it shows that node's SOS. Callsigns are not
+ * compared: anyone can choose the same one.
+ */
+internal fun MeshViewModel.clearSosOf(normNodeId: String) {
+    _uiState.update { cur ->
+        cur.copy(
+            incomingSosAlert = if (cur.incomingSosAlertNodeId == normNodeId) "" else cur.incomingSosAlert,
+            waypoints = cur.waypoints.filterNot { wp ->
+                wp.type == WaypointType.SOS && (
+                    wp.id.equals("SOS-$normNodeId", ignoreCase = true) ||
+                        wp.id.equals("SOS-${"0x$normNodeId".takeLast(4)}", ignoreCase = true)
+                    )
+            }
+        )
+    }
+}
+
 /** Handles `"SOS_CLEAR"`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleSosClear(c: IncomingPacketContext): Boolean {
     with(c) {
-        _uiState.update { cur ->
-            cur.copy(
-                nodes = updatedNodes,
-                activePeerCount = peerCount,
-                incomingSosAlert = if (cur.incomingSosAlert.contains(effectiveCallsign, ignoreCase = true) ||
-                    cur.incomingSosAlert.contains(canonicalSrcId, ignoreCase = true)
-                ) "" else cur.incomingSosAlert,
-                waypoints = cur.waypoints.filterNot { wp ->
-                    wp.type == WaypointType.SOS && (
-                        wp.id.equals("SOS-$normSrc", ignoreCase = true) ||
-                            wp.id.equals("SOS-${canonicalSrcId.takeLast(4)}", ignoreCase = true) ||
-                            wp.creatorCallsign.equals(effectiveCallsign, ignoreCase = true)
-                        )
-                }
-            )
-        }
+        _uiState.update { cur -> cur.copy(nodes = updatedNodes, activePeerCount = peerCount) }
+        clearSosOf(normSrc)
         val clrPkt = MeshPacket(
             id = packet.packetId,
             sourceId = peerNode?.id ?: canonicalSrcId,

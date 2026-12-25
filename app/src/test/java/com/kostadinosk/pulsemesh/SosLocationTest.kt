@@ -393,4 +393,96 @@ class SosLocationTest {
         idle()
         assertEquals(CallSignalingState.IDLE, vm.uiState.value.callState)
     }
+
+    // --- SOS clear ---
+
+    private val otherKeys by lazy { TacticalE2eeManager.generateKeyPair() }
+
+    /** A second phone, which may copy the first one's callsign. */
+    private fun fromOther(type: String, payload: String, id: String, callsign: String = "Alpha") =
+        SignedMeshPacketGuard.signPacketHeader(
+            WireMeshPacket(
+                packetId = id,
+                srcNodeId = "0xBEEF",
+                srcCallsign = callsign,
+                dstNodeId = "ALL",
+                type = type,
+                payload = payload,
+                senderPubKey = otherKeys.publicKeyBase64
+            ),
+            otherKeys.privateKeyBase64
+        )
+
+    private fun clear() = signed(type = "SOS_CLEAR", payload = "SOS CLEARED by Alpha (0xCAFE)", id = "clr_1")
+
+    private fun deliver(vm: MeshViewModel, packet: WireMeshPacket) {
+        vm.handleIncomingPacket(packet)
+        idle()
+    }
+
+    private fun pins(vm: MeshViewModel) = vm.uiState.value.waypoints.map { it.id }.filter { it.startsWith("SOS-") }
+
+    @Test
+    fun `an unsigned or tampered clear leaves the pin and the alarm`() {
+        val real = clear()
+        listOf(
+            real.copy(headerSig = ""),
+            real.copy(headerSig = "", type = " sos_clear "),
+            real.copy(headerSig = "", sourceTransport = "WEB PORTAL"),
+            real.copy(payload = "SOS CLEARED by Alpha"),
+            real.copy(timestamp = real.timestamp + 1)
+        ).forEach { forged ->
+            val vm = newViewModel()
+            deliver(vm, signed())
+            deliver(vm, forged)
+            assertPinAt(vm, athens)
+            // A refused copy must not use up the packet ID of the real clear.
+            deliver(vm, real)
+            assertEquals(emptyList<String>(), pins(vm))
+        }
+    }
+
+    @Test
+    fun `a signed clear from the same phone removes the pin and the alarm`() {
+        val vm = newViewModel()
+        deliver(vm, signed())
+        deliver(vm, clear())
+        assertEquals(emptyList<String>(), pins(vm))
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+    }
+
+    @Test
+    fun `another phone with the same callsign cannot clear an SOS`() {
+        val vm = newViewModel()
+        deliver(vm, signed())
+        deliver(vm, fromOther("SOS_CLEAR", "SOS CLEARED by Alpha (0xCAFE)", "clr_other"))
+        assertPinAt(vm, athens)
+    }
+
+    @Test
+    fun `one of two active SOS can clear without touching the other`() {
+        val vm = newViewModel()
+        deliver(vm, signed())
+        // The second SOS is on the banner and names the first phone in its notes.
+        deliver(vm, fromOther("SOS", sosText("40.0000°, 22.0000°", ice = " | ICE [Med: with Alpha (0xCAFE)]"), "sos_b", "Bravo"))
+        val banner = vm.uiState.value.incomingSosAlert
+        deliver(vm, clear())
+        assertEquals(listOf("SOS-BEEF"), pins(vm))
+        assertEquals(banner, vm.uiState.value.incomingSosAlert)
+    }
+
+    @Test
+    fun `clearing from the web portal still works on the host phone`() {
+        val vm = newViewModel()
+        sendWebSos(vm, 37.983812, 23.727539)
+        vm.handleWebSubmittedPacket(
+            WebSubmittedPacket(
+                packetId = "web_clr_1", clientNodeId = "0xD00D", callsign = "Webby", publicKeyBase64 = "",
+                threadId = "channel_primary", dstNodeId = "ALL", type = "SOS_CLEAR", text = "", payload = "",
+                lat = null, lng = null, waypointTitle = "", waypointType = "RALLY", waypointLat = null, waypointLng = null
+            )
+        )
+        idle()
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+    }
 }

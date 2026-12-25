@@ -153,7 +153,27 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     sourceTransport = "WEB PORTAL",
                     timestamp = now
                 )
-                handleIncomingPacket(wire)
+                // The portal session is the authentication here. The packet is unsigned, so the incoming
+                // path would refuse it, and other phones do.
+                clearSosOf(normalizeId(srcId))
+                persistentChatManager.savePacket(
+                    "channel_primary",
+                    MeshPacket(
+                        id = submitted.packetId,
+                        sourceId = srcId,
+                        destId = "ALL",
+                        sourceCallsign = srcCallsign,
+                        type = PacketType.TEXT,
+                        content = wire.payload,
+                        hops = 1,
+                        transport = "WEB PORTAL",
+                        rawHexBadge = "[SOS_CLEAR | $srcId->ALL | WEB PORTAL]",
+                        isIncoming = true,
+                        timestamp = now
+                    )
+                )
+                refreshConversationsList()
+                pulseMeshWebServer.notifyStateChanged()
                 sendOmniPacket(wire)
             }
             "QUICK_STATUS", "CALL_SPEAK" -> {
@@ -280,7 +300,8 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                 _uiState.update {
                     it.copy(
                         packets = listOf(pkt) + it.packets,
-                        incomingSosAlert = content
+                        incomingSosAlert = content,
+                        incomingSosAlertNodeId = normalizeId(srcId)
                     )
                 }
                 audioService.playSosAlarmPulse()
