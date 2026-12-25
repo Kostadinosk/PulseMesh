@@ -15,6 +15,9 @@ object SosLocation {
     private const val NUMBER = "(-?[0-9]{1,3}(?:\\.[0-9]+)?)"
     private val POSITION = Regex("@ (?:$NUMBER°, $NUMBER°|NO GPS LOCK)")
 
+    /** For the transports, which see a packet before its type is normalized or its signature checked. */
+    fun isSosType(type: String): Boolean = type.trim().equals("SOS", ignoreCase = true)
+
     fun label(lat: Double, lng: Double): String = String.format(Locale.US, "%.4f°, %.4f°", lat, lng)
 
     /** The last position before the medical notes, or null when there is none worth a pin. */

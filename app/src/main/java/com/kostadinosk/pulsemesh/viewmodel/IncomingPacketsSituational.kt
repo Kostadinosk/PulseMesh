@@ -12,6 +12,11 @@ internal fun MeshViewModel.handleWaypoint(c: IncomingPacketContext): Boolean {
     with(c) {
         val wpObj = runCatching { org.json.JSONObject(packet.payload) }.getOrNull()
         val wpId = wpObj?.optString("id")?.ifBlank { packet.packetId } ?: packet.packetId
+        // "SOS-" pins come only from signed SOS packets; an unsigned waypoint must not replace one.
+        if (wpId.trim().startsWith("SOS-", ignoreCase = true)) {
+            _uiState.update { it.copy(nodes = updatedNodes, activePeerCount = peerCount) }
+            return true
+        }
         val wpTitle = wpObj?.optString("title")?.ifBlank { "Tactical Pin" } ?: packet.payload.ifBlank { "Tactical Pin" }
         val wpTypeStr = wpObj?.optString("type").orEmpty()
         val wpType = runCatching { WaypointType.valueOf(wpTypeStr) }.getOrDefault(WaypointType.RALLY)

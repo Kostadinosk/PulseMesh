@@ -2248,8 +2248,10 @@ class AutoHotspotNegotiator(
             if (srcName.isNotBlank() && OffGridBleMeshEngine.isBlockedFakeCallsign(srcName)) {
                 return
             }
-            val lat = if (root.has("lat")) root.getDouble("lat") else null
-            val lng = if (root.has("lng")) root.getDouble("lng") else null
+            // An SOS position counts only once its signature is checked (see SosLocation).
+            val isSos = SosLocation.isSosType(root.optString("type").ifBlank { root.optString("t") })
+            val lat = if (!isSos && root.has("lat")) root.getDouble("lat") else null
+            val lng = if (!isSos && root.has("lng")) root.getDouble("lng") else null
             val bat = if (root.has("bat")) root.getInt("bat") else if (root.has("battery")) root.getInt("battery") else null
 
             val reportedClientIp = root.optString("myLocalIp").ifBlank { senderIp }

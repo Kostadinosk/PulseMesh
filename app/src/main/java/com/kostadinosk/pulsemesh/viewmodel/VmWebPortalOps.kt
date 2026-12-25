@@ -609,7 +609,9 @@ internal fun MeshViewModel.handleIncomingRawJsonImpl(
             encryptedKeysJson = root.optString("ekeys", "").ifBlank { root.optString("encryptedKeys", "") },
             srcUsername = root.optString("su", ""),
             dstUsername = root.optString("du", ""),
-            isGateway = root.optBoolean("gw", false)
+            isGateway = root.optBoolean("gw", false),
+            srcEphemeralId = root.optString("ep", ""),
+            headerSig = root.optString("sig", "")
         )
         viewModelScope.launch(Dispatchers.Main) {
             handleIncomingPacket(packet)

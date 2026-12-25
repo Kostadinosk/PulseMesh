@@ -782,15 +782,14 @@ internal fun MeshViewModel.createMeshGroupImpl(
     return newGroup
 }
 
-internal fun MeshViewModel.sendMeshPacketImpl(
+/** [packet] as this phone puts it on the air: position policy applied, and signed when it is our own critical packet. */
+internal fun MeshViewModel.buildOutgoingPacket(
     packet: com.kostadinosk.pulsemesh.service.WireMeshPacket
-) {
-    if (packet.type == "VOICE" || packet.type == "VOICE_STREAM" || packet.type == "CALL_AUDIO" || packet.type == "VOICE_PTT") {
-        sendVoiceAudioPacket(packet)
-        return
-    }
+): com.kostadinosk.pulsemesh.service.WireMeshPacket {
     val state = _uiState.value
-    val gpsAcc = packet.accuracy ?: gpsService.gpsState.value.accuracy
+    // A packet we relay keeps its sender's readings: ours would describe the wrong place.
+    val isOwn = normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId)
+    val gpsAcc = packet.accuracy ?: if (isOwn) gpsService.gpsState.value.accuracy else null
     val (outLat, outLng) = if (state.locationShareMode == LocationShareMode.OFF) {
         Pair(0.0, 0.0)
     } else if (packet.lat != null && packet.lng != null) {
@@ -805,7 +804,7 @@ internal fun MeshViewModel.sendMeshPacketImpl(
         lat = outLat,
         lng = outLng,
         accuracy = if (state.locationShareMode == LocationShareMode.OFF) null else gpsAcc,
-        altitude = if (state.locationShareMode == LocationShareMode.OFF) null else packet.altitude ?: state.barometricAltitudeMeters,
+        altitude = if (state.locationShareMode == LocationShareMode.OFF) null else packet.altitude ?: state.barometricAltitudeMeters.takeIf { isOwn },
         isGateway = effectiveIsGateway,
         senderPubKey = if (
             packet.senderPubKey.isBlank() &&
@@ -830,6 +829,18 @@ internal fun MeshViewModel.sendMeshPacketImpl(
     } else {
         baseFiltered
     }
+    return filteredPacket
+}
+
+internal fun MeshViewModel.sendMeshPacketImpl(
+    packet: com.kostadinosk.pulsemesh.service.WireMeshPacket
+) {
+    if (packet.type == "VOICE" || packet.type == "VOICE_STREAM" || packet.type == "CALL_AUDIO" || packet.type == "VOICE_PTT") {
+        sendVoiceAudioPacket(packet)
+        return
+    }
+    val state = _uiState.value
+    val filteredPacket = buildOutgoingPacket(packet)
 
     val availableTiers = LinkedHashSet<com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>().apply {
         if (autoHotspotNegotiator.isWifiAwareRuntimeAvailable && autoHotspotNegotiator.hasHighSpeedLink()) {

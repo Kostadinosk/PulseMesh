@@ -59,6 +59,13 @@ object SignedMeshPacketGuard {
         "WEBRTC_ICE"
     )
 
+    /**
+     * The signature ignores padding, and case, in the type, so a relaying phone can change both.
+     * Every handler must see the form that was signed.
+     */
+    fun normalizeType(type: String): String =
+        type.trim().let { if (isCriticalSignedType(it)) it.uppercase() else it }
+
     fun isCriticalSignedType(type: String): Boolean =
         type.trim().uppercase() in CRITICAL_SIGNED_TYPES
 

@@ -8,16 +8,21 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.model.PacketType
+import com.kostadinosk.pulsemesh.service.CallSignalingState
+import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.SosLocation
 import com.kostadinosk.pulsemesh.service.WebSubmittedPacket
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.buildOutgoingPacket
 import java.util.Locale
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -206,5 +211,186 @@ class SosLocationTest {
             sendWebSos(vm, lat, lng)
             assertEquals("HELP", vm.uiState.value.incomingSosAlert)
         }
+    }
+
+    // --- Every radio path ---
+
+    private val senderKeys by lazy { TacticalE2eeManager.generateKeyPair() }
+
+    private fun signed(
+        type: String = "SOS",
+        payload: String = sosText("37.9838°, 23.7275°"),
+        id: String = "sos_c_1",
+        dst: String = "ALL"
+    ): WireMeshPacket = SignedMeshPacketGuard.signPacketHeader(
+        WireMeshPacket(
+            packetId = id,
+            srcNodeId = "0xCAFE",
+            srcCallsign = "Alpha",
+            dstNodeId = dst,
+            type = type,
+            payload = payload,
+            senderPubKey = senderKeys.publicKeyBase64
+        ),
+        senderKeys.privateKeyBase64
+    )
+
+    /** The three places a transport tells the map about a peer before any signature check. */
+    private val radios: List<Pair<String, (MeshViewModel, WireMeshPacket) -> Unit>> = listOf(
+        "BLE GATT" to { vm, p ->
+            val line = vm.offGridBleEngine.packetToJson(p)
+            vm.offGridBleEngine.handleIncomingGattPayload("$line\n".toByteArray(Charsets.UTF_8), null)
+        },
+        "BLE L2CAP" to { vm, p -> vm.offGridBleEngine.handleIncomingL2capLine(vm.offGridBleEngine.packetToJson(p), null) },
+        "Wi-Fi" to { vm, p -> vm.autoHotspotNegotiator.handleIncomingJsonLine(CompactMeshProtocol.toCanonicalJson(p), "") }
+    )
+
+    private fun marker(vm: MeshViewModel) = vm.peersBackingMap["CAFE"]?.let { it.latitude to it.longitude }
+
+    @Test
+    fun `no radio moves the sender marker from SOS coordinate fields`() {
+        radios.forEach { (name, deliver) ->
+            listOf("SOS", " sos ").forEach { type ->
+                val vm = newViewModel()
+                val unsigned = WireMeshPacket(
+                    packetId = "forged_$name", srcNodeId = "0xCAFE", srcCallsign = "Alpha", dstNodeId = "ALL",
+                    type = type, payload = sosText("NO GPS LOCK"), lat = 0.5, lng = 0.5
+                )
+                deliver(vm, unsigned)
+                idle()
+                assertEquals("$name unsigned '$type'", 0.0 to 0.0, marker(vm))
+            }
+        }
+    }
+
+    @Test
+    fun `a tampered copy of a real SOS cannot move the marker on any radio`() {
+        radios.forEach { (name, deliver) ->
+            val vm = newViewModel()
+            val real = signed()
+            deliver(vm, real)
+            idle()
+            deliver(vm, real.copy(lat = 0.5, lng = 0.5))
+            idle()
+            assertEquals("$name marker", athens, marker(vm))
+        }
+    }
+
+    @Test
+    fun `a relayed SOS does not pick up the relay phone's altitude or accuracy`() {
+        val vm = newViewModel()
+        vm.setManualGpsLocation(40.0, 22.0)
+        vm._uiState.update { it.copy(locationShareMode = LocationShareMode.EXACT, barometricAltitudeMeters = 123.0) }
+        val relayed = signed().copy(lat = athens.first, lng = athens.second, hops = 1)
+
+        val out = vm.buildOutgoingPacket(relayed)
+        assertEquals(athens, out.lat to out.lng)
+        assertNull(out.altitude)
+        assertNull(out.accuracy)
+
+        val own = vm.buildOutgoingPacket(
+            relayed.copy(srcNodeId = vm.uiState.value.localNodeId, headerSig = "", srcEphemeralId = "")
+        )
+        assertEquals(123.0, own.altitude!!, 0.0)
+        assertNotNull(own.accuracy)
+    }
+
+    // --- Plain JSON over Wi-Fi / hotspot ---
+
+    private fun receiveJson(vm: MeshViewModel, json: String) {
+        vm.handleIncomingRawJson(json, "HOTSPOT WIFI", null)
+        idle()
+    }
+
+    @Test
+    fun `a signed SOS sent as plain JSON alarms and pins`() {
+        val vm = newViewModel()
+        receiveJson(vm, CompactMeshProtocol.toCanonicalJson(signed().copy(lat = 0.5, lng = 0.5)))
+        assertPinAt(vm, athens)
+    }
+
+    @Test
+    fun `plain JSON SOS with a changed payload or no signature is refused`() {
+        val real = signed()
+        listOf(
+            real.copy(payload = sosText("10.0000°, 10.0000°")),
+            real.copy(headerSig = "")
+        ).forEach { bad ->
+            val vm = newViewModel()
+            receiveJson(vm, CompactMeshProtocol.toCanonicalJson(bad))
+            assertEquals("", vm.uiState.value.incomingSosAlert)
+            assertTrue(vm.uiState.value.waypoints.none { it.id == "SOS-CAFE" })
+        }
+    }
+
+    @Test
+    fun `a signed call ring sent as plain JSON is accepted`() {
+        val vm = newViewModel()
+        val ring = signed(type = "CALL_RING", payload = "RING", id = "call_c_1", dst = vm.uiState.value.localNodeId)
+        receiveJson(vm, CompactMeshProtocol.toCanonicalJson(ring))
+        assertEquals(CallSignalingState.RINGING_INCOMING, vm.uiState.value.callState)
+    }
+
+    // --- Pins and types ---
+
+    private fun receiveWaypoint(vm: MeshViewModel, wpId: String, lat: Double, lng: Double) {
+        val json = org.json.JSONObject().apply {
+            put("id", wpId)
+            put("title", "Pin")
+            put("type", "RALLY")
+            put("lat", lat)
+            put("lon", lng)
+        }.toString()
+        vm.handleIncomingPacket(
+            WireMeshPacket(
+                packetId = "wp_${wpId.trim()}_$lat", srcNodeId = "0xBAD1", srcCallsign = "Mallory",
+                dstNodeId = "ALL", type = "WAYPOINT", payload = json
+            )
+        )
+        idle()
+    }
+
+    @Test
+    fun `an unsigned waypoint cannot take over an SOS pin`() {
+        val vm = newViewModel()
+        vm.handleIncomingPacket(signed())
+        idle()
+        listOf("SOS-CAFE", " sos-cafe ", "Sos-CAFE").forEachIndexed { i, id ->
+            receiveWaypoint(vm, id, 1.0 + i, 1.0)
+        }
+        assertPinAt(vm, athens)
+        assertEquals(1, vm.uiState.value.waypoints.count { it.id.trim().equals("SOS-CAFE", ignoreCase = true) })
+        assertTrue(vm.uiState.value.packets.none { it.type == PacketType.WAYPOINT })
+
+        receiveWaypoint(vm, "WP-12", 2.0, 3.0)
+        val pin = vm.uiState.value.waypoints.single { it.id == "WP-12" }
+        assertEquals(2.0 to 3.0, pin.latitude to pin.longitude)
+    }
+
+    @Test
+    fun `an SOS with a padded or lower case type alarms once with the signed pin`() {
+        listOf("SOS ", "sos", " Sos").forEach { type ->
+            val vm = newViewModel()
+            val real = signed()
+            vm.handleIncomingPacket(real.copy(type = type, lat = 0.5, lng = 0.5))
+            idle()
+            vm.handleIncomingPacket(real)
+            idle()
+            assertPinAt(vm, athens)
+            assertEquals(type, 1, vm.uiState.value.packets.count { it.type == PacketType.SOS })
+        }
+    }
+
+    @Test
+    fun `padding the type does not let a stale ring through`() {
+        val vm = newViewModel()
+        val old = SignedMeshPacketGuard.signPacketHeader(
+            signed(type = "CALL_RING", payload = "RING", id = "call_old", dst = vm.uiState.value.localNodeId)
+                .copy(timestamp = System.currentTimeMillis() - 3_600_000L, headerSig = ""),
+            senderKeys.privateKeyBase64
+        )
+        vm.handleIncomingPacket(old.copy(type = "CALL_RING "))
+        idle()
+        assertEquals(CallSignalingState.IDLE, vm.uiState.value.callState)
     }
 }

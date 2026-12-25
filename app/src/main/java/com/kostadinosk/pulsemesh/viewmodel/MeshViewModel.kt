@@ -3111,7 +3111,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         handleIncomingPacket(packet)
     }
 
-    fun handleIncomingPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
+    fun handleIncomingPacket(received: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
+        // Before anything reads the type: freshness, signature checks and dispatch.
+        val packet = received.copy(type = com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.normalizeType(received.type))
         // Calls and voice are real-time: a ring, accept or voice frame that arrives late (held in a
         // queue, courier store or slow relay) is dropped instead of acted on.
         val freshNow = System.currentTimeMillis()

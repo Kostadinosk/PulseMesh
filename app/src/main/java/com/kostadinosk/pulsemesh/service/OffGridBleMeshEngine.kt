@@ -2473,12 +2473,14 @@ class OffGridBleMeshEngine(
                             if (device?.address != null) {
                                 recordMacForPeerNode(device.address, srcId)
                             }
+                            // An SOS position counts only once its signature is checked (see SosLocation).
+                            val isSos = SosLocation.isSosType(obj.optString("type").ifBlank { obj.optString("t") })
                             if (!isPeerRetired(normSrc)) {
                                 onImmediatePeerRegistered?.invoke(
                                     srcId,
                                     srcName,
-                                    if (obj.has("lat") && !obj.isNull("lat")) obj.getDouble("lat") else null,
-                                    if (obj.has("lng") && !obj.isNull("lng")) obj.getDouble("lng") else null,
+                                    if (!isSos && obj.has("lat") && !obj.isNull("lat")) obj.getDouble("lat") else null,
+                                    if (!isSos && obj.has("lng") && !obj.isNull("lng")) obj.getDouble("lng") else null,
                                     if (obj.has("bat") && !obj.isNull("bat")) obj.getInt("bat") else null,
                                     realRssi ?: -55,
                                     false,
@@ -2502,7 +2504,7 @@ class OffGridBleMeshEngine(
         }
     }
 
-    private fun handleIncomingL2capLine(rawLine: String, device: BluetoothDevice?) {
+    internal fun handleIncomingL2capLine(rawLine: String, device: BluetoothDevice?) {
         runCatching {
             val decodedCompact = if (CompactMeshProtocol.isCompactLine(rawLine.trim())) {
                 CompactMeshProtocol.decodeLineAuto(rawLine.trim(), "BLE L2CAP")
@@ -2526,12 +2528,14 @@ class OffGridBleMeshEngine(
                 if (device?.address != null) {
                     recordMacForPeerNode(device.address, srcId)
                 }
+                // An SOS position counts only once its signature is checked (see SosLocation).
+                val isSos = SosLocation.isSosType(obj.optString("type").ifBlank { obj.optString("t") })
                 if (!isPeerRetired(normSrc)) {
                     onImmediatePeerRegistered?.invoke(
                         srcId,
                         srcName,
-                        if (obj.has("lat") && !obj.isNull("lat")) obj.getDouble("lat") else null,
-                        if (obj.has("lng") && !obj.isNull("lng")) obj.getDouble("lng") else null,
+                        if (!isSos && obj.has("lat") && !obj.isNull("lat")) obj.getDouble("lat") else null,
+                        if (!isSos && obj.has("lng") && !obj.isNull("lng")) obj.getDouble("lng") else null,
                         if (obj.has("bat") && !obj.isNull("bat")) obj.getInt("bat") else null,
                         realRssi ?: -55,
                         false,
