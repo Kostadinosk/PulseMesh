@@ -108,6 +108,8 @@ android {
         // Unit tests must never touch the real network (see NetworkGuard): fake peers and test
         // messages were once broadcast onto a real LAN and showed up as phantom people on a phone.
         it.systemProperty("pulsemesh.blockRealNetwork", "true")
+        // Robolectric's TLS needs reflective access to java.net (HTTPS self-test).
+        it.jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED")
         it.testLogging {
           events("started", "passed", "failed", "skipped")
         }

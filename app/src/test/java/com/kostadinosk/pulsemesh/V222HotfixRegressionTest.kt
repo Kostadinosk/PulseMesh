@@ -22,6 +22,7 @@ import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult
 import com.kostadinosk.pulsemesh.viewmodel.controllers.SecurityController
+import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -261,6 +262,8 @@ class V222HotfixRegressionTest {
             peerSpkSigB64 = mySpk.signatureBase64
         )
         val encCred = DoubleRatchetEngine.encrypt(simNodeBPeeerSlot, credJson.toByteArray(Charsets.UTF_8))!!
+        // A rooted phone must show the same prompt: received Wi-Fi details never reach a root shell
+        vm._uiState.update { it.copy(isRootGranted = true) }
         vm.handleIncomingPacket(
             WireMeshPacket(
                 packetId = "hscred_b_1",

@@ -570,7 +570,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         localCallsign = { _uiState.value.operatorCallsign },
         getCurrentLocation = { Pair(_uiState.value.userLatitude, _uiState.value.userLongitude) },
         getBatteryPercent = { _uiState.value.realBatteryPercent },
-        isRootedProvider = { _uiState.value.isRootGranted },
         getLocationShareMode = { _uiState.value.locationShareMode },
         localPublicKey = { prefs.ecPublicKey },
         isPeerKnown = { id -> peersBackingMap.containsKey(com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.normalizeId(id)) },

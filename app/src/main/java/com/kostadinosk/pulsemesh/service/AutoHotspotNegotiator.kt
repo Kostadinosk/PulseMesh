@@ -89,7 +89,6 @@ class AutoHotspotNegotiator(
     private val localCallsign: () -> String = { "PulseMesh" },
     private val getCurrentLocation: () -> Pair<Double?, Double?> = { Pair(null, null) },
     private val getBatteryPercent: () -> Int = { 100 },
-    private val isRootedProvider: () -> Boolean = { false },
     private val getLocationShareMode: () -> com.kostadinosk.pulsemesh.model.LocationShareMode = { com.kostadinosk.pulsemesh.model.LocationShareMode.EXACT },
     var onPeerIpDiscovered: (nodeId: String, ipAddress: String) -> Unit = { _, _ -> },
     /** This phone's X.509 EC public key (base64). Heartbeats carry it so peers can verify our node ID. */
@@ -1240,10 +1239,10 @@ class AutoHotspotNegotiator(
         val displaySsid = (peerHotspotCredentials[normHost]?.first?.takeIf { it.isNotBlank() } ?: resolvedSsid).ifBlank { "DIRECT-*" }
 
         // Crucial UX & Android 10+ Specifier Fix:
-        // When a background BLE/E2EE credential arrives (`isManualJoin == false` and NOT verified auto-join) on a non-rooted device:
+        // When a background BLE/E2EE credential arrives (`isManualJoin == false` and NOT verified auto-join):
         // - Show our in-app `pendingHotspotPrompt` ("Join / Not now" with peer name + trust state) AND notify for background delivery
         //   WITHOUT firing `cm.requestNetwork(WifiNetworkSpecifier)` at the exact same time!
-        if (!isManualJoin && !autoJoinVerified && !isRootedProvider()) {
+        if (!isManualJoin && !autoJoinVerified) {
             if (!hasHighSpeedLink() && activeWifiMeshNetwork == null && passphrase.isNotBlank()) {
                 val existingPrompt = _status.value.pendingHotspotPrompt
                 val updatedPrompt = HotspotPromptInfo(
@@ -1300,28 +1299,6 @@ class AutoHotspotNegotiator(
                 )
             }
             onHotspotButtonStateChanged?.invoke(_status.value.buttonStateText)
-
-            if (isRootedProvider()) {
-                scope.launch(Dispatchers.IO) {
-                    var ssidToConnect = displaySsid.removeSuffix("*")
-                    if (ssidToConnect.isBlank() || ssidToConnect.length < 10) {
-                        delay(450L)
-                        ssidToConnect = resolveBestSsidFromScanOrHint(ssid.trim())
-                    }
-                    if (ssidToConnect.isNotBlank()) {
-                        runCatching {
-                            val proc = Runtime.getRuntime().exec(
-                                arrayOf("su", "-c", "cmd wifi connect-network \"$ssidToConnect\" wpa2 \"$passphrase\"")
-                            )
-                            proc.waitFor()
-                        }
-                        delay(700L)
-                        startPassiveSubnetSockets()
-                        connectGatewayTcp(targetIp)
-                        broadcastUdpHeartbeatNow()
-                    }
-                }
-            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 isSpecifierRequestInFlight = true
