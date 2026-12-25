@@ -404,7 +404,7 @@ class FullFeatureVerificationTest {
             srcCallsign = "EchoUnit",
             dstNodeId = "ALL",
             type = "SOS",
-            payload = "SOS DISTRESS",
+            payload = "MAYDAY: EMERGENCY SOS BEACON TRIGGERED BY EchoUnit (0xE123) @ 37.9850°, 23.7290°",
             lat = 37.9850,
             lng = 23.7290,
             ttl = 7,

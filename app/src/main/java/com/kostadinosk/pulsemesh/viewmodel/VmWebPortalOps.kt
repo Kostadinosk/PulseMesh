@@ -253,7 +253,15 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                 )
             }
             "SOS" -> {
-                val content = submitted.text.ifBlank { "PRIORITY SOS FROM $srcCallsign (WEB PORTAL)" }
+                // Receivers place the pin from the signed text only, so the position goes into it.
+                val lat = submitted.lat
+                val lng = submitted.lng
+                val positionSuffix = if (lat != null && lng != null && (lat != 0.0 || lng != 0.0)) {
+                    " @ ${com.kostadinosk.pulsemesh.service.SosLocation.label(lat, lng)}"
+                } else {
+                    ""
+                }
+                val content = submitted.text.ifBlank { "PRIORITY SOS FROM $srcCallsign (WEB PORTAL)" } + positionSuffix
                 val pkt = MeshPacket(
                     id = submitted.packetId,
                     sourceId = srcId,

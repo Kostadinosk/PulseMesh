@@ -170,12 +170,9 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
     val state = _uiState.value
     val now = System.currentTimeMillis()
     val (outTransport, outRssi) = resolveActiveOutboundTransportAndRssi(null)
-    val hasGps = state.userLatitude != null && state.userLongitude != null
-    val coordLabel = if (hasGps) {
-        String.format(java.util.Locale.US, "%.4f°, %.4f°", state.userLatitude, state.userLongitude)
-    } else {
-        "NO GPS LOCK"
-    }
+    val coordLabel = state.userLatitude?.let { lat ->
+        state.userLongitude?.let { lng -> com.kostadinosk.pulsemesh.service.SosLocation.label(lat, lng) }
+    } ?: "NO GPS LOCK"
 
     if (nowActive) {
         val pktId = "PKT#SOS_${now and 0xFFFF}"

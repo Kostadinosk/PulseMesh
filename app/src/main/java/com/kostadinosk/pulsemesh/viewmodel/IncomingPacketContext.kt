@@ -64,54 +64,62 @@ internal class IncomingPacketContext(
 )
 
 /** Guards, signature checks and peer registration for an incoming packet. Null means the packet was dropped. */
-internal fun MeshViewModel.buildIncomingContext(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket): IncomingPacketContext? {
+internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsemesh.service.WireMeshPacket): IncomingPacketContext? {
         val state = _uiState.value
-        val normSrc = normalizeId(packet.srcNodeId)
+        val normSrc = normalizeId(received.srcNodeId)
         val normSelf = normalizeId(state.localNodeId)
         // Strictly ignore our own packets, retired pre-login ghost nodes, blank node IDs, and blocked fake/server callsigns
         if (normSrc.isBlank() || normSrc == normSelf) return null
-        if (packet.type != "NODE_REPLACED" && packet.type != "USERNAME_CLAIM" && isPeerNodeRetired(normSrc)) return null
-        if (packet.srcCallsign.isNotBlank() && isBlockedFakeCallsign(packet.srcCallsign)) return null
+        if (received.type != "NODE_REPLACED" && received.type != "USERNAME_CLAIM" && isPeerNodeRetired(normSrc)) return null
+        if (received.srcCallsign.isNotBlank() && isBlockedFakeCallsign(received.srcCallsign)) return null
 
         // Task 4: Per-source flood rate limiting and cryptographic header verification for SOS, location & call signaling
-        if (packet.type != "VOICE" && packet.type != "CALL_AUDIO" && packet.type != "VOICE_STREAM") {
+        if (received.type != "VOICE" && received.type != "CALL_AUDIO" && received.type != "VOICE_STREAM") {
             if (!floodController.allowFromSource(normSrc)) return null
         }
-        if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(packet.type)) {
-            val cachedPub = prefs.getPeerPublicKey(packet.srcNodeId)
-            val attachedPub = packet.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+        if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(received.type)) {
+            val cachedPub = prefs.getPeerPublicKey(received.srcNodeId)
+            val attachedPub = received.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
             val trustedPub = cachedPub ?: attachedPub
-            if (packet.headerSig.isNotBlank()) {
-                if (trustedPub.isNullOrBlank() || !com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.verifyPacketHeader(packet, trustedPub)) {
+            if (received.headerSig.isNotBlank()) {
+                if (trustedPub.isNullOrBlank() || !com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.verifyPacketHeader(received, trustedPub)) {
                     ConnectionDoctor.logEvent(
                         ConnectionDoctor.Transport.DM,
                         "CRITICAL_SIG_INVALID",
-                        "Dropped ${packet.type} from ${ConnectionDoctor.redactId(packet.srcNodeId)}: invalid signature or missing key"
+                        "Dropped ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}: invalid signature or missing key"
                     )
                     return null // Drop forged/tampered SOS, location, or call-signaling packet before UI or rebroadcast
                 }
                 if (cachedPub.isNullOrBlank() && !attachedPub.isNullOrBlank()) {
                     // Accept newly handshaken peer identity key once signature verifies
-                    processIncomingPeerPublicKey(packet.srcNodeId, attachedPub)
+                    processIncomingPeerPublicKey(received.srcNodeId, attachedPub)
                 }
-            } else if (enforceCallSignatures && packet.sourceTransport != "WEB PORTAL" && com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.requiresCallSignature(packet.type)) {
+            } else if (enforceCallSignatures && received.sourceTransport != "WEB PORTAL" && com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.requiresCallSignature(received.type)) {
                 // (A browser on this phone's own hotspot portal is already authenticated by its portal session.)
                 // An unsigned ring, accept, hang-up or WebRTC signal could be forged by anyone who can reach us.
                 ConnectionDoctor.logEvent(
                     ConnectionDoctor.Transport.CALL,
                     "CALL_SIG_MISSING",
-                    "Dropped unsigned ${packet.type} from ${ConnectionDoctor.redactId(packet.srcNodeId)}"
+                    "Dropped unsigned ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}"
                 )
                 return null
-            } else if (packet.type.equals("SOS", ignoreCase = true)) {
+            } else if (received.type.equals("SOS", ignoreCase = true)) {
                 // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins
                 ConnectionDoctor.logEvent(
                     ConnectionDoctor.Transport.DM,
                     "SOS_UNSIGNED_REJECTED",
-                    "Blocked unsigned SOS from ${ConnectionDoctor.redactId(packet.srcNodeId)} before alarm trigger"
+                    "Blocked unsigned SOS from ${ConnectionDoctor.redactId(received.srcNodeId)} before alarm trigger"
                 )
                 return null
             }
+        }
+
+        // The signature covers an SOS's text but not its lat/lng, which any relaying phone can change.
+        // From here on (pin, sender position, geofence, rebroadcast) only the signed position exists.
+        val packet = if (received.type.equals("SOS", ignoreCase = true)) {
+            com.kostadinosk.pulsemesh.service.SosLocation.withSignedPosition(received)
+        } else {
+            received
         }
 
         // Update Link-Cost Router peer health & PMB2 capability auto-negotiation
