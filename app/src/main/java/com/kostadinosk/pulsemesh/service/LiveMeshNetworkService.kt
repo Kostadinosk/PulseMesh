@@ -16,13 +16,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
+
+/** The relay status line. It describes the shared channel room, the only way channel packets travel. */
+internal fun relayStatusText(internetOn: Boolean, relayConfigured: Boolean, hasUsername: Boolean, connected: Boolean): String =
+    when {
+        !internetOn -> "Relay: OFF (Pure BLE)"
+        !relayConfigured -> "Internet relay: not configured"
+        !hasUsername -> "Internet relay: register a @username to use the shared channel"
+        !connected -> "Internet relay: connecting"
+        else -> "Internet relay: connected"
+    }
 
 /**
  * Live Hybrid Cross-Device Mesh Network Service using ntfy.sh JSON Pub/Sub.
@@ -134,6 +142,23 @@ class LiveMeshNetworkService(
         }
         ConnectionDoctor.channelStatusLine =
             "Channel room: $state room=${room.take(12)} tx=${channelTx.get()} rx=${channelRx.get()} unreadable=${channelUnreadable.get()}"
+        refreshRelayStatus()
+    }
+
+    private fun hasRelayAccount(): Boolean =
+        com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(localUsername()).length >= 3 &&
+            myAuthToken().isNotBlank()
+
+    /** The only writer of [relayStatus]. Also runs during construction, so it asks nothing while stopped. */
+    @Synchronized
+    private fun refreshRelayStatus() {
+        val on = isRunning && isInternetEnabled()
+        _relayStatus.value = relayStatusText(
+            internetOn = on,
+            relayConfigured = on && activeUsernameRelayBaseUrl().isNotEmpty(),
+            hasUsername = on && hasRelayAccount(),
+            connected = on && channelClient.isConnected.value
+        )
     }
 
     init {
@@ -155,14 +180,17 @@ class LiveMeshNetworkService(
 
     /** Joins (or re-joins) the shared channel room. With [force] false it leaves a live connection alone. */
     private fun startChannelRoom(force: Boolean = true) {
+        // The room binds to cellular when the default network has no internet, so ask for that network here.
+        if (activeUsernameRelayBaseUrl().isNotEmpty() && !isDefaultNetworkValidatedInternet()) {
+            ensureCellularNetworkBinding()
+        }
         val topic = getRelayTopic()
         if (topic.isBlank()) {
             channelNote = "no channel key"
             stopChannelRoom()
             return
         }
-        val uname = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(localUsername())
-        if (uname.length < 3 || myAuthToken().isBlank()) {
+        if (!hasRelayAccount()) {
             if (channelNote != "NEEDS @username") {
                 ConnectionDoctor.logEvent(
                     ConnectionDoctor.Transport.RELAY,
@@ -196,13 +224,10 @@ class LiveMeshNetworkService(
     }
 
     val seenPacketIds = BoundedPacketDedupCache(maxEntries = 4096, ttlMs = 15L * 60L * 1000L)
-    private var ntfyStreamJob: Job? = null
     private var usernameInboxJob: Job? = null
     private var heartbeatJob: Job? = null
-    private var isRunning = false
-
     @Volatile
-    private var activeHttpConnection: HttpURLConnection? = null
+    private var isRunning = false
 
     @Volatile
     private var activeInboxHttpConnection: HttpURLConnection? = null
@@ -383,105 +408,82 @@ class LiveMeshNetworkService(
         isRunning = true
         reportRelayDoctorState()
         if (!isInternetEnabled()) {
-            ntfyStreamJob?.cancel()
-            ntfyStreamJob = null
             usernameInboxJob?.cancel()
             usernameInboxJob = null
-            runCatching { activeHttpConnection?.disconnect() }
-            activeHttpConnection = null
             runCatching { activeInboxHttpConnection?.disconnect() }
             activeInboxHttpConnection = null
             realtimeClient.stop()
             stopChannelRoom()
-            _relayStatus.value = "Relay: OFF (Pure BLE)"
         } else if (activeUsernameRelayBaseUrl().isEmpty()) {
-            _relayStatus.value = "Internet relay: not configured"
             ConnectionDoctor.logEvent(ConnectionDoctor.Transport.RELAY, "RELAY_NOT_CONFIGURED", "Hybrid enabled but no relay URL configured")
         } else {
-            startStreamingListener()
             refreshUsernameInboxListener()
             realtimeClient.startOrReconnect()
             startChannelRoom()
         }
+        refreshRelayStatus()
         startPeriodicHeartbeat()
     }
 
     fun stop() {
         isRunning = false
-        ntfyStreamJob?.cancel()
-        ntfyStreamJob = null
         usernameInboxJob?.cancel()
         usernameInboxJob = null
         heartbeatJob?.cancel()
         heartbeatJob = null
         realtimeClient.stop()
         stopChannelRoom()
-        runCatching { activeHttpConnection?.disconnect() }
-        activeHttpConnection = null
         runCatching { activeInboxHttpConnection?.disconnect() }
         activeInboxHttpConnection = null
         releaseCellularNetworkBinding()
-        _relayStatus.value = "Relay: OFF (Pure BLE)"
+        refreshRelayStatus()
     }
 
     fun refreshInternetState() {
         reportRelayDoctorState()
         if (!isInternetEnabled()) {
-            ntfyStreamJob?.cancel()
-            ntfyStreamJob = null
             usernameInboxJob?.cancel()
             usernameInboxJob = null
             realtimeClient.stop()
             stopChannelRoom()
-            runCatching { activeHttpConnection?.disconnect() }
-            activeHttpConnection = null
             runCatching { activeInboxHttpConnection?.disconnect() }
             activeInboxHttpConnection = null
             releaseCellularNetworkBinding()
-            _relayStatus.value = "Relay: OFF (Pure BLE)"
         } else if (activeUsernameRelayBaseUrl().isEmpty()) {
-            _relayStatus.value = "Internet relay: not configured"
             ConnectionDoctor.logEvent(ConnectionDoctor.Transport.RELAY, "RELAY_NOT_CONFIGURED", "Hybrid enabled with no relay server configured")
         } else {
             ensureCellularNetworkBinding()
-            if (ntfyStreamJob?.isActive != true) {
-                startStreamingListener()
-            }
             refreshUsernameInboxListener()
             if (!realtimeClient.isConnected.value) {
                 realtimeClient.startOrReconnect()
                 startChannelRoom()
+            } else {
+                startChannelRoom(force = false)
             }
             pingMeshNow()
         }
+        refreshRelayStatus()
     }
 
     fun reconnect() {
         if (!isInternetEnabled()) {
-            ntfyStreamJob?.cancel()
-            ntfyStreamJob = null
             usernameInboxJob?.cancel()
             usernameInboxJob = null
             realtimeClient.stop()
             stopChannelRoom()
-            runCatching { activeHttpConnection?.disconnect() }
-            activeHttpConnection = null
             runCatching { activeInboxHttpConnection?.disconnect() }
             activeInboxHttpConnection = null
-            _relayStatus.value = "Relay: OFF (Pure BLE)"
+            refreshRelayStatus()
             return
         }
-        ntfyStreamJob?.cancel()
-        runCatching { activeHttpConnection?.disconnect() }
-        activeHttpConnection = null
         usernameInboxJob?.cancel()
         runCatching { activeInboxHttpConnection?.disconnect() }
         activeInboxHttpConnection = null
-        startStreamingListener()
         refreshUsernameInboxListener()
         realtimeClient.startOrReconnect()
         startChannelRoom()
         pingMeshNow()
+        refreshRelayStatus()
     }
 
     fun refreshUsernameInboxListener() {
@@ -512,13 +514,6 @@ class LiveMeshNetworkService(
     fun getRelayTopic(): String {
         val pass = meshPassphrase().trim()
         return com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveHashedNtfyTopic(pass)
-    }
-
-    private fun currentTopicUrl(): String {
-        val base = activeUsernameRelayBaseUrl()
-        val topic = getRelayTopic()
-        if (base.isEmpty() || topic.isBlank()) return ""
-        return "$base/v1/inbox/ch_$topic"
     }
 
     /** Applies [RelayLocationPolicy] for the room that [passphrase] leads to. A room we cannot vouch for is public. */
@@ -589,14 +584,11 @@ class LiveMeshNetworkService(
                     roomJson.toString(),
                     passphrase
                 )
-                val topicUrl = currentTopicUrl()
                 if (activeUsernameRelayBaseUrl().isEmpty()) {
-                    _relayStatus.value = "Internet relay: not configured"
                     reportRelayDoctorState()
                     return@launch
                 }
-                if (encryptedEnvelope.isBlank() || topicUrl.isBlank()) {
-                    _relayStatus.value = "Relay: Set Channel Key in Settings"
+                if (encryptedEnvelope.isBlank() || getRelayTopic().isBlank()) {
                     ConnectionDoctor.logEvent(ConnectionDoctor.Transport.RELAY, "RELAY_CHANNEL_KEY_MISSING", "Set an 8+ char team channel key to broadcast over relay")
                     return@launch
                 }
@@ -608,34 +600,6 @@ class LiveMeshNetworkService(
                         .put("envelope", encryptedEnvelope)
                         .toString()
                     if (runCatching { channelClient.sendText(wsFrame) }.getOrDefault(false)) channelTx.incrementAndGet()
-                }
-                val url = URL(topicUrl)
-                var conn: HttpURLConnection? = null
-                try {
-                    conn = openBoundRelayConnection(url).apply {
-                        requestMethod = "POST"
-                        doOutput = true
-                        connectTimeout = 8000
-                        readTimeout = 8000
-                        setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                        setRequestProperty("Cache-Control", "no-cache")
-                    }
-
-                    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                        writer.write(encryptedEnvelope)
-                        writer.flush()
-                    }
-
-                    val responseCode = conn.responseCode
-                    if (responseCode in 200..299 && isInternetEnabled()) {
-                        _relayStatus.value = if (cellularNetwork != null) {
-                            "Relay: LIVE (4G/5G/eSIM Bound)"
-                        } else {
-                            "Relay: LIVE (Cross-Phone Ready)"
-                        }
-                    }
-                } finally {
-                    runCatching { conn?.disconnect() }
                 }
             } catch (_: Exception) {
                 // Silent catch for offline / pure RF environments
@@ -668,14 +632,11 @@ class LiveMeshNetworkService(
                     json.toString(),
                     meshPassphrase()
                 )
-                val topicUrl = currentTopicUrl()
                 if (activeUsernameRelayBaseUrl().isEmpty()) {
-                    _relayStatus.value = "Internet relay: not configured"
                     reportRelayDoctorState()
                     return@launch
                 }
-                if (encryptedEnvelope.isBlank() || topicUrl.isBlank()) {
-                    _relayStatus.value = "Relay: Set Channel Key in Settings"
+                if (encryptedEnvelope.isBlank() || getRelayTopic().isBlank()) {
                     ConnectionDoctor.logEvent(ConnectionDoctor.Transport.RELAY, "RELAY_CHANNEL_KEY_MISSING", "Set an 8+ char team channel key to broadcast over relay")
                     return@launch
                 }
@@ -687,25 +648,6 @@ class LiveMeshNetworkService(
                         .put("envelope", encryptedEnvelope)
                         .toString()
                     if (runCatching { channelClient.sendText(wsFrame) }.getOrDefault(false)) channelTx.incrementAndGet()
-                }
-                val url = URL(topicUrl)
-                var conn: HttpURLConnection? = null
-                try {
-                    conn = openBoundRelayConnection(url).apply {
-                        requestMethod = "POST"
-                        doOutput = true
-                        connectTimeout = 4000
-                        readTimeout = 4000
-                        setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                    }
-
-                    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                        writer.write(encryptedEnvelope)
-                        writer.flush()
-                    }
-                    conn.responseCode
-                } finally {
-                    runCatching { conn?.disconnect() }
                 }
             } catch (_: Exception) {
                 // Ignore transient frame drop
@@ -756,90 +698,6 @@ class LiveMeshNetworkService(
                     startChannelRoom(force = false)
                     updateChannelStatus()
                     pingMeshNow()
-                }
-            }
-        }
-    }
-
-    private fun startStreamingListener() {
-        if (!isInternetEnabled()) {
-            _relayStatus.value = "Relay: OFF (Pure BLE)"
-            return
-        }
-        ntfyStreamJob?.cancel()
-        ntfyStreamJob = scope.launch(Dispatchers.IO) {
-            while (isActive && isRunning) {
-                if (!isInternetEnabled()) {
-                    _relayStatus.value = "Relay: OFF (Pure BLE)"
-                    runCatching { activeHttpConnection?.disconnect() }
-                    activeHttpConnection = null
-                    break
-                }
-
-                var conn: HttpURLConnection? = null
-                try {
-                    _relayStatus.value = "Relay: Connecting..."
-                    if (!isInternetEnabled()) break
-                    val topicUrl = currentTopicUrl()
-                    if (activeUsernameRelayBaseUrl().isEmpty()) {
-                        _relayStatus.value = "Internet relay: not configured"
-                        reportRelayDoctorState()
-                        delay(5000)
-                        continue
-                    }
-                    if (topicUrl.isBlank()) {
-                        _relayStatus.value = "Relay: Set Channel Key in Settings"
-                        delay(5000)
-                        continue
-                    }
-                    val streamUrl = URL("$topicUrl/json?since=5s")
-                    conn = openBoundRelayConnection(streamUrl).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 10_000
-                        readTimeout = 65_000
-                        setRequestProperty("Accept", "application/x-ndjson")
-                        setRequestProperty("Cache-Control", "no-cache")
-                    }
-                    activeHttpConnection = conn
-
-                    val code = conn.responseCode
-                    if (code in 200..299 && isInternetEnabled()) {
-                        _relayStatus.value = if (cellularNetwork != null) {
-                            "Relay: LIVE (4G/5G/eSIM Bound)"
-                        } else {
-                            "Relay: LIVE (Cross-Phone Ready)"
-                        }
-                        BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                            var line: String? = null
-                            while (isActive && isRunning && isInternetEnabled() && reader.readLine().also { line = it } != null) {
-                                val rawLine = line?.trim() ?: continue
-                                if (rawLine.isNotEmpty()) {
-                                    parseIncomingRelayLine(rawLine)
-                                }
-                            }
-                        }
-                    } else {
-                        if (isInternetEnabled()) {
-                            _relayStatus.value = "Relay: HTTP $code (Retrying)"
-                        }
-                    }
-                } catch (_: Exception) {
-                    if (isInternetEnabled()) {
-                        _relayStatus.value = "Relay: Reconnecting..."
-                    } else {
-                        _relayStatus.value = "Relay: OFF (Pure BLE)"
-                    }
-                } finally {
-                    try {
-                        conn?.disconnect()
-                    } catch (_: Exception) {}
-                    if (activeHttpConnection === conn) {
-                        activeHttpConnection = null
-                    }
-                }
-
-                if (isActive && isRunning && isInternetEnabled()) {
-                    delay(3000)
                 }
             }
         }
