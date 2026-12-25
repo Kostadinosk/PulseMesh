@@ -23,8 +23,13 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
+
+/** WebSocket request path. The account token is never part of it; it goes in a header. */
+internal fun realtimePath(basePath: String, username: String, room: String): String {
+    val encUser = URLEncoder.encode(username, "UTF-8")
+    val encRoom = URLEncoder.encode(room, "UTF-8")
+    return "$basePath/v1/realtime/ws?username=$encUser&room=$encRoom"
+}
 
 /**
  * Pure-Kotlin RFC 6455 TLS WebSocket Client for Cloudflare Durable Objects (`PulseMeshRealtimeHub`).
@@ -131,10 +136,7 @@ class CloudflareRealtimeClient(
             val host = parsed.host
             val port = if (parsed.port > 0) parsed.port else if (isTls) 443 else 80
             val basePath = parsed.path.trimEnd('/')
-            val encUser = URLEncoder.encode(username, "UTF-8")
-            val encRoom = URLEncoder.encode(room, "UTF-8")
-            val encTok = URLEncoder.encode(token, "UTF-8")
-            val pathWithQuery = "$basePath/v1/realtime/ws?username=$encUser&room=$encRoom&token=$encTok"
+            val pathWithQuery = realtimePath(basePath, username, room)
 
             com.kostadinosk.pulsemesh.util.NetworkGuard.requireNonLoopback(host)
             val rawSocket = Socket()
@@ -145,14 +147,8 @@ class CloudflareRealtimeClient(
             rawSocket.connect(InetSocketAddress(host, port), 8_000)
             rawSocket.soTimeout = RealtimeBackoffPolicy.KEEPALIVE_IDLE_MS.toInt()
 
-            val socket: Socket = if (isTls) {
-                val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
-                (sslFactory.createSocket(rawSocket, host, port, true) as SSLSocket).apply {
-                    startHandshake()
-                }
-            } else {
-                rawSocket
-            }
+            // The token is sent below, so the server must first prove it is this host.
+            val socket: Socket = if (isTls) VerifiedTls.wrap(rawSocket, host, port) else rawSocket
 
             activeSocket = socket
             val out = socket.getOutputStream()
