@@ -4,12 +4,15 @@
 package com.kostadinosk.pulsemesh
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.service.RelayLocationPolicy
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
+import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
@@ -21,6 +24,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 class RelayLocationPolicyTest {
@@ -147,5 +152,90 @@ class RelayLocationPolicyTest {
         val shared = ping(LocationShareMode.EXACT, privateKey)
         assertEquals("GPS_BEACON", shared.type)
         assertTrue(shared.lat != null && shared.lng != null)
+    }
+
+    private fun checkIn(mode: LocationShareMode, public: Boolean = false, lat: Double? = 37.983812, lng: Double? = 23.727539) =
+        RelayLocationPolicy.checkInPositionText(lat, lng, mode, goesToPublicRoom = public)
+
+    @Test
+    fun `check-in text hides the position when sharing is off or the room is public`() {
+        assertEquals("Location not shared", checkIn(LocationShareMode.OFF))
+        assertEquals("Location not shared", checkIn(LocationShareMode.OFF, lat = null, lng = null))
+        for (mode in LocationShareMode.entries) {
+            assertEquals("Location not shared", checkIn(mode, public = true))
+            assertEquals("Location not shared", checkIn(mode, public = true, lat = 0.0, lng = 0.0))
+        }
+    }
+
+    @Test
+    fun `check-in text says pending without a fix`() {
+        for (mode in listOf(LocationShareMode.COARSE, LocationShareMode.EXACT)) {
+            assertEquals("GPS pending", checkIn(mode, lat = null, lng = null))
+            assertEquals("GPS pending", checkIn(mode, lat = null))
+            assertEquals("GPS pending", checkIn(mode, lng = null))
+            assertEquals("GPS pending", checkIn(mode, lat = 0.0, lng = 0.0))
+        }
+    }
+
+    @Test
+    fun `check-in text follows the mode`() {
+        assertEquals("GPS 37.98, 23.73", checkIn(LocationShareMode.COARSE))
+        assertEquals("GPS 37.9838, 23.7275", checkIn(LocationShareMode.EXACT))
+    }
+
+    @Test
+    fun `check-in text uses decimal points in a comma language`() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("el", "GR"))
+            assertEquals("GPS 37.98, 23.73", checkIn(LocationShareMode.COARSE))
+            assertEquals("GPS 37.9838, 23.7275", checkIn(LocationShareMode.EXACT))
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `public room means the app-wide key or no usable key`() {
+        for (pass in listOf(TacticalE2eeManager.APP_WIDE_CHANNEL_KEY, " ${TacticalE2eeManager.APP_WIDE_CHANNEL_KEY} ", "", "short")) {
+            assertTrue(pass, RelayLocationPolicy.isPublicRoom(pass))
+        }
+        assertFalse(RelayLocationPolicy.isPublicRoom(privateKey))
+    }
+
+    private fun sentCheckIn(vm: MeshViewModel, marker: String): String =
+        vm.persistentChatManager.getPacketsForThread("channel_primary").first { marker in it.content }.content
+
+    @Test
+    fun `I am safe message has no position when sharing is off`() {
+        val vm = viewModel(LocationShareMode.OFF, privateKey)
+        vm.sendImSafeCheckIn()
+        val msg = sentCheckIn(vm, "I AM SAFE")
+        assertFalse(msg, msg.contains("37.98"))
+        assertTrue(msg, msg.contains("• Location not shared • Battery"))
+    }
+
+    @Test
+    fun `check-ins hide the position when they go to the public internet room`() {
+        DevicePreferences.testRelayUrl = "http://127.0.0.1:1"
+        try {
+            shadowOf(ApplicationProvider.getApplicationContext<Application>())
+                .grantPermissions("android.permission.POST_NOTIFICATIONS")
+            val vm = viewModel(LocationShareMode.EXACT, TacticalE2eeManager.APP_WIDE_CHANNEL_KEY)
+            vm._uiState.update { it.copy(isInternetEnabled = true) }
+            vm.sendImSafeCheckIn()
+            vm.broadcastAutomatedCheckInBeacon(5)
+            // The auto check-in is not saved to a thread; its notification shows the same position text.
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val notified = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications
+                .mapNotNull { it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() }
+                .filter { "User-" in it }
+            for (msg in listOf(sentCheckIn(vm, "I AM SAFE"), notified.last())) {
+                assertFalse(msg, msg.contains("37.98"))
+                assertTrue(msg, msg.contains("Location not shared"))
+            }
+        } finally {
+            DevicePreferences.testRelayUrl = null
+        }
     }
 }

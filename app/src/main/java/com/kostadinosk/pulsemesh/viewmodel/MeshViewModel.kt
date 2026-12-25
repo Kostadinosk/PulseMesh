@@ -4005,14 +4005,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun checkInPositionText(state: MeshUiState): String =
+        com.kostadinosk.pulsemesh.service.RelayLocationPolicy.checkInPositionText(
+            lat = state.userLatitude,
+            lng = state.userLongitude,
+            mode = state.locationShareMode,
+            goesToPublicRoom = state.isInternetEnabled &&
+                com.kostadinosk.pulsemesh.service.RelayLocationPolicy.isPublicRoom(state.meshPassphrase)
+        )
+
     internal fun broadcastAutomatedCheckInBeacon(intervalMin: Int) {
         pingMeshNow()
         val state = _uiState.value
-        val coordsStr = if (state.userLatitude != null && state.userLongitude != null && state.locationShareMode != LocationShareMode.OFF) {
-            "GPS %.4f, %.4f".format(java.util.Locale.US, state.userLatitude, state.userLongitude)
-        } else {
-            "GPS Privacy (${state.locationShareMode.label})"
-        }
+        val coordsStr = checkInPositionText(state)
         val checkInMsg = "AUTO CHECK-IN (${intervalMin}m): Operator ${state.operatorCallsign} OK • ⚡${state.realBatteryPercent}% • $coordsStr"
         val checkInPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = "chk_${System.currentTimeMillis() % 1000000}",
@@ -5403,11 +5408,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendImSafeCheckIn() {
         val st = _uiState.value
-        val gpsPart = if (st.userLatitude != null && st.userLongitude != null && (st.userLatitude != 0.0 || st.userLongitude != 0.0)) {
-            "GPS %.5f, %.5f".format(st.userLatitude, st.userLongitude)
-        } else {
-            "GPS pending"
-        }
+        val gpsPart = checkInPositionText(st)
         val msg = "[CHECK-IN: I AM SAFE] ${st.operatorCallsign} • $gpsPart • Battery ${st.realBatteryPercent}%"
         if (st.isSosActive) {
             toggleSosBeacon()

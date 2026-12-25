@@ -523,14 +523,12 @@ class LiveMeshNetworkService(
 
     /** Applies [RelayLocationPolicy] for the room that [passphrase] leads to. A room we cannot vouch for is public. */
     private fun applyRelayLocationPolicy(packet: WireMeshPacket, passphrase: String): WireMeshPacket {
-        val secret = passphrase.trim()
         return RelayLocationPolicy.filter(
             packet = packet,
             mode = getLocationShareMode(),
             isOwnPacket = OffGridBleMeshEngine.normalizeId(packet.srcNodeId) ==
                 OffGridBleMeshEngine.normalizeId(localNodeId()),
-            isPublicRoom = secret == com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.APP_WIDE_CHANNEL_KEY ||
-                !com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidChannelSecret(secret)
+            isPublicRoom = RelayLocationPolicy.isPublicRoom(passphrase)
         )
     }
 

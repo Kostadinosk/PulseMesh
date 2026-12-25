@@ -3,7 +3,9 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.LocationShareMode
+import java.util.Locale
 
 /** What position, if any, a packet may carry into an internet relay room. */
 object RelayLocationPolicy {
@@ -23,6 +25,21 @@ object RelayLocationPolicy {
         val (lat, lng) = OffGridBleMeshEngine.applyLocationShareMode(packet.lat, packet.lng, mode)
         val hasFix = lat != 0.0 || lng != 0.0
         return packet.copy(lat = lat.takeIf { hasFix }, lng = lng.takeIf { hasFix })
+    }
+
+    /** A room we cannot vouch for counts as public: the app-wide key, or no usable key. */
+    fun isPublicRoom(passphrase: String): Boolean {
+        val secret = passphrase.trim()
+        return secret == TacticalE2eeManager.APP_WIDE_CHANNEL_KEY || !TacticalE2eeManager.isValidChannelSecret(secret)
+    }
+
+    /** The position part of a check-in message, which travels as text and so escapes [filter]. */
+    fun checkInPositionText(lat: Double?, lng: Double?, mode: LocationShareMode, goesToPublicRoom: Boolean): String {
+        if (mode == LocationShareMode.OFF || goesToPublicRoom) return "Location not shared"
+        val (outLat, outLng) = OffGridBleMeshEngine.applyLocationShareMode(lat, lng, mode)
+        if (outLat == 0.0 && outLng == 0.0) return "GPS pending"
+        val format = if (mode == LocationShareMode.COARSE) "GPS %.2f, %.2f" else "GPS %.4f, %.4f"
+        return format.format(Locale.US, outLat, outLng)
     }
 
     private fun WireMeshPacket.withoutPosition() = copy(lat = null, lng = null, accuracy = null, altitude = null)
