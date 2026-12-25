@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
+import com.kostadinosk.pulsemesh.service.ConnectionDoctor
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
@@ -18,6 +20,10 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
     viewModelScope.launch(Dispatchers.Main) {
         val now = System.currentTimeMillis()
         val srcId = submitted.clientNodeId.ifBlank { _uiState.value.localNodeId }
+        // An SOS from the portal is shown under the portal's own name. Everything else speaks for the ID.
+        if (submitted.clientNodeId.isNotBlank() && !PeerKeyPolicy.isSosFamily(submitted.type) && !mayBrowserUse(srcId, submitted.publicKeyBase64)) {
+            return@launch
+        }
         val srcCallsign = submitted.callsign.ifBlank { "WebNode" }
 
         when (submitted.type) {
@@ -155,9 +161,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                 )
                 // A browser picks its own node ID, so it may clear only what the portal raised: never a
                 // pin, and never a radio SOS. The packet is unsigned, so other phones refuse it.
-                _uiState.update {
-                    if (it.incomingSosAlertNodeId == PORTAL_SOS_OWNER) it.copy(incomingSosAlert = "") else it
-                }
+                clearSosOf(PORTAL_SOS_OWNER)
                 persistentChatManager.savePacket(
                     "channel_primary",
                     MeshPacket(
@@ -299,6 +303,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     timestamp = now
                 )
                 persistentChatManager.savePacket("channel_primary", pkt)
+                sosAlarms.add(PORTAL_SOS_OWNER, content, signerKey = "")
                 _uiState.update {
                     it.copy(
                         packets = listOf(pkt) + it.packets,
@@ -368,11 +373,11 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         else -> "CHAT"
                     }
                     val peerPub = if (isDm) {
-                        prefs.getPeerPublicKey(dstNodeId) ?: peersBackingMap[normalizeId(dstNodeId)]?.publicKeyBase64
+                        contactKeyOf(dstNodeId)
                     } else null
                     val wirePayload = when {
                         isDm && !peerPub.isNullOrBlank() ->
-                            encryptDmWithRatchetOrEcdh(dstNodeId, peerPub, text)
+                            encryptDmWithRatchetOrEcdh(fullIdOf(dstNodeId), peerPub, text)
                         isDm -> null
                         else -> text
                     }
@@ -429,7 +434,7 @@ internal fun MeshViewModel.buildWebPortalStateJsonImpl(
     val nodesArr = org.json.JSONArray()
     for (n in state.nodes) {
         if (n.isSelf) continue
-        val peerSpk = prefs.getPeerSignedPreKey(n.id)
+        val peerSpk = prefs.getPeerSignedPreKey(fullIdOf(n.id))
         nodesArr.put(org.json.JSONObject().apply {
             put("id", n.id)
             put("callsign", n.callsign)
@@ -646,17 +651,21 @@ internal fun MeshViewModel.handleWebClientRegistrationImpl(reg: com.kostadinosk.
         val cleanId = reg.nodeId.trim()
         if (cleanId.isBlank()) return@launch
         val norm = normalizeId(cleanId)
-        if (norm.isBlank() || norm == normalizeId(_uiState.value.localNodeId)) return@launch
-        if (reg.publicKeyBase64.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(reg.publicKeyBase64)) {
-            val rotated = prefs.trustAndUpdatePeerPublicKey(cleanId, reg.publicKeyBase64)
-            if (rotated) {
-                securityController.resetPeerRatchetSession(cleanId)
-            }
+        val hasKey = TacticalE2eeManager.isValidEcPublicKeyBase64(reg.publicKeyBase64)
+        val isAllowed = mayBrowserUse(cleanId, reg.publicKeyBase64) &&
+            (!hasKey || isKeyInUse(prefs.offerPeerPublicKey(cleanId, reg.publicKeyBase64)))
+        if (!isAllowed) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.WIFI,
+                "PORTAL_ID_REFUSED",
+                "A browser asked for the ID ${ConnectionDoctor.redactId(cleanId)}, which belongs to someone else"
+            )
+            return@launch
         }
         val now = System.currentTimeMillis()
         val prev = peersBackingMap[norm]
         val updated = (prev ?: MeshNode(
-            id = cleanId,
+            id = prefs.peerIds.uiIdOf(cleanId),
             callsign = reg.callsign,
             model = "Web Portal Client",
             batteryPercent = 100,

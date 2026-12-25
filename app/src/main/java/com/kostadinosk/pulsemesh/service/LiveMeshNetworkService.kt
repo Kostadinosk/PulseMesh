@@ -755,7 +755,7 @@ class LiveMeshNetworkService(
                 .ifBlank { inner.optString("src") }
 
             if (packetId.isBlank() || srcNodeId.isBlank()) return
-            if (OffGridBleMeshEngine.normalizeId(srcNodeId) == OffGridBleMeshEngine.normalizeId(localNodeId())) return
+            if (PeerKeyPolicy.isOwnPacket(srcNodeId, localNodeId(), inner.optString("type").ifBlank { inner.optString("t") })) return
 
             val srcCallsign = inner.optString("srcName")
                 .ifBlank { inner.optString("srcCallsign") }
@@ -1425,7 +1425,7 @@ class LiveMeshNetworkService(
                 .ifBlank { inner.optString("srcNodeId") }
                 .ifBlank { inner.optString("src") }
             if (packetId.isBlank() || srcNodeId.isBlank()) return
-            if (OffGridBleMeshEngine.normalizeId(srcNodeId) == OffGridBleMeshEngine.normalizeId(localNodeId())) return
+            if (PeerKeyPolicy.isOwnPacket(srcNodeId, localNodeId(), inner.optString("type").ifBlank { inner.optString("t") })) return
             if (!seenPacketIds.markIfNew(packetId)) { RelayHeardTracker.note(packetId, inner.optInt("hops", 0)); return }
 
             val srcCallsign = inner.optString("srcName")

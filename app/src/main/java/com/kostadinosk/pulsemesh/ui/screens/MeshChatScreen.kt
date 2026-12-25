@@ -1292,7 +1292,7 @@ private fun ConversationThreadView(
 
                     val dmVerified = remember(currentConvo?.peerNodeId, currentConvo?.safetyFingerprint) {
                         val pid = currentConvo?.peerNodeId.orEmpty()
-                        if (pid.isBlank()) false else com.kostadinosk.pulsemesh.util.DevicePreferences(context).isPeerExplicitlyVerified(pid)
+                        if (pid.isBlank()) false else com.kostadinosk.pulsemesh.util.DevicePreferences(context).isContactVerified(pid)
                     }
                     Text(
                         text = when {
@@ -1321,7 +1321,7 @@ private fun ConversationThreadView(
                 if (showWifiConnect) {
                     var showUnverifiedWifiWarning by remember(dmPeerId) { mutableStateOf(false) }
                     val peerIsVerified = remember(dmPeerId) {
-                        com.kostadinosk.pulsemesh.util.DevicePreferences(context).isPeerExplicitlyVerified(dmPeerId)
+                        com.kostadinosk.pulsemesh.util.DevicePreferences(context).isContactVerified(dmPeerId)
                     }
                     if (showUnverifiedWifiWarning) {
                         AlertDialog(

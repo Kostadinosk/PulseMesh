@@ -81,7 +81,8 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
             destId = "ALL",
             sourceCallsign = effectiveCallsign,
             type = PacketType.SOS,
-            content = "SOS ALERT FROM $effectiveCallsign: ${packet.payload}",
+            content = "SOS ALERT FROM $effectiveCallsign: ${packet.payload}" +
+                (if (sosSigner?.confirmed == false) " (identity not confirmed)" else ""),
             hops = receivedHops,
             rssiDbm = resolvedRssiDbm,
             transport = resolvedTransport,
@@ -89,11 +90,14 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
             isIncoming = true,
             timestamp = packet.timestamp
         )
+        val owner = sosSigner?.owner ?: return true
+        val mark = if (sosSigner.confirmed) "" else " (identity not confirmed)"
+        val alarmText = "SOS FROM $effectiveCallsign: ${packet.payload.ifBlank { "EMERGENCY DISTRESS" }}$mark"
         persistentChatManager.savePacket("channel_primary", sosPkt)
         val updatedWps = if (packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)) {
             val sosWp = TacticalWaypoint(
-                id = "SOS-${normSrc}",
-                title = "SOS: $effectiveCallsign",
+                id = "SOS-$owner",
+                title = "SOS: $effectiveCallsign$mark",
                 type = WaypointType.SOS,
                 latitude = packet.lat!!,
                 longitude = packet.lng!!,
@@ -105,14 +109,15 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
         } else {
             _uiState.value.waypoints
         }
+        sosAlarms.add(owner, alarmText, sosSigner.key)
         _uiState.update {
             it.copy(
                 nodes = updatedNodes,
                 activePeerCount = peerCount,
                 waypoints = updatedWps,
                 packets = listOf(sosPkt) + it.packets,
-                incomingSosAlert = "SOS FROM $effectiveCallsign: ${packet.payload.ifBlank { "EMERGENCY DISTRESS" }}",
-                incomingSosAlertNodeId = normSrc
+                incomingSosAlert = alarmText,
+                incomingSosAlertNodeId = owner
             )
         }
         audioService.playSosAlarmPulse()
@@ -121,7 +126,7 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
                 threadId = "channel_primary",
                 senderCallsign = "⚠ SOS: $effectiveCallsign",
                 senderNodeId = canonicalSrcId,
-                messagePreview = packet.payload.ifBlank { "EMERGENCY SOS DISTRESS BEACON" },
+                messagePreview = packet.payload.ifBlank { "EMERGENCY SOS DISTRESS BEACON" } + mark,
                 transport = resolvedTransport
             )
         }
@@ -131,42 +136,22 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
     return true
 }
 
-/**
- * Banner owner for an SOS raised in the web portal. A radio node's normalized ID has at most 4 characters,
- * so it can never equal this.
- */
+/** Banner owner for an SOS raised in the web portal. Radio owners are hex digits, or "U" and hex digits. */
 internal const val PORTAL_SOS_OWNER = "PORTAL"
-
-/**
- * Removes the SOS pin of [normNodeId], and the banner if it shows that node's SOS. Callsigns are not
- * compared: anyone can choose the same one.
- */
-internal fun MeshViewModel.clearSosOf(normNodeId: String) {
-    _uiState.update { cur ->
-        cur.copy(
-            incomingSosAlert = if (cur.incomingSosAlertNodeId == normNodeId) "" else cur.incomingSosAlert,
-            waypoints = cur.waypoints.filterNot { wp ->
-                wp.type == WaypointType.SOS && (
-                    wp.id.equals("SOS-$normNodeId", ignoreCase = true) ||
-                        wp.id.equals("SOS-${"0x$normNodeId".takeLast(4)}", ignoreCase = true)
-                    )
-            }
-        )
-    }
-}
 
 /** Handles `"SOS_CLEAR"`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleSosClear(c: IncomingPacketContext): Boolean {
     with(c) {
         _uiState.update { cur -> cur.copy(nodes = updatedNodes, activePeerCount = peerCount) }
-        clearSosOf(normSrc)
+        clearSosOf(sosSigner?.owner ?: return true)
         val clrPkt = MeshPacket(
             id = packet.packetId,
             sourceId = peerNode?.id ?: canonicalSrcId,
             destId = "ALL",
             sourceCallsign = effectiveCallsign,
             type = PacketType.TEXT,
-            content = packet.payload.ifBlank { "SOS CLEARED by $effectiveCallsign" },
+            content = packet.payload.ifBlank { "SOS CLEARED by $effectiveCallsign" } +
+                (if (sosSigner?.confirmed == false) " (identity not confirmed)" else ""),
             hops = receivedHops,
             transport = resolvedTransport,
             rawHexBadge = "[SOS_CLEAR | $canonicalSrcId->ALL | Hop $receivedHops]",
@@ -188,7 +173,7 @@ internal fun MeshViewModel.handleQuickStatus(c: IncomingPacketContext): Boolean 
         val qs = QuickStatusCode.fromCode(rawCode)
         val isGreek = _uiState.value.appLanguage == "el"
         val label = if (qs != null) (if (isGreek) qs.labelEl else qs.labelEn) else rawCode.take(32)
-        peersBackingMap[normSrc]?.let { pNode ->
+        rowOf(identityId)?.let { pNode ->
             peersBackingMap[normSrc] = pNode.copy(
                 quickStatus = label,
                 quickStatusAtMs = packet.timestamp
@@ -248,20 +233,6 @@ internal fun MeshViewModel.handleWeatherAlert(c: IncomingPacketContext): Boolean
 /** Handles `else`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleOtherPacket(c: IncomingPacketContext): Boolean {
     with(c) {
-        if (packet.type.startsWith("KEY_VERIFY:")) {
-            val rxChecksum = packet.type.substringAfter("KEY_VERIFY:").toIntOrNull() ?: -1
-            val peerKey = prefs.getPendingChangedPeerPublicKey(canonicalSrcId)
-                ?: prefs.getPeerPublicKey(canonicalSrcId)
-                ?: peersBackingMap[normSrc]?.publicKeyBase64
-                ?: ""
-            if (rxChecksum >= 0 && peerKey.isNotBlank()) {
-                val expectedChecksum = com.kostadinosk.pulsemesh.service.Bell202AcousticModem.fingerprintChecksum8(peerKey)
-                if (rxChecksum == expectedChecksum) {
-                    acceptChangedPeerKey(canonicalSrcId)
-                    triggerHaptic(75)
-                }
-            }
-        }
         // For background HEARTBEAT / GPS_BEACON, registerOrUpdatePeerInstant already handled throttled UI updates
     }
     return true

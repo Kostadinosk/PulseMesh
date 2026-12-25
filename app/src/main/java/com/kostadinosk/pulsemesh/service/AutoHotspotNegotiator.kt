@@ -193,10 +193,8 @@ class AutoHotspotNegotiator(
     val peerIpByNodeId = ConcurrentHashMap<String, String>()
     val peerIsHotspotHost = ConcurrentHashMap<String, Boolean>()
     val peerHotspotCredentials = ConcurrentHashMap<String, Triple<String, String, String>>()
-    private val p2pNodeIdByDeviceMac = ConcurrentHashMap<String, String>()
-    private val retiredPeerNormIds = ConcurrentHashMap<String, Long>()
+    private val retiredNodes = com.kostadinosk.pulsemesh.util.RetiredNodes()
     var isIdentitySetupInProgress: () -> Boolean = { false }
-    var onPeerNodeReplacedByP2pMac: ((oldNodeId: String, newNodeId: String) -> Unit)? = null
     var getLocalPairLinkSecret: () -> String = { com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generatePairLinkSecretBase64() }
     var getPeerLinkSecret: (peerNodeId: String) -> String? = { null }
     var onEncryptedHotspotCredentialsReady: ((ssid: String, passphrase: String, hostIp: String) -> Unit)? = null
@@ -294,16 +292,11 @@ class AutoHotspotNegotiator(
         }.getOrNull()
     }
 
-    fun isPeerRetired(nodeId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val norm = OffGridBleMeshEngine.normalizeId(nodeId)
-        if (norm.isBlank()) return false
-        val retiredAt = retiredPeerNormIds[norm] ?: return false
-        if (nowMs - retiredAt > 600_000L) {
-            retiredPeerNormIds.remove(norm)
-            return false
-        }
-        return true
-    }
+    fun isPeerRetired(nodeId: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        retiredNodes.isRetired(nodeId, nowMs)
+
+    fun endRetirement(nodeId: String) = retiredNodes.clear(nodeId)
+
     private val lastUnicastReplyMs = ConcurrentHashMap<String, Long>()
     private val lastGatewayProbeMs = ConcurrentHashMap<String, Long>()
     private val hubRelayRateMap = ConcurrentHashMap<String, MutableList<Long>>()
@@ -780,7 +773,7 @@ class AutoHotspotNegotiator(
         val normPeer = OffGridBleMeshEngine.normalizeId(peerId)
         val normSelf = OffGridBleMeshEngine.normalizeId(localNodeId())
         if (normPeer.isBlank() || normSelf.isBlank() || normPeer == normSelf) return
-        if (isPeerRetired(normPeer)) return
+        if (isPeerRetired(peerId)) return
 
         if (peerIsHost) {
             peerIsHotspotHost[normPeer] = true
@@ -1513,7 +1506,7 @@ class AutoHotspotNegotiator(
                     registerWifiP2pDnsSdService(hostIp = _status.value.hostIp)
                 }
 
-                val txtListener = WifiP2pManager.DnsSdTxtRecordListener { fullDomain, record, p2pDevice ->
+                val txtListener = WifiP2pManager.DnsSdTxtRecordListener { fullDomain, record, _ ->
                     if (!fullDomain.contains("_pulsemesh", ignoreCase = true)) return@DnsSdTxtRecordListener
                     val peerId = record["nodeId"].orEmpty()
                     val peerCs = record["cs"].orEmpty()
@@ -1525,18 +1518,10 @@ class AutoHotspotNegotiator(
 
                     val normPeer = OffGridBleMeshEngine.normalizeId(peerId)
                     if (normPeer.isNotBlank() && normPeer != OffGridBleMeshEngine.normalizeId(localNodeId())) {
-                        if (isPeerRetired(normPeer)) return@DnsSdTxtRecordListener
+                        if (isPeerRetired(peerId)) return@DnsSdTxtRecordListener
                         if (!mayRegisterFromUnauthenticatedDiscovery(peerId)) {
                             ConnectionDoctor.record("WIFI", "DNSSD_UNVERIFIED_IGNORED", "Ignored Wi-Fi Direct name announcement from an unknown node; waiting for a signed heartbeat")
                             return@DnsSdTxtRecordListener
-                        }
-                        val devMac = p2pDevice?.deviceAddress?.trim().orEmpty()
-                        if (devMac.isNotBlank() && devMac != "02:00:00:00:00:00") {
-                            val prevNorm = p2pNodeIdByDeviceMac.put(devMac, normPeer)
-                            if (!prevNorm.isNullOrBlank() && prevNorm != normPeer) {
-                                removeReplacedPeer("0x$prevNorm", "0x$normPeer")
-                                onPeerNodeReplacedByP2pMac?.invoke("0x$prevNorm", "0x$normPeer")
-                            }
                         }
                         onImmediatePeerRegistered?.invoke(
                             peerId,
@@ -1854,10 +1839,10 @@ class AutoHotspotNegotiator(
         if (oldNorm.isBlank()) return
         val newNormCheck = OffGridBleMeshEngine.normalizeId(newNodeId)
         if (newNormCheck != oldNorm) {
-            retiredPeerNormIds[oldNorm] = System.currentTimeMillis()
+            retiredNodes.retire(oldNodeId)
         }
         if (newNormCheck.isNotBlank()) {
-            retiredPeerNormIds.remove(newNormCheck)
+            retiredNodes.clear(newNodeId)
         }
         val oldHex = "0x$oldNorm"
         val prevIp = peerIpByNodeId.remove(oldNorm) ?: peerIpByNodeId.remove(oldNodeId) ?: peerIpByNodeId.remove(oldHex)
@@ -2238,7 +2223,8 @@ class AutoHotspotNegotiator(
             val srcNodeId = root.optString("srcId")
                 .ifBlank { root.optString("src") }
                 .ifBlank { root.optString("srcNodeId") }
-            if (srcNodeId.isBlank() || OffGridBleMeshEngine.normalizeId(srcNodeId) == OffGridBleMeshEngine.normalizeId(localNodeId())) {
+            val packetType = root.optString("type").ifBlank { root.optString("t") }
+            if (srcNodeId.isBlank() || PeerKeyPolicy.isOwnPacket(srcNodeId, localNodeId(), packetType)) {
                 return
             }
 
@@ -2249,7 +2235,7 @@ class AutoHotspotNegotiator(
                 return
             }
             // An SOS position counts only once its signature is checked (see SosLocation).
-            val isSos = SosLocation.isSosType(root.optString("type").ifBlank { root.optString("t") })
+            val isSos = SosLocation.isSosType(packetType)
             val lat = if (!isSos && root.has("lat")) root.getDouble("lat") else null
             val lng = if (!isSos && root.has("lng")) root.getDouble("lng") else null
             val bat = if (root.has("bat")) root.getInt("bat") else if (root.has("battery")) root.getInt("battery") else null

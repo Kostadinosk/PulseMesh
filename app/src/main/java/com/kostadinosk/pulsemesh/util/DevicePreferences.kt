@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import com.kostadinosk.pulsemesh.crypto.AppLockTimeout
 import com.kostadinosk.pulsemesh.crypto.KeystoreMasterKeyManager
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.model.LocationShareMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -461,6 +462,8 @@ class DevicePreferences(context: Context) {
         val cleanPub = spkPubKeyBase64.trim()
         val cleanSig = spkSignatureBase64.trim()
         if (cleanIk.isEmpty() || cleanId.isEmpty() || cleanPub.isEmpty() || cleanSig.isEmpty()) return false
+        // A prekey signed by a key that is not this contact's key is not this contact's prekey.
+        getPeerPublicKey(nodeId)?.let { if (it != cleanIk) return false }
         val verified = TacticalE2eeManager.verifySignedPreKey(cleanIk, cleanId, cleanPub, cleanSig)
         val norm = normalizePeerKeyId(nodeId)
         if (!verified && !allowUnverifiedForTamperTest) {
@@ -490,9 +493,7 @@ class DevicePreferences(context: Context) {
     }
 
     fun getPeerSignedPreKey(nodeId: String): com.kostadinosk.pulsemesh.crypto.PeerSignedPreKey? {
-        val norm = normalizePeerKeyId(nodeId)
-        val raw = prefs.getString("peer_spk_v3_$norm", null)
-            ?: if (norm.length > 4) prefs.getString("peer_spk_v3_${norm.takeLast(4)}", null) else null
+        val raw = peerString(PeerIdBook.PREKEY, nodeId)
         if (raw.isNullOrBlank()) return null
         return runCatching {
             val obj = JSONObject(raw)
@@ -557,14 +558,15 @@ class DevicePreferences(context: Context) {
         if (!TacticalE2eeManager.isValidPairLinkSecret(clean)) return false
         val norm = normalizePeerKeyId(nodeId)
         val wrapped = KeystoreMasterKeyManager.wrapString(appContext, clean)
-        prefs.edit().putString("ks_peer_link_secret_v1_$norm", wrapped).apply()
+        val edit = prefs.edit().putString("ks_peer_link_secret_v1_$norm", wrapped)
+        // Pairing in person counts as verifying, also after an earlier mark was taken away.
+        if (!prefs.getBoolean("peer_verified_$norm", false)) edit.remove("peer_verified_$norm")
+        edit.apply()
         return true
     }
 
     fun getPeerLinkSecret(nodeId: String): String? {
-        val norm = normalizePeerKeyId(nodeId)
-        val wrapped = prefs.getString("ks_peer_link_secret_v1_$norm", null)
-            ?: if (norm.length > 4) prefs.getString("ks_peer_link_secret_v1_${norm.takeLast(4)}", null) else null
+        val wrapped = peerString(PeerIdBook.LINK_SECRET, nodeId)
         if (wrapped.isNullOrBlank()) return null
         return KeystoreMasterKeyManager.unwrapString(appContext, wrapped)
             ?.takeIf { TacticalE2eeManager.isValidPairLinkSecret(it) }
@@ -592,25 +594,38 @@ class DevicePreferences(context: Context) {
         get() = prefs.getBoolean("legacy_accept_cleartext_hotspot_join", false)
         set(value) = prefs.edit().putBoolean("legacy_accept_cleartext_hotspot_join", value).apply()
 
-    private fun normalizePeerKeyId(nodeId: String): String {
-        val clean = nodeId.trim().uppercase().removePrefix("0X")
-        return when {
-            clean.length > 4 -> clean.takeLast(16)
-            else -> clean.padStart(4, '0').takeLast(4)
-        }
-    }
+    private fun normalizePeerKeyId(nodeId: String): String = peerIds.slotOf(nodeId)
 
-    fun getPeerPublicKey(nodeId: String): String? {
+    /** Told when the key of a contact was replaced, so its chat session with the old key ends. */
+    var onPeerKeyReplaced: ((nodeId: String) -> Unit)? = null
+
+    /** Told when data saved under a short ID moved to the full ID. */
+    var onPeerIdAdopted: ((shortId: String, fullId: String) -> Unit)? = null
+
+    /** Which full ID a short ID in the chat list stands for. */
+    val peerIds = PeerIdBook(prefs) { short, full -> onPeerIdAdopted?.invoke(short, full) }
+
+    /** A value saved for exactly this ID, or under its short form by an old version if that is this contact. */
+    private fun peerString(prefix: String, nodeId: String): String? {
         val norm = normalizePeerKeyId(nodeId)
-        val stored = prefs.getString("peer_pubkey_$norm", null)
-            ?: if (norm.length > 4) prefs.getString("peer_pubkey_${norm.takeLast(4)}", null) else null
-        return stored?.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+        return prefs.getString(prefix + norm, null)
+            ?: if (peerIds.ownsShortData(norm)) prefs.getString(prefix + norm.takeLast(4), null) else null
     }
 
+    fun getPeerPublicKey(nodeId: String): String? =
+        peerString(PeerIdBook.KEY, nodeId)?.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+
+    /** True while a different key of a verified contact waits for the user's decision. The old key stays in use. */
     fun isPeerKeyChanged(nodeId: String): Boolean {
         val norm = normalizePeerKeyId(nodeId)
         return prefs.getBoolean("peer_key_changed_$norm", false)
     }
+
+    /** When an unverified contact last moved to another key by itself, or 0. Cleared by [clearPeerKeyChangeNotice]. */
+    fun peerKeyChangedAt(nodeId: String): Long = prefs.getLong(PeerIdBook.CHANGED_AT + normalizePeerKeyId(nodeId), 0L)
+
+    fun clearPeerKeyChangeNotice(nodeId: String) =
+        prefs.edit().remove(PeerIdBook.CHANGED_AT + normalizePeerKeyId(nodeId)).apply()
 
     fun getPendingChangedPeerPublicKey(nodeId: String): String? {
         val norm = normalizePeerKeyId(nodeId)
@@ -649,54 +664,101 @@ class DevicePreferences(context: Context) {
     }
 
     /**
-     * Automatically updates a peer's EC P-256 public key in the background without flagging a manual warning.
-     * Returns `true` if a previously stored valid key rotated to a different valid key (so Double Ratchet can re-sync).
+     * Every key that arrives without the user choosing it comes through here: packets, claims, the relay and
+     * the web portal. [PeerKeyPolicy] decides; only KEEP, ACCEPT and ACCEPT_CHANGED mean the key is in use.
      */
-    fun trustAndUpdatePeerPublicKey(nodeId: String, incomingPubKeyBase64: String): Boolean {
-        val cleanKey = incomingPubKeyBase64.trim()
-        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(cleanKey)) return false
+    @Synchronized
+    fun offerPeerPublicKey(nodeId: String, offeredKeyBase64: String, proven: Boolean = false): PeerKeyPolicy.Decision {
+        val offered = offeredKeyBase64.trim()
+        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(offered)) return PeerKeyPolicy.Decision.REJECT
+        peerIds.adoptSaved(nodeId)
         val norm = normalizePeerKeyId(nodeId)
-        val existing = prefs.getString("peer_pubkey_$norm", null)
-            ?.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
-        val rotated = existing != null && existing != cleanKey
+        val cached = getPeerPublicKey(nodeId)
+        val decision = PeerKeyPolicy.decide(nodeId, cached, offered, isPeerExplicitlyVerified(nodeId), proven)
+        when (decision) {
+            PeerKeyPolicy.Decision.KEEP -> peerIds.settle(nodeId)
+            PeerKeyPolicy.Decision.ACCEPT, PeerKeyPolicy.Decision.ACCEPT_CHANGED -> {
+                val edit = prefs.edit()
+                // The mark was given to the old key.
+                if (cached != null) edit.putBoolean("peer_verified_$norm", false)
+                if (decision == PeerKeyPolicy.Decision.ACCEPT_CHANGED) {
+                    edit.putLong(PeerIdBook.CHANGED_AT + norm, System.currentTimeMillis())
+                }
+                edit.apply()
+                storePeerKey(nodeId, offered)
+                if (cached != null) onPeerKeyReplaced?.invoke(nodeId)
+            }
+            PeerKeyPolicy.Decision.HOLD_PENDING -> prefs.edit()
+                .putBoolean("peer_key_changed_$norm", true)
+                .putString("peer_pending_pubkey_$norm", offered)
+                .apply()
+            PeerKeyPolicy.Decision.REJECT -> Unit
+        }
+        return decision
+    }
+
+    private fun storePeerKey(nodeId: String, key: String) {
+        val norm = normalizePeerKeyId(nodeId)
         prefs.edit()
-            .putString("peer_pubkey_$norm", cleanKey)
+            .putString("peer_pubkey_$norm", key)
             .putBoolean("peer_key_changed_$norm", false)
             .remove("peer_pending_pubkey_$norm")
             .apply()
-        return rotated
+        peerIds.settle(nodeId)
     }
 
+    /**
+     * The user's own choice of a key (QR code scanned or accepted in person). It may replace a key that does
+     * not match the ID, never one that does. Returns false if the key is not in use afterwards.
+     */
+    @Synchronized
+    fun trustAndUpdatePeerPublicKey(nodeId: String, incomingPubKeyBase64: String): Boolean {
+        val cleanKey = incomingPubKeyBase64.trim()
+        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(cleanKey)) return false
+        val existing = getPeerPublicKey(nodeId)
+        if (existing != null && existing != cleanKey && PeerKeyPolicy.certifies(nodeId, existing)) return false
+        storePeerKey(nodeId, cleanKey)
+        clearPeerKeyChangeNotice(nodeId)
+        if (existing != null && existing != cleanKey) onPeerKeyReplaced?.invoke(nodeId)
+        return true
+    }
+
+    /** The user checked the contact: a waiting key is used from now on, and the contact is verified. */
     fun acceptChangedPeerPublicKey(nodeId: String): String? {
         val norm = normalizePeerKeyId(nodeId)
-        val pending = getPendingChangedPeerPublicKey(nodeId)
-        if (!pending.isNullOrBlank()) {
-            prefs.edit()
-                .putString("peer_pubkey_$norm", pending)
-                .putBoolean("peer_key_changed_$norm", false)
-                .putBoolean("peer_verified_$norm", true)
-                .remove("peer_pending_pubkey_$norm")
-                .apply()
-            return pending
-        }
+        getPendingChangedPeerPublicKey(nodeId)?.let { trustAndUpdatePeerPublicKey(nodeId, it) }
         prefs.edit()
             .putBoolean("peer_key_changed_$norm", false)
+            .remove("peer_pending_pubkey_$norm")
             .putBoolean("peer_verified_$norm", true)
             .apply()
+        clearPeerKeyChangeNotice(nodeId)
         return getPeerPublicKey(nodeId)
     }
 
     fun isPeerExplicitlyVerified(nodeId: String): Boolean {
         val norm = normalizePeerKeyId(nodeId)
-        if (norm.isBlank()) return false
-        return prefs.getBoolean("peer_verified_$norm", false) || getPeerLinkSecret(nodeId) != null
+        val slot = if (!prefs.contains("peer_verified_$norm") && peerIds.ownsShortData(norm)) norm.takeLast(4) else norm
+        return if (prefs.contains("peer_verified_$slot")) {
+            prefs.getBoolean("peer_verified_$slot", false)
+        } else {
+            getPeerLinkSecret(nodeId) != null
+        }
     }
+
+    /** For screens, which know a contact by the short ID of its chat. */
+    fun isContactVerified(uiId: String): Boolean = isPeerExplicitlyVerified(peerIds.resolve(uiId))
 
     fun markPeerExplicitlyVerified(nodeId: String, verified: Boolean = true) {
         val norm = normalizePeerKeyId(nodeId)
-        if (norm.isBlank()) return
         prefs.edit().putBoolean("peer_verified_$norm", verified).apply()
     }
+
+    /** Time in the newest accepted NODE_REPLACED proof of an old ID. Each proof counts once. */
+    fun lastReplacementAt(oldNodeId: String): Long = prefs.getLong("peer_replaced_at_" + PeerKeyPolicy.idHex(oldNodeId), 0L)
+
+    fun markReplacementUsed(oldNodeId: String, timestamp: Long) =
+        prefs.edit().putLong("peer_replaced_at_" + PeerKeyPolicy.idHex(oldNodeId), timestamp).apply()
 
     fun getAllPeerPublicKeys(): Map<String, String> {
         val out = LinkedHashMap<String, String>()
@@ -709,17 +771,7 @@ class DevicePreferences(context: Context) {
     }
 
     fun restorePeerPublicKeys(keys: Map<String, String>) {
-        if (keys.isEmpty()) return
-        val editor = prefs.edit()
-        for ((rawId, pubKey) in keys) {
-            val cleanKey = pubKey.trim()
-            if (!TacticalE2eeManager.isValidEcPublicKeyBase64(cleanKey)) continue
-            val norm = normalizePeerKeyId(rawId)
-            editor.putString("peer_pubkey_$norm", cleanKey)
-                .putBoolean("peer_key_changed_$norm", false)
-                .remove("peer_pending_pubkey_$norm")
-        }
-        editor.apply()
+        keys.forEach { (rawId, pubKey) -> trustAndUpdatePeerPublicKey(rawId, pubKey) }
     }
 
     fun getGroupAesKey(groupId: String): String? {
@@ -1446,29 +1498,46 @@ class DevicePreferences(context: Context) {
     }
 
     fun findUsernameClaimByNodeId(nodeId: String): com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord? {
-        val normId = normalizePeerKeyId(nodeId)
-        if (normId.isBlank()) return null
+        val hex = PeerKeyPolicy.idHex(nodeId)
         val claims = getAllKnownUsernameClaims()
-        return claims.firstOrNull { normalizePeerKeyId(it.nodeId) == normId }
-            ?: claims.firstOrNull {
-                val cNorm = normalizePeerKeyId(it.nodeId)
-                (cNorm.length <= 4 || normId.length <= 4) && cNorm.takeLast(4) == normId.takeLast(4)
-            }
+        claims.firstOrNull { PeerKeyPolicy.idHex(it.nodeId) == hex }?.let { return it }
+        // A short ID on either side matches by its ending, but never across two different keys.
+        val key = getPeerPublicKey(nodeId)
+        return claims.firstOrNull {
+            val claimHex = PeerKeyPolicy.idHex(it.nodeId)
+            (claimHex.length <= 4 || hex.length <= 4) && claimHex.takeLast(4) == hex.takeLast(4) &&
+                (key == null || it.publicKeyBase64.isBlank() || it.publicKeyBase64.trim() == key)
+        }
     }
 
-    fun saveUsernameClaim(record: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord) {
+    /**
+     * Saves who a username belongs to. The claim's key goes through [offerPeerPublicKey], and a claim whose key
+     * was refused is not saved. Returns whether it was saved.
+     */
+    fun saveUsernameClaim(record: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord): Boolean {
         val norm = TacticalE2eeManager.normalizeUsername(record.username)
-        if (norm.length < 3) return
-        val existing = getAllKnownUsernameClaims().filterNot { it.username == norm }
-        val updated = (existing + record.copy(username = norm)).takeLast(200)
+        if (norm.length < 3) return false
+        val claims = getAllKnownUsernameClaims()
+        val key = record.publicKeyBase64.trim()
+        val isOwn = norm == TacticalE2eeManager.normalizeUsername(claimedUsername) || key == ecPublicKey ||
+            PeerKeyPolicy.idHex(record.nodeId) == PeerKeyPolicy.idHex(nodeId)
+        if (key.isNotEmpty() && !isOwn) {
+            // An old claim sent again must not bring an old key back.
+            val isLatest = claims.none { it.username == norm && it.claimedAt > record.claimedAt }
+            val decision = offerPeerPublicKey(
+                nodeId = record.nodeId,
+                offeredKeyBase64 = key,
+                proven = isLatest && TacticalE2eeManager.verifyUsernameClaimSignature(record)
+            )
+            if (decision == PeerKeyPolicy.Decision.REJECT || decision == PeerKeyPolicy.Decision.HOLD_PENDING) return false
+        }
+        val updated = (claims.filterNot { it.username == norm } + record.copy(username = norm)).takeLast(200)
         val arr = org.json.JSONArray()
         for (item in updated) {
             arr.put(item.toJson())
         }
         prefs.edit().putString("known_username_claims_json", arr.toString()).apply()
-        if (record.publicKeyBase64.isNotBlank()) {
-            trustAndUpdatePeerPublicKey(record.nodeId, record.publicKeyBase64)
-        }
+        return true
     }
 
     /**

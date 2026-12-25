@@ -3,7 +3,6 @@
 
 package com.kostadinosk.pulsemesh.service
 
-import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import kotlin.math.abs
 
 /**
@@ -32,15 +31,11 @@ object LanPeerProof {
         STALE("timestamp outside allowed window")
     }
 
-    private fun hex(id: String): String = id.trim().uppercase().removePrefix("0X")
-
     fun verify(packet: WireMeshPacket, nowMs: Long = System.currentTimeMillis()): Result {
         val pk = packet.senderPubKey.trim()
         if (pk.isEmpty()) return Result.MISSING_KEY
         if (packet.headerSig.isBlank()) return Result.MISSING_SIGNATURE
-        val derived = runCatching { TacticalE2eeManager.derive64BitNodeId(pk) }.getOrNull()
-            ?: return Result.ID_MISMATCH
-        if (hex(derived) != hex(packet.srcNodeId)) return Result.ID_MISMATCH
+        if (!PeerKeyPolicy.certifies(packet.srcNodeId, pk)) return Result.ID_MISMATCH
         if (abs(nowMs - packet.timestamp) > MAX_CLOCK_SKEW_MS) return Result.STALE
         val ok = runCatching { SignedMeshPacketGuard.verifyPacketHeader(packet, pk) }.getOrDefault(false)
         return if (ok) Result.VERIFIED else Result.BAD_SIGNATURE

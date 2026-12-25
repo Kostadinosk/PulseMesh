@@ -53,11 +53,11 @@ internal fun MeshViewModel.handleFileChunk(c: IncomingPacketContext): Boolean {
             val isChunkedVoiceNote = done.mimeType.equals("audio/pulsemesh-voicenote", ignoreCase = true)
             val resolvedContent = if (isChunkedVoiceNote) {
                 val rawText = runCatching { java.io.File(done.blobPath).readText(Charsets.UTF_8).trim() }.getOrDefault("")
-                val fbKey = packet.senderPubKey.ifBlank { prefs.getPendingChangedPeerPublicKey(canonicalSrcId).orEmpty() }
                 when {
-                    rawText.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) || rawText.startsWith("E2EE_ECDH_V2:") -> {
-                        val pk = prefs.getPeerPublicKey(canonicalSrcId) ?: fbKey
-                        decryptDmWithRatchetOrEcdh(canonicalSrcId, pk, rawText, fbKey)
+                    rawText.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) ||
+                        rawText.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX_V3) ||
+                        rawText.startsWith("E2EE_ECDH_V2:") -> {
+                        decryptFromContact(c, rawText)?.plaintext ?: "[Key Exchange Pending / Decryption Failed]"
                     }
                     else -> rawText.ifBlank { "[[PM_FILE]]:${done.fileName} (${done.totalBytes}B)" }
                 }

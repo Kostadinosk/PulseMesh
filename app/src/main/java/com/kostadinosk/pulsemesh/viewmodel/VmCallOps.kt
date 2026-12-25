@@ -69,7 +69,7 @@ internal fun MeshViewModel.acceptDuplexCallImpl(
             val gKey = _uiState.value.meshGroups.firstOrNull()?.groupKeyBase64 ?: fallbackGroupKey
             voiceCallController.establishGroupVoiceSession(acceptCallId, gKey)
         } else {
-            val peerPub = prefs.getPeerPublicKey(replyTarget).orEmpty()
+            val peerPub = contactKeyOf(replyTarget).orEmpty()
             if (myPriv.isNotBlank() && peerPub.isNotBlank()) {
                 voiceCallController.establishPeerVoiceSession(acceptCallId, myPriv, peerPub)
             }
@@ -163,7 +163,7 @@ internal fun MeshViewModel.startDuplexCallImpl(
         val groupKey = _uiState.value.meshGroups.firstOrNull()?.groupKeyBase64 ?: fallbackGroupKey
         voiceCallController.establishGroupVoiceSession(callId, groupKey)
     } else {
-        val peerPub = prefs.getPeerPublicKey(targetId).orEmpty()
+        val peerPub = contactKeyOf(targetId).orEmpty()
         if (myPriv.isNotBlank() && peerPub.isNotBlank()) {
             voiceCallController.establishPeerVoiceSession(callId, myPriv, peerPub)
         } else {

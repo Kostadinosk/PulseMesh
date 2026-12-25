@@ -105,24 +105,7 @@ class QrPairingController(
         if (peerId.isBlank() || normalizeId(peerId) == normalizeId(state.localNodeId)) {
             return Pair(false, "QR link does not contain a valid remote peer Node ID.")
         }
-        if (peerLinkSecret.isNotBlank()) {
-            prefs.savePeerLinkSecret(peerId, peerLinkSecret)
-        }
-        if (peerPk.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(peerPk)) {
-            val rotated = prefs.trustAndUpdatePeerPublicKey(peerId, peerPk)
-            if (rotated) {
-                securityController.resetPeerRatchetSession(peerId)
-            }
-            if (peerSpkId.isNotBlank() && peerSpkPub.isNotBlank() && peerSpkSig.isNotBlank()) {
-                prefs.savePeerSignedPreKey(
-                    nodeId = peerId,
-                    identityPubKeyBase64 = peerPk,
-                    spkId = peerSpkId,
-                    spkPubKeyBase64 = peerSpkPub,
-                    spkSignatureBase64 = peerSpkSig
-                )
-            }
-        }
+        if (!trustScannedKey(peerId, peerPk, peerLinkSecret, peerSpkId, peerSpkPub, peerSpkSig)) return keyMismatch(peerId)
         if (peerUser.length >= 3) {
             prefs.saveUsernameClaim(
                 UsernameClaimRecord(
@@ -162,6 +145,36 @@ class QrPairingController(
         return Pair(true, "Verified & added $peerCs ($peerId)$joinedGroupNote.")
     }
 
+    /**
+     * Saves what a scanned code says about a contact. The user chose it, so it may replace a key, but not one
+     * that matches the contact's ID. Then the code is wrong or forged, and nothing of it is saved.
+     */
+    private fun trustScannedKey(
+        peerId: String,
+        publicKey: String,
+        linkSecret: String,
+        spkId: String,
+        spkPublicKey: String,
+        spkSignature: String
+    ): Boolean {
+        val hasKey = TacticalE2eeManager.isValidEcPublicKeyBase64(publicKey)
+        if (hasKey && !prefs.trustAndUpdatePeerPublicKey(peerId, publicKey)) return false
+        if (linkSecret.isNotBlank()) prefs.savePeerLinkSecret(peerId, linkSecret)
+        if (hasKey && spkId.isNotBlank() && spkPublicKey.isNotBlank() && spkSignature.isNotBlank()) {
+            prefs.savePeerSignedPreKey(
+                nodeId = peerId,
+                identityPubKeyBase64 = publicKey,
+                spkId = spkId,
+                spkPubKeyBase64 = spkPublicKey,
+                spkSignatureBase64 = spkSignature
+            )
+        }
+        return true
+    }
+
+    private fun keyMismatch(peerId: String) =
+        Pair(false, "The key in this code does not match the ID $peerId. Nothing was changed.")
+
     fun handleQrPairingAction(state: MeshUiState, action: QrPairingAction): Pair<Boolean, String> {
         val selfNorm = normalizeId(state.localNodeId)
         return when (action) {
@@ -172,24 +185,11 @@ class QrPairingController(
                 } else {
                     val peerCs = action.callsign.trim().ifBlank { peerId }
                     val peerUser = TacticalE2eeManager.normalizeUsername(action.username)
-                    if (action.pairLinkSecret.isNotBlank()) {
-                        prefs.savePeerLinkSecret(peerId, action.pairLinkSecret)
-                    }
-                    if (action.publicKeyBase64.isNotBlank() && TacticalE2eeManager.isValidEcPublicKeyBase64(action.publicKeyBase64)) {
-                        val rotated = prefs.trustAndUpdatePeerPublicKey(peerId, action.publicKeyBase64)
-                        if (rotated) {
-                            securityController.resetPeerRatchetSession(peerId)
-                        }
-                        if (action.spkId.isNotBlank() && action.spkPublicKeyBase64.isNotBlank() && action.spkSignatureBase64.isNotBlank()) {
-                            prefs.savePeerSignedPreKey(
-                                nodeId = peerId,
-                                identityPubKeyBase64 = action.publicKeyBase64,
-                                spkId = action.spkId,
-                                spkPubKeyBase64 = action.spkPublicKeyBase64,
-                                spkSignatureBase64 = action.spkSignatureBase64
-                            )
-                        }
-                    }
+                    val trusted = trustScannedKey(
+                        peerId, action.publicKeyBase64, action.pairLinkSecret,
+                        action.spkId, action.spkPublicKeyBase64, action.spkSignatureBase64
+                    )
+                    if (!trusted) return keyMismatch(peerId)
                     if (peerUser.length >= 3) {
                         prefs.saveUsernameClaim(
                             UsernameClaimRecord(
@@ -211,8 +211,9 @@ class QrPairingController(
             }
             is QrPairingAction.VerifySafetyNumber -> {
                 val cleanExpected = action.expectedFingerprint.uppercase().replace(Regex("[^0-9A-F]"), "")
-                val storedKey = prefs.getPendingChangedPeerPublicKey(action.nodeId)
-                    ?: prefs.getPeerPublicKey(action.nodeId)
+                val fullId = prefs.peerIds.resolve(action.nodeId)
+                val storedKey = prefs.getPendingChangedPeerPublicKey(fullId)
+                    ?: prefs.getPeerPublicKey(fullId)
                     .orEmpty()
                 if (cleanExpected.isBlank() || storedKey.isBlank()) {
                     Pair(false, "No public key on record for ${action.nodeId} to verify.")
@@ -230,8 +231,9 @@ class QrPairingController(
                 }
             }
             is QrPairingAction.VerifySafetyNumberDigits -> {
-                val remoteKey = prefs.getPendingChangedPeerPublicKey(action.fromNodeId)
-                    ?: prefs.getPeerPublicKey(action.fromNodeId).orEmpty()
+                val fullId = prefs.peerIds.resolve(action.fromNodeId)
+                val remoteKey = prefs.getPendingChangedPeerPublicKey(fullId)
+                    ?: prefs.getPeerPublicKey(fullId).orEmpty()
                 val myKey = state.ecPublicKey.ifBlank { prefs.ecPublicKey }
                 if (action.peerNodeId.isNotBlank() && normalizeId(action.peerNodeId) != normalizeId(state.localNodeId)) {
                     Pair(false, "This safety number QR was made for a different phone.")
@@ -246,7 +248,7 @@ class QrPairingController(
                     ).replace(" ", "")
                     if (mine == action.safetyNumber) {
                         onAcceptChangedPeerKey(action.fromNodeId)
-                        prefs.markPeerExplicitlyVerified(action.fromNodeId, true)
+                        prefs.markPeerExplicitlyVerified(fullId, true)
                         Pair(true, "Safety number matches ${action.fromNodeId}.")
                     } else {
                         Pair(false, "Safety number mismatch for ${action.fromNodeId}!")
@@ -260,26 +262,11 @@ class QrPairingController(
                 } else {
                     val inviterId = action.inviterNodeId.trim()
                     if (inviterId.isNotBlank() && normalizeId(inviterId) != selfNorm) {
-                        if (action.inviterPublicKeyBase64.isNotBlank() &&
-                            TacticalE2eeManager.isValidEcPublicKeyBase64(action.inviterPublicKeyBase64)
-                        ) {
-                            val rotated = prefs.trustAndUpdatePeerPublicKey(inviterId, action.inviterPublicKeyBase64)
-                            if (rotated) {
-                                securityController.resetPeerRatchetSession(inviterId)
-                            }
-                            if (action.inviterSpkId.isNotBlank() &&
-                                action.inviterSpkPublicKeyBase64.isNotBlank() &&
-                                action.inviterSpkSignatureBase64.isNotBlank()
-                            ) {
-                                prefs.savePeerSignedPreKey(
-                                    nodeId = inviterId,
-                                    identityPubKeyBase64 = action.inviterPublicKeyBase64,
-                                    spkId = action.inviterSpkId,
-                                    spkPubKeyBase64 = action.inviterSpkPublicKeyBase64,
-                                    spkSignatureBase64 = action.inviterSpkSignatureBase64
-                                )
-                            }
-                        }
+                        val trusted = trustScannedKey(
+                            inviterId, action.inviterPublicKeyBase64, "",
+                            action.inviterSpkId, action.inviterSpkPublicKeyBase64, action.inviterSpkSignatureBase64
+                        )
+                        if (!trusted) return keyMismatch(inviterId)
                         onRegisterPeer(inviterId, action.inviterCallsign.ifBlank { inviterId }, "QR / NFC GROUP INVITE")
                     }
                     if (action.keyBase64.isNotBlank()) {

@@ -533,7 +533,7 @@ internal fun MeshViewModel.handleCallEnd(c: IncomingPacketContext): Boolean {
             normalizeId(packet.dstNodeId) == normSelf ||
             // A Bluetooth peer can show up under a second node ID, so a hang-up signed by the same key still counts.
             (packet.senderPubKey.isNotBlank() &&
-                packet.senderPubKey == prefs.getPeerPublicKey(curUi.activePrivateCallNode?.id ?: curUi.remoteCallerId))
+                packet.senderPubKey == contactKeyOf(curUi.activePrivateCallNode?.id ?: curUi.remoteCallerId))
         if (!matchesActivePeer) return false
 
         // Only trigger Voicemail Recording if the outgoing call was STILL RINGING and had NOT yet been accepted!

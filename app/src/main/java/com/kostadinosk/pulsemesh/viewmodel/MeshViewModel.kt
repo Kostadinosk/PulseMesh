@@ -680,7 +680,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         localUsername = { _uiState.value.claimedUsername },
         usernameRelayBaseUrl = { _uiState.value.usernameRelayUrl },
         myPrivateKeyBase64 = { prefs.ecPrivateKey },
-        resolvePeerPublicKeyByNodeId = { id -> prefs.getPeerPublicKey(id).orEmpty() },
+        resolvePeerPublicKeyByNodeId = { id -> contactKeyOf(id).orEmpty() },
         myAuthToken = { prefs.accountAuthToken },
         resolvePeerPublicKeyByUsername = { uname ->
             prefs.getUsernameClaim(uname)?.publicKeyBase64.orEmpty()
@@ -842,7 +842,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.isInternetEnabled = prefs.isInternetEnabled
         autoHotspotNegotiator.setAutoHotspotPopupEnabled(prefs.isHotspotAutoPopupEnabled)
         autoHotspotNegotiator.getLocalPairLinkSecret = { prefs.getOrCreateLocalPairLinkSecret() }
-        autoHotspotNegotiator.getPeerLinkSecret = { peerId -> prefs.getPeerLinkSecret(peerId) }
+        autoHotspotNegotiator.getPeerLinkSecret = { peerId -> prefs.getPeerLinkSecret(fullIdOf(peerId)) }
         autoHotspotNegotiator.onEncryptedHotspotCredentialsReady = { ssid, passphrase, hostIp ->
             shareHotspotCredentialsWithPairedPeers(ssid, passphrase, hostIp)
         }
@@ -980,13 +980,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         offGridBleEngine.isIdentitySetupInProgress = identitySetupGate
         autoHotspotNegotiator.isIdentitySetupInProgress = identitySetupGate
-        offGridBleEngine.onPeerNodeReplacedByMac = { oldId, newId ->
-            evictReplacedPeerNode(oldId, newId)
-        }
-        autoHotspotNegotiator.onPeerNodeReplacedByP2pMac = { oldId, newId ->
-            evictReplacedPeerNode(oldId, newId)
-        }
-
         offGridBleEngine.onImmediatePeerRegistered = { nodeId, callsign, lat, lng, battery, rssi, isHost, transport ->
             registerOrUpdatePeerInstant(
                 peerNodeId = nodeId,
@@ -2122,19 +2115,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         onResult: ((Boolean, String) -> Unit)? = null
     ) { claimOrRecoverUsernameImpl(rawUsername, pin, recoveryKeyInput, isRecoveryMode, onResult) }
 
-    internal val retiredPeerNormIds = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val retiredNodes = com.kostadinosk.pulsemesh.util.RetiredNodes()
+    internal val peerIdentity = PeerIdentityState()
+    internal val sosAlarms = SosAlarms()
+    internal var announcedIdentity = AnnouncedIdentity.of(prefs)
     internal val lastKeyResyncSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    internal fun isPeerNodeRetired(rawOrNormId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val norm = normalizeId(rawOrNormId)
-        if (norm.isBlank()) return false
-        val retiredAt = retiredPeerNormIds[norm] ?: return false
-        if (nowMs - retiredAt > 600_000L) {
-            retiredPeerNormIds.remove(norm)
-            return false
-        }
-        return true
-    }
+    internal fun isPeerNodeRetired(nodeId: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        retiredNodes.isRetired(nodeId, nowMs)
 
     internal fun evictReplacedPeerNode(oldIdRaw: String, newNodeId: String) = evictReplacedPeerNodeImpl(oldIdRaw, newNodeId)
 
@@ -2144,40 +2132,30 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      */
     internal fun transitionLocalNodeIdentity(previousNodeId: String, newNodeId: String, newCallsign: String) {
         val oldNorm = normalizeId(previousNodeId)
-        val newNorm = normalizeId(newNodeId)
-        if (newNorm.isNotBlank()) {
-            retiredPeerNormIds.remove(newNorm)
-        }
+        retiredNodes.clear(newNodeId)
+        val hasNewId = oldNorm.isNotBlank() && com.kostadinosk.pulsemesh.service.PeerKeyPolicy.let { it.idHex(previousNodeId) != it.idHex(newNodeId) }
+        // Signed with the old key, so before the old identity is forgotten.
+        val replacePkt = if (hasNewId) nodeReplacedPacket(previousNodeId, newNodeId, newCallsign) else null
+        announcedIdentity = AnnouncedIdentity.of(prefs)
+        peerIdentity.formerOwnIds.remove(com.kostadinosk.pulsemesh.service.PeerKeyPolicy.idHex(newNodeId))
         autoHotspotNegotiator.refreshLocalIdentityAndRetireNode(previousNodeId)
         offGridBleEngine.updateCallStateBeacon(
             com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IDLE,
             "ALL"
         )
         pulseMeshWebServer.notifyStateChanged()
-        if (oldNorm.isNotBlank() && oldNorm != newNorm) {
-            retiredPeerNormIds[oldNorm] = System.currentTimeMillis()
+        if (replacePkt != null) {
+            retiredNodes.retire(previousNodeId)
+            peerIdentity.formerOwnIds.add(com.kostadinosk.pulsemesh.service.PeerKeyPolicy.idHex(previousNodeId))
             peersBackingMap.remove(oldNorm)
             dtnFlushedPeers.remove(oldNorm)
             offGridBleEngine.markPeerRetired(previousNodeId)
-            val nowTag = System.currentTimeMillis() and 0xFFFF
-            val replacePkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = "nrep_${oldNorm}_${newNorm}_$nowTag",
-                srcNodeId = newNodeId,
-                srcCallsign = newCallsign,
-                dstNodeId = "ALL",
-                type = "NODE_REPLACED",
-                payload = previousNodeId,
-                ttl = 5,
-                hops = 0,
-                senderPubKey = prefs.ecPublicKey,
-                srcUsername = _uiState.value.claimedUsername
-            )
             sendMeshPacket(replacePkt)
             viewModelScope.launch(Dispatchers.IO) {
                 delay(300L)
-                sendMeshPacket(replacePkt.copy(packetId = "nrep_${oldNorm}_${newNorm}_${nowTag}_2"))
+                sendMeshPacket(replacePkt.copy(packetId = "${replacePkt.packetId}_2"))
                 delay(600L)
-                sendMeshPacket(replacePkt.copy(packetId = "nrep_${oldNorm}_${newNorm}_${nowTag}_3"))
+                sendMeshPacket(replacePkt.copy(packetId = "${replacePkt.packetId}_3"))
             }
         }
         pingMeshNow()
@@ -2342,7 +2320,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             prefs.removeDeletedDmPeerId(peerId)
-            if (prefs.getPeerPublicKey(peerId).isNullOrBlank()) {
+            if (contactKeyOf(peerId).isNullOrBlank()) {
                 announcePublicKey(force = true)
                 requestPeerPublicKey(peerId)
             }
@@ -2389,8 +2367,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val normPeer = normalizeId(peerNodeId)
         if (normPeer.isBlank() || normPeer == normalizeId(_uiState.value.localNodeId)) return
         val candidateThreads = persistentChatManager.getAllThreadIds().filter { tid ->
-            tid.startsWith("dm_") && normalizeId(tid.removePrefix("dm_")) == normPeer
-        }.ifEmpty { listOf("dm_0x$normPeer") }
+            tid.startsWith("dm_") && isSameContact(tid.removePrefix("dm_"), peerNodeId)
+        }.ifEmpty { listOf("dm_" + prefs.peerIds.uiIdOf(peerNodeId)) }
 
         val now = System.currentTimeMillis()
         val matchingPackets = mutableListOf<MeshPacket>()
@@ -2419,8 +2397,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val normPeer = normalizeId(peerNodeId)
         if (normPeer.isBlank() || normPeer == normalizeId(_uiState.value.localNodeId)) return
         val matchingThread = persistentChatManager.getAllThreadIds().firstOrNull { tid ->
-            tid.startsWith("dm_") && normalizeId(tid.removePrefix("dm_")) == normPeer
-        } ?: "dm_0x$normPeer"
+            tid.startsWith("dm_") && isSameContact(tid.removePrefix("dm_"), peerNodeId)
+        } ?: ("dm_" + prefs.peerIds.uiIdOf(peerNodeId))
         val pending = persistentChatManager.getPacketsForThread(matchingThread).filter { pkt ->
             !pkt.isIncoming &&
                 !pkt.isDelivered &&
@@ -2668,7 +2646,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val peerNodeId = threadId.removePrefix("dm_")
         if (peerNodeId.isBlank()) return
-        val peerUsername = prefs.findUsernameClaimByNodeId(peerNodeId)?.username.orEmpty()
+        val peerUsername = prefs.findUsernameClaimByNodeId(fullIdOf(peerNodeId))?.username.orEmpty()
         // getPacketsForThread returns DESC order (index 0 = newest); take(10) sends READ for the latest messages!
         val recentIncoming = persistentChatManager.getPacketsForThread(threadId)
             .filter { it.isIncoming && it.id.isNotBlank() }
@@ -3254,83 +3232,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun processIncomingPeerPublicKey(peerNodeId: String, incomingPubKey: String): String? {
-        val clean = incomingPubKey.trim()
-        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(clean)) return null
-        val normPeer = normalizeId(peerNodeId)
-        if (normPeer.isBlank() || normPeer == normalizeId(_uiState.value.localNodeId)) return null
-
-        val keyRotated = prefs.trustAndUpdatePeerPublicKey(peerNodeId, clean)
-        if (keyRotated) {
-            securityController.resetPeerRatchetSession(peerNodeId)
-        }
-        val effectiveKey = prefs.getPeerPublicKey(peerNodeId) ?: clean
-        val safetyFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, effectiveKey)
-
-        peersBackingMap[normPeer]?.let { existing ->
-            peersBackingMap[normPeer] = existing.copy(
-                publicKeyBase64 = effectiveKey,
-                safetyFingerprint = safetyFp,
-                isKeyChangedWarning = false
-            )
-        }
-        _uiState.update { current ->
-            val updatedNodes = current.nodes.map { node ->
-                if (!node.isSelf && normalizeId(node.id) == normPeer) {
-                    node.copy(
-                        publicKeyBase64 = effectiveKey,
-                        safetyFingerprint = safetyFp,
-                        isKeyChangedWarning = false
-                    )
-                } else {
-                    node
-                }
-            }
-            current.copy(nodes = updatedNodes)
-        }
-        refreshConversationsList()
-        flushPendingKeyExchangeDmsForPeer(peerNodeId)
-        val hsStatus = autoHotspotNegotiator.status.value
-        if (hsStatus.isHotspotHost && hsStatus.ssid.isNotBlank() && hsStatus.passphrase.isNotBlank()) {
-            shareHotspotCredentialsWithPairedPeers(
-                ssid = hsStatus.ssid,
-                passphrase = hsStatus.passphrase,
-                hostIp = hsStatus.hostIp,
-                targetPeerId = peerNodeId
-            )
-        }
-        if (keyRotated) {
-            resyncUndeliveredOutgoingDmsForPeer(peerNodeId)
-        }
-        return effectiveKey
-    }
+    fun processIncomingPeerPublicKey(peerNodeId: String, incomingPubKey: String): String? =
+        processIncomingPeerPublicKeyImpl(peerNodeId, incomingPubKey)
 
     fun acceptChangedPeerKey(peerNodeId: String) {
-        val acceptedKey = prefs.acceptChangedPeerPublicKey(peerNodeId) ?: return
-        securityController.resetPeerRatchetSession(peerNodeId)
-        val normPeer = normalizeId(peerNodeId)
-        val safetyFp = TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, acceptedKey)
-        peersBackingMap[normPeer]?.let { existing ->
-            peersBackingMap[normPeer] = existing.copy(
-                publicKeyBase64 = acceptedKey,
-                safetyFingerprint = safetyFp,
-                isKeyChangedWarning = false
-            )
-        }
-        _uiState.update { current ->
-            val updatedNodes = current.nodes.map { node ->
-                if (!node.isSelf && normalizeId(node.id) == normPeer) {
-                    node.copy(
-                        publicKeyBase64 = acceptedKey,
-                        safetyFingerprint = safetyFp,
-                        isKeyChangedWarning = false
-                    )
-                } else {
-                    node
-                }
-            }
-            current.copy(nodes = updatedNodes)
-        }
+        val full = fullIdOf(peerNodeId)
+        val acceptedKey = prefs.acceptChangedPeerPublicKey(full) ?: return
+        securityController.resetPeerRatchetSession(full)
+        showPeerKey(full, acceptedKey)
         refreshConversationsList()
         announcePublicKey(force = true)
         triggerHaptic(45)
@@ -3473,7 +3382,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (nodeId.isBlank() || nodeId.equals("ALL", ignoreCase = true) || nodeId.equals("BROADCAST", ignoreCase = true)) {
             return ""
         }
-        prefs.findUsernameClaimByNodeId(nodeId)?.username?.takeIf { it.isNotBlank() }?.let { return it }
+        prefs.findUsernameClaimByNodeId(fullIdOf(nodeId))?.username?.takeIf { it.isNotBlank() }?.let { return it }
         val normTarget = normalizeId(nodeId)
         val convo = _uiState.value.conversations.firstOrNull {
             !it.peerNodeId.isNullOrBlank() && normalizeId(it.peerNodeId) == normTarget
@@ -3773,7 +3682,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun rotateEncryptionKeys(): Int {
         val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
         val next = prefs.rotateEncryptionKey()
-        if (normalizeId(prefs.nodeId) != normalizeId(previousNodeId)) {
+        if (!prefs.nodeId.equals(previousNodeId, ignoreCase = true)) {
             applyLocalNodeIdChange(previousNodeId, prefs.nodeId)
         }
         securityController.clearAllRatchetSessions()
@@ -3966,12 +3875,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 hostIp = peer.ipAddress.ifBlank { "192.168.49.1" },
                 isManualJoin = true,
                 hostCallsign = peerLabel,
-                trustLabel = if (prefs.isPeerExplicitlyVerified(peer.id)) "Contact" else "Unknown contact"
+                trustLabel = if (prefs.isPeerExplicitlyVerified(fullIdOf(peer.id))) "Contact" else "Unknown contact"
             )
             return
         }
         showBatterySaverToast("Asking $peerLabel to connect over Wi-Fi...")
-        val peerPub = prefs.getPeerPublicKey(peerId)?.takeIf { it.isNotBlank() }
+        val peerPub = contactKeyOf(peerId)?.takeIf { it.isNotBlank() }
         val status = autoHotspotNegotiator.status.value
         if (peerPub != null && status.isHotspotHost && status.ssid.isNotBlank() && status.passphrase.isNotBlank()) {
             val sent = shareHotspotCredentialsWithPairedPeers(status.ssid, status.passphrase, status.hostIp, targetPeerId = peerId)
@@ -4568,6 +4477,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         // Execute Immediate Emergency Duress Wipe
         persistentChatManager.wipeAllHistoryForDuress()
         prefs.wipeSensitiveVaultForDuress()
+        // Nothing may link the new identity to the wiped one.
+        announcedIdentity = AnnouncedIdentity.of(prefs)
         dtnController.wipeAll()
         securityController.clearAllRatchetSessions()
         peersBackingMap.clear()
@@ -4612,6 +4523,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissIncomingSosAlert() {
+        sosAlarms.dismissAll()
         _uiState.update { it.copy(incomingSosAlert = "") }
     }
 
@@ -5410,13 +5322,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         peerPublicKeyBase64: String,
         plaintext: String
     ): String? = securityController.encryptDm(peerNodeId, peerPublicKeyBase64, plaintext)
-
-    fun decryptDmWithRatchetOrEcdh(
-        peerNodeId: String,
-        peerPublicKeyBase64: String,
-        payload: String,
-        fallbackSenderPubKeyBase64: String = ""
-    ): String = securityController.decryptDm(peerNodeId, peerPublicKeyBase64, payload, fallbackSenderPubKeyBase64)
 
     fun sendImSafeCheckIn() {
         val st = _uiState.value

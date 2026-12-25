@@ -52,11 +52,11 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     }
 
     val targetPeerNode = if (isDm) {
-        peersBackingMap[normalizeId(targetDest)] ?: state.nodes.find { !it.isSelf && normalizeId(it.id) == normalizeId(targetDest) }
+        rowOf(targetDest) ?: state.nodes.find { !it.isSelf && isSameContact(it.id, targetDest) }
     } else null
 
     val (realOutboundTransport, realOutboundRssi) = resolveActiveOutboundTransportAndRssi(targetPeerNode)
-    val recipientClaim = if (isDm) prefs.findUsernameClaimByNodeId(targetDest) else null
+    val recipientClaim = if (isDm) prefs.findUsernameClaimByNodeId(fullIdOf(targetDest)) else null
     val canDirectInboxOnline = state.isInternetEnabled || hasValidatedOsInternet()
 
     val wirePayload: String
@@ -80,11 +80,8 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         }
     } else if (isEncChannel || isDm) {
         if (isDm) {
-            val peerPubKey = prefs.getPeerPublicKey(targetDest)
-                ?: peersBackingMap[normalizeId(targetDest)]?.publicKeyBase64
-                ?: recipientClaim?.publicKeyBase64?.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
-                ?: ""
-            when (val dmRes = securityController.encryptDmResult(targetDest, peerPubKey, trimmed)) {
+            val peerPubKey = contactKeyOf(targetDest).orEmpty()
+            when (val dmRes = securityController.encryptDmResult(fullIdOf(targetDest), peerPubKey, trimmed)) {
                 is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success -> {
                     wirePayload = dmRes.wirePayload
                     val protoTag = if (dmRes.isLegacyNoPrekey) {
@@ -220,10 +217,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
                 val fetched = meshNetworkService.pollUsernameClaim(recipientClaim.username, allowDirectLookup = true)
                 if (fetched != null && TacticalE2eeManager.isValidEcPublicKeyBase64(fetched.publicKeyBase64)) {
                     prefs.saveUsernameClaim(fetched)
-                    val rotated = prefs.trustAndUpdatePeerPublicKey(targetDest, fetched.publicKeyBase64)
-                    if (rotated) {
-                        securityController.resetPeerRatchetSession(targetDest)
-                    }
+                    prefs.offerPeerPublicKey(fullIdOf(targetDest), fetched.publicKeyBase64)
                     withContext(Dispatchers.Main) {
                         flushPendingKeyExchangeDmsForPeer(targetDest)
                     }
@@ -388,11 +382,8 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
             } else null
         }
         isDm -> {
-            val peerPubKey = prefs.getPeerPublicKey(targetDest)
-                ?: peersBackingMap[normalizeId(targetDest)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                ?: prefs.findUsernameClaimByNodeId(targetDest)?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                ?: ""
-            when (val dmRes = securityController.encryptDmResult(targetDest, peerPubKey, packet.content)) {
+            val peerPubKey = contactKeyOf(targetDest).orEmpty()
+            when (val dmRes = securityController.encryptDmResult(fullIdOf(targetDest), peerPubKey, packet.content)) {
                 is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success -> {
                     if (_uiState.value.dmSecurityErrorBanner.isNotEmpty()) {
                         _uiState.update { it.copy(dmSecurityErrorBanner = "") }
@@ -424,7 +415,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
 
     if (!wirePayload.isNullOrBlank()) {
         val (realOutboundTransport, realOutboundRssi) = resolveActiveOutboundTransportAndRssi(
-            peersBackingMap[normalizeId(targetDest)]
+            rowOf(targetDest)
         )
         val refreshedBadge = when {
             isGroupChat -> "[${packet.id} | ${state.localNodeId}->$targetDest | GROUP AES-256-GCM]"
@@ -435,7 +426,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         if (persistentChatManager.updatePacketTransportBadge(threadId, packet.id, realOutboundTransport, refreshedBadge)) {
             refreshConversationsList()
         }
-        val recipientClaim = if (isDm) prefs.findUsernameClaimByNodeId(targetDest) else null
+        val recipientClaim = if (isDm) prefs.findUsernameClaimByNodeId(fullIdOf(targetDest)) else null
         val wirePkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = packet.id,
             srcNodeId = state.localNodeId,
@@ -575,7 +566,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             knownClaims.map { it.nodeId }
         )
         .filter { it.isNotBlank() && normalizeId(it) != selfNormId }
-        .distinctBy { normalizeId(it) }
+        .distinct()
 
     // One person, one chat: the same @username or public key under several node IDs (for example after a
     // reinstall or a second Bluetooth ID) keeps a single thread, and the older history is moved into it.
@@ -583,20 +574,21 @@ internal fun MeshViewModel.refreshConversationsListImpl(
     val mergedAwayThreads = HashMap<String, String>()
     val allPeerIds = allPeerIdsRaw
         .groupBy { id ->
-            val claimName = prefs.findUsernameClaimByNodeId(id)?.username.orEmpty()
-            val key = prefs.getPeerPublicKey(id).orEmpty().ifBlank { peerNodesByNormIdEarly[normalizeId(id)]?.publicKeyBase64.orEmpty() }
+            val claimName = prefs.findUsernameClaimByNodeId(fullIdOf(id))?.username.orEmpty()
+            val key = contactKeyOf(id).orEmpty()
             when {
                 claimName.isNotBlank() -> "u:$claimName"
                 key.isNotBlank() -> "k:$key"
-                else -> "i:${normalizeId(id)}"
+                else -> "i:${fullIdOf(id)}"
             }
         }
         .values
         .map { group ->
-            if (group.size == 1) return@map group[0]
-            val primary = group.maxByOrNull { id ->
-                persistentChatManager.getLastPacket("dm_$id")?.timestamp ?: if (peerNodesByNormIdEarly.containsKey(normalizeId(id))) 1L else 0L
+            val latest = group.maxByOrNull { id ->
+                persistentChatManager.getLastPacket("dm_$id")?.timestamp ?: if (peerNodesByNormIdEarly[normalizeId(id)]?.id == id) 1L else 0L
             } ?: group[0]
+            // A chat is always kept under the ID that incoming messages use (see PeerIdBook).
+            val primary = prefs.peerIds.uiIdOf(latest)
             for (other in group) {
                 if (other == primary) continue
                 persistentChatManager.mergeThread("dm_$other", "dm_$primary")
@@ -604,6 +596,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             }
             primary
         }
+        .distinct()
 
     val deletedDmPeerIds = prefs.getDeletedDmPeerIds()
     val peerNodesByNormId = peerNodes.associateBy { normalizeId(it.id) }
@@ -615,8 +608,9 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             if (lastMsg == null) continue
             prefs.removeDeletedDmPeerId(peerId)
         }
-        val peer = peerNodesByNormId[normPeerId]
-        val claim = prefs.findUsernameClaimByNodeId(peerId)
+        val fullPeerId = fullIdOf(peerId)
+        val peer = peerNodesByNormId[normPeerId]?.takeIf { isSameContact(it.id, fullPeerId) }
+        val claim = prefs.findUsernameClaimByNodeId(fullPeerId)
         // The name of someone who is not connected comes from what they last said, never from our own outgoing
         // messages (those are stored under "<my name> (Self)").
         val lastFromPeer = persistentChatManager.getLastPeerCallsign(threadId)
@@ -628,19 +622,13 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             ?: continue
         if (isBlockedFakeCallsign(candidateCallsign)) continue
 
-        if (prefs.isPeerKeyChanged(peerId)) {
-            prefs.acceptChangedPeerPublicKey(peerId)
-            securityController.resetPeerRatchetSession(peerId)
-        }
-        val storedPeerKey = peer?.publicKeyBase64?.ifBlank { null }
-            ?: claim?.publicKeyBase64?.ifBlank { null }
-            ?: prefs.getPeerPublicKey(peerId).orEmpty()
-        val safetyFp = peer?.safetyFingerprint?.ifBlank { null } ?: if (storedPeerKey.isNotBlank()) {
+        val storedPeerKey = contactKeyOf(fullPeerId).orEmpty()
+        val safetyFp = if (storedPeerKey.isNotBlank()) {
             TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, storedPeerKey)
         } else {
-            ""
+            peer?.safetyFingerprint.orEmpty()
         }
-        val keyWarning = false
+        val keyWarning = hasKeyWarning(fullPeerId)
         val displayTitle = if (claim != null && !candidateCallsign.contains("@${claim.username}")) {
             "@${claim.username} • $candidateCallsign ($peerId)"
         } else {
@@ -743,7 +731,7 @@ internal fun MeshViewModel.createMeshGroupImpl(
     for (memberId in normalizedMembers) {
         val mNorm = normalizeId(memberId)
         if (mNorm.isBlank() || mNorm == normalizeId(state.localNodeId)) continue
-        val mPub = prefs.getPeerPublicKey(memberId) ?: peersBackingMap[mNorm]?.publicKeyBase64
+        val mPub = contactKeyOf(memberId)
         if (!mPub.isNullOrBlank()) {
             TacticalE2eeManager.wrapGroupKeyForMember(
                 groupKeyBase64 = groupKeyB64,

@@ -603,14 +603,13 @@ class OffGridBleMeshEngine(
     val knownPeerHotspotSsids = ConcurrentHashMap<String, String>()
     val peerMacByNodeId = ConcurrentHashMap<String, String>()
     val peerNodeIdByMac = ConcurrentHashMap<String, String>()
-    private val retiredPeerNormIds = ConcurrentHashMap<String, Long>()
+    private val retiredNodes = com.kostadinosk.pulsemesh.util.RetiredNodes()
     var isIdentitySetupInProgress: () -> Boolean = { false }
-    var onPeerNodeReplacedByMac: ((oldNodeId: String, newNodeId: String) -> Unit)? = null
 
     fun markPeerRetired(oldNodeId: String) {
         val norm = normalizeId(oldNodeId)
         if (norm.isBlank()) return
-        retiredPeerNormIds[norm] = System.currentTimeMillis()
+        retiredNodes.retire(oldNodeId)
         val hex = "0x$norm"
         peerIsHotspotHost.remove(norm)
         peerIsHotspotHost.remove(hex)
@@ -623,31 +622,19 @@ class OffGridBleMeshEngine(
         peerLastRssi.remove(hex)
     }
 
-    fun isPeerRetired(nodeId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val norm = normalizeId(nodeId)
-        if (norm.isBlank()) return false
-        val retiredAt = retiredPeerNormIds[norm] ?: return false
-        if (nowMs - retiredAt > 600_000L) {
-            retiredPeerNormIds.remove(norm)
-            return false
-        }
-        return true
-    }
+    fun isPeerRetired(nodeId: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        retiredNodes.isRetired(nodeId, nowMs)
 
+    fun endRetirement(nodeId: String) = retiredNodes.clear(nodeId)
+
+    /** Remembers which radio address last spoke for a node. Relayed packets share one, so it proves nothing. */
     private fun recordMacForPeerNode(mac: String?, rawNodeId: String) {
         val cleanMac = mac?.trim()?.takeIf { it.isNotBlank() } ?: return
         val normNew = normalizeId(rawNodeId)
         if (normNew.isBlank() || normNew == normalizeId(localNodeId())) return
-        retiredPeerNormIds.remove(normNew)
-        val prevNorm = peerNodeIdByMac.put(cleanMac, normNew)
+        peerNodeIdByMac[cleanMac] = normNew
         peerMacByNodeId[normNew] = cleanMac
         peerMacByNodeId["0x$normNew"] = cleanMac
-        if (!prevNorm.isNullOrBlank() && prevNorm != normNew) {
-            peerMacByNodeId.remove(prevNorm)
-            peerMacByNodeId.remove("0x$prevNorm")
-            markPeerRetired("0x$prevNorm")
-            onPeerNodeReplacedByMac?.invoke("0x$prevNorm", "0x$normNew")
-        }
     }
 
     private val connectedGattPeers = ConcurrentHashMap<String, BluetoothGatt>()
@@ -1705,7 +1692,7 @@ class OffGridBleMeshEngine(
         }
 
         val normPeerId = normalizeId(decoded.nodeIdHex)
-        if (isPeerRetired(normPeerId)) {
+        if (isPeerRetired(decoded.nodeIdHex)) {
             return
         }
         peerLastRssi[normPeerId] = rssi
@@ -1872,7 +1859,7 @@ class OffGridBleMeshEngine(
         val resolvedPeerId = resolveEphemeralBeaconPeer(serviceData, getPairedPeerBeaconKeys(), nowMs)
         if (resolvedPeerId != null) {
             val normPeerId = normalizeId(resolvedPeerId)
-            if (normPeerId.isBlank() || normPeerId == normalizeId(localNodeId()) || isPeerRetired(normPeerId, nowMs)) {
+            if (normPeerId.isBlank() || normPeerId == normalizeId(localNodeId()) || isPeerRetired(resolvedPeerId, nowMs)) {
                 ConnectionDoctor.record("BLE", "BEACON_SKIP_SELF_OR_RETIRED", ConnectionDoctor.truncateId(normPeerId), nowMs)
                 return null
             }
@@ -2487,7 +2474,7 @@ class OffGridBleMeshEngine(
                             }
                             // An SOS position counts only once its signature is checked (see SosLocation).
                             val isSos = SosLocation.isSosType(obj.optString("type").ifBlank { obj.optString("t") })
-                            if (!isPeerRetired(normSrc)) {
+                            if (!isPeerRetired(srcId)) {
                                 onImmediatePeerRegistered?.invoke(
                                     srcId,
                                     srcName,
@@ -2539,7 +2526,7 @@ class OffGridBleMeshEngine(
                 }
                 // An SOS position counts only once its signature is checked (see SosLocation).
                 val isSos = SosLocation.isSosType(obj.optString("type").ifBlank { obj.optString("t") })
-                if (!isPeerRetired(normSrc)) {
+                if (!isPeerRetired(srcId)) {
                     onImmediatePeerRegistered?.invoke(
                         srcId,
                         srcName,
@@ -2600,9 +2587,9 @@ class OffGridBleMeshEngine(
             val root = JSONObject(rawJson)
             val packetId = root.optString("id").ifBlank { "pkt_${System.currentTimeMillis()}" }
             val srcNodeId = root.optString("srcId").ifBlank { root.optString("src") }
-            if (srcNodeId.isBlank() || normalizeId(srcNodeId) == normalizeId(localNodeId())) return
-
             val type = root.optString("type").ifBlank { root.optString("t", "HEARTBEAT") }
+            if (srcNodeId.isBlank() || PeerKeyPolicy.isOwnPacket(srcNodeId, localNodeId(), type)) return
+
             val payloadStr = root.optString("payload").ifBlank { root.optString("p", "") }
             val dstNodeId = root.optString("dstId").ifBlank { root.optString("dst", "ALL") }
 

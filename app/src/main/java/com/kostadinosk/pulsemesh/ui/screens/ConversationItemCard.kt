@@ -268,7 +268,7 @@ internal fun ConversationItemCard(
                         val ctx = androidx.compose.ui.platform.LocalContext.current
                         val verified = remember(conversation.peerNodeId, conversation.safetyFingerprint) {
                             !conversation.peerNodeId.isNullOrBlank() &&
-                                com.kostadinosk.pulsemesh.util.DevicePreferences(ctx).isPeerExplicitlyVerified(conversation.peerNodeId.orEmpty())
+                                com.kostadinosk.pulsemesh.util.DevicePreferences(ctx).isContactVerified(conversation.peerNodeId.orEmpty())
                         }
                         Surface(
                             color = p.surfaceVariant,

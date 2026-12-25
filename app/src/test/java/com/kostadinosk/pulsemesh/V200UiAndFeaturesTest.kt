@@ -909,7 +909,7 @@ class V200UiAndFeaturesTest {
         assertTrue(vm.tacticalCallService.isIncomingRingtoneActive)
         vm.declineDuplexCall()
 
-        // 2. Automatic seamless E2EE key rotation: zero warnings & unbroken Double Ratchet receipt
+        // 2. A new key proven by a message that decrypts with it: the message arrives and the change is shown
         val peerKp1 = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
         val peerKp2 = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
         vm.registerOrUpdatePeerInstant(peerNodeId = "0x9911", callsign = "PeerRot", sourceTransport = "BLE GATT")
@@ -943,8 +943,8 @@ class V200UiAndFeaturesTest {
                 sourceTransport = "BLE GATT (PMB2)"
             )
         )
-        assertFalse(
-            "Peer key rotation must never trigger manual warning state",
+        assertTrue(
+            "A key that changed without a proof from the old one is never silent",
             vm.uiState.value.nodes.first { it.id == "0x9911" }.isKeyChangedWarning
         )
         val dmSaved = vm.persistentChatManager.getPacketsForThread("dm_0x9911").first { it.id == "dm_rot_v213" }
@@ -952,37 +952,48 @@ class V200UiAndFeaturesTest {
         // 3. Verify BLE GATT (PMB2) was NOT misclassified as WIFI or L2CAP
         assertEquals("BLE GATT", dmSaved.transport)
 
-        // 4. NODE_REPLACED single-host retirement (eliminates double hosts on account sign-in)
+        // 4. NODE_REPLACED single-host retirement (eliminates double hosts on account sign-in), with proof only
+        val oldHostKeys = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        val newHostKeys = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.generateKeyPair()
+        val oldHostId = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.derive64BitNodeId(oldHostKeys.publicKeyBase64)
+        val newHostId = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.derive64BitNodeId(newHostKeys.publicKeyBase64)
+        val oldHostShort = oldHostId.takeLast(4)
         val repWire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = "nrep_test_1",
-            srcNodeId = "0x9C2B",
+            srcNodeId = newHostId,
             srcCallsign = "@kostas",
             dstNodeId = "ALL",
             type = "NODE_REPLACED",
-            payload = "0x4A1F",
-            ttl = 5
+            payload = oldHostId,
+            ttl = 5,
+            senderPubKey = newHostKeys.publicKeyBase64,
+            encryptedKeysJson = com.kostadinosk.pulsemesh.service.NodeReplacementProof.create(
+                oldHostId, newHostId, oldHostKeys.publicKeyBase64, oldHostKeys.privateKeyBase64, System.currentTimeMillis()
+            ).toJson()
         )
         val decodedRep = com.kostadinosk.pulsemesh.service.CompactMeshProtocol.decodeCompact(
             com.kostadinosk.pulsemesh.service.CompactMeshProtocol.encodeCompact(repWire)
         )
         assertNotNull(decodedRep)
         assertEquals("NODE_REPLACED", decodedRep!!.type)
-        assertEquals("0x4A1F", decodedRep.payload)
+        assertEquals(oldHostId, decodedRep.payload)
 
         vm.registerOrUpdatePeerInstant(
-            peerNodeId = "0x4A1F",
+            peerNodeId = oldHostId,
             callsign = "DefaultHost",
             ipAddress = "192.168.49.1",
             isHotspotHost = true,
             sourceTransport = "HOTSPOT WIFI"
         )
-        vm.autoHotspotNegotiator.peerIsHotspotHost["4A1F"] = true
-        assertTrue(vm.uiState.value.nodes.any { it.id == "0x4A1F" })
+        vm.autoHotspotNegotiator.peerIsHotspotHost[oldHostShort] = true
+        assertTrue(vm.uiState.value.nodes.any { it.id == "0x$oldHostShort" })
 
+        vm.handleIncomingMeshPacket(repWire.copy(packetId = "nrep_test_0", encryptedKeysJson = ""))
+        assertTrue("Without proof the old host stays", vm.uiState.value.nodes.any { it.id == "0x$oldHostShort" })
         vm.handleIncomingMeshPacket(repWire)
-        assertFalse("Old pre-login default host must be removed immediately", vm.uiState.value.nodes.any { it.id == "0x4A1F" })
-        assertFalse(vm.autoHotspotNegotiator.peerIsHotspotHost.containsKey("4A1F"))
-        assertTrue("Signed-in replacement host must remain active", vm.uiState.value.nodes.any { it.id == "0x9C2B" })
+        assertFalse("Old pre-login default host must be removed immediately", vm.uiState.value.nodes.any { it.id == "0x$oldHostShort" })
+        assertFalse(vm.autoHotspotNegotiator.peerIsHotspotHost.containsKey(oldHostShort))
+        assertTrue("Signed-in replacement host must remain active", vm.uiState.value.nodes.any { it.id == "0x${newHostId.takeLast(4)}" })
         vm.meshNetworkService.stop()
 
         // 5 & 6. Wi-Fi Aware "Not Supported" in Radio Drawer + Setup 1-char @username Continue button gate

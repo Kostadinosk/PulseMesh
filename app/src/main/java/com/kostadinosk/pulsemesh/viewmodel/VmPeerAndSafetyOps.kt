@@ -6,10 +6,14 @@ package com.kostadinosk.pulsemesh.viewmodel
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import com.kostadinosk.pulsemesh.util.HardwareDetector
 import kotlinx.coroutines.flow.update
 import kotlin.random.Random
+
+/** How long the row of a short ID stays with its contact when someone whose ID ends the same is heard. */
+private const val ROW_KEPT_FOR_CONTACT_MS = 5 * 60_000L
 
 internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
     peerNodeId: String,
@@ -30,20 +34,31 @@ internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
     val normSrc = normalizeId(peerNodeId)
     val normSelf = normalizeId(_uiState.value.localNodeId)
     if (normSrc.isBlank() || normSrc == normSelf) return
-    if (isPeerNodeRetired(normSrc, nowMs)) return
+    if (isPeerNodeRetired(peerNodeId, nowMs)) return
     if (callsign.isNotBlank() && isBlockedFakeCallsign(callsign)) return
 
-    val canonicalSrcId = "0x$normSrc"
+    // A beacon with a short ID refreshes the row that is there. It cannot move someone known by a full ID.
+    val isShortId = PeerKeyPolicy.isShort(peerNodeId)
+    val fullId = if (isShortId) fullIdOf(peerNodeId) else prefs.peerIds.identify(peerNodeId, "").id
+    val canonicalSrcId = if (isShortId) "0x$normSrc" else prefs.peerIds.uiIdOf(peerNodeId)
+    val mayMove = !isShortId || PeerKeyPolicy.isShort(fullId)
     val current = _uiState.value
-    val existingPeer = peersBackingMap[normSrc] ?: current.nodes.find { !it.isSelf && normalizeId(it.id) == normSrc }
+    val rowThere = peersBackingMap[normSrc]
+    if (rowThere != null && !isSameContact(rowThere.id, fullId) && canonicalSrcId != "0x$normSrc" &&
+        nowMs - rowThere.lastSeenMs < ROW_KEPT_FOR_CONTACT_MS
+    ) {
+        // The list has one row per short ID. It stays with the contact that owns the short ID while that one is near.
+        return
+    }
+    val existingPeer = rowOf(fullId) ?: current.nodes.find { !it.isSelf && isSameContact(it.id, fullId) }
     val isBrandNewPeer = existingPeer == null
 
     val resolvedCallsign = callsign.trim().takeIf { it.isNotBlank() && !isBlockedFakeCallsign(it) }
         ?: existingPeer?.callsign?.takeIf { !isBlockedFakeCallsign(it) }
         ?: "Node-$normSrc"
 
-    val peerLat = lat?.takeIf { it != 0.0 } ?: existingPeer?.latitude ?: 0.0
-    val peerLng = lng?.takeIf { it != 0.0 } ?: existingPeer?.longitude ?: 0.0
+    val peerLat = lat?.takeIf { mayMove && it != 0.0 } ?: existingPeer?.latitude ?: 0.0
+    val peerLng = lng?.takeIf { mayMove && it != 0.0 } ?: existingPeer?.longitude ?: 0.0
     val distance = if (current.userLatitude != null && current.userLongitude != null && peerLat != 0.0 && peerLng != 0.0) {
         com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
             current.userLatitude, current.userLongitude, peerLat, peerLng
@@ -59,18 +74,13 @@ internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
         existingPeer?.lastBlePhy ?: "BLE 1M"
     }
 
-    if (prefs.isPeerKeyChanged(canonicalSrcId)) {
-        prefs.acceptChangedPeerPublicKey(canonicalSrcId)
-        securityController.resetPeerRatchetSession(canonicalSrcId)
-    }
-    val storedPeerKey = existingPeer?.publicKeyBase64?.ifBlank { null }
-        ?: prefs.getPeerPublicKey(canonicalSrcId).orEmpty()
+    val storedPeerKey = contactKeyOf(fullId).orEmpty()
     val storedSafetyFp = if (storedPeerKey.isNotBlank()) {
         TacticalE2eeManager.computePairwiseSafetyFingerprint(prefs.ecPublicKey, storedPeerKey)
     } else {
         existingPeer?.safetyFingerprint.orEmpty()
     }
-    val storedKeyWarning = false
+    val storedKeyWarning = hasKeyWarning(fullId)
 
     val resolvedHopCount = when {
         hopCount != null -> {
@@ -116,22 +126,15 @@ internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
         isKeyChangedWarning = storedKeyWarning
     )
 
-    // Retire any stale pre-login default host/node entry from the same physical device
-    // (e.g. same P2P Group Owner IP 192.168.49.1 / 192.168.43.1 when hosting, or same E2EE public key)
-    if (storedPeerKey.isNotBlank() || (updatedPeer.isHotspotHost && (updatedPeer.ipAddress == "192.168.49.1" || updatedPeer.ipAddress == "192.168.43.1"))) {
-        val duplicateKeys = peersBackingMap.entries
-            .filter { (k, v) ->
-                k != normSrc && (
-                    (storedPeerKey.isNotBlank() && v.publicKeyBase64 == storedPeerKey) ||
-                        (updatedPeer.isHotspotHost && v.isHotspotHost && updatedPeer.ipAddress.isNotBlank() && v.ipAddress == updatedPeer.ipAddress)
-                    )
-            }
-            .map { it.key }
-        for (dupNorm in duplicateKeys) {
-            peersBackingMap.remove(dupNorm)
-            autoHotspotNegotiator.removeReplacedPeer("0x$dupNorm", canonicalSrcId)
-            offGridBleEngine.peerIsHotspotHost.remove("0x$dupNorm")
-        }
+    // The same key under another ID is an older row of this phone, but only if the key matches this ID: anyone
+    // can send someone else's public key. Nothing is retired here, that takes a signed NODE_REPLACED.
+    if (PeerKeyPolicy.certifies(fullId, storedPeerKey)) {
+        peersBackingMap.entries.removeAll { (k, v) -> k != normSrc && v.publicKeyBase64 == storedPeerKey }
+    }
+    // Only one phone can be the group owner at its fixed address, so the others are not hosts any more.
+    if (updatedPeer.isHotspotHost && (updatedPeer.ipAddress == "192.168.49.1" || updatedPeer.ipAddress == "192.168.43.1")) {
+        peersBackingMap.filter { (k, v) -> k != normSrc && v.isHotspotHost && v.ipAddress == updatedPeer.ipAddress }
+            .forEach { (k, v) -> peersBackingMap[k] = v.copy(isHotspotHost = false, ipAddress = "") }
     }
     peersBackingMap[normSrc] = updatedPeer
 
@@ -204,7 +207,7 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
         val lngVal = state.userLongitude
         if (latVal != null && lngVal != null) {
             val sosWp = TacticalWaypoint(
-                id = "SOS-${normalizeId(state.localNodeId)}",
+                id = "SOS-${PeerKeyPolicy.idHex(state.localNodeId)}",
                 title = "SOS: ${state.operatorCallsign}",
                 type = WaypointType.SOS,
                 latitude = latVal,
@@ -215,9 +218,7 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
             )
             _uiState.update { cur ->
                 cur.copy(
-                    waypoints = cur.waypoints.filterNot {
-                        it.id == sosWp.id || it.id == "SOS-${state.localNodeId.takeLast(4)}"
-                    } + sosWp,
+                    waypoints = cur.waypoints.filterNot { it.id == sosWp.id } + sosWp,
                     packets = listOf(packet) + cur.packets
                 )
             }
@@ -247,7 +248,6 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
         sendOmniPacket(wirePacket)
     } else {
         // Remove our own red SOS waypoint from the map immediately on cancel!
-        val selfNorm = normalizeId(state.localNodeId)
         val clearId = "PKT#SOS_CLR_${now and 0xFFFF}"
         val clearMsg = "SOS CLEARED by ${state.operatorCallsign} (${state.localNodeId})"
         _uiState.update { cur ->
@@ -256,8 +256,7 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
                 incomingSosAlert = if (cur.incomingSosAlert.contains(state.operatorCallsign, ignoreCase = true)) "" else cur.incomingSosAlert,
                 waypoints = cur.waypoints.filterNot { wp ->
                     wp.type == WaypointType.SOS && (
-                        wp.id.equals("SOS-$selfNorm", ignoreCase = true) ||
-                            wp.id.equals("SOS-${state.localNodeId.takeLast(4)}", ignoreCase = true) ||
+                        wp.id.equals("SOS-${PeerKeyPolicy.idHex(state.localNodeId)}", ignoreCase = true) ||
                             wp.creatorCallsign.contains("(Self)", ignoreCase = true)
                         )
                 }
@@ -414,7 +413,7 @@ internal fun MeshViewModel.shareHotspotCredentialsWithPairedPeersImpl(
     for (candidateId in candidatePeerIds) {
         val normPeer = normalizeId(candidateId)
         if (normPeer.isBlank() || normPeer == normSelf) continue
-        val peerPub = prefs.getPeerPublicKey(candidateId)?.takeIf { it.isNotBlank() }
+        val peerPub = contactKeyOf(candidateId)
         if (peerPub == null) {
             ConnectionDoctor.logEvent(
                 ConnectionDoctor.Transport.WIFI,
@@ -423,7 +422,7 @@ internal fun MeshViewModel.shareHotspotCredentialsWithPairedPeersImpl(
             )
             continue
         }
-        val enc = securityController.encryptDmResult(candidateId, peerPub, credPayload)
+        val enc = securityController.encryptDmResult(fullIdOf(candidateId), peerPub, credPayload)
         if (enc is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success) {
             val dmPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
                 packetId = "hscred_${normSelf}_${normPeer}_${System.currentTimeMillis() and 0xFFFFF}",
@@ -587,13 +586,12 @@ internal fun MeshViewModel.evictReplacedPeerNodeImpl(oldIdRaw: String, newNodeId
     val oldNorm = normalizeId(oldIdRaw)
     val newNorm = normalizeId(newNodeId)
     val normSelf = normalizeId(_uiState.value.localNodeId)
-    if (oldNorm.isBlank() || oldNorm == normSelf || oldNorm == newNorm) return
+    if (oldNorm.isBlank() || oldNorm == normSelf || PeerKeyPolicy.idHex(oldIdRaw) == PeerKeyPolicy.idHex(newNodeId)) return
 
-    retiredPeerNormIds[oldNorm] = System.currentTimeMillis()
-    if (newNorm.isNotBlank()) {
-        retiredPeerNormIds.remove(newNorm)
-    }
-    val prevPeer = peersBackingMap.remove(oldNorm)
+    retiredNodes.retire(oldIdRaw)
+    retiredNodes.clear(newNodeId)
+    // Someone else can have the row by now if both IDs end the same.
+    val prevPeer = rowOf(oldIdRaw)?.also { peersBackingMap.remove(oldNorm) }
     dtnFlushedPeers.remove(oldNorm)
     autoHotspotNegotiator.removeReplacedPeer(oldIdRaw, newNodeId)
     offGridBleEngine.markPeerRetired(oldIdRaw)
@@ -613,7 +611,7 @@ internal fun MeshViewModel.evictReplacedPeerNodeImpl(oldIdRaw: String, newNodeId
 
     // Clean up any empty DM thread that had auto-targeted the retired pre-login node ID
     for (tid in persistentChatManager.getAllThreadIds()) {
-        if (tid.startsWith("dm_") && normalizeId(tid.removePrefix("dm_")) == oldNorm) {
+        if (tid.startsWith("dm_") && isSameContact(tid.removePrefix("dm_"), oldIdRaw)) {
             if (persistentChatManager.getPacketsForThread(tid).isEmpty()) {
                 persistentChatManager.deleteThread(tid)
             }
@@ -622,15 +620,15 @@ internal fun MeshViewModel.evictReplacedPeerNodeImpl(oldIdRaw: String, newNodeId
 
     _uiState.update { cur ->
         val cleaned = buildMergedNodesList(
-            cur.nodes.filterNot { !it.isSelf && normalizeId(it.id) == oldNorm }
+            cur.nodes.filterNot { !it.isSelf && isSameContact(it.id, oldIdRaw) }
         )
         val nextSelectedThread = if (
             cur.selectedThreadId != null &&
             cur.selectedThreadId.startsWith("dm_") &&
-            normalizeId(cur.selectedThreadId.removePrefix("dm_")) == oldNorm &&
+            isSameContact(cur.selectedThreadId.removePrefix("dm_"), oldIdRaw) &&
             newNorm.isNotBlank()
         ) {
-            "dm_0x$newNorm"
+            "dm_" + prefs.peerIds.uiIdOf(newNodeId)
         } else {
             cur.selectedThreadId
         }

@@ -836,7 +836,7 @@ internal fun MeshViewModel.connectByUsernameImpl(
             TacticalE2eeManager.normalizeUsername(it.callsign) == normFriend
         }
         val friendNodeId = resolvedClaim?.nodeId
-            ?: matchedPeer?.id
+            ?: matchedPeer?.id?.let { fullIdOf(it) }
             ?: TacticalE2eeManager.deriveNodeIdFromCallsign(normFriend)
         val friendDisplay = resolvedClaim?.displayName?.ifBlank { "@$normFriend" }
             ?: matchedPeer?.callsign
@@ -844,7 +844,7 @@ internal fun MeshViewModel.connectByUsernameImpl(
         val friendPubKey = resolvedClaim?.publicKeyBase64?.ifBlank { null }
             ?: matchedPeer?.publicKeyBase64.orEmpty()
 
-        if (resolvedClaim != null) {
+        val isSaved = if (resolvedClaim != null) {
             prefs.saveUsernameClaim(resolvedClaim)
         } else {
             prefs.saveUsernameClaim(
@@ -860,17 +860,18 @@ internal fun MeshViewModel.connectByUsernameImpl(
                 )
             )
         }
-        if (friendPubKey.isNotBlank()) {
-            val rotated = prefs.trustAndUpdatePeerPublicKey(friendNodeId, friendPubKey)
-            if (rotated) {
-                securityController.resetPeerRatchetSession(friendNodeId)
-            }
+        if (!isSaved) {
+            val err = "The key registered for @$normFriend is not the one saved for this contact. Nothing was changed."
+            _uiState.update { it.copy(usernameConnectStatus = err, isConnectingByUsername = false) }
+            refreshConversationsList()
+            onResult?.invoke(false, err)
+            return
         }
         if (resolvedClaim != null && canQueryOnline && !_uiState.value.isInternetEnabled) {
             toggleInternetEnabled(true)
         }
 
-        val threadId = "dm_$friendNodeId"
+        val threadId = "dm_" + prefs.peerIds.uiIdOf(friendNodeId)
         val statusMsg = if (_uiState.value.isInternetEnabled || canQueryOnline) {
             if (resolvedClaim != null) {
                 "Connected to @$normFriend ($friendNodeId) via Global Relay."

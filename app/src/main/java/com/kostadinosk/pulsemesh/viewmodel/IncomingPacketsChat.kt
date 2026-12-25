@@ -7,6 +7,7 @@ import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -229,8 +230,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             return false
         }
 
-        val senderPubForWrap = prefs.getPeerPublicKey(canonicalSrcId)
-            ?: packet.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }.orEmpty()
+        val senderPubForWrap = contactKeyOf(identityId).orEmpty()
 
         if (packet.encryptedKeysJson.isNotBlank() && senderPubForWrap.isNotBlank()) {
             runCatching {
@@ -343,30 +343,17 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             val threadId = when {
                 isPublic -> "channel_primary"
                 isEncryptedChannel -> "channel_encrypted"
-                else -> "dm_${peerNode?.id ?: canonicalSrcId}"
+                else -> "dm_$canonicalSrcId"
             }
 
-            val fallbackKey = packet.senderPubKey.ifBlank {
-                prefs.getPendingChangedPeerPublicKey(canonicalSrcId).orEmpty()
-            }
             var isLegacyNoForwardSecrecy = false
             val displayContent = when {
                 packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX_V3) ||
-                    packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) -> {
-                    val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
-                        ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                        ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                        ?: fallbackKey
-                    securityController.decryptDmResult(canonicalSrcId, peerPubKey, packet.payload, fallbackKey).plaintext
-                }
-                packet.payload.startsWith("E2EE_ECDH_V2:") -> {
-                    val peerPubKey = prefs.getPeerPublicKey(canonicalSrcId)
-                        ?: peersBackingMap[normalizeId(canonicalSrcId)]?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                        ?: prefs.findUsernameClaimByNodeId(canonicalSrcId)?.publicKeyBase64?.takeIf { it.isNotBlank() }
-                        ?: fallbackKey
-                    val legacyRes = securityController.decryptDmResult(canonicalSrcId, peerPubKey, packet.payload, fallbackKey)
-                    isLegacyNoForwardSecrecy = legacyRes.isLegacyStaticEcdh
-                    legacyRes.plaintext
+                    packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) ||
+                    packet.payload.startsWith("E2EE_ECDH_V2:") -> {
+                    val opened = decryptFromContact(c, packet.payload)
+                    isLegacyNoForwardSecrecy = opened?.isLegacyStaticEcdh == true
+                    opened?.plaintext ?: "[Key Exchange Pending / Decryption Failed]"
                 }
                 packet.payload.startsWith("ENC:") -> {
                     val parts = packet.payload.split(":")
@@ -408,10 +395,10 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                         return false
                     }
                     if (ssid.isNotBlank() && pass.isNotBlank()) {
-                        val peerCallsign = peersBackingMap[normSrc]?.callsign?.ifBlank { packet.srcCallsign } ?: packet.srcCallsign
-                        val isVerified = prefs.isPeerExplicitlyVerified(canonicalSrcId)
+                        val peerCallsign = peerNode?.callsign?.ifBlank { packet.srcCallsign } ?: packet.srcCallsign
+                        val isVerified = prefs.isPeerExplicitlyVerified(identityId)
                         val trustLabel = if (isVerified) "Contact" else "Unknown contact"
-                        peersBackingMap[normSrc]?.let { existing ->
+                        rowOf(identityId)?.let { existing ->
                             peersBackingMap[normSrc] = existing.copy(
                                 hotspotSsid = ssid,
                                 hotspotPass = pass,
@@ -445,14 +432,17 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             // instead reset our ratchet session, announce our current public key, and request automatic KEY_RESYNC.
             if (packet.type == "E2EE_DM" && isDmDecryptionErrorPlaceholder(displayContent)) {
                 forgetSeenPacketId(packet.packetId)
-                securityController.resetPeerRatchetSession(canonicalSrcId)
+                // A different key of a verified contact waits for the user. Nothing is answered until then.
+                if (keyDecision == PeerKeyPolicy.Decision.HOLD_PENDING) return false
+                // A sender with another key is asked to start over, which proves its key. The session stays.
+                if (keyDecision == null || isKeyInUse(keyDecision)) resetSessionOnRequest(identityId)
                 val nowResync = System.currentTimeMillis()
                 val resyncKey = "${normSrc}_${packet.packetId}"
                 val lastSent = lastKeyResyncSentMs[resyncKey] ?: 0L
                 if (nowResync - lastSent >= 1_200L) {
                     lastKeyResyncSentMs[resyncKey] = nowResync
                     val senderUser = packet.srcUsername.ifBlank {
-                        prefs.findUsernameClaimByNodeId(packet.srcNodeId)?.username.orEmpty()
+                        prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty()
                     }
                     val resyncPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
                         packetId = "kresync_${normSelf}_${normSrc}_${nowResync and 0xFFFFF}",
@@ -479,7 +469,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             // Send back a lightweight CHAT_ACK only after clean decryption/receipt
             if (packet.packetId.isNotBlank()) {
                 val ackTargetUsername = packet.srcUsername.ifBlank {
-                    prefs.findUsernameClaimByNodeId(packet.srcNodeId)?.username.orEmpty()
+                    prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty()
                 }
                 val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
                     packetId = "ack_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
@@ -522,8 +512,8 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                         com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord(
                             username = normSenderUser,
                             displayName = effectiveCallsign,
-                            nodeId = peerNode?.id ?: canonicalSrcId,
-                            publicKeyBase64 = packet.senderPubKey,
+                            nodeId = identityId,
+                            publicKeyBase64 = prefs.getPeerPublicKey(identityId).orEmpty(),
                             saltHex = "",
                             pinHash = "",
                             recoveryHash = "",
@@ -548,7 +538,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             } else if (threadId.startsWith("dm_") && packet.packetId.isNotBlank()) {
                 // Thread is actively open on screen: immediately dispatch CHAT_READ receipt over mesh & internet relay
                 val readTargetUser = packet.srcUsername.ifBlank {
-                    prefs.findUsernameClaimByNodeId(packet.srcNodeId)?.username.orEmpty()
+                    prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty()
                 }
                 val readPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
                     packetId = "read_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",

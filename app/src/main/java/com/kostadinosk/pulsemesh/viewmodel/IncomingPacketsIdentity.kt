@@ -14,26 +14,28 @@ internal fun MeshViewModel.handleKeyAnnounce(c: IncomingPacketContext): Boolean 
         val parsedAnn = TacticalE2eeManager.parseKeyAnnouncePayload(packet.payload, packet.senderPubKey)
         val candidateKey = parsedAnn?.identityPublicKeyBase64
             ?: packet.senderPubKey.ifBlank { packet.payload }.trim()
-        if (TacticalE2eeManager.isValidEcPublicKeyBase64(candidateKey)) {
-            val hadKeyBefore = prefs.getPeerPublicKey(canonicalSrcId) != null
+        val hadKeyBefore = prefs.getPeerPublicKey(identityId) != null
+        val decision = keyDecision?.takeIf { candidateKey == packet.senderPubKey.trim() }
+            ?: prefs.offerPeerPublicKey(identityId, candidateKey)
+        if (isKeyInUse(decision)) {
             if (parsedAnn != null &&
                 parsedAnn.spkId.isNotBlank() &&
                 parsedAnn.spkPublicKeyBase64.isNotBlank() &&
                 parsedAnn.spkSignatureBase64.isNotBlank()
             ) {
                 prefs.savePeerSignedPreKey(
-                    nodeId = canonicalSrcId,
+                    nodeId = identityId,
                     identityPubKeyBase64 = candidateKey,
                     spkId = parsedAnn.spkId,
                     spkPubKeyBase64 = parsedAnn.spkPublicKeyBase64,
                     spkSignatureBase64 = parsedAnn.spkSignatureBase64
                 )
             }
-            processIncomingPeerPublicKey(canonicalSrcId, candidateKey)
             if (!hadKeyBefore) {
                 announcePublicKey(force = true)
             }
         }
+        onPeerKeyDecided(identityId, decision)
     }
     return true
 }
@@ -42,9 +44,6 @@ internal fun MeshViewModel.handleKeyAnnounce(c: IncomingPacketContext): Boolean 
 internal fun MeshViewModel.handleKeyReq(c: IncomingPacketContext): Boolean {
     with(c) {
         if (packet.dstNodeId == "ALL" || normalizeId(packet.dstNodeId) == normSelf) {
-            if (TacticalE2eeManager.isValidEcPublicKeyBase64(packet.senderPubKey)) {
-                processIncomingPeerPublicKey(canonicalSrcId, packet.senderPubKey)
-            }
             announcePublicKey(force = true)
         }
     }
@@ -55,13 +54,12 @@ internal fun MeshViewModel.handleKeyReq(c: IncomingPacketContext): Boolean {
 internal fun MeshViewModel.handleKeyResync(c: IncomingPacketContext): Boolean {
     with(c) {
         if (packet.dstNodeId == "ALL" || normalizeId(packet.dstNodeId) == normSelf) {
-            if (TacticalE2eeManager.isValidEcPublicKeyBase64(packet.senderPubKey)) {
-                processIncomingPeerPublicKey(canonicalSrcId, packet.senderPubKey)
-            }
-            securityController.resetPeerRatchetSession(canonicalSrcId)
             announcePublicKey(force = true)
+            // Someone with another key cannot read what is encrypted for the contact, and must not end its session.
+            if (keyDecision != null && !isKeyInUse(keyDecision)) return true
+            resetSessionOnRequest(identityId)
             resyncUndeliveredOutgoingDmsForPeer(
-                peerNodeId = canonicalSrcId,
+                peerNodeId = identityId,
                 targetPacketId = packet.payload.trim()
             )
         }
@@ -91,8 +89,7 @@ internal fun MeshViewModel.handleUsernameLookup(c: IncomingPacketContext): Boole
 /** Handles `"NODE_REPLACED"`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleNodeReplaced(c: IncomingPacketContext): Boolean {
     with(c) {
-        val oldIdRaw = packet.payload.trim()
-        evictReplacedPeerNode(oldIdRaw, canonicalSrcId)
+        moveContactToNewId(this)
     }
     return true
 }
@@ -113,8 +110,8 @@ internal fun MeshViewModel.handleUsernameClaim(c: IncomingPacketContext): Boolea
                         (existing.authVerifierHash.isNotBlank() && existing.authVerifierHash == rec.authVerifierHash) ||
                         (existing.pinHash.isNotBlank() && existing.pinHash == rec.pinHash) ||
                         (existing.recoveryHash.isNotBlank() && existing.recoveryHash == rec.recoveryHash)
-                    if (sameOwner) {
-                        prefs.saveUsernameClaim(rec)
+                    val isMine = rec.username == TacticalE2eeManager.normalizeUsername(state.claimedUsername)
+                    if (sameOwner && !isMine && prefs.saveUsernameClaim(rec)) {
                         if (rec.spkId.isNotBlank() &&
                             rec.spkPublicKeyBase64.isNotBlank() &&
                             rec.spkSignatureBase64.isNotBlank() &&
@@ -148,7 +145,7 @@ internal fun MeshViewModel.handleHotspotInfo(c: IncomingPacketContext): Boolean 
             val pass = if (allowLegacyCleartext) {
                 inner.optString("passphrase").ifBlank { inner.optString("pass") }
             } else ""
-            peersBackingMap[normSrc]?.let { existing ->
+            rowOf(identityId)?.let { existing ->
                 peersBackingMap[normSrc] = existing.copy(
                     hotspotSsid = if (allowLegacyCleartext && ssid.isNotBlank()) ssid else existing.hotspotSsid,
                     hotspotPass = if (allowLegacyCleartext && pass.isNotBlank()) pass else existing.hotspotPass,

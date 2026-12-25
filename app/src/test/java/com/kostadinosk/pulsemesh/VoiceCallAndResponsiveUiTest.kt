@@ -960,8 +960,10 @@ class VoiceCallAndResponsiveUiTest {
         assertTrue(connectOk)
         val expectedFriendNodeId = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.deriveNodeIdFromCallsign("sierra_far")
         assertEquals(1, vm.uiState.value.selectedTabIndex)
-        assertEquals("dm_$expectedFriendNodeId", vm.uiState.value.selectedThreadId)
-        assertTrue(vm.uiState.value.conversations.any { it.threadId == "dm_$expectedFriendNodeId" })
+        // The chat opens under the ID that the friend's messages arrive under, not under a second one.
+        val expectedThread = "dm_" + vm.prefs.peerIds.uiIdOf(expectedFriendNodeId)
+        assertEquals(expectedThread, vm.uiState.value.selectedThreadId)
+        assertEquals(1, vm.uiState.value.conversations.count { it.threadId == expectedThread })
 
         // 6. SOS beacon emits real PacketType.SOS into channel_primary and clears cleanly
         vm.selectThread("channel_primary")

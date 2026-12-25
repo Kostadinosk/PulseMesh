@@ -23,6 +23,8 @@ import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.DtnCourierEngine
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
+import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.util.PersistentChatManager
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import com.kostadinosk.pulsemesh.service.TacticalAudioService
@@ -52,7 +54,14 @@ internal class IncomingPacketContext(
     val state: MeshUiState,
     val normSrc: String,
     val normSelf: String,
+    /** The sender as the app shows it: names the chat and the row in the people list. */
     val canonicalSrcId: String,
+    /** The sender as keys, sessions and SOS owners know it (see [com.kostadinosk.pulsemesh.util.PeerIdBook]). */
+    val identityId: String,
+    /** What [com.kostadinosk.pulsemesh.service.PeerKeyPolicy] said about the attached key. Null if there is none. */
+    val keyDecision: PeerKeyPolicy.Decision?,
+    /** Set for SOS and SOS_CLEAR. */
+    val sosSigner: SosSigner?,
     val resolvedTransport: String,
     val resolvedRssiDbm: Int?,
     val receivedHops: Int,
@@ -85,54 +94,77 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         val normSrc = normalizeId(received.srcNodeId)
         val normSelf = normalizeId(state.localNodeId)
         // Strictly ignore our own packets, retired pre-login ghost nodes, blank node IDs, and blocked fake/server callsigns
-        if (normSrc.isBlank() || normSrc == normSelf) return null
-        if (received.type != "NODE_REPLACED" && received.type != "USERNAME_CLAIM" && isPeerNodeRetired(normSrc)) return null
+        if (normSrc.isBlank() || PeerKeyPolicy.isOwnPacket(received.srcNodeId, state.localNodeId, received.type)) return null
+        if (PeerKeyPolicy.idHex(received.srcNodeId) in peerIdentity.formerOwnIds) return null
+        val isSosFamily = PeerKeyPolicy.isSosFamily(received.type)
+        if (isPeerNodeRetired(received.srcNodeId)) {
+            if (isSignedByItsSource(received)) {
+                endRetirement(received.srcNodeId)
+            } else if (!isSosFamily && received.type != "NODE_REPLACED" && received.type != "USERNAME_CLAIM") {
+                return null
+            }
+        }
         if (received.srcCallsign.isNotBlank() && isBlockedFakeCallsign(received.srcCallsign)) return null
 
-        // Task 4: Per-source flood rate limiting and cryptographic header verification for SOS, location & call signaling
-        if (received.type != "VOICE" && received.type != "CALL_AUDIO" && received.type != "VOICE_STREAM") {
+        // Task 4: Per-source flood rate limiting and cryptographic header verification for SOS, location & call signaling.
+        // Anyone can use up the allowance of a source ID, so an SOS is limited by who signed it instead (below).
+        if (!isSosFamily && received.type != "VOICE" && received.type != "CALL_AUDIO" && received.type != "VOICE_STREAM") {
             if (!floodController.allowFromSource(normSrc)) return null
         }
-        if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(received.type)) {
-            val cachedPub = prefs.getPeerPublicKey(received.srcNodeId)
-            val attachedPub = received.senderPubKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
-            val trustedPub = cachedPub ?: attachedPub
-            if (received.headerSig.isNotBlank()) {
-                if (trustedPub.isNullOrBlank() || !com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.verifyPacketHeader(received, trustedPub)) {
+        if (received.headerSig.isBlank() && SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {
+            if (SignedMeshPacketGuard.requiresCallSignature(received.type)) {
+                // An unsigned ring, accept, hang-up or WebRTC signal could be forged by anyone who can reach us.
+                // (A browser on this phone's own hotspot portal is already authenticated by its portal session.)
+                if (enforceCallSignatures && received.sourceTransport != "WEB PORTAL") {
                     ConnectionDoctor.logEvent(
-                        ConnectionDoctor.Transport.DM,
-                        "CRITICAL_SIG_INVALID",
-                        "Dropped ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}: invalid signature or missing key"
-                    )
-                    return null // Drop forged/tampered SOS, location, or call-signaling packet before UI or rebroadcast
-                }
-                if (cachedPub.isNullOrBlank() && !attachedPub.isNullOrBlank()) {
-                    // Accept newly handshaken peer identity key once signature verifies
-                    processIncomingPeerPublicKey(received.srcNodeId, attachedPub)
-                }
-            } else if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {
-                if (com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.requiresCallSignature(received.type)) {
-                    // An unsigned ring, accept, hang-up or WebRTC signal could be forged by anyone who can reach us.
-                    // (A browser on this phone's own hotspot portal is already authenticated by its portal session.)
-                    if (enforceCallSignatures && received.sourceTransport != "WEB PORTAL") {
-                        ConnectionDoctor.logEvent(
-                            ConnectionDoctor.Transport.CALL,
-                            "CALL_SIG_MISSING",
-                            "Dropped unsigned ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}"
-                        )
-                        return null
-                    }
-                } else {
-                    // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins, and an unsigned clear
-                    // must never silence one.
-                    ConnectionDoctor.logEvent(
-                        ConnectionDoctor.Transport.DM,
-                        if (received.type.equals("SOS", ignoreCase = true)) "SOS_UNSIGNED_REJECTED" else "SOS_CLEAR_UNSIGNED_REJECTED",
-                        "Blocked unsigned ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}"
+                        ConnectionDoctor.Transport.CALL,
+                        "CALL_SIG_MISSING",
+                        "Dropped unsigned ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}"
                     )
                     return null
                 }
+            } else {
+                // Unsigned SOS must NEVER trigger alarms, banners, or SOS map pins, and an unsigned clear
+                // must never silence one.
+                ConnectionDoctor.logEvent(
+                    ConnectionDoctor.Transport.DM,
+                    if (received.type.equals("SOS", ignoreCase = true)) "SOS_UNSIGNED_REJECTED" else "SOS_CLEAR_UNSIGNED_REJECTED",
+                    "Blocked unsigned ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}"
+                )
+                return null
             }
+        }
+
+        // Who this is. From here on keys, sessions and SOS alarms use [who], never the short form in the packet.
+        val who = prefs.peerIds.identify(received.srcNodeId, received.senderPubKey)
+        val sosSigner = if (isSosFamily) identifySosSigner(received, who) else null
+        val isSignatureAccepted = when {
+            isSosFamily -> sosSigner != null
+            received.headerSig.isNotBlank() && SignedMeshPacketGuard.isCriticalSignedType(received.type) -> acceptsSignature(received, who)
+            else -> true
+        }
+        if (!isSignatureAccepted) {
+            ConnectionDoctor.logEvent(
+                ConnectionDoctor.Transport.DM,
+                "CRITICAL_SIG_INVALID",
+                "Dropped ${received.type} from ${ConnectionDoctor.redactId(received.srcNodeId)}: invalid signature or missing key"
+            )
+            return null // Drop forged/tampered SOS, location, or call-signaling packet before UI or rebroadcast
+        }
+        if (sosSigner != null && !floodController.allowFromSource("SOS_${sosSigner.owner}_${sosSigner.key}")) return null
+        if (isLookAlikeOfCallPeer(received, who)) return null
+        val isConfirmedSource = sosSigner?.confirmed != false
+        // The key of an SOS was decided with its signature: a relaying phone can change the attached one.
+        val keyDecision = when {
+            sosSigner == null -> offerAttachedKey(received, who)
+            isConfirmedSource -> prefs.offerPeerPublicKey(who.id, sosSigner.key)
+            else -> null
+        }
+        val isKeyRefused = keyDecision == PeerKeyPolicy.Decision.REJECT || keyDecision == PeerKeyPolicy.Decision.HOLD_PENDING
+        if (isKeyRefused && PeerKeyPolicy.certifies(who.id, prefs.getPeerPublicKey(who.id))) {
+            // Only one key can match this ID, and the packet brought another.
+            logKeyRefused(received)
+            return null
         }
 
         // The signature covers an SOS's text but not its lat/lng, which any relaying phone can change.
@@ -272,7 +304,11 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             }
         }
 
-        val canonicalSrcId = "0x$normSrc"
+        val canonicalSrcId = if (isConfirmedSource) {
+            who.uiId
+        } else {
+            TacticalE2eeManager.derive64BitNodeId(sosSigner?.key.orEmpty())
+        }
         val peerReportsHost = packet.type == "HOTSPOT_INFO" ||
             packet.type == "HOTSPOT_AUTO_JOIN" ||
             packet.payload == "HOTSPOT_HOST_ACTIVE"
@@ -297,7 +333,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             packet.type != "GPS_BEACON" &&
             packet.type != "MUTUAL_PING"
 
-        val existingPeer = peersBackingMap[normSrc] ?: state.nodes.find { !it.isSelf && normalizeId(it.id) == normSrc }
+        val existingPeer = rowOf(who.id) ?: state.nodes.find { !it.isSelf && isSameContact(it.id, who.id) }
         val isNewPeer = existingPeer == null
 
         val srcUpper = packet.sourceTransport.uppercase()
@@ -332,23 +368,26 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         // True hop count: direct neighbor sends hops=0 on wire -> 1 hop away; each relay adds +1 hop.
         val receivedHops = (packet.hops + 1).coerceIn(1, com.kostadinosk.pulsemesh.mesh.MeshHops.MAX_TTL)
 
-        registerOrUpdatePeerInstant(
-            peerNodeId = canonicalSrcId,
-            callsign = packet.srcCallsign,
-            lat = packet.lat,
-            lng = packet.lng,
-            altitude = packet.altitude,
-            battery = packet.battery,
-            rssiDbm = resolvedRssiDbm ?: existingPeer?.rssiDbm ?: -55,
-            ipAddress = extractedIp.orEmpty(),
-            isHotspotHost = peerReportsHost,
-            sourceTransport = resolvedTransport,
-            forceImmediateUiUpdate = isNewPeer || isHighPriorityUserEvent,
-            hopCount = receivedHops,
-            isGateway = packet.isGateway || resolvedTransport == "HYBRID CELL"
-        )
+        // An SOS signed with another key says nothing about the contact, so its row stays as it is.
+        if (isConfirmedSource) {
+            registerOrUpdatePeerInstant(
+                peerNodeId = who.id,
+                callsign = packet.srcCallsign,
+                lat = packet.lat.takeUnless { isKeyRefused },
+                lng = packet.lng.takeUnless { isKeyRefused },
+                altitude = packet.altitude,
+                battery = packet.battery,
+                rssiDbm = resolvedRssiDbm ?: existingPeer?.rssiDbm ?: -55,
+                ipAddress = extractedIp.orEmpty(),
+                isHotspotHost = peerReportsHost,
+                sourceTransport = resolvedTransport,
+                forceImmediateUiUpdate = isNewPeer || isHighPriorityUserEvent,
+                hopCount = receivedHops,
+                isGateway = packet.isGateway || resolvedTransport == "HYBRID CELL"
+            )
+        }
 
-        val peerNode = peersBackingMap[normSrc]
+        val peerNode = if (isConfirmedSource) rowOf(who.id) else null
         val updatedNodes = buildMergedNodesList(_uiState.value.nodes)
         val peerCount = updatedNodes.count { !it.isSelf }
 
@@ -385,10 +424,9 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             isSelf = false
         )
 
-        if (packet.senderPubKey.isNotBlank()) {
-            processIncomingPeerPublicKey(canonicalSrcId, packet.senderPubKey)
-        }
+        // An announcement also brings a prekey, so its handler does this after saving it.
+        if (keyDecision != null && packet.type != "KEY_ANNOUNCE") onPeerKeyDecided(who.id, keyDecision)
 
         // 2. Handle specific packet types
-    return IncomingPacketContext(packet = packet, state = state, normSrc = normSrc, normSelf = normSelf, canonicalSrcId = canonicalSrcId, resolvedTransport = resolvedTransport, resolvedRssiDbm = resolvedRssiDbm, receivedHops = receivedHops, peerNode = peerNode, updatedNodes = updatedNodes, peerCount = peerCount, effectiveCallsign = effectiveCallsign, fallbackCallNode = fallbackCallNode)
+    return IncomingPacketContext(packet = packet, state = state, normSrc = normSrc, normSelf = normSelf, canonicalSrcId = canonicalSrcId, identityId = who.id, keyDecision = keyDecision, sosSigner = sosSigner, resolvedTransport = resolvedTransport, resolvedRssiDbm = resolvedRssiDbm, receivedHops = receivedHops, peerNode = peerNode, updatedNodes = updatedNodes, peerCount = peerCount, effectiveCallsign = effectiveCallsign, fallbackCallNode = fallbackCallNode)
 }

@@ -45,6 +45,21 @@ class SecurityController(
     private val db: PulseMeshDatabase = DatabaseFactory.getDatabase(appContext)
     private val ratchetDao = db.ratchetSessionDao()
 
+    init {
+        prefs.onPeerKeyReplaced = { resetPeerRatchetSession(it) }
+        prefs.onPeerIdAdopted = { short, full -> moveRatchetSession(short, full) }
+    }
+
+    /** A session saved under a short ID goes on under the full ID it belongs to. */
+    private fun moveRatchetSession(shortId: String, fullId: String) {
+        val state = DoubleRatchetEngine.exportSessionStateJson(normalizePeer(shortId)) ?: return
+        val full = normalizePeer(fullId)
+        if (!DoubleRatchetEngine.hasSession(full) && DoubleRatchetEngine.importSessionStateJson(full, state)) {
+            persistRatchetSession(full, state)
+        }
+        resetPeerRatchetSession(shortId)
+    }
+
     fun hydrateRatchetSessions() {
         runCatching {
             val all = ratchetDao.getAllSessions()
@@ -62,6 +77,7 @@ class SecurityController(
                 persistRatchetSession(peerId, stateJson)
             }
         }
+        prefs.peerIds.adoptSavedPhones()
     }
 
     private fun persistRatchetSession(peerId: String, stateJson: String) {
@@ -92,6 +108,19 @@ class SecurityController(
         val norm = normalizePeer(peerId)
         DoubleRatchetEngine.removeSession(norm)
         runCatching { ratchetDao.deleteSession(norm) }
+    }
+
+    /**
+     * True if [payload] decrypts with [offeredKey], which proves its sender holds that key.
+     * The contact's own session is not touched.
+     */
+    fun decryptsWithKey(offeredKey: String, payload: String): Boolean {
+        val probe = "PROBE-" + TacticalE2eeManager.derive64BitNodeId(offeredKey).removePrefix("0x")
+        return try {
+            !decryptDmResult(probe, offeredKey, payload).isDecryptionFailure
+        } finally {
+            resetPeerRatchetSession(probe)
+        }
     }
 
     /**
@@ -316,13 +345,6 @@ class SecurityController(
             isDecryptionFailure = true
         )
     }
-
-    fun decryptDm(
-        peerId: String,
-        peerPubKeyBase64: String,
-        payload: String,
-        fallbackSenderPubKeyBase64: String = ""
-    ): String = decryptDmResult(peerId, peerPubKeyBase64, payload, fallbackSenderPubKeyBase64).plaintext
 
     fun clearAllRatchetSessions() {
         DoubleRatchetEngine.clearAllSessions()
