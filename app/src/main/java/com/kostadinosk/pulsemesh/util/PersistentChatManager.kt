@@ -513,6 +513,10 @@ class PersistentChatManager(context: Context) {
             it.isIncoming && it.sourceCallsign.isNotBlank() && !it.sourceCallsign.contains("(Self)", ignoreCase = true)
         }?.sourceCallsign
 
+    /** Time of the newest message from the other person, or null if nothing came from there. */
+    @Synchronized
+    fun getLastIncomingAt(threadId: String): Long? = memoryCache[threadId]?.firstOrNull { it.isIncoming }?.timestamp
+
     /** Newest message of a thread without copying the whole list (the chat list needs only this). */
     @Synchronized
     fun getLastPacket(threadId: String): MeshPacket? {

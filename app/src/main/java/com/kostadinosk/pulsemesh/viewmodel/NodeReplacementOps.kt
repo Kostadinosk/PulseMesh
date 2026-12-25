@@ -8,6 +8,7 @@ import com.kostadinosk.pulsemesh.model.PacketType
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.NodeReplacementProof
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
+import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 
@@ -24,12 +25,14 @@ internal class AnnouncedIdentity(val nodeId: String, val publicKey: String, val 
 }
 
 /**
- * Tells the others that this phone has a new ID. The payload is what 2.4.9 reads. The proof goes in a field that
- * 2.4.9 reads only for group invites and that every transport keeps.
+ * Tells the others that this phone has a new ID. The payload is what 2.4.9 reads. The proof by the old key goes in
+ * a field that 2.4.9 reads only for group invites and that every transport keeps. The new key signs the packet
+ * itself, so each [copy] with its own packet ID is signed for itself.
  */
-internal fun MeshViewModel.nodeReplacedPacket(previousNodeId: String, newNodeId: String, newCallsign: String) =
-    WireMeshPacket(
-        packetId = "nrep_${normalizeId(previousNodeId)}_${normalizeId(newNodeId)}_${System.currentTimeMillis() and 0xFFFF}",
+internal fun MeshViewModel.nodeReplacedPacket(previousNodeId: String, newNodeId: String, newCallsign: String, copy: Int = 1) =
+    SignedMeshPacketGuard.signPacketHeader(WireMeshPacket(
+        packetId = "nrep_${normalizeId(previousNodeId)}_${normalizeId(newNodeId)}_${System.currentTimeMillis() and 0xFFFF}" +
+            (if (copy > 1) "_$copy" else ""),
         srcNodeId = newNodeId,
         srcCallsign = newCallsign,
         dstNodeId = "ALL",
@@ -40,7 +43,7 @@ internal fun MeshViewModel.nodeReplacedPacket(previousNodeId: String, newNodeId:
         senderPubKey = prefs.ecPublicKey,
         srcUsername = _uiState.value.claimedUsername,
         encryptedKeysJson = signNodeReplacement(previousNodeId, newNodeId)
-    )
+    ), prefs.ecPrivateKey)
 
 /** Proof for the packet that announces [newNodeId], or empty if this phone cannot sign for [previousNodeId]. */
 private fun MeshViewModel.signNodeReplacement(previousNodeId: String, newNodeId: String): String {
@@ -52,35 +55,36 @@ private fun MeshViewModel.signNodeReplacement(previousNodeId: String, newNodeId:
 }
 
 /**
- * NODE_REPLACED: the sender says it had another ID before. Without a proof signed with the old ID's key the
- * sender is a new contact and nothing else changes. With one, the chat and the "verified" mark follow.
+ * NODE_REPLACED: the sender says it had another ID before. The old ID's key must have signed that, and the new ID's
+ * key too: otherwise anyone could push a chat into someone else's. Without both, or if a contact with a life of its
+ * own is already there, the sender is just a contact and nothing else changes.
  */
 internal fun MeshViewModel.moveContactToNewId(c: IncomingPacketContext) {
     val oldId = "0x" + PeerKeyPolicy.idHex(c.packet.payload)
     val newId = c.identityId
+    val newKey = c.packet.senderPubKey.trim()
     val proof = NodeReplacementProof.fromJson(c.packet.encryptedKeysJson)
-    if (proof == null || !isReplacementProven(proof, oldId, newId, c.packet.senderPubKey.trim())) {
-        ConnectionDoctor.record("MESH", "NODE_REPLACED_UNPROVEN", "Kept ${ConnectionDoctor.redactId(oldId)}: no proof from its owner")
+    if (proof == null || !isSignedByNewId(c.packet, newId, newKey) || !isReplacementProven(proof, oldId, newId)) {
+        ConnectionDoctor.record("MESH", "NODE_REPLACED_UNPROVEN", "Kept ${ConnectionDoctor.redactId(oldId)}: not signed by both IDs")
+        return
+    }
+    if (hasOwnHistory(newId)) {
+        ConnectionDoctor.record("MESH", "NODE_REPLACED_NOT_EMPTY", "Kept ${ConnectionDoctor.redactId(oldId)}: the new ID is a contact already")
         return
     }
     prefs.markReplacementUsed(oldId, proof.timestamp)
 
     // A name change keeps the key, and such a phone returns to its old ID later: that ID keeps its mark.
-    val isSameKey = c.packet.senderPubKey.trim() == proof.oldPublicKey
+    val isSameKey = newKey == proof.oldPublicKey
     val wasVerified = prefs.isPeerExplicitlyVerified(oldId)
-    if (prefs.getPeerPublicKey(newId) == c.packet.senderPubKey.trim()) {
-        prefs.getPeerLinkSecret(oldId)?.let { prefs.savePeerLinkSecret(newId, it) }
-        if (wasVerified) prefs.markPeerExplicitlyVerified(newId, true)
-        if (wasVerified && !isSameKey) prefs.markPeerExplicitlyVerified(oldId, false)
-    }
+    prefs.getPeerLinkSecret(oldId)?.let { prefs.savePeerLinkSecret(newId, it) }
+    prefs.markPeerExplicitlyVerified(newId, wasVerified)
+    if (wasVerified && !isSameKey) prefs.markPeerExplicitlyVerified(oldId, false)
 
     val oldThread = "dm_" + prefs.peerIds.uiIdOf(oldId)
     val newThread = "dm_" + c.canonicalSrcId
     if (oldThread in persistentChatManager.getAllThreadIds()) {
-        persistentChatManager.mergeThread(oldThread, newThread)
-        unreadCountsByThread.remove(oldThread)?.let { moved ->
-            unreadCountsByThread.merge(newThread, moved) { a, b -> a + b }
-        }
+        moveChat(oldThread, newThread)
         val now = System.currentTimeMillis()
         val note = if (isSameKey) {
             "${c.effectiveCallsign} has a new ID. The old one confirmed it, so this chat goes on here."
@@ -108,16 +112,20 @@ internal fun MeshViewModel.moveContactToNewId(c: IncomingPacketContext) {
     evictReplacedPeerNode(oldId, newId)
 }
 
-private fun MeshViewModel.isReplacementProven(
-    proof: NodeReplacementProof,
-    oldId: String,
-    newId: String,
-    newKey: String
-): Boolean {
+/** The new key signed this packet for the new ID, matches that ID and is the one in use for it. */
+private fun MeshViewModel.isSignedByNewId(packet: WireMeshPacket, newId: String, newKey: String): Boolean =
+    PeerKeyPolicy.certifies(newId, newKey) && prefs.getPeerPublicKey(newId) == newKey &&
+        packet.headerSig.isNotBlank() && signatureCoversSource(packet) &&
+        SignedMeshPacketGuard.verifyPacketHeader(packet, newKey)
+
+/** True if the user already has a chat with [id], verified it or paired with it. */
+private fun MeshViewModel.hasOwnHistory(id: String): Boolean =
+    prefs.isPeerExplicitlyVerified(id) || prefs.getPeerLinkSecret(id) != null ||
+        persistentChatManager.getLastPacket("dm_" + prefs.peerIds.uiIdOf(id)) != null
+
+private fun MeshViewModel.isReplacementProven(proof: NodeReplacementProof, oldId: String, newId: String): Boolean {
     if (PeerKeyPolicy.isShort(oldId) || PeerKeyPolicy.isShort(newId) || oldId == newId) return false
     if (PeerKeyPolicy.isOwnPacket(oldId, _uiState.value.localNodeId, "NODE_REPLACED")) return false
-    // The proof names the new ID, so that ID must belong to the key in this packet.
-    if (newKey != proof.oldPublicKey && !PeerKeyPolicy.certifies(newId, newKey)) return false
     val known = prefs.getPeerPublicKey(oldId)
     val isOwnersKey = if (known != null) known == proof.oldPublicKey else PeerKeyPolicy.certifies(oldId, proof.oldPublicKey)
     return isOwnersKey &&

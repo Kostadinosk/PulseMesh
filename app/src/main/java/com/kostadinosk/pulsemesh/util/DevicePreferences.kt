@@ -674,13 +674,17 @@ class DevicePreferences(context: Context) {
         peerIds.adoptSaved(nodeId)
         val norm = normalizePeerKeyId(nodeId)
         val cached = getPeerPublicKey(nodeId)
-        val decision = PeerKeyPolicy.decide(nodeId, cached, offered, isPeerExplicitlyVerified(nodeId), proven)
+        val isAskedFirst = isPeerExplicitlyVerified(nodeId) ||
+            (peerIds.isClaimed(nodeId) && PeerKeyPolicy.certifies(nodeId, offered))
+        val decision = PeerKeyPolicy.decide(nodeId, cached, offered, isAskedFirst, proven)
         when (decision) {
             PeerKeyPolicy.Decision.KEEP -> peerIds.settle(nodeId)
             PeerKeyPolicy.Decision.ACCEPT, PeerKeyPolicy.Decision.ACCEPT_CHANGED -> {
                 val edit = prefs.edit()
-                // The mark was given to the old key.
-                if (cached != null) edit.putBoolean("peer_verified_$norm", false)
+                // A mark, or a pairing in person, was about the old key. Without a key it was about nobody known.
+                if (cached != null || prefs.contains("peer_verified_$norm") || getPeerLinkSecret(nodeId) != null) {
+                    edit.putBoolean("peer_verified_$norm", false)
+                }
                 if (decision == PeerKeyPolicy.Decision.ACCEPT_CHANGED) {
                     edit.putLong(PeerIdBook.CHANGED_AT + norm, System.currentTimeMillis())
                 }
@@ -697,14 +701,14 @@ class DevicePreferences(context: Context) {
         return decision
     }
 
-    private fun storePeerKey(nodeId: String, key: String) {
+    private fun storePeerKey(nodeId: String, key: String, settle: Boolean = true) {
         val norm = normalizePeerKeyId(nodeId)
         prefs.edit()
             .putString("peer_pubkey_$norm", key)
             .putBoolean("peer_key_changed_$norm", false)
             .remove("peer_pending_pubkey_$norm")
             .apply()
-        peerIds.settle(nodeId)
+        if (settle) peerIds.settle(nodeId)
     }
 
     /**
@@ -712,12 +716,14 @@ class DevicePreferences(context: Context) {
      * not match the ID, never one that does. Returns false if the key is not in use afterwards.
      */
     @Synchronized
-    fun trustAndUpdatePeerPublicKey(nodeId: String, incomingPubKeyBase64: String): Boolean {
+    fun trustAndUpdatePeerPublicKey(nodeId: String, incomingPubKeyBase64: String, settle: Boolean = true): Boolean {
         val cleanKey = incomingPubKeyBase64.trim()
         if (!TacticalE2eeManager.isValidEcPublicKeyBase64(cleanKey)) return false
         val existing = getPeerPublicKey(nodeId)
         if (existing != null && existing != cleanKey && PeerKeyPolicy.certifies(nodeId, existing)) return false
-        storePeerKey(nodeId, cleanKey)
+        storePeerKey(nodeId, cleanKey, settle)
+        // The user says whose key this is, so a contact an old version saved without its full ID is this one.
+        if (settle && peerIds.unclaimedKey(nodeId) == cleanKey) peerIds.claim(nodeId)
         clearPeerKeyChangeNotice(nodeId)
         if (existing != null && existing != cleanKey) onPeerKeyReplaced?.invoke(nodeId)
         return true
@@ -736,7 +742,9 @@ class DevicePreferences(context: Context) {
         return getPeerPublicKey(nodeId)
     }
 
+    /** A mark says that this key was checked, so without a key there is none. */
     fun isPeerExplicitlyVerified(nodeId: String): Boolean {
+        if (getPeerPublicKey(nodeId) == null) return false
         val norm = normalizePeerKeyId(nodeId)
         val slot = if (!prefs.contains("peer_verified_$norm") && peerIds.ownsShortData(norm)) norm.takeLast(4) else norm
         return if (prefs.contains("peer_verified_$slot")) {
@@ -770,8 +778,12 @@ class DevicePreferences(context: Context) {
         return out
     }
 
+    /** The caller settles afterwards who gets which short ID, when it knows all contacts and chats. */
     fun restorePeerPublicKeys(keys: Map<String, String>) {
-        keys.forEach { (rawId, pubKey) -> trustAndUpdatePeerPublicKey(rawId, pubKey) }
+        keys.forEach { (rawId, pubKey) ->
+            // The mark is about the key that is here, not about the one in the backup.
+            if (!isPeerExplicitlyVerified(rawId)) trustAndUpdatePeerPublicKey(rawId, pubKey, settle = false)
+        }
     }
 
     fun getGroupAesKey(groupId: String): String? {
@@ -1499,14 +1511,13 @@ class DevicePreferences(context: Context) {
 
     fun findUsernameClaimByNodeId(nodeId: String): com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord? {
         val hex = PeerKeyPolicy.idHex(nodeId)
-        val claims = getAllKnownUsernameClaims()
-        claims.firstOrNull { PeerKeyPolicy.idHex(it.nodeId) == hex }?.let { return it }
-        // A short ID on either side matches by its ending, but never across two different keys.
         val key = getPeerPublicKey(nodeId)
-        return claims.firstOrNull {
+        return getAllKnownUsernameClaims().firstOrNull {
             val claimHex = PeerKeyPolicy.idHex(it.nodeId)
-            (claimHex.length <= 4 || hex.length <= 4) && claimHex.takeLast(4) == hex.takeLast(4) &&
-                (key == null || it.publicKeyBase64.isBlank() || it.publicKeyBase64.trim() == key)
+            val claimKey = it.publicKeyBase64.trim()
+            // Many IDs end the same, so a short ID on either side counts only with the same key.
+            if (claimHex == hex) key == null || claimKey.isEmpty() || claimKey == key
+            else PeerKeyPolicy.sameId(claimHex, hex) && key != null && claimKey == key
         }
     }
 
@@ -1521,6 +1532,7 @@ class DevicePreferences(context: Context) {
         val key = record.publicKeyBase64.trim()
         val isOwn = norm == TacticalE2eeManager.normalizeUsername(claimedUsername) || key == ecPublicKey ||
             PeerKeyPolicy.idHex(record.nodeId) == PeerKeyPolicy.idHex(nodeId)
+        if (!isOwn && hasBlockedName(record)) return false
         if (key.isNotEmpty() && !isOwn) {
             // An old claim sent again must not bring an old key back.
             val isLatest = claims.none { it.username == norm && it.claimedAt > record.claimedAt }
@@ -1540,32 +1552,24 @@ class DevicePreferences(context: Context) {
         return true
     }
 
+    private fun hasBlockedName(claim: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord): Boolean =
+        com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.isBlockedFakeCallsign(claim.username) ||
+            com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.isBlockedFakeCallsign(claim.displayName)
+
     /**
-     * Automatic migration & on-demand purge removing any legacy bot username claims,
-     * bot peer public keys, and bot-named mesh groups left over from earlier builds
-     * without touching real user chats or account data.
+     * Automatic migration & on-demand purge removing any legacy bot username claims
+     * and bot-named mesh groups left over from earlier builds without touching real user chats or account data.
+     * Keys stay: anyone can send a claim with a blocked name for the ID of a real contact.
      */
     fun purgeLegacyBotRecords(): Int {
         var removed = 0
         val allClaims = getAllKnownUsernameClaims()
-        val cleanClaims = allClaims.filterNot { claim ->
-            com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.isBlockedFakeCallsign(claim.username) ||
-                com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.isBlockedFakeCallsign(claim.displayName)
-        }
+        val cleanClaims = allClaims.filterNot { hasBlockedName(it) }
         if (cleanClaims.size < allClaims.size) {
-            val removedIds = allClaims.filter { it !in cleanClaims }.map { it.nodeId }
             removed += (allClaims.size - cleanClaims.size)
             val arr = org.json.JSONArray()
             cleanClaims.forEach { arr.put(it.toJson()) }
-            val editor = prefs.edit().putString("known_username_claims_json", arr.toString())
-            for (rid in removedIds) {
-                val norm = rid.trim().uppercase().removePrefix("0X")
-                if (norm.isNotBlank()) {
-                    editor.remove("peer_pubkey_$norm")
-                    editor.remove("peer_pubkey_pending_$norm")
-                }
-            }
-            editor.apply()
+            prefs.edit().putString("known_username_claims_json", arr.toString()).apply()
         }
 
         val allGroups = loadMeshGroups()

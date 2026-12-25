@@ -32,8 +32,13 @@ internal class PeerIdentityState {
 /** The full ID behind an ID the app shows or stores. */
 internal fun MeshViewModel.fullIdOf(id: String): String = prefs.peerIds.resolve(id)
 
-/** A short ID that belongs to no full ID yet (no key known) can be any contact with that ending. */
-internal fun MeshViewModel.isSameContact(a: String, b: String): Boolean = PeerKeyPolicy.sameId(fullIdOf(a), fullIdOf(b))
+/** A short ID under which nobody is known yet can be any contact with that ending. */
+internal fun MeshViewModel.isSameContact(a: String, b: String): Boolean {
+    val x = PeerKeyPolicy.idHex(fullIdOf(a))
+    val y = PeerKeyPolicy.idHex(fullIdOf(b))
+    if (x == y) return true
+    return PeerKeyPolicy.sameId(x, y) && prefs.peerIds.isFree(if (x.length <= 4) x else y)
+}
 
 /** The peer list has one row per short ID. Null if the row there is about someone else. */
 internal fun MeshViewModel.rowOf(id: String): MeshNode? =
@@ -52,7 +57,7 @@ internal fun MeshViewModel.hasKeyWarning(id: String): Boolean =
     fullIdOf(id).let { prefs.isPeerKeyChanged(it) || prefs.peerKeyChangedAt(it) > 0L }
 
 /** The signature covers `srcEphemeralId` when it is set, and then says nothing about the source ID itself. */
-private fun signatureCoversSource(packet: WireMeshPacket): Boolean =
+internal fun signatureCoversSource(packet: WireMeshPacket): Boolean =
     packet.srcEphemeralId.isBlank() || packet.srcEphemeralId.trim() == packet.srcNodeId.trim()
 
 private fun isValidKey(key: String) = TacticalE2eeManager.isValidEcPublicKeyBase64(key)
@@ -154,9 +159,11 @@ internal fun MeshViewModel.resetSessionOnRequest(peerNodeId: String): Boolean {
  * proves its sender holds that key, and [PeerKeyPolicy] decides. Null while no key is known.
  */
 internal fun MeshViewModel.decryptFromContact(c: IncomingPacketContext, payload: String): DmDecryptResult? {
+    if (c.openedDm != null && payload == c.packet.payload) return c.openedDm
     val offered = c.packet.senderPubKey.trim()
     val known = contactKeyOf(c.identityId) ?: return null
     val result = securityController.decryptDmResult(c.identityId, known, payload)
+    if (!result.isDecryptionFailure) onKeyProven(c.identityId, known)
     if (!result.isDecryptionFailure || offered == known || !isValidKey(offered)) return result
     if (PeerKeyPolicy.certifies(c.identityId, known) || prefs.isPeerExplicitlyVerified(c.identityId)) return result
     if (!securityController.decryptsWithKey(offered, payload)) return result
@@ -226,6 +233,7 @@ internal fun MeshViewModel.logKeyRefused(packet: WireMeshPacket) = ConnectionDoc
 internal fun MeshViewModel.mayBrowserUse(nodeId: String, key: String): Boolean {
     val norm = normalizeId(nodeId)
     if (norm.isBlank() || norm == normalizeId(_uiState.value.localNodeId)) return false
+    if (prefs.peerIds.unclaimedKey(nodeId).let { it != null && it != key.trim() }) return false
     val holder = fullIdOf("0x$norm")
     if (!PeerKeyPolicy.isShort(holder) && holder != "0x" + PeerKeyPolicy.idHex(nodeId)) return false
     val row = peersBackingMap[norm]

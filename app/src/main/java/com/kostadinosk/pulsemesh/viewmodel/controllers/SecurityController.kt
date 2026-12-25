@@ -77,7 +77,6 @@ class SecurityController(
                 persistRatchetSession(peerId, stateJson)
             }
         }
-        prefs.peerIds.adoptSavedPhones()
     }
 
     private fun persistRatchetSession(peerId: String, stateJson: String) {

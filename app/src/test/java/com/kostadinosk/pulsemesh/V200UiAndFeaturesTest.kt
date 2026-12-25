@@ -958,7 +958,7 @@ class V200UiAndFeaturesTest {
         val oldHostId = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.derive64BitNodeId(oldHostKeys.publicKeyBase64)
         val newHostId = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.derive64BitNodeId(newHostKeys.publicKeyBase64)
         val oldHostShort = oldHostId.takeLast(4)
-        val repWire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+        val repWire = com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = "nrep_test_1",
             srcNodeId = newHostId,
             srcCallsign = "@kostas",
@@ -970,7 +970,7 @@ class V200UiAndFeaturesTest {
             encryptedKeysJson = com.kostadinosk.pulsemesh.service.NodeReplacementProof.create(
                 oldHostId, newHostId, oldHostKeys.publicKeyBase64, oldHostKeys.privateKeyBase64, System.currentTimeMillis()
             ).toJson()
-        )
+        ), newHostKeys.privateKeyBase64)
         val decodedRep = com.kostadinosk.pulsemesh.service.CompactMeshProtocol.decodeCompact(
             com.kostadinosk.pulsemesh.service.CompactMeshProtocol.encodeCompact(repWire)
         )
@@ -978,6 +978,7 @@ class V200UiAndFeaturesTest {
         assertEquals("NODE_REPLACED", decodedRep!!.type)
         assertEquals(oldHostId, decodedRep.payload)
 
+        vm.prefs.offerPeerPublicKey(oldHostId, oldHostKeys.publicKeyBase64)
         vm.registerOrUpdatePeerInstant(
             peerNodeId = oldHostId,
             callsign = "DefaultHost",

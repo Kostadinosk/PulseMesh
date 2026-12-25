@@ -794,6 +794,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        // First of all: who owns which short ID, so that no packet, screen or clean-up sees an open question.
+        securityController.hydrateRatchetSessions()
+        bindSavedContacts()
+
         // Automatic startup migration: scrub any legacy bot claims/threads (e.g. "Bravo Relay") left from older installs
         prefs.purgeLegacyBotRecords()
         persistentChatManager.purgeCachedFakeThreads()
@@ -1115,8 +1119,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         offGridBleEngine.start()
 
-        // Hydrate Double Ratchet sessions from encrypted Room DB & migrate legacy SharedPreferences DTN packets
-        securityController.hydrateRatchetSessions()
+        // Migrate legacy SharedPreferences DTN packets
         runCatching {
             val legacyDtn = prefs.loadPendingDtnPackets()
             if (legacyDtn.isNotEmpty()) {
@@ -2135,7 +2138,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         retiredNodes.clear(newNodeId)
         val hasNewId = oldNorm.isNotBlank() && com.kostadinosk.pulsemesh.service.PeerKeyPolicy.let { it.idHex(previousNodeId) != it.idHex(newNodeId) }
         // Signed with the old key, so before the old identity is forgotten.
-        val replacePkt = if (hasNewId) nodeReplacedPacket(previousNodeId, newNodeId, newCallsign) else null
+        val replacePkts = if (hasNewId) (1..3).map { nodeReplacedPacket(previousNodeId, newNodeId, newCallsign, it) } else emptyList()
         announcedIdentity = AnnouncedIdentity.of(prefs)
         peerIdentity.formerOwnIds.remove(com.kostadinosk.pulsemesh.service.PeerKeyPolicy.idHex(newNodeId))
         autoHotspotNegotiator.refreshLocalIdentityAndRetireNode(previousNodeId)
@@ -2144,18 +2147,18 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             "ALL"
         )
         pulseMeshWebServer.notifyStateChanged()
-        if (replacePkt != null) {
+        if (replacePkts.isNotEmpty()) {
             retiredNodes.retire(previousNodeId)
             peerIdentity.formerOwnIds.add(com.kostadinosk.pulsemesh.service.PeerKeyPolicy.idHex(previousNodeId))
             peersBackingMap.remove(oldNorm)
             dtnFlushedPeers.remove(oldNorm)
             offGridBleEngine.markPeerRetired(previousNodeId)
-            sendMeshPacket(replacePkt)
+            sendMeshPacket(replacePkts[0])
             viewModelScope.launch(Dispatchers.IO) {
                 delay(300L)
-                sendMeshPacket(replacePkt.copy(packetId = "${replacePkt.packetId}_2"))
+                sendMeshPacket(replacePkts[1])
                 delay(600L)
-                sendMeshPacket(replacePkt.copy(packetId = "${replacePkt.packetId}_3"))
+                sendMeshPacket(replacePkts[2])
             }
         }
         pingMeshNow()
@@ -2316,7 +2319,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             val peerId = threadId.removePrefix("dm_")
             val targetNorm = normalizeId(peerId)
             if (targetNorm == normalizeId(_uiState.value.localNodeId)) {
-                persistentChatManager.deleteThread(threadId)
+                deleteOwnChat(threadId)
                 return
             }
             prefs.removeDeletedDmPeerId(peerId)
@@ -2396,10 +2399,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal fun flushPendingKeyExchangeDmsForPeer(peerNodeId: String) {
         val normPeer = normalizeId(peerNodeId)
         if (normPeer.isBlank() || normPeer == normalizeId(_uiState.value.localNodeId)) return
-        val matchingThread = persistentChatManager.getAllThreadIds().firstOrNull { tid ->
+        val matchingThreads = persistentChatManager.getAllThreadIds().filter { tid ->
             tid.startsWith("dm_") && isSameContact(tid.removePrefix("dm_"), peerNodeId)
-        } ?: ("dm_" + prefs.peerIds.uiIdOf(peerNodeId))
-        val pending = persistentChatManager.getPacketsForThread(matchingThread).filter { pkt ->
+        }
+        val pending = matchingThreads.flatMap { persistentChatManager.getPacketsForThread(it) }.filter { pkt ->
             !pkt.isIncoming &&
                 !pkt.isDelivered &&
                 (pkt.transport == "ECDH KEY PENDING" ||

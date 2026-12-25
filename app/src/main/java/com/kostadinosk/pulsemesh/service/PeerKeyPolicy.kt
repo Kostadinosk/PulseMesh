@@ -55,8 +55,9 @@ object PeerKeyPolicy {
     ): Decision = when {
         cachedKey == offeredKey -> Decision.KEEP
         certifies(nodeId, cachedKey) -> Decision.REJECT
-        cachedKey.isNullOrBlank() || certifies(nodeId, offeredKey) -> Decision.ACCEPT
+        cachedKey.isNullOrBlank() -> Decision.ACCEPT
         verified -> Decision.HOLD_PENDING
+        certifies(nodeId, offeredKey) -> Decision.ACCEPT
         proven -> Decision.ACCEPT_CHANGED
         else -> Decision.REJECT
     }

@@ -56,6 +56,10 @@ object SignedMeshPacketGuard {
     fun refusedWhenUnsigned(type: String): Boolean =
         requiresCallSignature(type) || type.trim().uppercase().let { it == "SOS" || it == "SOS_CLEAR" }
 
+    /** Types whose signature must reach the receiver. An unsigned NODE_REPLACED still counts as presence. */
+    fun needsSignatureOnTheWire(type: String): Boolean =
+        refusedWhenUnsigned(type) || type.trim().uppercase() == "NODE_REPLACED"
+
     val ALL_RADIO_FANOUT_TYPES: Set<String> = setOf(
         "SOS",
         "CALL_RING",

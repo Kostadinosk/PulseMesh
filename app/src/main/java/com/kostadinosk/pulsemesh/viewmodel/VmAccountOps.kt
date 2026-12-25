@@ -578,6 +578,9 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
                 if (v.isNotBlank()) map[k] = v
             }
             prefs.restorePeerPublicKeys(map)
+            val owners = root.optJSONObject("shortIdOwners")
+            prefs.peerIds.restoreOwners(owners?.keys()?.asSequence()?.associateWith { owners.optString(it) }.orEmpty())
+            bindSavedContacts { root.optJSONObject("threads")?.has(it) == true }
         }
 
         // 3. Known @Username Contacts
@@ -670,6 +673,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
         }
     }
 
+    bindSavedContacts()
     refreshConversationsList()
     return MeshViewModel.RestoredBackupSummary(
         restoredMessages = restoredMsgs,
@@ -946,6 +950,7 @@ internal fun MeshViewModel.buildEncryptedAccountSnapshotJsonImpl(
         peerKeysObj.put(id, pubKey)
     }
     root.put("peerPublicKeys", peerKeysObj)
+    root.put("shortIdOwners", org.json.JSONObject(prefs.peerIds.owners()))
 
     val groupsArr = org.json.JSONArray()
     for (grp in prefs.loadMeshGroups()) {

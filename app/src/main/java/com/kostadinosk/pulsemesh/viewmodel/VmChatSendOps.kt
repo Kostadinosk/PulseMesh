@@ -31,7 +31,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     val isGroupChat = threadId.startsWith("group_")
     val isDm = threadId.startsWith("dm_")
     if (isDm && normalizeId(threadId.removePrefix("dm_")) == normalizeId(state.localNodeId)) {
-        persistentChatManager.deleteThread(threadId)
+        deleteOwnChat(threadId)
         return
     }
     if (isDm) {
@@ -351,24 +351,23 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         packet.destId.equals("ENC_TACNET", ignoreCase = true) -> "channel_encrypted"
         state.meshGroups.any { it.groupId == packet.destId } || prefs.loadMeshGroups().any { it.groupId == packet.destId } -> "group_${packet.destId}"
         packet.destId.isNotBlank() -> {
+            // The chat the message is in says who it is for. Its saved destination can be a short ID two contacts share.
             persistentChatManager.getAllThreadIds().firstOrNull { tid ->
-                tid.startsWith("dm_") && normalizeId(tid.removePrefix("dm_")) == normalizeId(packet.destId)
-            } ?: "dm_${packet.destId}"
+                tid.startsWith("dm_") && persistentChatManager.getPacketsForThread(tid).any { it.id == packet.id }
+            } ?: ("dm_" + prefs.peerIds.uiIdOf(fullIdOf(packet.destId)))
         }
         else -> state.selectedThreadId ?: "channel_primary"
     }
     val isGroupChat = threadId.startsWith("group_")
     val isDm = threadId.startsWith("dm_")
     if (isDm && normalizeId(threadId.removePrefix("dm_")) == normalizeId(state.localNodeId)) {
-        persistentChatManager.deleteThread(threadId)
+        deleteOwnChat(threadId)
         return
     }
     if (isDm) {
         prefs.removeDeletedDmPeerId(threadId.removePrefix("dm_"))
     }
-    val targetDest = packet.destId.ifBlank {
-        if (isDm) threadId.removePrefix("dm_") else "ALL"
-    }
+    val targetDest = if (isDm) threadId.removePrefix("dm_") else packet.destId.ifBlank { "ALL" }
     val groupObj = if (isGroupChat) {
         state.meshGroups.find { it.groupId == targetDest } ?: prefs.loadMeshGroups().find { it.groupId == targetDest }
     } else null
@@ -554,7 +553,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
         .filter { it.startsWith("dm_") }
         .filter { tid ->
             val isSelfDm = normalizeId(tid.removePrefix("dm_")) == selfNormId
-            if (isSelfDm) persistentChatManager.deleteThread(tid)
+            if (isSelfDm) deleteOwnChat(tid)
             !isSelfDm
         }
     val knownClaims = prefs.getAllKnownUsernameClaims().filter { claim ->
@@ -568,35 +567,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
         .filter { it.isNotBlank() && normalizeId(it) != selfNormId }
         .distinct()
 
-    // One person, one chat: the same @username or public key under several node IDs (for example after a
-    // reinstall or a second Bluetooth ID) keeps a single thread, and the older history is moved into it.
-    val peerNodesByNormIdEarly = peerNodes.associateBy { normalizeId(it.id) }
-    val mergedAwayThreads = HashMap<String, String>()
-    val allPeerIds = allPeerIdsRaw
-        .groupBy { id ->
-            val claimName = prefs.findUsernameClaimByNodeId(fullIdOf(id))?.username.orEmpty()
-            val key = contactKeyOf(id).orEmpty()
-            when {
-                claimName.isNotBlank() -> "u:$claimName"
-                key.isNotBlank() -> "k:$key"
-                else -> "i:${fullIdOf(id)}"
-            }
-        }
-        .values
-        .map { group ->
-            val latest = group.maxByOrNull { id ->
-                persistentChatManager.getLastPacket("dm_$id")?.timestamp ?: if (peerNodesByNormIdEarly[normalizeId(id)]?.id == id) 1L else 0L
-            } ?: group[0]
-            // A chat is always kept under the ID that incoming messages use (see PeerIdBook).
-            val primary = prefs.peerIds.uiIdOf(latest)
-            for (other in group) {
-                if (other == primary) continue
-                persistentChatManager.mergeThread("dm_$other", "dm_$primary")
-                mergedAwayThreads["dm_$other"] = "dm_$primary"
-            }
-            primary
-        }
-        .distinct()
+    // One person, one chat (see joinChats).
+    val (allPeerIds, mergedAwayThreads) = joinChats(allPeerIdsRaw)
 
     val deletedDmPeerIds = prefs.getDeletedDmPeerIds()
     val peerNodesByNormId = peerNodes.associateBy { normalizeId(it.id) }
@@ -687,7 +659,8 @@ internal fun MeshViewModel.createMeshGroupImpl(
     val state = _uiState.value
     val cleanName = groupName.trim().ifBlank { "Tactical Squad" }
     val groupId = "GRP-${Random.nextInt(1000, 9999)}"
-    val normalizedMembers = (memberNodeIds.map { "0x${normalizeId(it)}" } + "0x${normalizeId(state.localNodeId)}")
+    // The key of the group goes to these members, so two contacts whose IDs end the same must stay apart here.
+    val normalizedMembers = (memberNodeIds.map { prefs.peerIds.uiIdOf(fullIdOf(it)) } + "0x${normalizeId(state.localNodeId)}")
         .filter { it.length >= 3 && it != "0x" }
         .distinct()
 

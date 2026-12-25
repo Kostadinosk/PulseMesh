@@ -17,13 +17,18 @@ data class PeerIdentity(val id: String, val uiId: String)
  * belongs to one full ID at most: the first contact that brought a key. Anyone else with that ending is
  * shown under the full ID.
  *
- * Up to 2.4.9 keys and marks were saved under the short ID. They move to the full ID as soon as the
- * contact's key shows which one it is.
+ * Up to 2.4.9 keys and marks were saved under the short ID. The saved key of a phone shows its full ID, so its
+ * data moves there by itself. The ID of a browser does not follow from its key: its data moves only through
+ * [claim], after the contact signed or encrypted something with that key. A key that is merely attached to a
+ * packet moves nothing, because everyone can copy it.
  */
 class PeerIdBook(
     private val prefs: SharedPreferences,
     private val onAdopted: (shortId: String, fullId: String) -> Unit
 ) {
+    /** True if the chat under this short ID holds messages from someone. Set by the view model. */
+    var hasIncomingChat: (shortId: String) -> Boolean = { false }
+
     /** The full ID (16 hex characters) that owns this short ID, or null. */
     private fun ownerOf(short: String): String? {
         prefs.getString(BIND + short, null)?.let { return it }
@@ -38,7 +43,13 @@ class PeerIdBook(
     }
 
     /** The ID under which the chat with [id] is shown. */
-    fun uiIdOf(id: String): String = if (PeerKeyPolicy.isShort(id)) "0x" + PeerKeyPolicy.idHex(id) else identify(id, "").uiId
+    fun uiIdOf(id: String): String = if (PeerKeyPolicy.isShort(id)) "0x" + PeerKeyPolicy.idHex(id) else identify(id).uiId
+
+    /** True if nobody is known under this short ID: no key, no owner and nothing received. */
+    fun isFree(shortId: String): Boolean {
+        val short = PeerKeyPolicy.idHex(shortId)
+        return !prefs.contains(BIND + short) && !prefs.contains(KEY + short) && !hasIncomingChat("0x$short")
+    }
 
     /**
      * Where data about [id] is saved. Once a short ID belongs to a full ID, anything else that arrives under the
@@ -55,8 +66,8 @@ class PeerIdBook(
         if (prefs.contains(KEY + short)) ownerOf(short)?.let { adopt(it) }
     }
 
-    /** Who a packet from [srcId] carrying [pk] is about. A short ID never means a contact known by a full ID. */
-    fun identify(srcId: String, pk: String): PeerIdentity {
+    /** Who a packet from [srcId] is about. A short ID never means a contact known by a full ID. */
+    fun identify(srcId: String): PeerIdentity {
         val hex = PeerKeyPolicy.idHex(srcId)
         val short = hex.takeLast(4)
         val shortId = "0x$short"
@@ -66,39 +77,105 @@ class PeerIdBook(
             val stranger = "0x" + short.padStart(16, '0')
             return if (owner == null) PeerIdentity(shortId, shortId) else PeerIdentity(stranger, stranger)
         }
-        if (owner == hex) {
-            adoptSaved(hex)
-            return PeerIdentity(fullId, shortId)
-        }
-        if (owner != null) return PeerIdentity(fullId, fullId)
-        val shortKey = prefs.getString(KEY + short, null)?.trim() ?: return PeerIdentity(fullId, shortId)
-        val ownKey = prefs.getString(KEY + hex, null)?.trim()
-        if (shortKey == pk.trim() && (ownKey == null || ownKey == shortKey)) {
-            adopt(hex)
-            return PeerIdentity(fullId, shortId)
-        }
-        // Without a key, a contact saved by an old version cannot be told apart: keep the old behavior.
-        return if (pk.isBlank() && ownKey == null) PeerIdentity(shortId, shortId) else PeerIdentity(fullId, fullId)
+        if (owner != hex) return PeerIdentity(fullId, fullId)
+        adoptSaved(hex)
+        return PeerIdentity(fullId, shortId)
     }
 
-    /** Called when a key was accepted for [id]: the first contact with an ending gets its short ID. */
+    /** Called when a key was accepted for [id]: the first contact with an ending gets its short ID, if it is free. */
     fun settle(id: String) {
         val hex = PeerKeyPolicy.idHex(id)
         val short = hex.takeLast(4)
         if (hex.length <= 4 || prefs.contains(BIND + short)) return
-        val shortKey = prefs.getString(KEY + short, null)
         when {
-            shortKey == null -> prefs.edit().putString(BIND + short, hex).apply()
-            ownerOf(short) == hex || shortKey == prefs.getString(KEY + hex, null) -> adopt(hex)
+            ownerOf(short) == hex -> adopt(hex)
+            isFree(short) -> prefs.edit().putString(BIND + short, hex).apply()
         }
     }
+
+    /**
+     * Gives every contact that was saved with a full ID its short ID, before a stranger with the same ending can
+     * ask for it. Of several contacts with one ending a verified one comes first, then one with a chat. The
+     * others keep their chats under the full ID.
+     */
+    fun bindSaved(hasChat: (id: String) -> Boolean) {
+        adoptSavedPhones()
+        prefs.all.keys
+            .filter { it.startsWith(KEY) }
+            .map { it.removePrefix(KEY) }
+            .filter { it.length == 16 && !it.startsWith(STRANGER_PREFIX) }
+            .groupBy { it.takeLast(4) }
+            .forEach { (short, ids) -> if (ownerOf(short) == null) bindBest(short, ids, hasChat) }
+    }
+
+    private fun bindBest(short: String, ids: List<String>, hasChat: (String) -> Boolean) {
+        val shortKey = prefs.getString(KEY + short, null)
+        if (shortKey != null) {
+            // The user checked that this key belongs to this full ID.
+            ids.firstOrNull { isMarked(it) && prefs.getString(KEY + it, null) == shortKey }?.let { adopt(it) }
+            return
+        }
+        val (rank, best) = ids.groupBy { (if (isMarked(it)) 2 else 0) + (if (hasChat("0x$it")) 1 else 0) }.maxBy { it.key }
+        // Nothing says which of them the chat under the short ID is with: rather no one's than the wrong one's.
+        if (ids.size > 1 && (rank < 2 || best.size > 1) && hasChat("0x$short")) return
+        prefs.edit().putString(BIND + short, best.min()).apply()
+    }
+
+    /** Short IDs and the full IDs they belong to, for the account backup. */
+    fun owners(): Map<String, String> = prefs.all.filterKeys { it.startsWith(BIND) }
+        .map { (k, v) -> k.removePrefix(BIND) to v.toString() }.toMap()
+
+    /** Restores [owners] for contacts whose key is known, where the short ID is not taken on this phone. */
+    fun restoreOwners(saved: Map<String, String>) = saved.forEach { (short, hex) ->
+        if (hex.endsWith(short) && prefs.contains(KEY + hex) && !prefs.contains(KEY + short) && !prefs.contains(BIND + short)) {
+            prefs.edit().putString(BIND + short, hex).apply()
+        }
+    }
+
+    /** The key of a contact an old version saved under the short form of [id], while its full ID is not known. */
+    fun unclaimedKey(id: String): String? {
+        val hex = PeerKeyPolicy.idHex(id)
+        val short = hex.takeLast(4)
+        return if (hex.length <= 4 || ownerOf(short) != null) null else prefs.getString(KEY + short, null)?.trim()
+    }
+
+    /** False if [id] already belongs to another key: one that matches the ID or that the user verified. */
+    fun canClaim(id: String): Boolean {
+        val hex = PeerKeyPolicy.idHex(id)
+        val saved = unclaimedKey(id) ?: return false
+        val own = prefs.getString(KEY + hex, null)
+        return own == null || own == saved || (!PeerKeyPolicy.certifies(id, own) && !isMarked(hex))
+    }
+
+    /** Moves the contact of [unclaimedKey] to [id]. Only after a proof that the holder of that key uses [id]. */
+    fun claim(id: String): Boolean {
+        if (!canClaim(id)) return false
+        val hex = PeerKeyPolicy.idHex(id)
+        prefs.edit().putBoolean(CLAIMED + hex, true).apply()
+        adopt(hex)
+        return true
+    }
+
+    /** True for a contact that came here through [claim]: a key that matches the ID is then a different person's. */
+    fun isClaimed(id: String): Boolean = prefs.getBoolean(CLAIMED + PeerKeyPolicy.idHex(id), false)
+
+    /** Notes that whoever uses [id] holds [key]: a message from there was encrypted with it. */
+    fun markProven(id: String, key: String) {
+        val slot = PROVEN + PeerKeyPolicy.idHex(id)
+        if (prefs.getString(slot, null) != key) prefs.edit().putString(slot, key).apply()
+    }
+
+    fun provenKey(id: String): String? = prefs.getString(PROVEN + PeerKeyPolicy.idHex(id), null)
+
+    private fun isMarked(slot: String): Boolean =
+        if (prefs.contains(VERIFIED + slot)) prefs.getBoolean(VERIFIED + slot, false) else prefs.contains(LINK_SECRET + slot)
 
     /** True if data saved under the short form of [hex] is really about [hex]. */
     fun ownsShortData(hex: String): Boolean =
         hex.length > 4 && prefs.contains(KEY + hex.takeLast(4)) && ownerOf(hex.takeLast(4)) == hex
 
     /** Moves everything 2.4.9 saved under short IDs to the full ID its key certifies. */
-    fun adoptSavedPhones() {
+    private fun adoptSavedPhones() {
         prefs.all.keys.filter { it.startsWith(KEY) && it.length == KEY.length + 4 }.forEach { adoptSaved(it) }
     }
 
@@ -108,16 +185,18 @@ class PeerIdBook(
         val savedKey = prefs.getString(KEY + short, null)
         if (savedKey != null) {
             val sameKey = prefs.getString(KEY + hex, null).let { it == null || it == savedKey }
+            // What the full ID has from another key is not about this contact. With the same key it is newer.
+            if (!sameKey) ALL.forEach { edit.remove(it + hex) }
             edit.putString(KEY + hex, savedKey)
-            prefs.getString(PREKEY + short, null)?.let { edit.putString(PREKEY + hex, it) }
-            if (prefs.getBoolean(VERIFIED + short, false)) {
+            for (data in listOf(PREKEY, LINK_SECRET)) {
+                if (sameKey && prefs.contains(data + hex)) continue
+                prefs.getString(data + short, null)?.let { edit.putString(data + hex, it) }
+            }
+            if (isMarked(short)) {
                 edit.putBoolean(VERIFIED + hex, true)
-            } else if (!sameKey) {
+            } else if (prefs.contains(VERIFIED + short) && !(sameKey && isMarked(hex))) {
                 edit.putBoolean(VERIFIED + hex, false)
             }
-            prefs.getString(LINK_SECRET + short, null)
-                ?.takeIf { !sameKey || !prefs.contains(LINK_SECRET + hex) }
-                ?.let { edit.putString(LINK_SECRET + hex, it) }
         }
         ALL.forEach { edit.remove(it + short) }
         edit.apply()
@@ -133,6 +212,11 @@ class PeerIdBook(
         const val PENDING = "peer_pending_pubkey_"
         const val CHANGED_AT = "peer_key_changed_at_"
         private const val BIND = "peer_bind_"
+        private const val CLAIMED = "peer_claimed_"
+        private const val PROVEN = "peer_proven_"
+
+        /** See [slotOf]: the place for someone who uses only a short ID that belongs to another contact. */
+        private const val STRANGER_PREFIX = "000000000000"
         private val ALL = listOf(KEY, PREKEY, VERIFIED, LINK_SECRET, CHANGED, PENDING, CHANGED_AT)
     }
 }

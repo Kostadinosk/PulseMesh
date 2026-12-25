@@ -100,16 +100,12 @@ internal fun MeshViewModel.handleUsernameClaim(c: IncomingPacketContext): Boolea
         runCatching {
             val rec = com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(org.json.JSONObject(packet.payload))
             if (rec != null) {
-                val sigValid = rec.claimVersion < 2 || rec.signatureBase64.isBlank() ||
-                    TacticalE2eeManager.verifyUsernameClaimSignature(rec)
-                if (sigValid) {
+                // Phones sign their own claim, and others pass it on with that signature. It covers name, ID and key.
+                if (TacticalE2eeManager.verifyUsernameClaimSignature(rec)) {
                     val existing = prefs.getUsernameClaim(rec.username)
-                    val sameOwner = existing == null ||
-                        existing.claimedAt == 0L ||
-                        (existing.publicKeyBase64.isNotBlank() && existing.publicKeyBase64 == rec.publicKeyBase64) ||
-                        (existing.authVerifierHash.isNotBlank() && existing.authVerifierHash == rec.authVerifierHash) ||
-                        (existing.pinHash.isNotBlank() && existing.pinHash == rec.pinHash) ||
-                        (existing.recoveryHash.isNotBlank() && existing.recoveryHash == rec.recoveryHash)
+                    val isOlder = existing != null && existing.signatureBase64.isNotBlank() && existing.claimedAt > rec.claimedAt
+                    val sameOwner = existing == null || existing.publicKeyBase64.isBlank() ||
+                        (existing.publicKeyBase64.trim() == rec.publicKeyBase64.trim() && !isOlder)
                     val isMine = rec.username == TacticalE2eeManager.normalizeUsername(state.claimedUsername)
                     if (sameOwner && !isMine && prefs.saveUsernameClaim(rec)) {
                         if (rec.spkId.isNotBlank() &&

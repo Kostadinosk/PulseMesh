@@ -1192,16 +1192,18 @@ class FullFeatureVerificationTest {
         assertEquals(1, chatMgr.getPacketsForThread("dm_0x9999").size)
 
         val prefs = DevicePreferences(app)
-        prefs.saveUsernameClaim(
-            com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord(
-                username = "bravo_far",
-                displayName = "Bravo Relay",
-                nodeId = "0xB001",
-                publicKeyBase64 = "",
-                saltHex = "00112233",
-                claimedAt = System.currentTimeMillis()
-            )
+        val botClaim = com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord(
+            username = "bravo_far",
+            displayName = "Bravo Relay",
+            nodeId = "0xB001",
+            publicKeyBase64 = "",
+            saltHex = "00112233",
+            claimedAt = System.currentTimeMillis()
         )
+        assertFalse("A bot claim is not saved any more", prefs.saveUsernameClaim(botClaim))
+        // An older version did save it.
+        app.getSharedPreferences("pulsemesh_production_v11", android.content.Context.MODE_PRIVATE).edit()
+            .putString("known_username_claims_json", org.json.JSONArray().put(botClaim.toJson()).toString()).commit()
         prefs.saveUsernameClaim(
             com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord(
                 username = "kostas_real",

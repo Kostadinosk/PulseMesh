@@ -60,6 +60,8 @@ internal class IncomingPacketContext(
     val identityId: String,
     /** What [com.kostadinosk.pulsemesh.service.PeerKeyPolicy] said about the attached key. Null if there is none. */
     val keyDecision: PeerKeyPolicy.Decision?,
+    /** The text of a message that was already decrypted, see [claimSavedContact]. */
+    val openedDm: DmDecryptResult?,
     /** Set for SOS and SOS_CLEAR. */
     val sosSigner: SosSigner?,
     val resolvedTransport: String,
@@ -136,7 +138,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         }
 
         // Who this is. From here on keys, sessions and SOS alarms use [who], never the short form in the packet.
-        val who = prefs.peerIds.identify(received.srcNodeId, received.senderPubKey)
+        val openedDm = claimSavedContact(received)
+        val who = prefs.peerIds.identify(received.srcNodeId)
         val sosSigner = if (isSosFamily) identifySosSigner(received, who) else null
         val isSignatureAccepted = when {
             isSosFamily -> sosSigner != null
@@ -305,7 +308,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         }
 
         val canonicalSrcId = if (isConfirmedSource) {
-            who.uiId
+            // Asked again: the key in this packet may just have given the contact its short ID.
+            prefs.peerIds.uiIdOf(who.id)
         } else {
             TacticalE2eeManager.derive64BitNodeId(sosSigner?.key.orEmpty())
         }
@@ -428,5 +432,5 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         if (keyDecision != null && packet.type != "KEY_ANNOUNCE") onPeerKeyDecided(who.id, keyDecision)
 
         // 2. Handle specific packet types
-    return IncomingPacketContext(packet = packet, state = state, normSrc = normSrc, normSelf = normSelf, canonicalSrcId = canonicalSrcId, identityId = who.id, keyDecision = keyDecision, sosSigner = sosSigner, resolvedTransport = resolvedTransport, resolvedRssiDbm = resolvedRssiDbm, receivedHops = receivedHops, peerNode = peerNode, updatedNodes = updatedNodes, peerCount = peerCount, effectiveCallsign = effectiveCallsign, fallbackCallNode = fallbackCallNode)
+    return IncomingPacketContext(packet = packet, state = state, normSrc = normSrc, normSelf = normSelf, canonicalSrcId = canonicalSrcId, identityId = who.id, keyDecision = keyDecision, openedDm = openedDm, sosSigner = sosSigner, resolvedTransport = resolvedTransport, resolvedRssiDbm = resolvedRssiDbm, receivedHops = receivedHops, peerNode = peerNode, updatedNodes = updatedNodes, peerCount = peerCount, effectiveCallsign = effectiveCallsign, fallbackCallNode = fallbackCallNode)
 }

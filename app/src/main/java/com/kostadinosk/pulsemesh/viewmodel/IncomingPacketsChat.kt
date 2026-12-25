@@ -257,7 +257,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
         val mergedGroup = MeshGroup(
             groupId = grpId,
             groupName = if (grpName.startsWith("Group ") && existingGroup != null) existingGroup.groupName else grpName,
-            memberIds = effectiveMembers.map { "0x${normalizeId(it)}" }.distinct(),
+            memberIds = effectiveMembers.map { if (normalizeId(it) == normSelf) "0x$normSelf" else prefs.peerIds.uiIdOf(it) }.distinct(),
             createdAt = existingGroup?.createdAt ?: packet.timestamp,
             groupKeyBase64 = activeGroupKey
         )

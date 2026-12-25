@@ -5,18 +5,14 @@ package com.kostadinosk.pulsemesh
 
 import android.app.Application
 import android.content.Context
-import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
-import com.kostadinosk.pulsemesh.crypto.E2eeKeyPair
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.service.CallSignalingState
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
-import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.NodeReplacementProof
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy.Decision
-import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.WebClientRegistration
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.viewmodel.AnnouncedIdentity
@@ -29,106 +25,13 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 
 /** A contact's key must match its ID, and only the holder of an ID's key can retire it. */
 @RunWith(RobolectricTestRunner::class)
-class PeerKeyPolicyTest {
-
-    /** A phone: its ID is the hash of its key, as in every release since 64-bit IDs. */
-    private class Phone(val keys: E2eeKeyPair, val id: String = TacticalE2eeManager.derive64BitNodeId(keys.publicKeyBase64)) {
-        val pk get() = keys.publicKeyBase64
-        val short get() = "0x" + id.takeLast(4)
-        val spk by lazy { TacticalE2eeManager.generateSignedPreKey(keys.privateKeyBase64, "spk_${id.takeLast(6)}")!! }
-    }
-
-    private fun phone() = Phone(TacticalE2eeManager.generateKeyPair())
-
-    /** A browser: the ID is random, so it does not match the key. */
-    private fun browser(id: String = "0x00C0FFEE1234BEEF") = Phone(TacticalE2eeManager.generateKeyPair(), id)
-
-    /** Two real phones whose IDs end in the same four characters (about 300 tries: birthday problem). */
-    private fun lookAlikes(): Pair<Phone, Phone> {
-        val seen = HashMap<String, Phone>()
-        while (true) {
-            val p = phone()
-            seen.put(p.short, p)?.let { return it to p }
-        }
-    }
-
-    private var seq = 0
-
-    private fun packet(
-        from: Phone,
-        type: String,
-        payload: String = "",
-        dst: String = "ALL",
-        pk: String = from.pk,
-        srcId: String = from.id,
-        callsign: String = "Alpha",
-        id: String = "pkt_${++seq}"
-    ) = WireMeshPacket(
-        packetId = id, srcNodeId = srcId, srcCallsign = callsign, dstNodeId = dst,
-        type = type, payload = payload, senderPubKey = pk
-    )
-
-    /** Signed exactly as 2.4.9 signs: header signature, no other new field. */
-    private fun WireMeshPacket.signedBy(p: Phone) = SignedMeshPacketGuard.signPacketHeader(this, p.keys.privateKeyBase64)
-
-    private fun sosPayload(coord: String = "37.9838°, 23.7275°") = "MAYDAY: EMERGENCY SOS BEACON TRIGGERED BY Alpha @ $coord"
-
-    private fun sos(from: Phone, coord: String = "37.9838°, 23.7275°", srcId: String = from.id) =
-        packet(from, "SOS", sosPayload(coord), srcId = srcId).signedBy(from)
-
-    private fun clear(from: Phone, srcId: String = from.id) =
-        packet(from, "SOS_CLEAR", "SOS CLEARED by Alpha", srcId = srcId).signedBy(from)
-
-    private fun announce(p: Phone, srcId: String = p.id) =
-        packet(p, "KEY_ANNOUNCE", TacticalE2eeManager.buildKeyAnnouncePayload(p.pk, p.spk), dst = "BROADCAST", srcId = srcId)
-
-    /** A first message to this phone, encrypted the 2.4.9 way with the phone's signed prekey. */
-    private fun dm(vm: MeshViewModel, from: Phone, text: String, srcId: String = from.id, id: String = "dm_${++seq}"): WireMeshPacket {
-        val spk = vm.prefs.getActiveSignedPreKey()!!
-        val slot = "SIM_$id"
-        DoubleRatchetEngine.initSessionV3AsInitiator(
-            peerId = slot,
-            localIdentityPrivB64 = from.keys.privateKeyBase64,
-            localIdentityPubB64 = from.pk,
-            peerIdentityPubB64 = vm.prefs.ecPublicKey,
-            peerSpkId = spk.spkId,
-            peerSpkPubB64 = spk.publicKeyBase64,
-            peerSpkSigB64 = spk.signatureBase64
-        )
-        val ct = DoubleRatchetEngine.encrypt(slot, text.toByteArray(Charsets.UTF_8))!!
-        DoubleRatchetEngine.removeSession(slot)
-        return packet(from, "E2EE_DM", ct, dst = vm.uiState.value.localNodeId, srcId = srcId, id = id)
-    }
-
-    private fun idle() = Shadows.shadowOf(Looper.getMainLooper()).idle()
-
-    private fun newViewModel() = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
-
-    private fun MeshViewModel.receive(vararg packets: WireMeshPacket) = packets.forEach { handleIncomingPacket(it); idle() }
-
-    private fun MeshViewModel.pins() = uiState.value.waypoints.map { it.id }.filter { it.startsWith("SOS-") }
-
-    private fun MeshViewModel.incomingIn(thread: String) =
-        persistentChatManager.getPacketsForThread(thread).filter { it.isIncoming }.map { it.content }
-
-    private fun MeshViewModel.allIncomingDms() =
-        persistentChatManager.getAllThreadIds().filter { it.startsWith("dm_") }.flatMap { incomingIn(it) }
-
-    @Before
-    fun setUp() {
-        ConnectionDoctor.resetForTest()
-        DoubleRatchetEngine.clearAllSessions()
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        app.getSharedPreferences("pulsemesh_production_v11", Context.MODE_PRIVATE).edit().clear().commit()
-    }
+class PeerKeyPolicyTest : PeerIdentityTestBase() {
 
     // --- The table ---
 
@@ -153,7 +56,6 @@ class PeerKeyPolicyTest {
         val p = phone()
         assertEquals(Decision.ACCEPT, PeerKeyPolicy.decide(p.id, null, p.pk, verified = false))
         assertEquals(Decision.ACCEPT, PeerKeyPolicy.decide(p.id, phone().pk, p.pk, verified = false))
-        assertEquals(Decision.ACCEPT, PeerKeyPolicy.decide(p.id, phone().pk, p.pk, verified = true))
     }
 
     @Test
@@ -163,8 +65,11 @@ class PeerKeyPolicyTest {
 
     @Test
     fun `a new key for a verified contact waits for the user`() {
+        val p = phone()
         for (proven in listOf(false, true)) {
             assertEquals(Decision.HOLD_PENDING, PeerKeyPolicy.decide("0x00C0FFEE1234BEEF", phone().pk, phone().pk, true, proven))
+            // Also a key that matches the ID: the user verified the other one.
+            assertEquals(Decision.HOLD_PENDING, PeerKeyPolicy.decide(p.id, phone().pk, p.pk, true, proven))
         }
     }
 
@@ -518,14 +423,6 @@ class PeerKeyPolicyTest {
         assertEquals(1, vm.pins().size)
     }
 
-    /** NODE_REPLACED as 2.5.0 sends it. Leave out [signer] for a packet of 2.4.9. */
-    private fun replaced(from: Phone, to: Phone, signer: Phone? = from, named: Phone = to, at: Long = System.currentTimeMillis()) =
-        packet(to, "NODE_REPLACED", from.id).copy(
-            encryptedKeysJson = signer?.let {
-                NodeReplacementProof.create(from.id, named.id, it.pk, it.keys.privateKeyBase64, at).toJson()
-            }.orEmpty()
-        )
-
     @Test
     fun `a proven new key keeps the chat and the verified mark`() {
         val vm = newViewModel()
@@ -550,7 +447,7 @@ class PeerKeyPolicyTest {
         assertTrue("before" in chat)
         assertEquals("one visible note", 1, chat.count { it.contains("new security key") })
 
-        vm.receive(replaced(old, new).copy(packetId = "nrep_2"), dm(vm, new, "after"))
+        vm.receive(replaced(old, new).copy(packetId = "nrep_2").signedBy(new), dm(vm, new, "after"))
         assertTrue("after" in vm.incomingIn("dm_${new.short}"))
     }
 

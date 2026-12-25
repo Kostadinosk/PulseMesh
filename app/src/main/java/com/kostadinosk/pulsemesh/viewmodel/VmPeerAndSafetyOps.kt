@@ -39,7 +39,7 @@ internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
 
     // A beacon with a short ID refreshes the row that is there. It cannot move someone known by a full ID.
     val isShortId = PeerKeyPolicy.isShort(peerNodeId)
-    val fullId = if (isShortId) fullIdOf(peerNodeId) else prefs.peerIds.identify(peerNodeId, "").id
+    val fullId = if (isShortId) fullIdOf(peerNodeId) else prefs.peerIds.identify(peerNodeId).id
     val canonicalSrcId = if (isShortId) "0x$normSrc" else prefs.peerIds.uiIdOf(peerNodeId)
     val mayMove = !isShortId || PeerKeyPolicy.isShort(fullId)
     val current = _uiState.value
@@ -99,7 +99,7 @@ internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
     }
 
     val updatedPeer = MeshNode(
-        id = existingPeer?.id ?: canonicalSrcId,
+        id = existingPeer?.id?.let { prefs.peerIds.uiIdOf(it) } ?: canonicalSrcId,
         callsign = resolvedCallsign,
         model = existingPeer?.model ?: "Discovered Mesh Peer",
         latitude = peerLat,

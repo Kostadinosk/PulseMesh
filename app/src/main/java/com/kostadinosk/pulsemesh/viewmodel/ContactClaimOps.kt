@@ -1,0 +1,137 @@
+// Copyright (c) 2026 Konstantinos Kourtis
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.kostadinosk.pulsemesh.viewmodel
+
+import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
+import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
+import com.kostadinosk.pulsemesh.service.WireMeshPacket
+import com.kostadinosk.pulsemesh.viewmodel.controllers.DmDecryptResult
+import kotlinx.coroutines.flow.update
+
+/**
+ * Settles who owns which short ID and chat before a packet or a screen can ask for one. [isBeingRestored] tells
+ * which chats a backup brings.
+ */
+internal fun MeshViewModel.bindSavedContacts(isBeingRestored: (threadId: String) -> Boolean = { false }) {
+    prefs.peerIds.hasIncomingChat = { persistentChatManager.getLastIncomingAt("dm_$it") != null || isBeingRestored("dm_$it") }
+    prefs.peerIds.bindSaved { persistentChatManager.getLastPacket("dm_$it") != null || isBeingRestored("dm_$it") }
+}
+
+/**
+ * Up to 2.4.9 contacts were saved under four characters. If the key of such a contact does not show its full ID (a
+ * browser), the first packet that proves the sender holds that key does: one it signed for this source ID, or a
+ * message that decrypts with it. Returns the message in that case, because it can be decrypted only once.
+ */
+internal fun MeshViewModel.claimSavedContact(packet: WireMeshPacket): DmDecryptResult? {
+    val key = prefs.peerIds.unclaimedKey(packet.srcNodeId) ?: return null
+    if (!prefs.peerIds.canClaim(packet.srcNodeId)) return null
+    if (packet.headerSig.isNotBlank() && signatureCoversSource(packet) && SignedMeshPacketGuard.verifyPacketHeader(packet, key)) {
+        giveSavedContact(packet.srcNodeId, key)
+        return null
+    }
+    val isForMe = PeerKeyPolicy.idHex(packet.dstNodeId).takeLast(4) == PeerKeyPolicy.idHex(_uiState.value.localNodeId).takeLast(4)
+    if (packet.type != "E2EE_DM" || !isForMe) return null
+    val shortId = "0x" + normalizeId(packet.srcNodeId)
+    val hadSession = DoubleRatchetEngine.hasSession(normalizeId(packet.srcNodeId))
+    val opened = securityController.decryptDmResult(shortId, key, packet.payload)
+    if (opened.isDecryptionFailure) {
+        if (!hadSession) securityController.resetPeerRatchetSession(shortId)
+        return null
+    }
+    giveSavedContact(packet.srcNodeId, key)
+    return opened
+}
+
+private fun MeshViewModel.giveSavedContact(srcId: String, key: String) {
+    val fullId = "0x" + PeerKeyPolicy.idHex(srcId)
+    // Someone else used this ID before with another key. What they wrote does not go into the contact's chat.
+    prefs.getPeerPublicKey(fullId)?.takeIf { it != key }?.let { otherKey ->
+        val otherThread = "dm_" + TacticalE2eeManager.derive64BitNodeId(otherKey)
+        moveChat("dm_$fullId", otherThread)
+        _uiState.update { if (it.selectedThreadId == "dm_$fullId") it.copy(selectedThreadId = otherThread) else it }
+    }
+    // The session that is in use is the saved one. It moves with the contact.
+    securityController.resetPeerRatchetSession(fullId)
+    prefs.peerIds.claim(fullId)
+}
+
+/** A message from [id] was decrypted with [key]. */
+internal fun MeshViewModel.onKeyProven(id: String, key: String) {
+    prefs.peerIds.markProven(id, key)
+    if (prefs.peerIds.unclaimedKey(id) == key) prefs.peerIds.claim(id)
+}
+
+/** Removes a chat of this phone with itself. A contact whose ID only ends like ours keeps its chat. */
+internal fun MeshViewModel.deleteOwnChat(threadId: String) {
+    if (PeerKeyPolicy.sameId(fullIdOf(threadId.removePrefix("dm_")), _uiState.value.localNodeId)) {
+        persistentChatManager.deleteThread(threadId)
+    }
+}
+
+/** Moves a chat and its unread count. */
+internal fun MeshViewModel.moveChat(fromThread: String, toThread: String) {
+    if (fromThread == toThread) return
+    persistentChatManager.mergeThread(fromThread, toThread)
+    unreadCountsByThread.remove(fromThread)?.let { unreadCountsByThread.merge(toThread, it, Int::plus) }
+}
+
+/**
+ * The IDs to show as chats, one per contact, and which thread went into which. Chats are joined only if both are
+ * under forms of one ID, or if [provenOtherIdOf] or [chosenByNameOf] says so. An equal key or name alone is
+ * something anyone can send.
+ */
+internal fun MeshViewModel.joinChats(ids: List<String>): Pair<List<String>, Map<String, String>> {
+    val moved = HashMap<String, String>()
+    fun join(from: String, to: String) {
+        if (from == to) return
+        moveChat("dm_$from", "dm_$to")
+        moved["dm_$from"] = "dm_$to"
+    }
+    val contacts = ids.groupBy { fullIdOf(it) }.map { (fullId, forms) ->
+        // A chat is always kept under the ID that incoming messages use (see PeerIdBook).
+        prefs.peerIds.uiIdOf(fullId).also { uiId -> forms.forEach { join(it, uiId) } }
+    }
+    val byName = chosenByNameOf(contacts)
+    val shown = contacts.map { id ->
+        (provenOtherIdOf(id) ?: byName[id])?.also { join(id, it) } ?: id
+    }
+    return shown.distinct() to moved.mapValues { (_, to) -> moved[to] ?: to }
+}
+
+/**
+ * The ID that the key of [id] stands for, if messages from [id] were encrypted with that key and the contact uses
+ * the other ID now. 2.4.9 changes its ID when a name is reserved and returns to the ID of its key later.
+ */
+private fun MeshViewModel.provenOtherIdOf(id: String): String? {
+    val key = prefs.peerIds.provenKey(fullIdOf(id)) ?: return null
+    if (key != prefs.getPeerPublicKey(fullIdOf(id))) return null
+    val other = TacticalE2eeManager.derive64BitNodeId(key)
+    if (PeerKeyPolicy.idHex(other) == PeerKeyPolicy.idHex(fullIdOf(id)) || prefs.getPeerPublicKey(other) != key) return null
+    val otherUiId = prefs.peerIds.uiIdOf(other)
+    val heardThere = persistentChatManager.getLastIncomingAt("dm_$otherUiId") ?: return null
+    val heardHere = persistentChatManager.getLastIncomingAt("dm_$id") ?: return null
+    return otherUiId.takeIf { heardThere > heardHere }
+}
+
+/**
+ * A chat opened by typing a name that nobody had announced yet waits under a made-up ID, without a key. It goes to
+ * the first contact that signs for the name, as long as nobody answered in it.
+ */
+private fun MeshViewModel.chosenByNameOf(ids: List<String>): Map<String, String> {
+    val waiting = ids.filter {
+        prefs.getPeerPublicKey(fullIdOf(it)) == null && persistentChatManager.getLastPacket("dm_$it") != null &&
+            persistentChatManager.getLastIncomingAt("dm_$it") == null
+    }
+    if (waiting.isEmpty()) return emptyMap()
+    val out = HashMap<String, String>()
+    for (claim in prefs.getAllKnownUsernameClaims()) {
+        val madeUp = PeerKeyPolicy.idHex(TacticalE2eeManager.deriveNodeIdFromCallsign(claim.username))
+        val id = waiting.firstOrNull { PeerKeyPolicy.idHex(it) == madeUp } ?: continue
+        if (PeerKeyPolicy.idHex(claim.nodeId) == madeUp || prefs.getPeerPublicKey(claim.nodeId) != claim.publicKeyBase64.trim()) continue
+        if (TacticalE2eeManager.verifyUsernameClaimSignature(claim)) out[id] = prefs.peerIds.uiIdOf(claim.nodeId)
+    }
+    return out
+}

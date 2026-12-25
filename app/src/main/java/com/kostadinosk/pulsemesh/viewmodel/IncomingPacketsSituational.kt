@@ -94,6 +94,8 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
         val mark = if (sosSigner.confirmed) "" else " (identity not confirmed)"
         val alarmText = "SOS FROM $effectiveCallsign: ${packet.payload.ifBlank { "EMERGENCY DISTRESS" }}$mark"
         persistentChatManager.savePacket("channel_primary", sosPkt)
+        // One sender has one alarm, also if an earlier one could not be matched to the contact.
+        (sosAlarms.ownersSignedBy(sosSigner.key) - owner).forEach { clearSosOf(it) }
         val updatedWps = if (packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)) {
             val sosWp = TacticalWaypoint(
                 id = "SOS-$owner",
@@ -143,7 +145,8 @@ internal const val PORTAL_SOS_OWNER = "PORTAL"
 internal fun MeshViewModel.handleSosClear(c: IncomingPacketContext): Boolean {
     with(c) {
         _uiState.update { cur -> cur.copy(nodes = updatedNodes, activePeerCount = peerCount) }
-        clearSosOf(sosSigner?.owner ?: return true)
+        val signer = sosSigner ?: return true
+        (sosAlarms.ownersSignedBy(signer.key) + signer.owner).forEach { clearSosOf(it) }
         val clrPkt = MeshPacket(
             id = packet.packetId,
             sourceId = peerNode?.id ?: canonicalSrcId,
@@ -151,7 +154,7 @@ internal fun MeshViewModel.handleSosClear(c: IncomingPacketContext): Boolean {
             sourceCallsign = effectiveCallsign,
             type = PacketType.TEXT,
             content = packet.payload.ifBlank { "SOS CLEARED by $effectiveCallsign" } +
-                (if (sosSigner?.confirmed == false) " (identity not confirmed)" else ""),
+                (if (signer.confirmed) "" else " (identity not confirmed)"),
             hops = receivedHops,
             transport = resolvedTransport,
             rawHexBadge = "[SOS_CLEAR | $canonicalSrcId->ALL | Hop $receivedHops]",

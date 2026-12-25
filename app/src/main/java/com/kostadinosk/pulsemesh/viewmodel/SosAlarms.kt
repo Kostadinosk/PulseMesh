@@ -19,6 +19,11 @@ internal class SosAlarms {
     @Synchronized
     fun signerOf(owner: String): String? = active[owner]?.signerKey?.takeIf { it.isNotBlank() }
 
+    /** Every alarm raised with [signerKey], also under an ID that uses another key by now. */
+    @Synchronized
+    fun ownersSignedBy(signerKey: String): List<String> =
+        if (signerKey.isBlank()) emptyList() else active.filterValues { it.signerKey == signerKey }.keys.toList()
+
     @Synchronized
     fun add(owner: String, text: String, signerKey: String) {
         active.remove(owner)
