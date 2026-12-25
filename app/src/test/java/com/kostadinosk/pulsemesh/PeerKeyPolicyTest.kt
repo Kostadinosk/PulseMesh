@@ -555,6 +555,23 @@ class PeerKeyPolicyTest {
     }
 
     @Test
+    fun `a proven new key keeps a mark the user set by hand and gives none to others`() {
+        for (verified in listOf(true, false)) {
+            setUp()
+            val vm = newViewModel()
+            val old = phone()
+            val new = phone()
+            vm.receive(announce(old))
+            // No pairing secret here: that one counts as verified by itself.
+            if (verified) vm.prefs.markPeerExplicitlyVerified(old.id, true)
+            vm.receive(replaced(old, new))
+            assertTrue(vm.isPeerNodeRetired(old.id))
+            assertEquals(verified, vm.prefs.isPeerExplicitlyVerified(new.id))
+            assertFalse(vm.prefs.isPeerExplicitlyVerified(old.id))
+        }
+    }
+
+    @Test
     fun `a replacement proof counts only for the two IDs and the key it was made for`() {
         val vm = newViewModel()
         val victim = phone()
