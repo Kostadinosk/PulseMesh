@@ -804,8 +804,8 @@ internal fun MeshViewModel.sendMeshPacketImpl(
     val baseFiltered = packet.copy(
         lat = outLat,
         lng = outLng,
-        accuracy = gpsAcc,
-        altitude = packet.altitude ?: state.barometricAltitudeMeters,
+        accuracy = if (state.locationShareMode == LocationShareMode.OFF) null else gpsAcc,
+        altitude = if (state.locationShareMode == LocationShareMode.OFF) null else packet.altitude ?: state.barometricAltitudeMeters,
         isGateway = effectiveIsGateway,
         senderPubKey = if (
             packet.senderPubKey.isBlank() &&

@@ -35,6 +35,7 @@ class LiveMeshNetworkService(
     private val localCallsign: () -> String,
     private val channelName: () -> String,
     private val getCurrentLocation: () -> Pair<Double?, Double?>,
+    private val getLocationShareMode: () -> com.kostadinosk.pulsemesh.model.LocationShareMode,
     private val getBatteryPercent: () -> Int,
     private val isInternetEnabled: () -> Boolean,
     private val context: Context? = null,
@@ -520,6 +521,53 @@ class LiveMeshNetworkService(
         return "$base/v1/inbox/ch_$topic"
     }
 
+    /** Applies [RelayLocationPolicy] for the room that [passphrase] leads to. A room we cannot vouch for is public. */
+    private fun applyRelayLocationPolicy(packet: WireMeshPacket, passphrase: String): WireMeshPacket {
+        val secret = passphrase.trim()
+        return RelayLocationPolicy.filter(
+            packet = packet,
+            mode = getLocationShareMode(),
+            isOwnPacket = OffGridBleMeshEngine.normalizeId(packet.srcNodeId) ==
+                OffGridBleMeshEngine.normalizeId(localNodeId()),
+            isPublicRoom = secret == com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.APP_WIDE_CHANNEL_KEY ||
+                !com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidChannelSecret(secret)
+        )
+    }
+
+    /**
+     * The packet as it goes into the channel room, before sealing and channel encryption.
+     * The only place that writes a position into relay JSON.
+     */
+    internal fun buildChannelJson(packet: WireMeshPacket, passphrase: String = meshPassphrase()): JSONObject {
+        val outgoing = applyRelayLocationPolicy(packet, passphrase)
+        return JSONObject().apply {
+            put("packetId", outgoing.packetId)
+            put("srcNodeId", outgoing.srcNodeId)
+            put("srcCallsign", outgoing.srcCallsign)
+            put("dstNodeId", outgoing.dstNodeId)
+            put("type", outgoing.type)
+            put("payload", outgoing.payload)
+            put("ttl", outgoing.ttl)
+            put("hops", outgoing.hops)
+            outgoing.lat?.let { put("lat", it) }
+            outgoing.lng?.let { put("lng", it) }
+            outgoing.accuracy?.let { put("accuracy", it.toDouble()) }
+            outgoing.altitude?.let { put("altitude", it) }
+            outgoing.battery?.let { put("battery", it) }
+            if (outgoing.groupId.isNotBlank()) put("groupId", outgoing.groupId)
+            if (outgoing.groupName.isNotBlank()) put("groupName", outgoing.groupName)
+            if (outgoing.memberIdsCsv.isNotBlank()) put("memberIds", outgoing.memberIdsCsv)
+            if (outgoing.senderPubKey.isNotBlank()) put("pk", outgoing.senderPubKey)
+            if (outgoing.encryptedKeysJson.isNotBlank()) put("ekeys", outgoing.encryptedKeysJson)
+            if (outgoing.srcUsername.isNotBlank()) put("su", outgoing.srcUsername)
+            if (outgoing.dstUsername.isNotBlank()) put("du", outgoing.dstUsername)
+            if (outgoing.isGateway) put("gw", true)
+            if (outgoing.srcEphemeralId.isNotBlank()) put("ep", outgoing.srcEphemeralId)
+            if (outgoing.headerSig.isNotBlank()) put("sig", outgoing.headerSig)
+            put("timestamp", outgoing.timestamp)
+        }
+    }
+
     /**
      * Broadcasts a real encrypted JSON mesh packet to all active devices on the channel
      */
@@ -529,32 +577,8 @@ class LiveMeshNetworkService(
         scope.launch(Dispatchers.IO) {
             if (!isInternetEnabled()) return@launch
             try {
-                val json = JSONObject().apply {
-                    put("packetId", packet.packetId)
-                    put("srcNodeId", packet.srcNodeId)
-                    put("srcCallsign", packet.srcCallsign)
-                    put("dstNodeId", packet.dstNodeId)
-                    put("type", packet.type)
-                    put("payload", packet.payload)
-                    put("ttl", packet.ttl)
-                    put("hops", packet.hops)
-                    packet.lat?.let { put("lat", it) }
-                    packet.lng?.let { put("lng", it) }
-                    packet.accuracy?.let { put("accuracy", it.toDouble()) }
-                    packet.altitude?.let { put("altitude", it) }
-                    packet.battery?.let { put("battery", it) }
-                    if (packet.groupId.isNotBlank()) put("groupId", packet.groupId)
-                    if (packet.groupName.isNotBlank()) put("groupName", packet.groupName)
-                    if (packet.memberIdsCsv.isNotBlank()) put("memberIds", packet.memberIdsCsv)
-                    if (packet.senderPubKey.isNotBlank()) put("pk", packet.senderPubKey)
-                    if (packet.encryptedKeysJson.isNotBlank()) put("ekeys", packet.encryptedKeysJson)
-                    if (packet.srcUsername.isNotBlank()) put("su", packet.srcUsername)
-                    if (packet.dstUsername.isNotBlank()) put("du", packet.dstUsername)
-                    if (packet.isGateway) put("gw", true)
-                    if (packet.srcEphemeralId.isNotBlank()) put("ep", packet.srcEphemeralId)
-                    if (packet.headerSig.isNotBlank()) put("sig", packet.headerSig)
-                    put("timestamp", packet.timestamp)
-                }
+                val passphrase = meshPassphrase()
+                val json = buildChannelJson(packet, passphrase)
 
                 val roomJson: JSONObject = if (com.kostadinosk.pulsemesh.crypto.SealedSignal.isPrivateType(packet.type)) {
                     // Private call signals never go into the shared room in the clear.
@@ -565,7 +589,7 @@ class LiveMeshNetworkService(
                 } else json
                 val encryptedEnvelope = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.encryptChannelPayload(
                     roomJson.toString(),
-                    meshPassphrase()
+                    passphrase
                 )
                 val topicUrl = currentTopicUrl()
                 if (activeUsernameRelayBaseUrl().isEmpty()) {
@@ -698,19 +722,25 @@ class LiveMeshNetworkService(
         if (!isInternetEnabled()) return
         val myId = localNodeId()
         if (myId.isBlank()) return
+        broadcastPacket(buildPingPacket(myId))
+    }
+
+    /** The presence packet: a GPS beacon only when a position may go to the relay, else a heartbeat. */
+    internal fun buildPingPacket(myId: String): WireMeshPacket {
         val (lat, lng) = getCurrentLocation()
         val packet = WireMeshPacket(
             packetId = "pkt_${System.currentTimeMillis()}_${(1000..9999).random()}",
             srcNodeId = myId,
             srcCallsign = localCallsign(),
             dstNodeId = "BROADCAST",
-            type = if (lat != null && lng != null) "GPS_BEACON" else "HEARTBEAT",
+            type = "HEARTBEAT",
             payload = "Active PulseMesh Node",
             lat = lat,
             lng = lng,
             battery = getBatteryPercent()
         )
-        broadcastPacket(packet)
+        val allowed = applyRelayLocationPolicy(packet, meshPassphrase())
+        return if (allowed.lat != null && allowed.lng != null) allowed.copy(type = "GPS_BEACON") else allowed
     }
 
     private fun startPeriodicHeartbeat() {

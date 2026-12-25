@@ -1637,6 +1637,7 @@ class VoiceCallAndResponsiveUiTest {
                 localCallsign = { "Alice-1" },
                 channelName = { "primary" },
                 getCurrentLocation = { Pair(null, null) },
+                getLocationShareMode = { com.kostadinosk.pulsemesh.model.LocationShareMode.EXACT },
                 getBatteryPercent = { 90 },
                 isInternetEnabled = { true },
                 localUsername = { "alice_d1" },

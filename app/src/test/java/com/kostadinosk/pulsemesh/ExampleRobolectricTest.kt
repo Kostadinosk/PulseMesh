@@ -379,6 +379,7 @@ class ExampleRobolectricTest {
         localCallsign = { "Kilo-1" },
         channelName = { "Primary LongFast #1" },
         getCurrentLocation = { Pair(37.7749, -122.4194) },
+        getLocationShareMode = { com.kostadinosk.pulsemesh.model.LocationShareMode.EXACT },
         getBatteryPercent = { 88 },
         isInternetEnabled = { false },
         meshPassphrase = { teamPassphrase }

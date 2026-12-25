@@ -670,6 +670,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         localCallsign = { _uiState.value.operatorCallsign },
         channelName = { _uiState.value.meshChannel },
         getCurrentLocation = { Pair(_uiState.value.userLatitude, _uiState.value.userLongitude) },
+        getLocationShareMode = { _uiState.value.locationShareMode },
         getBatteryPercent = { _uiState.value.realBatteryPercent },
         isInternetEnabled = { _uiState.value.isInternetEnabled },
         context = application,
