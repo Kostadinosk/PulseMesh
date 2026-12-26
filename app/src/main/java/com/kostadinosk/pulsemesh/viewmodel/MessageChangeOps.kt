@@ -117,30 +117,70 @@ internal data class MessageChange(
 
 // --- Who wrote what ---------------------------------------------------------------------------
 
-/** How a chat entry and a held change name a key. */
-internal fun keyHashOf(key: String): String = hex(MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).copyOf(8))
-
 /**
- * Noted in the badge of a public or group message: the key its author was known by when it was stored. Only that key,
- * or one that the ID is made from, can change it later.
+ * Noted in the badge of a received message: the ID its packet came under. The entry's own [MeshPacket.sourceId] can
+ * be the short form, which anyone can come to own later.
  */
-internal fun MeshViewModel.authorKeyMark(identityId: String): String =
-    contactKeyOf(identityId)?.let { " | BY ${keyHashOf(it)}" }.orEmpty()
+internal fun writerNote(identityId: String): String = " | FROM ${PeerKeyPolicy.idHex(identityId)}"
 
-/**
- * How a change was proven. [isCertified]: by the ratchet, or by a key that the author's full ID is made from.
- * Otherwise [keyHash] names the key, which must be the one the message was stored with.
- */
-internal data class ChangeProof(val isCertified: Boolean, val keyHash: String = "")
+/** Noted too: which packet it was, so that a copy of it is known again without being opened. */
+internal fun packetNote(payload: String): String =
+    " | PAY ${hex(MessageDigest.getInstance("SHA-256").digest(payload.toByteArray()).copyOf(8))}"
+
+private val WRITER_NOTE = Regex(""" \| FROM ([0-9A-F]+)""")
+
+/** Who wrote [entry]. The packet's own ID and target stand before the note in the badge, so the last one counts. */
+private fun writerOf(entry: MeshPacket): String =
+    WRITER_NOTE.findAll(entry.rawHexBadge).lastOrNull()?.let { "0x" + it.groupValues[1] } ?: entry.sourceId
 
 /** Full IDs only: a short ID that nobody is known under is not the author for every ID with that ending. */
 internal fun MeshViewModel.isSameAuthor(a: String, b: String): Boolean =
     PeerKeyPolicy.idHex(fullIdOf(a)) == PeerKeyPolicy.idHex(fullIdOf(b))
 
-/** True for a message of [author] that was edited or unsent here. A copy that arrives again is not shown. */
-internal fun MeshViewModel.wasChanged(threadId: String, packetId: String, author: String): Boolean {
-    val here = persistentChatManager.getPacket(threadId, packetId) ?: return false
-    return here.isIncoming && (here.isUnsent || here.editedAtMs > 0L) && isSameAuthor(here.sourceId, author)
+// --- Copies of messages that are here -----------------------------------------------------------
+
+/** The messages of [thread] that [c]'s sender wrote under [packetId]. Another's message with that ID is not one. */
+private fun MeshViewModel.entriesFrom(c: IncomingPacketContext, thread: String, packetId: String): Sequence<MeshPacket> {
+    if (packetId.isBlank()) return emptySequence()
+    // A second message with an ID that was taken is saved as "id~1", and so on.
+    return generateSequence(0) { it + 1 }
+        .map { persistentChatManager.getPacket(thread, if (it == 0) packetId else "$packetId~$it") }
+        .takeWhile { it != null }
+        .filterNotNull()
+        .filter { it.isIncoming && isSameAuthor(writerOf(it), c.identityId) }
+}
+
+/** An entry that an earlier release stored: it has no note of its packet. */
+private fun MeshPacket.isFromBefore(packetId: String) =
+    !WRITER_NOTE.containsMatchIn(rawHexBadge) && rawHexBadge.startsWith("[$packetId | ")
+
+/**
+ * True if [c]'s packet is one that is stored already. Seen packet IDs are only in memory, so after a restart old
+ * messages arrive as if new. A ratchet cannot open one twice, so this is asked before it is opened.
+ */
+internal fun MeshViewModel.isStoredPacket(c: IncomingPacketContext, thread: String): Boolean {
+    val note = packetNote(c.packet.payload)
+    return entriesFrom(c, thread, c.packet.packetId).any {
+        note in it.rawHexBadge || it.isFromBefore(c.packet.packetId)
+    }
+}
+
+/**
+ * True if the opened message is here already: the same text again, or one that was edited or unsent here, which no
+ * copy brings back.
+ */
+internal fun MeshViewModel.isStoredMessage(c: IncomingPacketContext, thread: String, text: String): Boolean =
+    entriesFrom(c, thread, c.packet.packetId).any { it.isUnsent || it.editedAtMs > 0L || it.content == text }
+
+/**
+ * True if the message that a packet of [c]'s sender is for, which does not open, was opened before: its sender
+ * proved it then. It is confirmed again, and nothing is reset or asked for.
+ */
+internal fun MeshViewModel.wasOpenedBefore(c: IncomingPacketContext, thread: String): Boolean {
+    val id = c.packet.packetId.substringBeforeLast(RETRY_MARK)
+    return entriesFrom(c, thread, id).any {
+        " | PAY " in it.rawHexBadge || " | E2EE " in it.rawHexBadge || it.isFromBefore(id)
+    }
 }
 
 /** The group, if this phone is one of its members. */
@@ -198,7 +238,7 @@ internal fun MeshViewModel.handleMessageChange(c: IncomingPacketContext): Boolea
 internal fun MeshViewModel.applyDirectChange(c: IncomingPacketContext, plaintext: String) {
     val change = MessageChange.parse(plaintext) ?: return
     contactKeyOf(c.identityId)?.let { prefs.setProvesReceipts(it) }
-    applyChange("dm_${c.canonicalSrcId}", change, c.identityId, c.canonicalSrcId, ChangeProof(isCertified = true))
+    applyChange("dm_${c.canonicalSrcId}", change, c.identityId, c.canonicalSrcId)
 }
 
 /** A change that came encrypted with the key of [groupId]. Every member has that key, so the signature decides. */
@@ -213,22 +253,19 @@ private fun MeshViewModel.applySignedChange(c: IncomingPacketContext, to: String
     if (change.to != to || !isSameAuthor(change.by, c.identityId)) return
     // Anyone reacts in a public channel as before, so only edit and unsend count here.
     if (thread in PUBLIC_THREADS && change.op == OP_REACT) return
-    // The packet's own key counts only if the author's ID is made from it. Any other must have been known before.
-    val key = change.pk.takeIf { PeerKeyPolicy.certifies(c.identityId, it) } ?: contactKeyOf(c.identityId) ?: return
-    val isCertified = PeerKeyPolicy.certifies(c.identityId, key)
-    if (!isCertified && key != c.keyBefore) return
-    if (!TacticalE2eeManager.verifyEcSignature(key, change.signedText(), change.sig)) return
-    applyChange(thread, change, c.identityId, c.canonicalSrcId, ChangeProof(isCertified, keyHashOf(key)))
+    // Only a key that the author's full ID is made from speaks for them. Any other can be a stranger's that was
+    // announced under that ID, and a short ID is anyone's who has a key with that ending.
+    if (!PeerKeyPolicy.certifies(c.identityId, change.pk)) return
+    if (!TacticalE2eeManager.verifyEcSignature(change.pk, change.signedText(), change.sig)) return
+    applyChange(thread, change, c.identityId, c.canonicalSrcId)
 }
 
 /** [author] is proven to have made [change]. It is applied to a message of [thread] only, now or when it arrives. */
-private fun MeshViewModel.applyChange(
-    thread: String, change: MessageChange, author: String, actor: String, proof: ChangeProof
-) {
+private fun MeshViewModel.applyChange(thread: String, change: MessageChange, author: String, actor: String) {
     val entry = persistentChatManager.getPacket(thread, change.target)
     if (entry == null) {
-        holdChange(thread, change, author, actor, proof)
-    } else if (changeEntry(thread, entry, change, author, actor, proof)) {
+        holdChange(thread, change, author, actor)
+    } else if (changeEntry(thread, entry, change, author, actor)) {
         refreshConversationsList()
         pulseMeshWebServer.notifyStateChanged()
         scheduleAccountBackupSync()
@@ -237,14 +274,19 @@ private fun MeshViewModel.applyChange(
 
 /** True if [change] changed [entry]. */
 internal fun MeshViewModel.changeEntry(
-    thread: String, entry: MeshPacket, change: MessageChange, author: String, actor: String, proof: ChangeProof
+    thread: String, entry: MeshPacket, change: MessageChange, author: String, actor: String
 ): Boolean {
     if (entry.isUnsent || entry.isNoteOfThisPhone()) return false
     if (change.op != OP_REACT) {
-        if (!entry.isIncoming || !isSameAuthor(entry.sourceId, author)) return false
-        if (!proof.isCertified && !entry.rawHexBadge.contains(" | BY ${proof.keyHash}")) return false
-        // A contact's new key does not rewrite what the old one wrote, while the user has not seen the change.
-        if (prefs.peerKeyChangedAt(fullIdOf(author)) > entry.timestamp) return false
+        if (!entry.isIncoming) return false
+        if (thread.startsWith("dm_")) {
+            if (!isSameAuthor(entry.sourceId, author)) return false
+            // A contact's new key does not rewrite what the old one wrote, while the user has not seen the change.
+            if (prefs.peerKeyChangedAt(fullIdOf(author)) > entry.timestamp) return false
+        } else if (PeerKeyPolicy.idHex(writerOf(entry)) != PeerKeyPolicy.idHex(author)) {
+            // [author] is certified and full. A short ID never becomes one, also if it is resolved later.
+            return false
+        }
     }
     return when (change.op) {
         OP_EDIT -> entry.isEditable() && change.at > entry.editedAtMs && change.text.isNotBlank() &&
@@ -260,8 +302,11 @@ internal fun MeshViewModel.changeEntry(
 
 /** Stops the transfers of an unsent entry and removes its file, unless another entry has the same one. */
 private fun MeshViewModel.dropFileOf(thread: String, entry: MeshPacket) {
-    chunkedFileTransferManager.cancelTransfers(entry.id) {
-        it == thread || (it.startsWith("dm_") && thread.startsWith("dm_"))
+    chunkedFileTransferManager.cancelTransfers(entry.id) { chat, sender ->
+        val isThisChat = chat == thread || (chat.startsWith("dm_") && thread.startsWith("dm_") &&
+            isSameContact(chat.removePrefix("dm_"), thread.removePrefix("dm_")))
+        // What is being received is its sender's, what is being sent is this phone's.
+        isThisChat && if (entry.isIncoming) sender != null && isSameContact(sender, writerOf(entry)) else sender == null
     }
     if (entry.attachmentPath.isNotBlank() && !persistentChatManager.isAttachmentInUse(entry.attachmentPath)) {
         chunkedFileTransferManager.deleteAttachment(entry.attachmentPath)
@@ -413,7 +458,7 @@ private fun MeshViewModel.sendChange(pending: PendingChange): Boolean {
             meshNetworkService.sendDirectPacketToUsername(recipient, wire, allowDirectSend = true)
         }
     }
-    enqueueDtnPacket(wire)
+    enqueueDtnPacket(wire, about = if (pending.op == OP_REACT) "" else pending.target)
     transmit()
     viewModelScope.launch(Dispatchers.IO) {
         delay(750L)

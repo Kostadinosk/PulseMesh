@@ -113,6 +113,9 @@ interface DtnDao {
     @Query("SELECT * FROM dtn_bundles WHERE custodyAcked = 0 AND (expiresAtMs = 0 OR expiresAtMs > :nowMs) ORDER BY priority DESC, createdAtMs ASC")
     fun getActiveBundlesPrioritized(nowMs: Long): List<DtnBundleEntity>
 
+    @Query("SELECT * FROM dtn_bundles WHERE packetId = :packetId")
+    fun getById(packetId: String): DtnBundleEntity?
+
     @Query("SELECT * FROM dtn_bundles ORDER BY priority ASC, createdAtMs ASC")
     fun getAllLowestPriorityFirst(): List<DtnBundleEntity>
 

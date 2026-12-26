@@ -29,13 +29,11 @@ private data class HeldChange(
     val author: String,
     val actor: String,
     val change: MessageChange,
-    val proof: ChangeProof,
     val pool: String,
     val heldAt: Long
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("t", thread).put("a", author).put("actor", actor).put("pool", pool).put("held", heldAt)
-        .put("c", proof.isCertified).put("k", proof.keyHash)
         .put("op", change.op).put("id", change.target).put("at", change.at)
         .put("text", change.text).put("emoji", change.emoji).put("on", change.on)
 
@@ -48,7 +46,6 @@ private data class HeldChange(
                 op = o.getString("op"), target = o.getString("id"), at = o.getLong("at"),
                 text = o.optString("text"), emoji = o.optString("emoji"), on = o.optBoolean("on")
             ),
-            proof = ChangeProof(o.optBoolean("c"), o.optString("k")),
             pool = o.getString("pool"),
             heldAt = o.getLong("held")
         )
@@ -70,7 +67,7 @@ private fun MeshViewModel.saveHeld(held: List<HeldChange>) {
 
 /** Keeps a proven change whose message is not here. */
 internal fun MeshViewModel.holdChange(
-    thread: String, change: MessageChange, author: String, actor: String, proof: ChangeProof
+    thread: String, change: MessageChange, author: String, actor: String
 ) {
     if (change.text.length > MAX_HELD_TEXT || change.emoji.length > MAX_EMOJI_CHARS) return
     val who = PeerKeyPolicy.idHex(fullIdOf(author))
@@ -80,7 +77,7 @@ internal fun MeshViewModel.holdChange(
         thread in PUBLIC_THREADS -> FROM_PUBLIC
         else -> FROM_OTHERS
     }
-    val new = HeldChange(thread, who, actor, change, proof, pool, heldClock())
+    val new = HeldChange(thread, who, actor, change, pool, heldClock())
     var held = loadHeld()
     val same = held.filter { it.thread == thread && it.author == who && it.change.target == change.target }
     // Unsent is final. Otherwise the newest edit and the newest state of each reaction count.
@@ -118,7 +115,7 @@ internal fun MeshViewModel.applyHeldChanges(c: IncomingPacketContext, thread: St
     }
     if (matching.isEmpty()) return entry
     val used = matching.filter { one ->
-        val applied = changeEntry(thread, entry, one.change, one.author, one.actor, one.proof)
+        val applied = changeEntry(thread, entry, one.change, one.author, one.actor)
         if (applied) entry = persistentChatManager.getPacket(thread, packetId) ?: entry
         applied || isSameAuthor(one.author, c.identityId)
     }

@@ -2436,8 +2436,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Room-backed Epidemic DTN Store-and-Forward Courier Outbox (5,000 bundles / 20 MB / 72h TTL).
      */
-    fun enqueueDtnPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
-        val count = dtnController.enqueue(packet)
+    fun enqueueDtnPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket, about: String = "") {
+        val count = dtnController.enqueue(packet, about)
         _uiState.update { it.copy(pendingDtnCount = count) }
     }
 

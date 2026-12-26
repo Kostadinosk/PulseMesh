@@ -537,22 +537,252 @@ class MessageChangeAuthTest : PeerIdentityTestBase() {
     }
 
     @Test
-    fun anIdThatIsNotMadeFromAKeyNeedsTheKeyItHadWithTheMessage() {
+    fun anIdThatIsNotMadeFromAKeyCannotBeChangedByAnyone() {
         val vm = tapped()
         val x = browser()
-        val evil = phone()
         vm.receive(packet(x, "CHAT", "north gate", id = "p1"))
 
-        vm.receive(inPublic(evil, edit("p1", "forged").signed(evil, "ALL", x.id), srcId = x.id))
+        vm.receive(inPublic(x, edit("p1", "forged").signed(x, "ALL")))
+        vm.receive(inPublic(x, unsend("p1").signed(x, "ALL")))
+
         assertEquals("north gate", publicContent(vm, "p1"))
+        assertFalse(entry(vm, "channel_primary", "p1").isUnsent)
+    }
+
+    @Test
+    fun aKeyPlantedBeforeTheMessageChangesNothing() {
+        val vm = tapped()
+        val x = phone()
+        val evil = phone()
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        group(vm, "g1", key, x, evil)
+        vm.receive(announce(evil, srcId = x.id))
+        vm.receive(packet(x, "CHAT", "north gate", pk = "", id = "p1"))
+        vm.receive(toGroup(key, x, "in the group", type = "GROUP_CHAT", id = "g1m").copy(senderPubKey = ""))
+        val browser = browser()
+        vm.receive(announce(evil, srcId = browser.id))
+        vm.receive(packet(browser, "CHAT", "from a browser", pk = "", id = "p2"))
+
+        vm.receive(inPublic(evil, edit("p1", "forged").signed(evil, "ALL", x.id), srcId = x.id))
+        vm.receive(inPublic(evil, unsend("p1").signed(evil, "ALL", x.id), srcId = x.id))
+        vm.receive(toGroup(key, evil, marker + unsend("g1m").signed(evil, "g1", x.id), srcId = x.id))
+        vm.receive(inPublic(evil, unsend("p2").signed(evil, "ALL", browser.id), srcId = browser.id))
+
+        assertEquals("north gate", publicContent(vm, "p1"))
+        assertFalse(entry(vm, "channel_primary", "p1").isUnsent)
+        assertFalse(entry(vm, "group_g1", "g1m").isUnsent)
+        assertFalse(entry(vm, "channel_primary", "p2").isUnsent)
 
         vm.receive(inPublic(x, edit("p1", "south gate").signed(x, "ALL")))
+        vm.receive(toGroup(key, x, marker + unsend("g1m").signed(x, "g1")))
         assertEquals("south gate", publicContent(vm, "p1"))
+        assertTrue(entry(vm, "group_g1", "g1m").isUnsent)
+    }
 
-        val y = browser("0x00DECADE1234F00D")
-        vm.receive(packet(y, "CHAT", "no key yet", pk = "", id = "p2"))
-        repeat(2) { vm.receive(inPublic(evil, unsend("p2").signed(evil, "ALL", y.id), srcId = y.id)) }
-        assertFalse(entry(vm, "channel_primary", "p2").isUnsent)
+    @Test
+    fun aMessageUnderAShortBeaconIdIsNobodysToChange() {
+        val vm = tapped()
+        val (author, stranger) = lookAlikes()
+        val short = PeerKeyPolicy.idHex(author.id).takeLast(4)
+        vm.receive(packet(author, "CHAT", "go north", pk = "", srcId = short, id = "caff_chat_${short}_1"))
+        // The short ID now resolves to the stranger.
+        vm.receive(announce(stranger))
+
+        vm.receive(inPublic(stranger, edit("caff_chat_${short}_1", "go south").signed(stranger, "ALL")))
+        vm.receive(inPublic(stranger, unsend("caff_chat_${short}_1").signed(stranger, "ALL")))
+        vm.receive(packet(author, "CHAT", "go north", id = "full1"))
+        vm.receive(inPublic(author, edit("caff_chat_${short}_1", "go west").signed(author, "ALL")))
+
+        assertEquals("go north", publicContent(vm, "caff_chat_${short}_1"))
+        assertFalse(entry(vm, "channel_primary", "caff_chat_${short}_1").isUnsent)
+
+        vm.receive(inPublic(author, unsend("full1").signed(author, "ALL")))
+        assertTrue(entry(vm, "channel_primary", "full1").isUnsent)
+    }
+
+    @Test
+    fun theAuthorCanUnsendAGroupFile() {
+        val vm = tapped()
+        val b = phone()
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        group(vm, "g1", key, b)
+        val (offerText, _) = fileFrom(vm, b, ByteArray(3_000) { 4 })
+        vm.receive(toGroup(key, b, offerText, type = "GROUP_CHAT", id = "gf"))
+
+        vm.receive(toGroup(key, b, marker + unsend("gf").signed(b, "g1")))
+
+        assertTrue(entry(vm, "group_g1", "gf").isUnsent)
+    }
+
+    // --- Old messages that arrive again after a restart -----------------------------------------
+
+    private fun clearNotifications() = app().getSystemService(NotificationManager::class.java).cancelAll()
+
+    private fun acked(): Set<String> = wire.toList().filter { it.type == "CHAT_ACK" }.map { it.payload }.toSet()
+
+    @Test
+    fun aMessageThatArrivesAgainAfterARestartIsNotNew() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        group(vm, "g1", key, b)
+        val sent = listOf(
+            dm(vm, b, "hello 1", id = "m1"),
+            dm(vm, b, "hello 2", id = "m2"),
+            packet(b, "CHAT", "to all", id = "p1"),
+            toGroup(key, b, "to the group", type = "GROUP_CHAT", id = "g1m")
+        )
+        sent.forEach { vm.receive(it) }
+        vm.receive(privately(vm, b, edit("m2", "hello two")))
+        vm = tapped()
+        wire.clear()
+        clearNotifications()
+
+        sent.forEach { vm.receive(it) }
+        settle()
+
+        for (t in listOf(thread, "channel_primary", "group_g1")) assertEquals(t, 0, unread(vm, t))
+        assertEquals("", notifications())
+        assertEquals(setOf("m1", "m2", "p1", "g1m"), acked())
+        assertEquals(emptyList<String>(), wire.toList().map { it.type }.filter { it == "KEY_RESYNC" })
+        assertEquals(listOf("hello 1", "hello two"), vm.contents(thread).sorted())
+        assertEquals(1, vm.contents("group_g1").size)
+
+        vm.receive(dm(vm, b, "news", id = "m3"))
+        assertEquals(1, unread(vm, thread))
+    }
+
+    @Test
+    fun aStrangersCopyOfAnIdDoesNotHideTheRealMessage() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val evil = phone()
+        val me = vm.uiState.value.localNodeId
+        vm.receive(packet(evil, "CHAT", "forged", pk = "", srcId = b.id, id = "p1"))
+        vm.receive(packet(evil, "E2EE_DM", "forged", dst = me, pk = "", srcId = b.id, id = "m1"))
+        vm = tapped()
+
+        vm.receive(packet(b, "CHAT", "real public", id = "p1"))
+        vm.receive(dm(vm, b, "real private", id = "m1"))
+
+        assertTrue(vm.contents("channel_primary").toString(), "real public" in vm.contents("channel_primary"))
+        assertTrue(vm.contents(thread).toString(), "real private" in vm.contents(thread))
+    }
+
+    // --- The queue: what a reconnecting phone gets ----------------------------------------------
+
+    /** What goes to [to] when it connects. */
+    private fun flushedTo(vm: MeshViewModel, to: Phone): List<WireMeshPacket> {
+        vm.dtnFlushedPeers.clear()
+        wire.clear()
+        vm.flushPendingDtnPacketsToPeer(to.id)
+        settle(ms = 4_500)
+        return wire.toList().filter { it.type != "DTN_BLOOM_SYNC" }
+    }
+
+    /** What this phone answers when [from] says which copies it carries: none. */
+    private fun syncReply(vm: MeshViewModel, from: Phone): List<WireMeshPacket> {
+        wire.clear()
+        vm.receive(packet(from, "DTN_BLOOM_SYNC", "", dst = vm.uiState.value.localNodeId, id = "bloom_${++seq}"))
+        settle(ms = 3_500)
+        return wire.toList()
+    }
+
+    /** A phone takes only so many packets a sender in ten seconds. The tests below send more. */
+    private fun MeshViewModel.receiveMany(packet: WireMeshPacket) {
+        val field = floodController.javaClass.getDeclaredField("sourceTimestamps").apply { isAccessible = true }
+        (field.get(floodController) as MutableMap<*, *>).clear()
+        receive(packet)
+    }
+
+    @Test
+    fun deliveredCopiesWithoutProofDoNotHoldBackANewMessage() {
+        val vm = tapped()
+        val (old, thread) = knownContact(vm)
+        repeat(26) {
+            vm.write(thread, "old $it")
+            vm.receiveMany(receipt(vm, old, "CHAT_ACK", own(vm, thread, "old $it").id, proofBy = null))
+        }
+        vm.write(thread, "new one")
+        val new = own(vm, thread, "new one").id
+
+        val queued = vm.getPendingDtnPacketsSnapshot().map { it.packetId }
+        assertEquals("a few unproven copies stay", 4, queued.size)
+        assertEquals(new, queued.first())
+        assertEquals(new, flushedTo(vm, old).first().packetId)
+        assertEquals(new, syncReply(vm, old).first().packetId)
+        val later = vm.dtnCourierEngine.getActiveBundles(now() + 61 * 60_000L)
+        assertEquals("and only for an hour", listOf(new), later.map { it.packetId })
+    }
+
+    @Test
+    fun publicCopiesLeaveOnAReceiptAndAnUnsendGoesOut() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        repeat(24) { vm.sendMessageInThread("channel_primary", "pub $it"); idle() }
+        vm.persistentChatManager.getPacketsForThread("channel_primary").toList().filter { !it.isIncoming }
+            .forEach { vm.receiveMany(receipt(vm, b, "CHAT_ACK", it.id, proofBy = null)) }
+        assertEquals(emptyList<String>(), vm.getPendingDtnPacketsSnapshot().map { it.type })
+
+        vm.write(thread, "regret")
+        val id = own(vm, thread, "regret").id
+        vm.receive(receipt(vm, b, "CHAT_ACK", id, proofBy = null))
+        vm.selectThread(thread)
+        vm.unsendMessage(id)
+        settle()
+
+        assertTrue(flushedTo(vm, b).any { it.type == "MSG_CHANGE" })
+    }
+
+    @Test
+    fun aForgedReceiptDoesNotTakeACallForHelp() {
+        val vm = tapped()
+        val me = vm.uiState.value.localNodeId
+        vm.enqueueDtnPacket(packet(phone(), "SOS", sosPayload(), srcId = me, id = "sos_mine"))
+
+        vm.receive(receipt(vm, phone(), "CHAT_ACK", "sos_mine", proofBy = null))
+
+        assertTrue(queued(vm, "sos_mine"))
+    }
+
+    @Test
+    fun aChangeGoesBeforeOldMessagesButNotBeforeItsOwn() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        repeat(26) { vm.write(thread, "old $it") }
+        vm.write(thread, "typo")
+        vm.write(thread, "gone")
+        val typo = own(vm, thread, "typo").id
+        val gone = own(vm, thread, "gone").id
+        vm.selectThread(thread)
+        vm.sendEditedMessage(thread, typo, "fixed")
+        vm.unsendMessage(gone)
+        settle()
+
+        for (sent in listOf(flushedTo(vm, b), syncReply(vm, b))) {
+            val types = sent.map { it.type }
+            assertEquals(types.toString(), listOf("E2EE_DM", "MSG_CHANGE", "MSG_CHANGE"), types.take(3))
+            assertEquals(typo, sent.first().packetId)
+        }
+    }
+
+    // --- A file transfer is its author's --------------------------------------------------------
+
+    @Test
+    fun aStrangerCannotCancelAnothersTransfer() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val (evil, _) = knownContact(vm)
+        val (offerText, chunks) = fileFrom(vm, b, ByteArray(3_000) { 7 })
+        // Offered again: the entry is "f1", a name that no packet has used yet.
+        vm.receive(dm(vm, b, offerText, id = "f1~r1"))
+        vm.receive(chunks.first())
+
+        vm.receive(dm(vm, evil, "mine", id = "f1"))
+        vm.receive(privately(vm, evil, unsend("f1")))
+        chunks.drop(1).forEach { vm.receive(it) }
+
+        assertNotEquals("", entry(vm, thread, "f1").attachmentPath)
     }
 
     // --- Receipts without proof -----------------------------------------------------------------

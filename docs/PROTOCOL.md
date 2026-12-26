@@ -297,7 +297,7 @@ A text that starts with `[[PM_CHANGE` is never shown or stored as a message, wha
 ### 9.2 Who May Change What
 
 * Private chat: only the contact whose session decrypted the change, only in the chat with them, and `edit` and `unsend` only for their own messages.
-* Group and public channels: a group key or a channel does not say who wrote, so the change is signed. `to` is the group ID, `ALL` or `ENC_TACNET`, `by` is the signer's node ID, `pk` their public key, and `sig` is ECDSA (SHA-256) over the JSON array `["PM_CHANGE_V1", to, by, op, id, at, text, emoji, on]` (empty string or `false` for absent fields). The receiver uses `pk` if the node ID of `by` is derived from it. Any other key counts only if it was known before this packet, and for `edit` and `unsend` only if it was already known when the message was stored. A key that arrives with the change never counts. In a group `by` must be a member.
+* Group and public channels: a group key or a channel does not say who wrote, so the change is signed. `to` is the group ID, `ALL` or `ENC_TACNET`, `by` is the signer's node ID, `pk` their public key, and `sig` is ECDSA (SHA-256) over the JSON array `["PM_CHANGE_V1", to, by, op, id, at, text, emoji, on]` (empty string or `false` for absent fields). The receiver takes it only if `by` is a full node ID that is derived from `pk`, and, for `edit` and `unsend`, only if the message was received under that same full ID. No other key counts, however long it has been known. A message received under a short ID (such as the Bluetooth beacon copy of a short public message) or under an ID that is not derived from a key (browser guests) cannot be edited or unsent by anyone else, also if the short ID is resolved later. The full copy of a beacon message is a message of its own and can be. In a group `by` must be a member.
 * Edit and unsend apply to the signer's own message only. Files, media, SOS and entries the app writes cannot be edited.
 * Reactions in the two public channels stay the clear `REACTION` packet, which counts nowhere else (except for a web portal guest in the guest's own chat).
 
@@ -305,14 +305,22 @@ A text that starts with `[[PM_CHANGE` is never shown or stored as a message, wha
 
 A change that arrives before its message is checked when it arrives, kept encrypted for 72 hours by chat, author and message ID, and applied when the message is stored. An unsent message is then stored as unsent: its text or file is never shown, counted as unread or announced. At most 20 changes are kept per author, 100 for contacts, 40 for other private and group senders and 40 for the public channels, so one kind cannot push out another.
 
-Unsending a file stops its chunks and retries, removes its queued copies (including the `~r` offers), stops an incoming transfer and deletes the stored file if no other entry uses it. Private changes are handed to the same neighbours as private messages.
+Unsending a file stops its chunks and retries, removes its queued copies (including the `~r` offers), stops an incoming transfer of the same author in the same chat and deletes the stored file if no other entry uses it. Private changes are handed to the same neighbours as private messages.
 
 ### 9.3 Receipts
 
 The payload of `CHAT_ACK` and `CHAT_READ` stays the message ID. The packet ID ends in `_p` and the first 16 bytes, in hex, of `HMAC-SHA256(secret, "PM_RCPT_V1|" || type || "|" || message ID || "|" || acker's node ID in upper case hex without 0x)`. `secret` is the P-256 ECDH secret of the two identity keys, or the group key. A receipt for a private or group message counts only from who it was sent to, whatever transport brought it. Once a contact has sent a valid proof in a private chat, a receipt of theirs without one is ignored there. A group proof shows membership only and changes nothing about which receipts are accepted later.
 
-A receipt without a valid proof shows a message as delivered at most. It never marks it as read, and it does not remove the queued courier copy. It ends the quick retries, as before, but the message is still sent again after a key change while its copy is queued. Only a proven receipt removes the copy, and only a private message can be marked as read. Receipts for `chg_` IDs are ignored.
+A receipt without a valid proof shows a message as delivered at most. It never marks it as read. It ends the quick retries, as before, but the message is still sent again after a key change while its copy is queued. Only a private message can be marked as read. Receipts for `chg_` IDs are ignored.
 
-### 9.4 Older Versions
+The queued courier copy is removed by a proven receipt, and by any accepted receipt if it is a public channel message or a group invite. Any other copy that was confirmed without proof is kept for 1 hour at most, only the newest 3 per destination, behind everything else in the queue.
 
-Phones up to 2.4.9 ignore `MSG_CHANGE` and do not forward it, so they keep the old text. Their `MSG_EDIT` and `MSG_UNSEND` are ignored. Their receipts carry no proof, so their messages show as delivered and never as read, the courier copy stays until it expires, and anyone who can send packets under their node ID can forge that delivery mark.
+The queue is handed over, both on connect and in answer to `DTN_BLOOM_SYNC`, in this order: SOS and group invites; up to 12 of this phone's newest queued edits and unsends, each directly behind its message if that is still queued; other messages; copies confirmed without proof. Which message a queued change is about is stored on the sending phone only and is not sent.
+
+### 9.4 Copies That Arrive Again
+
+Packet IDs seen are only remembered while the app runs. A received message is therefore also noted with its author's ID and a hash of its packet. A packet that matches a stored message of the same author is not opened, counted or announced again; only the `CHAT_ACK` is sent. A message that opens and has the text of the stored one, or whose stored one was edited or unsent, is handled the same way. A packet that does not open but whose ID belongs to a message the same contact proved before is confirmed without resetting the session or asking for a re-send. Another message under an ID that is taken is stored as `id~1`.
+
+### 9.5 Older Versions
+
+Phones up to 2.4.9 ignore `MSG_CHANGE` and do not forward it, so they keep the old text. Their `MSG_EDIT` and `MSG_UNSEND` are ignored. Their receipts carry no proof, so their messages show as delivered and never as read, the courier copy of a private or group message stays for up to 1 hour, and anyone who can send packets under their node ID can forge that delivery mark.

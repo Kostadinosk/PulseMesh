@@ -17,12 +17,13 @@ class DtnController(
         const val TYPE_DTN_CUSTODY_ACK = "DTN_CUSTODY_ACK"
     }
 
-    fun enqueue(packet: WireMeshPacket): Int {
+    /** [about]: the message that an edit or unsend of this phone is about. */
+    fun enqueue(packet: WireMeshPacket, about: String = ""): Int {
         if (packet.type == "CHAT" || packet.type == "E2EE_DM" ||
             packet.type == "GROUP_CHAT" || packet.type == "GROUP_INVITE" || packet.type == "SOS" ||
             packet.type == "MSG_CHANGE"
         ) {
-            dtnEngine.enqueueBundle(packet)
+            dtnEngine.enqueueBundle(packet, about = about)
         }
         return dtnEngine.getActiveCount()
     }
@@ -62,6 +63,11 @@ class DtnController(
 
     fun onCustodyAckReceived(packetId: String): Int {
         dtnEngine.handleCustodyAck(packetId)
+        return dtnEngine.getActiveCount()
+    }
+
+    fun onReceipt(packetId: String, isProven: Boolean): Int {
+        dtnEngine.handleReceipt(packetId, isProven)
         return dtnEngine.getActiveCount()
     }
 

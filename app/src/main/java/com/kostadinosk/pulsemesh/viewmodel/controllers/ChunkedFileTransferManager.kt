@@ -502,12 +502,16 @@ class ChunkedFileTransferManager(context: Context) {
         return done
     }
 
-    /** Ends what is being sent or received for an entry that was unsent. */
+    /**
+     * Ends what is being sent or received for an entry that was unsent. [isTheirs] is asked about the chat of each
+     * transfer and, for one that is being received, who is sending it.
+     */
     @Synchronized
-    fun cancelTransfers(entryId: String, isItsChat: (threadId: String) -> Boolean) {
-        fun isOf(p: FileTransferProgress) = isItsChat(p.threadId) && p.entryId.ifBlank { p.transferId } == entryId
-        val out = outboundMap.values.filter { isOf(it.progress) }.map { it.progress.transferId }
-        val into = inboundMap.values.filter { isOf(it.progress) }.map { it.progress.transferId }
+    fun cancelTransfers(entryId: String, isTheirs: (threadId: String, sender: String?) -> Boolean) {
+        fun isOf(p: FileTransferProgress, sender: String?) =
+            p.entryId.ifBlank { p.transferId } == entryId && isTheirs(p.threadId, sender)
+        val out = outboundMap.values.filter { isOf(it.progress, null) }.map { it.progress.transferId }
+        val into = inboundMap.values.filter { isOf(it.progress, it.sender) }.map { it.progress.transferId }
         out.forEach { outboundMap.remove(it) }
         into.forEach { inboundMap.remove(it) }
         _transfers.update { it - (out + into).toSet() }

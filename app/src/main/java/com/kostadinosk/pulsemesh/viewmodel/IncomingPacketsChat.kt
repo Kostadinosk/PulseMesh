@@ -65,7 +65,7 @@ private fun MeshViewModel.markAsDelivered(c: IncomingPacketContext, ackedId: Str
             val ackTier = packetPrimaryTierMap.remove(ackedId) ?: mapTransportToTier(packet.sourceTransport)
             linkCostRouter.recordAckSuccess(packet.srcNodeId, ackTier)
             refreshRouterTelemetry()
-            val remainingDtn = if (isProven) dtnController.onCustodyAckReceived(ackedId) else dtnController.activeCount()
+            val remainingDtn = dtnController.onReceipt(ackedId, isProven)
             val updated = persistentChatManager.markPacketDelivered(ackedId, effectiveCallsign)
             // Immediately update in-memory UI packets so the checkmark flips to RECEIVED without delay
             _uiState.update { cur ->
@@ -197,6 +197,13 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             return false
         }
 
+        val groupThreadId = "group_$grpId"
+        // An old message that arrives again changes nothing, not even the group. Its sender hears that it is here.
+        if (isStoredPacket(c, groupThreadId)) {
+            sendChatAck(c, grpId)
+            return true
+        }
+
         // A change is never a message of the group, and changes nothing about the group.
         val knownKey = prefs.getGroupAesKey(grpId) ?: existingGroup?.groupKeyBase64.orEmpty()
         val asChange = TacticalE2eeManager.decryptWithGroupKey(packet.payload, knownKey).orEmpty()
@@ -246,30 +253,12 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             )
         }
 
-        if (packet.packetId.isNotBlank()) {
-            val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = receiptPacketId("CHAT_ACK", packet.packetId, identityId, grpId),
-                srcNodeId = state.localNodeId,
-                srcCallsign = state.operatorCallsign,
-                dstNodeId = packet.srcNodeId,
-                type = "CHAT_ACK",
-                payload = packet.packetId,
-                ttl = 5,
-                hops = 0,
-                srcUsername = state.claimedUsername,
-                dstUsername = packet.srcUsername
-            )
-            sendMeshPacket(ackPkt)
-            if (packet.srcUsername.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
-                meshNetworkService.sendDirectPacketToUsername(packet.srcUsername, ackPkt, allowDirectSend = true)
-            }
-        }
+        sendChatAck(c, grpId)
 
         val decryptedText = TacticalE2eeManager.decryptWithGroupKey(packet.payload, activeGroupKey)
-        val groupThreadId = "group_$grpId"
-        if (wasChanged(groupThreadId, packet.packetId, identityId)) return true
+        if (isStoredMessage(c, groupThreadId, decryptedText)) return true
         val groupMsgPkt = MeshPacket(
-            id = packet.packetId,
+            id = idForNewMessage(groupThreadId, packet.packetId),
             sourceId = peerNode?.id ?: canonicalSrcId,
             destId = grpId,
             sourceCallsign = effectiveCallsign,
@@ -278,7 +267,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             hops = receivedHops,
             rssiDbm = resolvedRssiDbm,
             transport = resolvedTransport,
-            rawHexBadge = "[${packet.packetId} | $canonicalSrcId->$grpId | Hop $receivedHops${authorKeyMark(identityId)}]",
+            rawHexBadge = "[${packet.packetId} | $canonicalSrcId->$grpId | Hop $receivedHops${writerNote(identityId)}${packetNote(packet.payload)}]",
             isIncoming = true,
             timestamp = packet.timestamp
         )
@@ -334,6 +323,12 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                 isPublic -> "channel_primary"
                 isEncryptedChannel -> "channel_encrypted"
                 else -> "dm_$canonicalSrcId"
+            }
+
+            // Before it is opened: a ratchet cannot open a message twice.
+            if (isStoredPacket(c, threadId)) {
+                sendChatAck(c)
+                return true
             }
 
             var isLegacyNoForwardSecrecy = false
@@ -424,6 +419,10 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             // If an encrypted DM could not be decrypted because the sender still used our old keypair
             // or a desynced ratchet chain, DO NOT send CHAT_ACK and DO NOT render a broken placeholder;
             // instead reset our ratchet session, announce our current public key, and request automatic KEY_RESYNC.
+            if (isDmDecryptionErrorPlaceholder(displayContent) && wasOpenedBefore(c, threadId)) {
+                sendChatAck(c)
+                return true
+            }
             if (packet.type == "E2EE_DM" && isDmDecryptionErrorPlaceholder(displayContent)) {
                 forgetSeenPacketId(packet.packetId)
                 // A different key of a verified contact waits for the user. Nothing is answered until then.
@@ -461,36 +460,18 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             }
 
             // Send back a lightweight CHAT_ACK only after clean decryption/receipt
-            if (packet.packetId.isNotBlank()) {
-                val ackTargetUsername = packet.srcUsername.ifBlank {
-                    prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty()
-                }
-                val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                    packetId = receiptPacketId("CHAT_ACK", packet.packetId, identityId),
-                    srcNodeId = state.localNodeId,
-                    srcCallsign = state.operatorCallsign,
-                    dstNodeId = packet.srcNodeId,
-                    type = "CHAT_ACK",
-                    payload = packet.packetId,
-                    ttl = 5,
-                    hops = 0,
-                    srcUsername = state.claimedUsername,
-                    dstUsername = ackTargetUsername
-                )
-                sendMeshPacket(ackPkt)
-                if (ackTargetUsername.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
-                    meshNetworkService.sendDirectPacketToUsername(ackTargetUsername, ackPkt, allowDirectSend = true)
-                }
-            }
+            sendChatAck(c)
 
-            // A copy of a message that was edited or unsent here shows nothing again.
-            if (wasChanged(threadId, packet.packetId, identityId)) return true
+            // A copy of a message that is here shows nothing again.
+            if (isStoredMessage(c, threadId, displayContent)) return true
 
             val legacySuffix = if (isLegacyNoForwardSecrecy) " | LEGACY_NO_FS" else ""
-            // A direct chat's changes are proven by its ratchet.
-            val keyMark = if (threadId.startsWith("dm_")) "" else authorKeyMark(identityId)
+            // In a direct chat only a message that opened proves who sent its packet.
+            val isProvenPacket = !threadId.startsWith("dm_") ||
+                (isDmCiphertext(packet.payload) && !isDmDecryptionErrorPlaceholder(displayContent))
+            val notes = writerNote(identityId) + if (isProvenPacket) packetNote(packet.payload) else ""
             val chatPkt = MeshPacket(
-                id = packet.packetId,
+                id = idForNewMessage(threadId, packet.packetId),
                 sourceId = peerNode?.id ?: canonicalSrcId,
                 destId = packet.dstNodeId,
                 sourceCallsign = effectiveCallsign,
@@ -499,7 +480,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                 hops = receivedHops,
                 rssiDbm = resolvedRssiDbm,
                 transport = resolvedTransport,
-                rawHexBadge = "[${packet.packetId} | $canonicalSrcId->${packet.dstNodeId} | Hop $receivedHops$legacySuffix$keyMark]",
+                rawHexBadge = "[${packet.packetId} | $canonicalSrcId->${packet.dstNodeId} | Hop $receivedHops$notes$legacySuffix]",
                 isIncoming = true,
                 timestamp = packet.timestamp
             )
@@ -577,6 +558,42 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
         }
     }
     return true
+}
+
+/** Tells the sender that their message is here, whether it just arrived or arrived again. */
+private fun MeshViewModel.sendChatAck(c: IncomingPacketContext, groupId: String = "") {
+    with(c) {
+        if (packet.packetId.isBlank()) return
+        val ackTargetUsername = packet.srcUsername.ifBlank {
+            if (groupId.isBlank()) prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty() else ""
+        }
+        val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = receiptPacketId("CHAT_ACK", packet.packetId, identityId, groupId),
+            srcNodeId = state.localNodeId,
+            srcCallsign = state.operatorCallsign,
+            dstNodeId = packet.srcNodeId,
+            type = "CHAT_ACK",
+            payload = packet.packetId,
+            ttl = 5,
+            hops = 0,
+            srcUsername = state.claimedUsername,
+            dstUsername = ackTargetUsername
+        )
+        sendMeshPacket(ackPkt)
+        if (ackTargetUsername.isNotBlank() && (state.isInternetEnabled || hasValidatedOsInternet())) {
+            meshNetworkService.sendDirectPacketToUsername(ackTargetUsername, ackPkt, allowDirectSend = true)
+        }
+    }
+}
+
+/**
+ * The ID to save a new message under. Senders choose the IDs: if another message of the chat has this one, it keeps it.
+ */
+private fun MeshViewModel.idForNewMessage(thread: String, packetId: String): String {
+    val here = persistentChatManager.getPacketsForThread(thread)
+    if (here.none { it.id == packetId && it.isIncoming && "| Hop " in it.rawHexBadge }) return packetId
+    return generateSequence(1) { it + 1 }.map { "$packetId~$it" }
+        .first { id -> persistentChatManager.getPacket(thread, id) == null }
 }
 
 private fun fileNotificationText(language: String, offer: FileOffer): String =

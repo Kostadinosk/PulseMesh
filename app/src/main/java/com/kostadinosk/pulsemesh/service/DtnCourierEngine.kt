@@ -211,10 +211,25 @@ class DtnCourierEngine(context: Context) {
         const val DEFAULT_MAX_BYTES = 20L * 1024L * 1024L // 20 MB
         const val DEFAULT_MAX_BUNDLES = 5000
 
+        private const val INVITE_PRIORITY = 3
+
+        /** The priority of a copy that was confirmed without proof. It goes last and does not stay long. */
+        const val UNPROVEN_PRIORITY = -1
+        const val UNPROVEN_TTL_MS = 60L * 60L * 1000L
+        const val MAX_UNPROVEN_PER_CONTACT = 3
+
+        /** How many edits and unsends go ahead of the messages that wait, so that messages still get through. */
+        private const val MAX_CHANGES_AHEAD = 12
+
+        private val PUBLIC_DESTINATIONS = setOf("ALL", "BROADCAST", "ENC_TACNET")
+
+        /** In the stored copy only: the message that an edit or unsend of this phone is about. */
+        private const val ABOUT = "about"
+
         fun priorityFor(packet: WireMeshPacket): Int {
             return when (packet.type.uppercase()) {
                 "SOS" -> 4
-                "GROUP_INVITE" -> 3
+                "GROUP_INVITE" -> INVITE_PRIORITY
                 "E2EE_DM", "GROUP_CHAT" -> 2
                 "CHAT" -> 1
                 else -> 0
@@ -228,24 +243,33 @@ class DtnCourierEngine(context: Context) {
         ttlMs: Long = DEFAULT_TTL_MS,
         priority: Int = priorityFor(packet),
         maxBytes: Long = DEFAULT_MAX_BYTES,
-        maxCount: Int = DEFAULT_MAX_BUNDLES
+        maxCount: Int = DEFAULT_MAX_BUNDLES,
+        about: String = ""
     ) {
         if (packet.packetId.isBlank() || packet.payload.isBlank()) return
-        val wireJsonPlain = serializeWirePacket(packet)
+        val wireJsonPlain = serializeWirePacket(packet).let {
+            if (about.isBlank()) it else JSONObject(it).put(ABOUT, about).toString()
+        }
         val storedWire = if (DatabaseFactory.requiresFieldEncryption()) {
             KeystoreMasterKeyManager.wrapString(appContext, wireJsonPlain)
         } else {
             wireJsonPlain
         }
         val now = System.currentTimeMillis()
-        val expiresAt = if (ttlMs > 0L) now + ttlMs else 0L
+        var expiresAt = if (ttlMs > 0L) now + ttlMs else 0L
+        var rank = priority
+        // Sending it again does not make an unproven receipt forgotten.
+        dtnDao.getById(packet.packetId)?.takeIf { it.priority == UNPROVEN_PRIORITY }?.let {
+            rank = it.priority
+            expiresAt = it.expiresAtMs
+        }
         val entity = DtnBundleEntity(
             packetId = packet.packetId,
             srcId = packet.srcNodeId,
             dstId = packet.dstNodeId,
             packetType = packet.type,
             wireJson = storedWire,
-            priority = priority,
+            priority = rank,
             createdAtMs = packet.timestamp.takeIf { it > 0L } ?: now,
             expiresAtMs = expiresAt,
             hopCount = packet.hops,
@@ -256,10 +280,26 @@ class DtnCourierEngine(context: Context) {
         pruneExpiredAndEnforceCap(maxBytes = maxBytes, maxCount = maxCount, nowMs = now)
     }
 
+    /** In the order in which they are handed over. */
     @Synchronized
     fun getActiveBundles(nowMs: Long = System.currentTimeMillis()): List<WireMeshPacket> {
         dtnDao.pruneExpiredOrAcked(nowMs)
-        return dtnDao.getActiveBundlesPrioritized(nowMs).mapNotNull { decryptEntity(it) }
+        return inSendingOrder(dtnDao.getActiveBundlesPrioritized(nowMs).mapNotNull { decrypt(it) }).map { it.packet }
+    }
+
+    private class Bundle(val entity: DtnBundleEntity, val packet: WireMeshPacket, val about: String)
+
+    /**
+     * SOS and group invites first. Then the edits and unsends of this phone, each behind the message it is about if
+     * that is still here, so that neither waits behind old messages and no change overtakes its message. Then the
+     * rest of [bundles], which come ordered by priority and age: copies confirmed without proof are last.
+     */
+    private fun inSendingOrder(bundles: List<Bundle>): List<Bundle> {
+        val urgent = bundles.filter { it.entity.priority >= INVITE_PRIORITY }
+        val changes = bundles.filter { it.about.isNotBlank() }.takeLast(MAX_CHANGES_AHEAD).flatMap { change ->
+            bundles.filter { it.about.isBlank() && it.entity.packetId.substringBefore("~r") == change.about } + change
+        }
+        return (urgent + changes + bundles).distinctBy { it.entity.packetId }
     }
 
     @Synchronized
@@ -293,12 +333,16 @@ class DtnCourierEngine(context: Context) {
     ): List<WireMeshPacket> {
         val remoteFilter = DtnBloomFilter.fromBase64(remoteBloomBase64) ?: DtnBloomFilter()
         dtnDao.pruneExpiredOrAcked(nowMs)
-        val active = dtnDao.getActiveBundlesPrioritized(nowMs)
+        val active = inSendingOrder(
+            dtnDao.getActiveBundlesPrioritized(nowMs)
+                .filterNot { remoteFilter.mightContain(it.packetId) }
+                .mapNotNull { decrypt(it) }
+        )
         val out = mutableListOf<WireMeshPacket>()
         var accumulatedBytes = 0
-        for (entity in active) {
-            if (remoteFilter.mightContain(entity.packetId)) continue
-            val pkt = decryptEntity(entity) ?: continue
+        for (bundle in active) {
+            val entity = bundle.entity
+            val pkt = bundle.packet
             val nextBytes = accumulatedBytes + entity.sizeBytes.coerceAtLeast(1)
             if (out.isNotEmpty() && nextBytes > maxBytes) break
             out.add(pkt)
@@ -314,6 +358,35 @@ class DtnCourierEngine(context: Context) {
         val updated = dtnDao.markCustodyAcked(packetId)
         val deleted = dtnDao.deleteById(packetId)
         return updated > 0 || deleted > 0
+    }
+
+    /**
+     * A receipt for [packetId] arrived. One that proves who sent it ends the copy. So does any for a public message or
+     * a group invite, which nobody can prove. Otherwise anyone can have written it: the copy stays for a short time,
+     * behind everything else, and only a few for each contact.
+     */
+    @Synchronized
+    fun handleReceipt(packetId: String, isProven: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        val entity = dtnDao.getById(packetId) ?: return
+        // Nobody confirms a call for help, so no receipt without proof touches it.
+        if (!isProven && entity.packetType.uppercase().startsWith("SOS")) return
+        if (isProven || entity.packetType == "GROUP_INVITE" || entity.dstId.uppercase() in PUBLIC_DESTINATIONS) {
+            handleCustodyAck(packetId)
+            return
+        }
+        if (entity.priority == UNPROVEN_PRIORITY) return
+        val until = nowMs + UNPROVEN_TTL_MS
+        dtnDao.upsert(
+            entity.copy(
+                priority = UNPROVEN_PRIORITY,
+                expiresAtMs = if (entity.expiresAtMs in 1 until until) entity.expiresAtMs else until
+            )
+        )
+        dtnDao.getActiveBundlesPrioritized(nowMs)
+            .filter { it.priority == UNPROVEN_PRIORITY && it.dstId.equals(entity.dstId, ignoreCase = true) }
+            .sortedByDescending { it.createdAtMs }
+            .drop(MAX_UNPROVEN_PER_CONTACT)
+            .forEach { dtnDao.deleteById(it.packetId) }
     }
 
     @Synchronized
@@ -353,13 +426,14 @@ class DtnCourierEngine(context: Context) {
         dtnDao.deleteAll()
     }
 
-    private fun decryptEntity(entity: DtnBundleEntity): WireMeshPacket? {
+    private fun decrypt(entity: DtnBundleEntity): Bundle? {
         val rawJson = if (KeystoreMasterKeyManager.isWrapped(entity.wireJson)) {
             KeystoreMasterKeyManager.unwrapString(appContext, entity.wireJson) ?: return null
         } else {
             entity.wireJson
         }
-        return deserializeWirePacket(rawJson)
+        val packet = deserializeWirePacket(rawJson) ?: return null
+        return Bundle(entity, packet, runCatching { JSONObject(rawJson).optString(ABOUT) }.getOrDefault(""))
     }
 
     private fun serializeWirePacket(pkt: WireMeshPacket): String = JSONObject().apply {
