@@ -114,7 +114,10 @@ fun GroupRequestCard(request: GroupRequest, language: String, onAccept: () -> Un
 fun GroupLeaveCard(groupName: String, memberId: String, language: String, onRemove: () -> Unit, onKeep: () -> Unit) {
     GroupCard("group_leave_card", short(groupName, 40)) {
         Text(
-            text = AppStrings.tr(language, "$memberId seems to have left the group.", "Ο $memberId φαίνεται ότι έφυγε από την ομάδα."),
+            text = AppStrings.tr(
+                language, "$memberId seems to have left the group. This is not confirmed: anyone can send such a message.",
+                "Ο $memberId φαίνεται ότι έφυγε από την ομάδα. Δεν είναι επιβεβαιωμένο: τέτοιο μήνυμα μπορεί να στείλει οποιοσδήποτε."
+            ),
             fontSize = 13.sp
         )
         Row(
@@ -124,7 +127,7 @@ fun GroupLeaveCard(groupName: String, memberId: String, language: String, onRemo
             TextButton(onClick = onKeep, modifier = Modifier.testTag("group_leave_keep")) {
                 Text(AppStrings.tr(language, "Keep", "Διατήρηση"))
             }
-            Button(onClick = onRemove, modifier = Modifier.testTag("group_leave_remove")) {
+            TextButton(onClick = onRemove, modifier = Modifier.testTag("group_leave_remove")) {
                 Text(AppStrings.tr(language, "Remove", "Αφαίρεση"))
             }
         }

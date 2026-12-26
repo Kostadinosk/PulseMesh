@@ -32,13 +32,13 @@ internal class PeerIdentityState {
     val droppedGroupPackets = ConcurrentHashMap<String, MutableSet<String>>()
     /** Invitations that were not taken: the same ID may be tried again. */
     val refusedInvites: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    /** When a member who is behind was last sent the group, by group, member and state. */
-    val lastGroupAnswerMs = ConcurrentHashMap<String, Long>()
+    /** Until when nobody is told the same about a group again, by group, member and state. */
+    val groupAnswersUntilMs = ConcurrentHashMap<String, Long>()
 
     fun clearGroups() {
         droppedGroupPackets.clear()
         refusedInvites.clear()
-        lastGroupAnswerMs.clear()
+        groupAnswersUntilMs.clear()
     }
 }
 

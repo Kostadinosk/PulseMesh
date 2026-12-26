@@ -72,8 +72,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     var dmSessionFailed = false
 
     if (isGroupChat) {
-        val groupKeyB64 = groupObj?.groupKeyBase64?.takeIf { TacticalE2eeManager.isValidGroupAesKeyBase64(it) }
-            ?: prefs.getGroupAesKey(targetDest)
+        val groupKeyB64 = ensureGroupKey(targetDest)
         // Without the key the message waits: a key made up here is one that no member has.
         val encGroup = groupKeyB64?.let { TacticalE2eeManager.encryptWithGroupKey(trimmed, it) }
         if (encGroup != null) {
@@ -215,6 +214,8 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
 
     // Immediately display the message in the sender's chat list
     persistentChatManager.savePacket(threadId, userPacket)
+    // From now on they are a contact the user chose, and can be told of the groups they are in.
+    if (isDm) sendWaitingGroupInvites(targetDest)
     refreshConversationsList()
     scheduleAccountBackupSync()
     triggerHaptic(30)
@@ -345,7 +346,8 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
     val state = _uiState.value
     val existingDtn = dtnController.activeBundles().find { it.packetId == packet.id }
     // A file needs its chunks as well, so it is not enough to send a kept packet again.
-    if (existingDtn != null && !forceReencryptDm && existingDtn.type != "E2EE_DM" && packet.attachmentName.isBlank()) {
+    if (existingDtn != null && !forceReencryptDm && existingDtn.type != "E2EE_DM" && existingDtn.type != "GROUP_CHAT" &&
+        packet.attachmentName.isBlank()) {
         pendingChatAcks[packet.id] = false
         announcePublicKey(force = true)
         sendOmniPacket(existingDtn)
@@ -410,8 +412,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
 
     val wirePayload: String? = when {
         isGroupChat -> {
-            val groupKeyB64 = groupObj?.groupKeyBase64?.takeIf { TacticalE2eeManager.isValidGroupAesKeyBase64(it) }
-                ?: prefs.getGroupAesKey(targetDest)
+            val groupKeyB64 = ensureGroupKey(targetDest)
             if (!groupKeyB64.isNullOrBlank()) {
                 TacticalE2eeManager.encryptWithGroupKey(text, groupKeyB64)
             } else null
@@ -557,7 +558,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
     val myNorm = normalizeId(state.localNodeId)
     val persistedGroups = prefs.loadMeshGroups()
     val activeGroups = (state.meshGroups + persistedGroups).distinctBy { it.groupId }
-        .filter { grp -> grp.memberIds.any { normalizeId(it) == myNorm } }
+        // Also one this phone was removed from: the chat stays until the user deletes it.
+        .filter { grp -> grp.memberIds.any { normalizeId(it) == myNorm } || grp.state?.isOut(selfHex()) == true }
 
     for (grp in activeGroups) {
         val gThreadId = "group_${grp.groupId}"
@@ -713,9 +715,11 @@ internal fun MeshViewModel.createMeshGroupImpl(
         memberIds = normalizedMembers,
         createdAt = System.currentTimeMillis(),
         groupKeyBase64 = groupKeyB64,
-        version = 1L,
-        fullMemberIds = normalizedMembers.map { PeerKeyPolicy.idHex(fullIdOf(it)) }
-            .plus(PeerKeyPolicy.idHex(state.localNodeId)).filter { it.length == 16 }.distinct()
+        state = GroupState.of(
+            normalizedMembers.map { if (normalizeId(it) == normalizeId(state.localNodeId)) selfHex() else groupIdOf(it) }
+                .filter { it.length == 16 || it.matches(Regex("[0-9A-F]{4}")) },
+            groupKeyB64, cleanName, nameNumber = 1, keyNumber = 1, maker = selfHex()
+        )
     )
 
     val updatedGroups = (state.meshGroups.filterNot { it.groupId == groupId } + newGroup)
@@ -743,7 +747,7 @@ internal fun MeshViewModel.createMeshGroupImpl(
     refreshConversationsList()
     selectThread(threadId)
 
-    sendGroupInvite(newGroup, systemMsg)
+    publishNewGroup(newGroup, systemMsg)
     triggerHaptic(50)
     return newGroup
 }

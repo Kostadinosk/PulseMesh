@@ -192,10 +192,6 @@ internal fun MeshViewModel.myGroup(groupId: String): MeshGroup? {
     return group.takeIf { g -> g.memberIds.any { normalizeId(it) == self } }
 }
 
-private fun MeshViewModel.groupKeyOf(group: MeshGroup): String? =
-    (prefs.getGroupAesKey(group.groupId) ?: group.groupKeyBase64)
-        .takeIf { TacticalE2eeManager.isValidGroupAesKeyBase64(it) }
-
 private fun MeshViewModel.isMember(group: MeshGroup, id: String): Boolean =
     group.memberIds.any { isSameContact(it, id) }
 
@@ -208,8 +204,7 @@ internal fun MeshViewModel.handleMessageChange(c: IncomingPacketContext): Boolea
         val group = myGroup(dst)
         when {
             group != null -> {
-                val key = groupKeyOf(group) ?: return true
-                applyGroupChange(c, group.groupId, TacticalE2eeManager.decryptWithGroupKey(packet.payload, key).orEmpty())
+                openGroupText(packet.payload, group)?.let { applyGroupChange(c, group.groupId, it) }
             }
             dst.equals("ALL", ignoreCase = true) || dst.equals("BROADCAST", ignoreCase = true) ->
                 applySignedChange(c, "ALL", "channel_primary", packet.payload)
@@ -425,7 +420,7 @@ private fun MeshViewModel.sendChange(pending: PendingChange): Boolean {
             val found = myGroup(thread.removePrefix("group_")) ?: return false
             group = found
             dst = found.groupId
-            val key = groupKeyOf(found) ?: return false
+            val key = ensureGroupKey(found.groupId) ?: return false
             TacticalE2eeManager.encryptWithGroupKey(signed(dst), key) ?: return false
         }
         thread == "channel_encrypted" -> {
@@ -550,8 +545,9 @@ private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 private fun MeshViewModel.secretWith(peerKey: String): ByteArray? =
     runCatching { TacticalE2eeManager.computeEcdhSharedSecret(prefs.ecPrivateKey, peerKey) }.getOrNull()
 
-private fun MeshViewModel.secretOfGroup(groupId: String): ByteArray? =
-    myGroup(groupId)?.let { groupKeyOf(it) }?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }
+/** The keys of the members, the one in use first: who confirms a message may not have a new key yet. */
+private fun MeshViewModel.secretsOfGroup(groupId: String): List<ByteArray> =
+    myGroup(groupId)?.let { readingKeys(it) }.orEmpty().map { android.util.Base64.decode(it.text, android.util.Base64.DEFAULT) }
 
 private fun receiptProof(secret: ByteArray, type: String, ackedId: String, ackerId: String): String {
     val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(secret, "HmacSHA256")) }
@@ -567,7 +563,7 @@ internal fun MeshViewModel.receiptPacketId(type: String, ackedId: String, toId: 
     val me = _uiState.value.localNodeId
     val prefix = if (type == "CHAT_READ") "read" else "ack"
     val plain = "${prefix}_${ackedId}_${me}_${System.currentTimeMillis() and 0xFFFF}"
-    val secret = if (groupId.isNotBlank()) secretOfGroup(groupId) else contactKeyOf(fullIdOf(toId))?.let { secretWith(it) }
+    val secret = if (groupId.isNotBlank()) secretsOfGroup(groupId).firstOrNull() else contactKeyOf(fullIdOf(toId))?.let { secretWith(it) }
     return if (secret == null) plain else "${plain}_p${receiptProof(secret, type, ackedId, me)}"
 }
 
@@ -586,11 +582,10 @@ internal fun MeshViewModel.receiptProofOf(c: IncomingPacketContext, ackedId: Str
     val proof = RECEIPT_PROOF.find(c.packet.packetId)?.groupValues?.get(1)
     // A contact that has sent a proof once is not believed without one. 2.4.9 never sends one. A group's key is
     // known to every member, so its proof says nothing about what one of them runs.
-    fun check(secret: ByteArray?, contact: String?): Boolean? {
+    fun check(secrets: List<ByteArray>, contact: String?): Boolean? {
         if (proof == null) return false.takeIf { contact == null || !prefs.provesReceipts(contact) }
-        if (secret == null) return null
-        val expected = receiptProof(secret, c.packet.type, ackedId, c.packet.srcNodeId)
-        if (!MessageDigest.isEqual(expected.toByteArray(), proof.toByteArray())) return null
+        val expected = secrets.map { receiptProof(it, c.packet.type, ackedId, c.packet.srcNodeId) }
+        if (expected.none { MessageDigest.isEqual(it.toByteArray(), proof.toByteArray()) }) return null
         contact?.let { prefs.setProvesReceipts(it) }
         return true
     }
@@ -600,12 +595,12 @@ internal fun MeshViewModel.receiptProofOf(c: IncomingPacketContext, ackedId: Str
                 val peer = thread.removePrefix("dm_")
                 if (!isSameContact(peer, c.identityId)) return@mapNotNull null
                 val key = contactKeyOf(peer)
-                check(key?.let { secretWith(it) }, key ?: peer)
+                check(listOfNotNull(key?.let { secretWith(it) }), key ?: peer)
             }
             thread.startsWith("group_") -> {
                 val groupId = thread.removePrefix("group_")
                 val group = myGroup(groupId)
-                if (group == null || !isMember(group, c.identityId)) null else check(secretOfGroup(groupId), null)
+                if (group == null || !isMember(group, c.identityId)) null else check(secretsOfGroup(groupId), null)
             }
             else -> false
         }

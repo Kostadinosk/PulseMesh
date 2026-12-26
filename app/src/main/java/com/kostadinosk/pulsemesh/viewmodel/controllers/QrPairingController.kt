@@ -5,13 +5,13 @@ package com.kostadinosk.pulsemesh.viewmodel.controllers
 
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
+import com.kostadinosk.pulsemesh.model.GroupState
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.service.NfcPairingPayloadStore
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.util.QrPairingAction
-import com.kostadinosk.pulsemesh.viewmodel.MAX_FIRST_VERSION
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -76,7 +76,6 @@ class QrPairingController(
             if (grp != null) {
                 sb.append("&gid=").append(URLEncoder.encode(grp.groupId, "UTF-8"))
                 sb.append("&gn=").append(URLEncoder.encode(grp.groupName, "UTF-8"))
-                sb.append("&gv=").append(grp.version)
                 if (grp.groupKeyBase64.isNotBlank()) {
                     sb.append("&gk=").append(URLEncoder.encode(grp.groupKeyBase64, "UTF-8"))
                 }
@@ -85,7 +84,15 @@ class QrPairingController(
         return sb.toString()
     }
 
-    private fun fullIds(ids: List<String>): List<String> = ids.map { PeerKeyPolicy.idHex(it) }.filter { it.length == 16 }
+    /** The members as far as the code says. Only this phone and the one that showed the code count with a full ID. */
+    private fun codeState(self: String, members: List<String>, shownBy: String, shownByKey: String, key: String, name: String): GroupState {
+        val full = listOf(PeerKeyPolicy.keyedHex(self, prefs.ecPublicKey)) +
+            listOf(shownBy).filter { it.isNotBlank() }.map { PeerKeyPolicy.keyedHex(it, shownByKey) }
+        val others = members.filter { it != self && it != shownBy }
+        return GroupState.of(
+            full + others.map { PeerKeyPolicy.idHex(it).takeLast(4) }.filter { m -> full.none { it.endsWith(m) } }, key, name
+        )
+    }
 
     fun importInstantJoinQrPayload(state: MeshUiState, rawUri: String): Pair<Boolean, String> {
         val trimmed = rawUri.trim()
@@ -142,8 +149,7 @@ class QrPairingController(
                 groupName = gn,
                 memberIds = members,
                 groupKeyBase64 = gk,
-                version = params["gv"]?.toLongOrNull()?.coerceIn(0L, MAX_FIRST_VERSION) ?: 0L,
-                fullMemberIds = fullIds(members)
+                state = codeState(selfId, members, peerId, peerPk, gk, gn)
             )
             prefs.forgetLeftGroup(gid)
             val updatedGroups = state.meshGroups.filterNot { it.groupId == gid } + merged
@@ -298,8 +304,10 @@ class QrPairingController(
                         memberIds = mergedMembers,
                         groupKeyBase64 = action.keyBase64,
                         keyEpoch = action.keyEpoch,
-                        version = action.version.coerceIn(0L, MAX_FIRST_VERSION),
-                        fullMemberIds = fullIds(listOfNotNull(selfId, inviterId.takeIf { it.isNotBlank() }))
+                        state = codeState(
+                            selfId, mergedMembers, inviterId, action.inviterPublicKeyBase64, action.keyBase64,
+                            action.groupName.ifBlank { "Group $gid" }
+                        )
                     )
                     prefs.forgetLeftGroup(gid)
                     val updatedGroups = state.meshGroups.filterNot { it.groupId == gid } + mergedGroup

@@ -4,7 +4,6 @@
 package com.kostadinosk.pulsemesh.viewmodel
 
 import androidx.lifecycle.viewModelScope
-import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
@@ -51,35 +50,11 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
         return
     }
 
-    fun migrateLocalNodeIdInGroups(oldNodeId: String, newNodeId: String) {
-        val oldNorm = normalizeId(oldNodeId)
-        val newNorm = normalizeId(newNodeId)
-        if (oldNorm.isBlank() || newNorm.isBlank() || oldNorm == newNorm) return
-        val existingGroups = prefs.loadMeshGroups()
-        if (existingGroups.isEmpty()) return
-        var changed = false
-        val migrated = existingGroups.map { grp ->
-            if (grp.memberIds.any { normalizeId(it) == oldNorm }) {
-                changed = true
-                val updatedMembers = (grp.memberIds.map { if (normalizeId(it) == oldNorm) newNodeId else it } + newNodeId).distinct()
-                grp.copy(
-                    memberIds = updatedMembers,
-                    fullMemberIds = grp.fullMemberIds?.minus(PeerKeyPolicy.idHex(oldNodeId))?.plus(PeerKeyPolicy.idHex(newNodeId))
-                )
-            } else grp
-        }
-        if (changed) {
-            prefs.saveMeshGroups(migrated)
-            _uiState.update { it.copy(meshGroups = migrated) }
-        }
-    }
-
     fun applyOfflineHold(record: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord, recoveryKey: String) {
         val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
         prefs.claimedUsername = norm
         prefs.nodeId = record.nodeId
         prefs.noteLocalAccount()
-        migrateLocalNodeIdInGroups(previousNodeId, record.nodeId)
         prefs.operatorCallsign = record.displayName
         prefs.accountSaltHex = record.saltHex
         prefs.accountPinHash = record.pinHash
@@ -210,7 +185,6 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
             prefs.claimedUsername = norm
             prefs.nodeId = existingClaim.nodeId
             prefs.noteLocalAccount()
-            migrateLocalNodeIdInGroups(previousNodeId, existingClaim.nodeId)
             prefs.operatorCallsign = displayCallsign
             prefs.accountSaltHex = existingClaim.saltHex
             prefs.accountRecoveryKey = ""
@@ -426,7 +400,6 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
             prefs.claimedUsername = norm
             prefs.nodeId = assignedNodeId
             prefs.noteLocalAccount()
-            migrateLocalNodeIdInGroups(previousNodeId, assignedNodeId)
             prefs.operatorCallsign = displayCallsign
             prefs.accountSaltHex = saltHex
             prefs.accountPinHash = pinHash
@@ -616,10 +589,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
                             memberIds = members,
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                             groupKeyBase64 = gKey,
-                            version = obj.optLong("version", 0L),
-                            fullMemberIds = if (!obj.has("fullIds")) null else obj.optString("fullIds").split(",")
-                                .filter { it.isNotBlank() }
-                                .map { PeerKeyPolicy.idHex(backupIds.memberHere("0x$it")) },
+                            state = com.kostadinosk.pulsemesh.model.GroupState.fromJson(obj.optString("state")),
                             log = com.kostadinosk.pulsemesh.model.GroupLog.fromJson(obj.optJSONObject("log"))
                         )
                     )
@@ -940,8 +910,7 @@ internal fun MeshViewModel.buildAccountSnapshot(maxJsonChars: Int): AccountSnaps
                 put("memberIdsCsv", grp.memberIds.joinToString(","))
                 put("createdAt", grp.createdAt)
                 if (grp.groupKeyBase64.isNotBlank()) put("groupKeyBase64", grp.groupKeyBase64)
-                put("version", grp.version)
-                grp.fullMemberIds?.let { put("fullIds", it.joinToString(",")) }
+                grp.state?.let { put("state", it.toJson().toString()) }
                 put("log", grp.log.toJson())
             }
         )

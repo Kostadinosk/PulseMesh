@@ -48,9 +48,7 @@ sealed class QrPairingAction {
         val inviterUsername: String = "",
         val inviterSpkId: String = "",
         val inviterSpkPublicKeyBase64: String = "",
-        val inviterSpkSignatureBase64: String = "",
-        /** The group's number of changes when the code was made. */
-        val version: Long = 0L
+        val inviterSpkSignatureBase64: String = ""
     ) : QrPairingAction()
 
     data class JoinWifiHotspot(
@@ -154,8 +152,7 @@ object QrPairingRouter {
                             inviterUsername = user,
                             inviterSpkId = spkId,
                             inviterSpkPublicKeyBase64 = spkPub,
-                            inviterSpkSignatureBase64 = spkSig,
-                            version = uri.getQueryParameter("gv")?.toLongOrNull() ?: 0L
+                            inviterSpkSignatureBase64 = spkSig
                         )
                         id.isNotBlank() -> QrPairingAction.AddContact(
                             nodeId = id,
@@ -247,7 +244,6 @@ object QrPairingRouter {
                         keyBase64 = key,
                         keyEpoch = obj.optInt("keyEpoch", 1),
                         memberIds = members,
-                        version = obj.optLong("version", 0L),
                         inviterNodeId = obj.optString("inviterNodeId"),
                         inviterCallsign = obj.optString("inviterCallsign"),
                         inviterPublicKeyBase64 = obj.optString("inviterPublicKeyBase64")

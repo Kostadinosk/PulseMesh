@@ -194,7 +194,11 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         if (packet.type != "HEARTBEAT" && packet.type != "GPS_BEACON") {
             isRepeat = !recordPacketIdIfNew(packet.packetId)
             // An invitation that was not taken is looked at again, but not passed on again.
-            if (isRepeat && !(packet.type == "GROUP_INVITE" && packet.packetId in peerIdentity.refusedInvites)) {
+            // So is a group message that could not be read: the key may have come meanwhile.
+            val isLookedAtAgain = (packet.type == "GROUP_INVITE" && packet.packetId in peerIdentity.refusedInvites) ||
+                (packet.type == "GROUP_CHAT" && peerIdentity.droppedGroupPackets[packet.groupId.ifBlank { packet.dstNodeId }.trim()]
+                    ?.contains(packet.packetId) == true)
+            if (isRepeat && !isLookedAtAgain) {
                 // Even when a retried CHAT / E2EE_DM / GROUP_CHAT arrives again, still return a rate-limited CHAT_ACK
                 // if we already received it so the sender doesn't get stuck on "NO ACK / RETRY"!
                 if (packet.packetId.isNotBlank() &&
@@ -204,8 +208,6 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
                     val isDmForMe = normalizeId(packet.dstNodeId) == normSelf
                     val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
                     val isGroupMember = packet.type == "GROUP_CHAT" && grpId.isNotBlank() &&
-                        // One that could not be read is not confirmed.
-                        peerIdentity.droppedGroupPackets[grpId]?.contains(packet.packetId) != true &&
                         (_uiState.value.meshGroups.any { it.groupId == grpId && it.memberIds.any { m -> normalizeId(m) == normSelf } })
                     if (isBroadcastMsg || isDmForMe || isGroupMember) {
                         val nowAck = System.currentTimeMillis()

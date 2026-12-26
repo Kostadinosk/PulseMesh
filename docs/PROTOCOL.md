@@ -333,68 +333,109 @@ Phones up to 2.4.9 ignore `MSG_CHANGE` and do not forward it, so they keep the o
 
 The group ID, the name and the member IDs are on the air, so the source ID of a packet proves nothing. A sender is proven by the key that made their wrapped key or tag, and only if that key matches their full node ID, or is the key of a contact the user verified or wrote to (and that has not changed unasked).
 
-A phone records a full member ID as proven only for a contact the user chose (verified, wrote to, or picked as a member), or from a change of 2.5.0 whose tag is good. Every other entry of a member list, of four characters or of sixteen, is unproven: it cannot change the group, and it gets no key unless it becomes a contact the user chose. This also holds for groups stored by 2.4.9. An accepted identity replacement (`NODE_REPLACED`) replaces the member's old ID with the new one.
+A phone records a full member ID as proven only for a contact the user chose (verified, wrote to, or picked as a member), or from a state of 2.5.0 whose tag is good. In a list of 2.4.9 every other entry, of four characters or of sixteen, is kept as four characters: it cannot change the group, and it gets no key unless it becomes a contact the user chose. This also holds for groups stored by 2.4.9. If such a member changes the group, the user is told once to write to them or verify them.
 
-### 10.2 Invitations and Changes
+**This phone's own ID.** In groups a phone always goes by the ID that its key certifies, and uses it as the source of its group packets other than messages. After signing up a phone uses an ID made from its name until its next start. That is only another name for the same member: it changes no state, and group packets for it are taken. A member picked by such an ID is entered with the ID of the key in their name claim. For 2.4.9 the key is also wrapped under the last four characters of the name's ID.
 
-A new group and every change to it (a member added or removed, a new key) travel as a `GROUP_INVITE` to the members the group then has. `payload`, `groupName`, `memberIds` and the wrapped keys (`GW2:`, one per member under the last four characters of the ID) are as in 2.4.9. `ekeys` also holds a block that 2.4.9 does not read:
+When a phone gets a new key and the old one can sign for it, it records its own new ID like any replacement. If a member then adds the new ID as somebody new, because nobody heard the proof, the phone drops its own record and takes theirs.
+
+### 10.2 The State of a Group
+
+Every packet about a group carries the whole state as its sender knows it, never only a change. A phone merges it into its own state. The result does not depend on order, repetition or missed packets.
+
+**Members.** One entry per person, keyed by the first ID they had in the group, with two parts that are merged separately:
+
+* a number: odd while they are in, even when they are out. Adding, removing and adding again each raise it by 1. The larger number wins. At most 1,000,000.
+* the ID they use now and how many times it changed. The larger count wins, then the greater ID. An accepted identity replacement (`NODE_REPLACED`) raises only this count, also for someone who is out, so a new ID never undoes a removal and a member who missed the replacement cannot undo it.
+
+Entries of people who are out are kept as long as the group. An ID used by an entry that is out is out, also if another entry has the same ID. At most 250 entries.
+
+Four characters stand for nobody any more once a full ID with that ending is or was in the group. Removing four characters also removes the full IDs with that ending whose number is not higher.
+
+**The sender's own entry.** About themselves a sender can only say that they are out. A higher odd number for their own ID, a new entry for it, or their ID in another entry is ignored, and the rest is merged. A state counts only if its sender is in the group on the phone that receives it.
+
+**The name** has its own number. The larger wins, then the greater text.
+
+**Keys.** Each key has a number, and the *outs* it was made with: the first 12 bytes of the SHA-256 of all entries that are out (`<first ID>:<number>`) or whose ID changed (`<first ID>><ID now>@<count>`), sorted by first ID and joined with commas, or empty if there are none. A key is live only while the outs of the state are the same, that is, while nobody went out and no ID was replaced since it was made. The key in use is the live one with the highest number, then the greater text. Numbers go up to 1,000,000.
+
+A key in a packet is taken only if the outs of the sender's table equal those of the merged state and the sender is still in. The outs are worked out from the table and never sent. After a removal or a leave no old key counts, whatever its number, and the next one is numbered after the highest known number below 500,000.
+
+A phone keeps up to 6 keys. It sends with the one in use, and reads messages with any live one, so that messages in flight are not lost. A key that is not live opens nothing.
+
+Who gave a number to an entry and who made a key are also sent, for the lines in the chat. No tag proves who did it, only who says so, and they decide nothing.
+
+### 10.3 When a Phone Sends What
+
+* **A change by the user** (new group, member added or removed, new key): the new state with a new key, to all members as a `GROUP_INVITE`.
+* **No live key** (someone left, an ID was replaced, or two removals met): the phone that wants to write next makes a key and sends it to all members, then the message. A group for which a phone was never given a key gets none this way.
+* **The sender of a state is behind**: this phone's state, for that member only.
+* **A message does not open**: this phone's state goes to its writer, or to all members if the writer is not known as one. Whichever of the two is behind catches up by it.
+* **A message uses an older live key**: the state goes to its writer.
+* **Someone who is out sends something for the group**: only their own entry, with an empty name, so that they learn that they are out and nothing else.
+
+The answers go to the same member at most once in 10 minutes for the same state. An answer without a live key travels as a `GROUP_JOIN` with `payload` = `state`.
+
+If the key in use stops being live, a phone sends its own text messages of the last 10 minutes that nobody confirmed (at most 5) again with the next key and the same packet ID.
+
+A member whose key the phone does not know is named on its screen and gets the state when the key arrives. One whose key is known but proves nothing is named too, with the advice to write to them or verify them, and gets it then.
+
+### 10.4 Format
+
+`payload`, `groupName`, `memberIds` and the wrapped keys (`GW2:`, one per member under the last four characters of the ID) of a `GROUP_INVITE` are as in 2.4.9. `ekeys` also holds a block that 2.4.9 does not read:
 
 ```json
-"pm3": {"v": 12, "b": 11, "m": "<full ID>,<full ID>", "r": "<ID>:<number>:<mark>", "h": "<mark>,<mark>", "t": ["<tag>", ""]}
+"pm3": {"m": "<ID>:3/1,<ID>,<ID>><ID now>@1", "n": 1, "k": 4, "w": "<ID>", "t": ["<tag>", ""]}
 ```
 
-* `v` is the number of this state of the group, `b` the number it was made from. A new group is number 1. Each change adds 1. Groups of 2.4.9 are number 0.
-* `m` lists the members, 16 hex digits for a proven one and the last four for any other.
-* `r` lists remembered removals (at most 50): who was dropped, at which number, and the mark of the state that dropped them. `:l` follows for a member who left.
-* `h` lists the marks of the states before this one, newest first (at most 12).
-* `t` has one tag per entry of `m`: Base64 of the first 16 bytes of `HMAC-SHA256(secret, text)`, or an empty string. `secret` is the P-256 ECDH secret of the sender's and that member's identity keys. `text` is the JSON array `["PM_GROUP_V3", kind, groupId, sender ID, member ID, groupName, m, v, hex SHA-256 of the group key, b, r, h]`, with `kind` = `invite`.
+* `m` is the table: `<first ID>[:<number>][/<position>][><ID now>@<count>]`, sorted by first ID and joined with commas. IDs are 16 hex digits in upper case, or the last four where nobody is proven. The number 1 is left out. The position is that of the entry of whoever gave the number, from 0.
+* `n` is the number of the name, `k` that of the key, and `w` the ID of who made the key.
+* `t` has one tag for each full ID that is in, in the order of the IDs in use, or an empty string for one this packet is not for. A packet addressed to one phone has a single tag.
 
-The mark of a state is the first 12 hex digits of the SHA-256 of its key bytes. After a leave, which keeps the key, it is the first 12 of the SHA-256 of `leave|<mark of the key>|<leaver's ID>`.
+A tag is the Base64 of the first 16 bytes of `HMAC-SHA256(secret, text)`. `secret` is the P-256 ECDH secret of the sender's and that member's identity keys. `text` is the JSON array `["PM_GROUP_V3", kind, groupId, sender ID, member ID, groupName, m, n, k, w, hex SHA-256 of the group key]`, with an empty string as the last element if there is no key. The kinds:
+
+| Kind | Packet | Table | Key |
+| --- | --- | --- | --- |
+| `invite` | `GROUP_INVITE` | whole | the one in use |
+| `state` | `GROUP_JOIN`, `payload` = `state` | whole, or one entry for someone who is out | none |
+| `leave` | `GROUP_LEAVE` | whole, with the sender out | none |
+| `join` | `GROUP_JOIN`, `payload` = `join` | empty | see 10.6 |
+| `join_no` | `GROUP_JOIN`, `payload` = `no` | empty | none |
 
 **Marked keys.** A group key made by 2.5.0 is 24 random bytes followed by the first 8 bytes of `SHA-256("PM_GROUP_KEY_V3" + those 24)`. To 2.4.9 it is an ordinary AES-256 key. An invitation without `pm3` whose wrapped key carries the mark had its proof taken off, and is refused.
 
-For a group a phone has, it looks at a change only if the sender is one of its current members and the tag for this phone is good. A refused invitation does not use up its packet ID.
+A refused invitation does not use up its packet ID.
 
-### 10.3 The Order of Changes
+### 10.5 Invitations to a Group a Phone Does Not Have
 
-A state **knows** a removal if the removal's mark is its own or is in its `h`, or the removal is older than what `h` reaches back to (and in no case if the removal's number is above `b`). A state is **outdated** against another if it lists a member whom the other removed and it does not know of that. Of two states, the one that is not outdated wins; if both or neither are, the higher number, and then the greater mark. Every phone gets the same answer in either order.
+An invitation is taken only if the wrapped key opens with the sender's proven key and both the sender and this phone are in. With `pm3`, from a contact the user wrote to or verified, it joins at once. From anyone else, and from anyone at all without `pm3`, it waits as a request, with no notification, unread count or stored message. A request without `pm3` says that the name and the members are not confirmed, and accepting it records only the sender and this phone as proven.
 
-A phone with state C that is sent state S:
+There is one request for each group. The sender of the waiting one and members it proves add their state to it, and accepting takes the result. A contact's invitation takes a stranger's place. Strangers have 5 places, one each, and a new stranger takes the oldest stranger's place. Contacts have 10.
 
-1. The same mark: nothing changes.
-2. `S.v` more than 1000 above `C.v`: refused.
-3. S was made knowing C (C's mark is in `S.h`): taken, unless it is outdated.
-4. C was made knowing S, or C wins over S: refused, and C is sent to the sender.
-5. S wins: taken, unless it is outdated or lacks a member of C without naming them in `r`.
-
-A refused state's key is not used. A phone sends its state to a member who is behind at most once in 10 minutes for each state.
-
-A phone remembers its own last change until a member shows that they know it. If another change wins that was made without knowing it, and applying it would lose a member this phone added, or either of the two brings back someone the other removed, this phone makes its change again on top: the winner's members, without anyone either side removed, plus the ones it added, with a new key and the next number. A removed member is added again on purpose by any member who has the current state: the new state knows of the removal and no longer lists it.
-
-A member whose key the changing phone does not know is named on its screen, and is sent the group when the key arrives, if still a member.
-
-### 10.4 Invitations to a Group a Phone Does Not Have
-
-An invitation is taken only if the wrapped key opens with the sender's proven key and the sender is listed, with a number of at most 1,000,000. With `pm3`, from a contact the user wrote to or verified, it joins at once. From anyone else, and from anyone at all without `pm3`, it waits as a request, with no notification, unread count or stored message. A request without `pm3` says that the name and the members are not confirmed, and accepting it records only the sender and this phone as proven.
-
-There is one request for each group. The sender of the waiting one and members it proves bring it up to the newest state, and accepting takes that state. A contact's invitation takes a stranger's place. Strangers have 5 places, one each, and a new stranger takes the oldest stranger's place. Contacts have 10.
-
-A group that was left or deleted is not made again by a `GROUP_CHAT`, nor by an invitation that is not newer than the state it had then. A newer one from someone who was in it is shown as a request. A declined invitation stays away until that sender's number is higher, or for good if the user chose to ignore it.
+A group that was left or deleted is not made again by a `GROUP_CHAT`. An invitation to it is shown as a request only if it comes from someone who was in it and this phone's own number in it is higher than it was, that is, if someone added this phone again. A declined invitation stays away until this phone's number is higher, or for good if the user chose to ignore the sender.
 
 A backup does not change the key, members or name of a group that is on the phone, and neither does a QR code.
 
-### 10.5 Joining by QR Code
+### 10.6 Joining by QR Code
 
-The code of a group carries its ID, name, number (`gv`), key and the ID and key of the phone that shows it. The phone that scans it sends that phone a `GROUP_JOIN` (`payload` = `join`) with a `pm3` block whose `m` is the shower's ID and which has two tags with `kind` = `join`: `t` with the group key's hash and `i` with an empty one. `i` proves who asks, `t` that they have the current key. If the code was on screen within the last hour, the shower adds them with a normal change. Otherwise, within a day of showing it, it answers `GROUP_JOIN` with `payload` = `no` and a tag with `kind` = `join_no`, and both users are told that a member must add them.
+The code of a group carries its ID, name and key and the ID and key of the phone that shows it. The phone that scans it sends that phone a `GROUP_JOIN` (`payload` = `join`) with an empty table, `k` = 0, and two lists of tags of the kind `join`: `t` with the group key's hash and `i` with an empty one. `i` proves who asks, `t` that they have the key in use. If the code was on screen within the last hour, the shower adds them with a normal change. Otherwise, within a day of showing it, it answers `payload` = `no`, and both users are told that a member must add them. A code ends when anyone goes out of the group.
 
-### 10.6 Leaving
+### 10.7 Leaving
 
-`GROUP_LEAVE` carries a `pm3` block with `kind` = `leave`, `m` = the other members, an empty key hash and `v` = the number the leaver had. It removes only its proven sender, and only if no change other than another leave was made after `v`. Each phone that takes it raises the number by 1 and remembers the removal. No new key is made.
+A `GROUP_LEAVE` is the leaver's state with themselves out. The other members then have no live key until one of them writes.
 
-### 10.7 Group Messages
+### 10.8 Messages and Lines in the Chat
 
-A `GROUP_CHAT` never makes or changes a group, whatever member list it carries. One that the group's key does not open is not stored; the chat gets one notice for each key, with a count and the time of the last one. A message written while the phone has no key waits, and is sent when the key arrives.
+A `GROUP_CHAT` never makes or changes a group, whatever member list it carries. One that no live key opens is not stored, and a later copy is looked at again; the chat gets one notice for each key, with a count and the time of the last one. A message written while the phone has no key waits, and is sent when the key arrives.
 
-### 10.8 2.4.9
+Each addition, removal, leave, new ID or new key that another phone made leaves one line in the chat, with who did it as far as the sender of the state says.
 
-An invitation without `pm3` and without a marked key comes from 2.4.9. For a group a phone has, it can only offer a key that is missing from a group of number 0, from a current member; this too waits as a request. For a group a phone does not have, see 10.4. A `GROUP_LEAVE` of 2.4.9 cannot be proven: nobody is removed, but the user is told who seems to have left and can remove them. 2.4.9 phones take changes made by 2.5.0, without checking them.
+### 10.9 2.4.9
+
+An invitation without `pm3` and without a marked key comes from 2.4.9. For a group a phone has, it can only offer a key to a phone that was never given one, from a current member; this too waits as a request. For a group a phone does not have, see 10.5. A `GROUP_LEAVE` of 2.4.9 cannot be proven: nobody is removed, but the user is told who may have left, and that this is not confirmed. They can remove the member, or keep them, and then only a proven leave counts. 2.4.9 phones take changes made by 2.5.0, without checking them, and do not learn that they were removed.
+
+### 10.10 Limits
+
+* Any member can add and remove others. A member can also spoil a group on purpose, for example by filling the table or using up numbers. Nobody else is locked in: a new group without them is the way out.
+* Whoever was removed by one phone while another added them again on purpose stays in. If two members remove each other at the same time, both are out.
+* Someone added only by a member who was being removed at that moment, or who left before anyone else heard of it, is not taken by the others: that cannot be told from a removed member who brings someone in. They must be added again.
+* A phone that has heard nothing of a removal goes on using the last key until it hears one packet of a member who has.

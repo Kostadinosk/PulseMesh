@@ -29,6 +29,10 @@ object PeerKeyPolicy {
         return hex.length == 16 && !key.isNullOrBlank() && idHex(TacticalE2eeManager.derive64BitNodeId(key)) == hex
     }
 
+    /** Hex of the ID that [key] certifies. Of [id] if that is no key. After signing up a phone uses one made from its name. */
+    fun keyedHex(id: String, key: String): String =
+        idHex(if (TacticalE2eeManager.isValidEcPublicKeyBase64(key)) TacticalE2eeManager.derive64BitNodeId(key) else id)
+
     /** True if two IDs can be the same: a short form counts, another full ID with the same ending does not. */
     fun sameId(src: String, self: String): Boolean {
         val a = idHex(src)

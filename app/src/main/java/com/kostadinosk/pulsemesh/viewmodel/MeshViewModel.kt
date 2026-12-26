@@ -2150,7 +2150,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val hasNewId = oldNorm.isNotBlank() && com.kostadinosk.pulsemesh.service.PeerKeyPolicy.let { it.idHex(previousNodeId) != it.idHex(newNodeId) }
         // Signed with the old key, so before the old identity is forgotten.
         val replacePkts = if (hasNewId) (1..3).map { nodeReplacedPacket(previousNodeId, newNodeId, newCallsign, it) } else emptyList()
+        val previous = announcedIdentity
         announcedIdentity = AnnouncedIdentity.of(prefs)
+        moveOwnIdInGroups(previous, newNodeId)
         peerIdentity.formerOwnIds.remove(com.kostadinosk.pulsemesh.service.PeerKeyPolicy.idHex(newNodeId))
         autoHotspotNegotiator.refreshLocalIdentityAndRetireNode(previousNodeId)
         offGridBleEngine.updateCallStateBeacon(
@@ -2842,7 +2844,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun handleQrPairingAction(action: com.kostadinosk.pulsemesh.util.QrPairingAction): Pair<Boolean, String> {
         val result = qrPairingController.handleQrPairingAction(_uiState.value, action)
         _uiState.update { it.copy(lastQrPairingStatus = result.second) }
-        if (result.first) triggerHaptic(45)
+        if (result.first) {
+            sendWaitingGroupInvites()
+            triggerHaptic(45)
+        }
         return result
     }
 
@@ -4792,13 +4797,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     // QR Contact & Group Instant Join (delegated to QrPairingController)
     fun buildInstantJoinQrPayload(groupId: String? = null): String {
-        if (!groupId.isNullOrBlank()) noteGroupCodeShown(groupId)
+        if (!groupId.isNullOrBlank()) {
+            ensureGroupKey(groupId)
+            noteGroupCodeShown(groupId)
+        }
         return qrPairingController.buildInstantJoinQrPayload(_uiState.value, groupId)
     }
 
     fun importInstantJoinQrPayload(rawUri: String): Pair<Boolean, String> {
         val res = qrPairingController.importInstantJoinQrPayload(_uiState.value, rawUri)
-        if (res.first) triggerHaptic(50)
+        if (res.first) {
+            sendWaitingGroupInvites()
+            triggerHaptic(50)
+        }
         return res
     }
 
@@ -5171,11 +5182,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addGroupMember(groupId: String, memberNodeId: String) {
-        changeGroup(groupId) { groupController.addMemberAndRotateKey(it, shownMemberId(memberNodeId)) }
+        addMemberToGroup(groupId, memberNodeId)
     }
 
     fun removeGroupMember(groupId: String, memberNodeId: String) {
-        changeGroup(groupId) { groupController.removeMemberAndRotateKey(it, memberNodeId) }
+        removeMemberFromGroup(groupId, memberNodeId)
     }
 
     fun toggleGroupAdmin(groupId: String, memberNodeId: String) {
@@ -5187,12 +5198,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun buildGroupInviteQr(groupId: String): String {
+        ensureGroupKey(groupId)
         val grp = _uiState.value.meshGroups.find { it.groupId == groupId } ?: return ""
         return groupController.buildGroupInviteQrPayload(grp)
     }
 
     fun rotateGroupKeyById(groupId: String) {
-        changeGroup(groupId) { groupController.rotateGroupKey(it) }
+        changeGroup(groupId) { it }
     }
 
     fun pauseFileTransfer(transferId: String) {

@@ -418,11 +418,6 @@ object TacticalE2eeManager {
         return Base64.encodeToString(keyBytes, Base64.NO_WRAP)
     }
 
-    fun rotateGroupKey(currentEpoch: Int): Pair<Int, String> {
-        val nextEpoch = currentEpoch.coerceAtLeast(1) + 1
-        return nextEpoch to generateMarkedGroupKeyBase64()
-    }
-
     private fun groupKeyMark(random: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256")
         .apply { update("PM_GROUP_KEY_V3".toByteArray()) }.digest(random).copyOf(8)
 

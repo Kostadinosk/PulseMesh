@@ -238,8 +238,7 @@ private fun MeshViewModel.storePlainFile(c: IncomingPacketContext, done: FileTra
 private fun MeshViewModel.openVoiceNote(c: IncomingPacketContext, thread: String, raw: String): String? = when {
     thread.startsWith("dm_") -> raw.takeIf { isDmCiphertext(it) }
         ?.let { decryptFromContact(c, it) }?.takeIf { !it.isDecryptionFailure }?.plaintext
-    thread.startsWith("group_") -> prefs.getGroupAesKey(thread.removePrefix("group_"))
-        ?.let { TacticalE2eeManager.decryptWithGroupKey(raw, it) }?.takeUnless { it.startsWith("[Group ") }
+    thread.startsWith("group_") -> myGroup(thread.removePrefix("group_"))?.let { openGroupText(raw, it) }
     thread == "channel_encrypted" -> raw.split(":").takeIf { raw.startsWith("ENC:") && it.size >= 5 }?.let {
         TacticalE2eeManager.decrypt(
             com.kostadinosk.pulsemesh.crypto.EncryptedPayload(it[1], it[2], it[3], it[4]), "TACNET_SHARED_SECRET_KEY_001"

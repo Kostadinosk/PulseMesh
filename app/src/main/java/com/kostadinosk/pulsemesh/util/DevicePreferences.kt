@@ -931,8 +931,7 @@ class DevicePreferences(context: Context) {
                             memberIds = members,
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                             groupKeyBase64 = groupKeyB64,
-                            version = obj.optLong("version", 0L),
-                            fullMemberIds = if (obj.has("fullIds")) csv(obj.optString("fullIds")) else null,
+                            state = com.kostadinosk.pulsemesh.model.GroupState.fromJson(obj.optString("state")),
                             log = com.kostadinosk.pulsemesh.model.GroupLog.fromJson(obj.optJSONObject("log"))
                         )
                     )
@@ -956,8 +955,7 @@ class DevicePreferences(context: Context) {
                 if (grp.groupKeyBase64.isNotBlank()) {
                     put("groupKeyBase64", grp.groupKeyBase64)
                 }
-                if (grp.version > 0L) put("version", grp.version)
-                grp.fullMemberIds?.let { put("fullIds", it.joinToString(",")) }
+                grp.state?.let { put("state", it.toJson().toString()) }
                 put("log", grp.log.toJson())
             }
             arr.put(obj)
@@ -974,28 +972,28 @@ class DevicePreferences(context: Context) {
     private fun jsonObject(name: String): org.json.JSONObject =
         runCatching { org.json.JSONObject(prefs.getString(name, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
 
-    /** A group the user left or deleted: its version then, and who was in it. */
-    fun saveLeftGroup(groupId: String, version: Long, members: List<String>) {
-        val entry = org.json.JSONObject().put("v", version).put("m", members.joinToString(","))
+    /** A group the user left or deleted: this phone's own number in it then, and who was in it. */
+    fun saveLeftGroup(groupId: String, number: Int, members: List<String>) {
+        val entry = org.json.JSONObject().put("v", number).put("m", members.joinToString(","))
         prefs.edit().putString("left_groups_json", jsonObject("left_groups_json").put(groupId, entry).toString()).apply()
     }
 
-    fun leftGroup(groupId: String): Pair<Long, List<String>>? =
-        jsonObject("left_groups_json").optJSONObject(groupId)?.let { it.optLong("v") to csv(it.optString("m")) }
+    fun leftGroup(groupId: String): Pair<Int, List<String>>? =
+        jsonObject("left_groups_json").optJSONObject(groupId)?.let { it.optInt("v") to csv(it.optString("m")) }
 
     fun forgetLeftGroup(groupId: String) {
         val all = jsonObject("left_groups_json").apply { remove(groupId) }
         prefs.edit().putString("left_groups_json", all.toString()).apply()
     }
 
-    /** The newest version of a group that the user declined from this sender, or null. */
-    fun declinedInvite(groupId: String, senderId: String): Long? =
-        jsonObject("declined_invites_json").let { if (it.has("$groupId|$senderId")) it.getLong("$groupId|$senderId") else null }
+    /** This phone's number in the group that the user declined from this sender, or null. */
+    fun declinedInvite(groupId: String, senderId: String): Int? =
+        jsonObject("declined_invites_json").let { if (it.has("$groupId|$senderId")) it.getInt("$groupId|$senderId") else null }
 
-    fun saveDeclinedInvite(groupId: String, senderId: String, version: Long) {
+    fun saveDeclinedInvite(groupId: String, senderId: String, number: Int) {
         val all = jsonObject("declined_invites_json")
         if (all.length() >= MAX_DECLINED_INVITES) all.remove(all.keys().next())
-        prefs.edit().putString("declined_invites_json", all.put("$groupId|$senderId", version).toString()).apply()
+        prefs.edit().putString("declined_invites_json", all.put("$groupId|$senderId", number).toString()).apply()
     }
 
     /** When this phone last showed the QR code of a group, which lets whoever scans it ask to be added. */
@@ -1024,8 +1022,7 @@ class DevicePreferences(context: Context) {
                     memberIds = csv(o.optString("memberIdsCsv")),
                     createdAt = o.optLong("createdAt"),
                     groupKeyBase64 = o.getString("groupKeyBase64"),
-                    version = o.optLong("version"),
-                    fullMemberIds = csv(o.optString("fullIds")),
+                    state = com.kostadinosk.pulsemesh.model.GroupState.fromJson(o.optString("state")),
                     log = com.kostadinosk.pulsemesh.model.GroupLog.fromJson(o.optJSONObject("log"))
                 ),
                 senderId = o.getString("senderId"),
@@ -1045,8 +1042,8 @@ class DevicePreferences(context: Context) {
                 org.json.JSONObject()
                     .put("groupId", r.group.groupId).put("groupName", r.group.groupName)
                     .put("memberIdsCsv", r.group.memberIds.joinToString(",")).put("createdAt", r.group.createdAt)
-                    .put("groupKeyBase64", r.group.groupKeyBase64).put("version", r.group.version)
-                    .put("fullIds", r.group.fullMemberIds.orEmpty().joinToString(","))
+                    .put("groupKeyBase64", r.group.groupKeyBase64)
+                    .put("state", r.group.state?.toJson()?.toString().orEmpty())
                     .put("senderId", r.senderId).put("senderName", r.senderName)
                     .put("receivedAt", r.receivedAt).put("again", r.isAskedAgain)
                     .put("unconfirmed", r.isUnconfirmed).put("contact", r.isContact).put("log", r.group.log.toJson())

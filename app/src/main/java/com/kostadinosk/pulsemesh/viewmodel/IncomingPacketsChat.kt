@@ -164,23 +164,35 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
         }
         // Only an invitation can make or change a group (see GroupOps). A group message never does.
         val group = if (packet.type == "GROUP_INVITE") {
+            val wasHere = storedGroup(grpId) != null
             val taken = takeGroupInvite(c, grpId)
             noteInvite(packet.packetId, taken != null)
             taken ?: return false
+            if (wasHere) {
+                // What changed is in the chat already. Its text is for 2.4.9.
+                _uiState.update { it.copy(nodes = updatedNodes, activePeerCount = peerCount) }
+                sendChatAck(c, grpId)
+                return true
+            }
+            taken
         } else {
             known ?: run {
                 noteDroppedGroupPacket(grpId, packet.packetId)
                 return false
             }
         }
-        val decryptedText = openGroupText(packet.payload, group)
-        if (decryptedText == null) {
+        if (packet.type == "GROUP_CHAT" && isFromSomeoneOut(c, group)) return false
+        val opened = openWithGroupKey(packet.payload, group)
+        if (opened == null) {
             if (packet.type == "GROUP_CHAT") {
-                noteDroppedGroupPacket(grpId, packet.packetId)
-                showUnreadableGroupNotice(group, packet.timestamp)
+                if (noteDroppedGroupPacket(grpId, packet.packetId)) showUnreadableGroupNotice(group, packet.timestamp)
+                compareStates(group, identityId)
             }
             return true
         }
+        peerIdentity.droppedGroupPackets[grpId]?.remove(packet.packetId)
+        if (packet.type == "GROUP_CHAT" && opened.second.text != group.groupKeyBase64) answerOldKey(group, identityId)
+        val decryptedText = opened.first
 
         // A change is never a message of the group.
         if (isMessageChange(decryptedText)) {
