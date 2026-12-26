@@ -389,7 +389,7 @@ class ChatWithoutKeyTest : PeerIdentityTestBase() {
             if (isAnswered) vm.receive(dm(vm, contact, "an answer"))
             vm.write("dm_" + vm.prefs.peerIds.uiIdOf(made), "private history")
             // Without the key and its short ID the chat is under the ID made from the name.
-            vm.persistentChatManager.mergeThread("dm_${contact.short}", "dm_$made")
+            vm.persistentChatManager.mergeThread("dm_${contact.short}", "dm_$made") { true }
             forgetKeys()
             if (isRestarted) vm = newViewModel().also { idle() }
             val attacker = phone()

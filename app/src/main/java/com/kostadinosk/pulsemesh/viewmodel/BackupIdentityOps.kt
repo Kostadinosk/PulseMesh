@@ -118,13 +118,14 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
      * True if one of the two chats is completely in the other, word for word. Anyone can send a contact's old packets
      * again, but gets nothing from it: either everything here is the contact's, as if the chat was not here before, or
      * the backup adds nothing to what is here. In the second case a stranger's messages can be among them, so such a
-     * chat does not get the contact's key.
+     * chat does not get the contact's key. Files here are left out, anyone can put them into any chat.
      */
     private fun isSameChat(thread: String, hasKey: Boolean): Boolean {
         val array = root.optJSONObject("threads")?.optJSONArray(thread) ?: return false
         val saved = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
             .map { listOf(it.optString("id"), it.optBoolean("isIncoming", false), it.optLong("timestamp"), it.optString("content")) }.toSet()
-        val here = vm.persistentChatManager.getPacketsForThread(thread).map { listOf(it.id, it.isIncoming, it.timestamp, it.content) }.toSet()
+        val here = vm.persistentChatManager.getPacketsForThread(thread)
+            .filter { it.showsChatIsWithSomeone(thread.removePrefix("dm_")) }.map { listOf(it.id, it.isIncoming, it.timestamp, it.content) }.toSet()
         return saved.isNotEmpty() && (saved.containsAll(here) || (!hasKey && here.containsAll(saved)))
     }
 

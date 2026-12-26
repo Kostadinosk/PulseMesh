@@ -87,7 +87,7 @@ class DatabasePerformanceTest {
         chat.savePacket(a, packet("m1_$a", 1_000))
         chat.savePacket(b, packet("m2_$a", 2_000))
         chat.savePacket(b, packet("m3_$a", 3_000))
-        assertEquals(1, chat.mergeThread(a, b))
+        assertEquals(1, chat.mergeThread(a, b) { true })
         assertEquals(listOf("m3_$a", "m2_$a", "m1_$a"), chat.getPacketsForThread(b).map { it.id })
         assertNull(chat.getLastPacket(a))
         // a fresh manager reads the same history from the database

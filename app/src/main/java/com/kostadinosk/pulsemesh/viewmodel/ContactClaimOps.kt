@@ -33,7 +33,7 @@ internal fun MeshViewModel.bindSavedContacts(isBeingRestored: (threadId: String)
  * An incoming entry does unless it is one that this person did not write as a message: a call note or system line of
  * this app, a file (its sender names the chat, so it can be anyone), or what a guest of the web portal wrote to them.
  */
-private fun MeshPacket.showsChatIsWithSomeone(chatId: String): Boolean = when {
+internal fun MeshPacket.showsChatIsWithSomeone(chatId: String): Boolean = when {
     !isIncoming -> "RATCHET" in rawHexBadge || "E2EE" in rawHexBadge || (rawHexBadge.isBlank() && !waitsForKey())
     rawHexBadge == "[VOICE CALL]" || rawHexBadge == "[KEY MOVED | PROVEN]" || FILE_BADGE.containsMatchIn(rawHexBadge) -> false
     else -> transport != "WEB PORTAL" || !PeerKeyPolicy.sameId(destId, chatId)
@@ -99,7 +99,7 @@ internal fun MeshViewModel.deleteOwnChat(threadId: String) {
 /** Moves a chat and its unread count. */
 internal fun MeshViewModel.moveChat(fromThread: String, toThread: String) {
     if (fromThread == toThread) return
-    persistentChatManager.mergeThread(fromThread, toThread)
+    persistentChatManager.mergeThread(fromThread, toThread) { it.showsChatIsWithSomeone(fromThread.removePrefix("dm_")) }
     unreadCountsByThread.remove(fromThread)?.let { unreadCountsByThread.merge(toThread, it, Int::plus) }
 }
 

@@ -19,6 +19,9 @@ import java.util.concurrent.ConcurrentHashMap
 private const val MAX_MEMORY_CACHE_PER_THREAD = 200
 private const val PRUNE_MIN_INTERVAL_MS = 1_000L
 
+/** What a backup holds instead of a large photo or recording. */
+internal const val OMITTED_MEDIA = "[Media attachment omitted to fit encrypted sync quota]"
+
 /**
  * Room-backed unlimited message repository (`PulseMeshDatabase`: SQLCipher on Full flavor,
  * Keystore AES-256-GCM field encryption on Lite flavor) with FTS search, full messenger
@@ -413,22 +416,64 @@ class PersistentChatManager(context: Context) {
      * Moves every message of [fromThread] into [toThread] (skipping ones already there) and removes the
      * old thread. Used when the same person shows up under two node IDs so one chat holds the history.
      */
+    /** [isMessage]: see [addEntries]. */
     @Synchronized
-    fun mergeThread(fromThread: String, toThread: String): Int {
-        if (fromThread == toThread) return 0
-        val src = memoryCache[fromThread]?.toList() ?: return 0
-        val dst = memoryCache.getOrPut(toThread) { mutableListOf() }
-        var moved = 0
-        for (p in src) {
-            if (dst.none { it.id == p.id }) {
-                dst.add(p)
-                messageDao.upsert(toEntity(toThread, p))
-                moved++
-            }
-        }
-        dst.sortByDescending { it.timestamp }
+    fun mergeThread(fromThread: String, toThread: String, isMessage: (MeshPacket) -> Boolean): Int {
+        if (fromThread == toThread || !memoryCache.containsKey(fromThread)) return 0
+        val moved = addEntries(toThread, allEntries(fromThread), isMessage)
         deleteThread(fromThread)
         return moved
+    }
+
+    private fun allEntries(threadId: String): List<MeshPacket> {
+        val cached = memoryCache[threadId].orEmpty()
+        if (cached.size < MAX_MEMORY_CACHE_PER_THREAD) return cached.toList()
+        val ids = cached.mapTo(HashSet()) { it.id }
+        return cached + messageDao.getThreadMessagesDesc(threadId).filter { it.id !in ids }.mapNotNull { fromEntity(it) }
+    }
+
+    /**
+     * Adds entries of a backup or of another chat. Senders choose the IDs, and the sender of a file also the chat, so
+     * an ID that is taken here does not mean that the entry is here. The same entry is kept once. A different one
+     * replaces what someone else put here if that is no message ([isMessage]), otherwise both stay and one gets a new
+     * ID. An own message keeps its ID, because its receipts name it. Returns how many were added.
+     */
+    private fun addEntries(threadId: String, entries: List<MeshPacket>, isMessage: (MeshPacket) -> Boolean): Int {
+        val all = allEntries(threadId).associateByTo(LinkedHashMap()) { it.id }
+        val cached = memoryCache.getOrPut(threadId) { mutableListOf() }
+        val changed = LinkedHashMap<String, MeshPacket>()
+        var added = 0
+        fun put(p: MeshPacket) {
+            all[p.id] = p
+            changed[p.id] = p
+        }
+        fun isKept(here: MeshPacket, p: MeshPacket): Boolean {
+            if (here.isIncoming != p.isIncoming || here.timestamp != p.timestamp || (isMessage(p) && !isMessage(here))) return false
+            val isChangedLater = (here.editedAtMs > 0L || here.isUnsent) && (!here.isIncoming || isMessage(here))
+            return here.content == p.content || isChangedLater || p.content == OMITTED_MEDIA
+        }
+        for (p in entries) {
+            val here = all[p.id]
+            if (here != null && isKept(here, p)) continue
+            val copies = generateSequence(1) { it + 1 }.map { "${p.id}~$it" }
+            if (here != null && copies.map { all[it] }.takeWhile { it != null }.any { isKept(it!!, p) }) continue
+            val freeId = copies.first { it !in all }
+            when {
+                here == null || (here.isIncoming && !isMessage(here)) -> put(p)
+                here.isIncoming && !p.isIncoming -> {
+                    put(here.copy(id = freeId))
+                    put(p)
+                }
+                else -> put(p.copy(id = freeId))
+            }
+            added++
+        }
+        if (changed.isEmpty()) return 0
+        cached.removeAll { it.id in changed }
+        cached.addAll(changed.values)
+        cached.sortByDescending { it.timestamp }
+        messageDao.upsertAll(changed.values.map { toEntity(threadId, it) })
+        return added
     }
 
     @Synchronized
@@ -514,7 +559,13 @@ class PersistentChatManager(context: Context) {
         }?.sourceCallsign
 
     @Synchronized
-    fun hasPacket(threadId: String, test: (MeshPacket) -> Boolean): Boolean = memoryCache[threadId]?.any(test) == true
+    fun hasPacket(threadId: String, test: (MeshPacket) -> Boolean): Boolean {
+        val cached = memoryCache[threadId] ?: return false
+        if (cached.any(test)) return true
+        // Only the newest are in memory. The older ones are tested without their text, which is slow to decrypt.
+        return cached.size >= MAX_MEMORY_CACHE_PER_THREAD && messageDao.getThreadMessagesDesc(threadId)
+            .any { row -> fromEntity(row.copy(content = "", replyToPreview = ""))?.let(test) == true }
+    }
 
     /** Newest message of a thread without copying the whole list (the chat list needs only this). */
     @Synchronized
@@ -556,26 +607,19 @@ class PersistentChatManager(context: Context) {
         return out
     }
 
+    /** [isMessage]: see [addEntries]. */
     @Synchronized
-    fun importThreadsMap(threads: Map<String, List<MeshPacket>>): Int {
+    fun importThreadsMap(threads: Map<String, List<MeshPacket>>, isMessage: (threadId: String, MeshPacket) -> Boolean): Int {
         var importedCount = 0
-        val newEntities = mutableListOf<MessageEntity>()
         for ((threadId, incomingList) in threads) {
             if (threadId.isBlank()) continue
-            val existing = memoryCache.getOrPut(threadId) { mutableListOf() }
-            val existingIds = existing.mapTo(HashSet()) { it.id }
-            for (pkt in incomingList) {
-                if (isBlockedSystemPayload(pkt.content)) continue
-                if (pkt.id.isBlank() || !existingIds.add(pkt.id)) continue
-                if ((pkt.id == "PKT#001" || pkt.id == "PKT#002") && existing.isNotEmpty()) continue
-                existing.add(pkt)
-                newEntities.add(toEntity(threadId, pkt))
-                importedCount++
+            val hasEntries = !memoryCache[threadId].isNullOrEmpty()
+            val entries = incomingList.filter { pkt ->
+                // Very old versions put example messages with these two IDs into the channels.
+                val isExample = !threadId.startsWith("dm_") && (pkt.id == "PKT#001" || pkt.id == "PKT#002") && hasEntries
+                !isBlockedSystemPayload(pkt.content) && pkt.id.isNotBlank() && !isExample
             }
-            existing.sortByDescending { it.timestamp }
-        }
-        if (newEntities.isNotEmpty()) {
-            messageDao.upsertAll(newEntities)
+            importedCount += addEntries(threadId, entries) { isMessage(threadId, it) }
         }
         return importedCount
     }

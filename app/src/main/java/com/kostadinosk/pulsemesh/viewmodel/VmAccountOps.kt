@@ -657,7 +657,9 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
                 }
             }
             if (threadsMap.isNotEmpty()) {
-                restoredMsgs = persistentChatManager.importThreadsMap(threadsMap)
+                restoredMsgs = persistentChatManager.importThreadsMap(threadsMap) { threadId, entry ->
+                    entry.showsChatIsWithSomeone(threadId.removePrefix("dm_"))
+                }
             }
         }
     }
@@ -965,7 +967,7 @@ internal fun MeshViewModel.buildEncryptedAccountSnapshotJsonImpl(
                         pkt.content.startsWith("[[PM_AUDIO]]:") ||
                         pkt.content.startsWith("[[PM_VOICEDROP]]:"))
                 ) {
-                    "[Media attachment omitted to fit encrypted sync quota]"
+                    com.kostadinosk.pulsemesh.util.OMITTED_MEDIA
                 } else {
                     pkt.content
                 }

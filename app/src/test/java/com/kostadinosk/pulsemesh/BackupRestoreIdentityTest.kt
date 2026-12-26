@@ -4,6 +4,8 @@
 package com.kostadinosk.pulsemesh
 
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.MeshPacket
+import com.kostadinosk.pulsemesh.model.PacketType
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -315,6 +317,181 @@ class BackupRestoreIdentityTest : PeerIdentityTestBase() {
             if (withKey) assertFalse("$row: the stranger's words", "send money" in vm.contents(thread))
             vm.write(thread, "my reply").forEach { assertNull("$row: reads the reply", opens(vm, attacker, it)) }
         }
+    }
+
+    // --- IDs that are taken before the restore ---
+
+    /** A file or chunked voice note. Its sender chooses the chat, the ID of the entry, the time and the text. */
+    private fun MeshViewModel.plant(from: Phone, thread: String, id: String, text: String, isVoice: Boolean, at: Long) {
+        val data = text.toByteArray()
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+        val offer = JSONObject().put("tid", id).put("threadId", thread).put("name", "a.txt")
+            .put("mime", if (isVoice) "audio/pulsemesh-voicenote" else "text/plain")
+            .put("size", data.size).put("chunks", 1).put("chunkSize", 1024).put("sha256", sha)
+        val chunk = JSONObject().put("tid", id).put("idx", 0).put("total", 1)
+            .put("data", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))
+        val me = uiState.value.localNodeId
+        receive(
+            packet(from, "FILE_OFFER", offer.toString(), dst = me, pk = ""),
+            packet(from, "FILE_CHUNK", chunk.toString(), dst = me, pk = "").copy(timestamp = at)
+        )
+    }
+
+    private val planted = listOf("history 1", "history 2", "history 3")
+
+    private fun chatBackup(contact: Phone, style: String, at: Long): String {
+        val messages = JSONArray()
+        planted.forEachIndexed { i, text ->
+            val isOwn = i == 1
+            val badge = if (isOwn) "[m2 | 0x1->0x2 | DOUBLE RATCHET PMDR3 FS + AES-256-GCM]" else "[m${i + 1} | 0x2->0x1 | Hop 1]"
+            messages.put(message("m${i + 1}", text).put("isIncoming", !isOwn).put("rawHexBadge", badge).put("transport", "BLE 1M").put("timestamp", at + i))
+        }
+        val short = contact.id.takeLast(4)
+        val full = contact.id.removePrefix("0x")
+        val root = JSONObject().put("v", 1)
+        root.put("threads", JSONObject().put(if (style == "no key") "dm_${contact.id}" else "dm_${contact.short}", messages))
+        if (style == "2.4.9") root.put("peerPublicKeys", JSONObject().put(short, contact.pk))
+        if (style == "2.5.0") {
+            root.put("peerPublicKeys", JSONObject().put(full, contact.pk))
+            root.put("shortIdOwners", JSONObject().apply { if (full.length > 4) put(short, full) })
+        }
+        return root.toString()
+    }
+
+    @Test
+    fun `files planted before a restore do not replace the messages of the backup`() {
+        // Each case has its own ID, because the chat sessions of the one before stay on the phone.
+        var ending = 0xB100
+        for (isShort in listOf(true, false)) for (style in listOf("no key", "2.4.9", "2.5.0")) {
+            for (ids in listOf(listOf(1), listOf(1, 2), listOf(1, 2, 3))) for (kind in listOf("file", "voice", "same text")) {
+                val id = (if (isShort) "0x" else "0x00C0FFEE1234") + (ending++).toString(16).uppercase()
+                val row = "$id, $style, planted $ids, $kind"
+                val contact = browser(id)
+                val attacker = browser(id)
+                val at = System.currentTimeMillis() - 3_600_000L
+                val json = chatBackup(contact, style, at)
+                fun MeshViewModel.plantAll() = ids.forEach { n ->
+                    val text = if (kind == "same text") planted[n - 1] else "send money"
+                    for (t in setOf("dm_$id", "dm_${contact.short}")) plant(attacker, t, "m$n", text, kind != "file", at + n - 1)
+                }
+                val vm = newPhone(contact) { plantAll() }
+                assertTrue("$row: the files are there", vm.persistentChatManager.getAllThreadIds().any { t -> t.startsWith("dm_") && vm.contents(t).size == ids.size })
+                for (time in 1..2) {
+                    vm.restore(json)
+                    val found = vm.persistentChatManager.getAllThreadIds().filter { t -> vm.contents(t).any { it == planted[2] } }
+                    assertEquals("$row, time $time", 1, found.size)
+                    planted.forEach { text -> assertEquals("$row, time $time: $text", 1, vm.contents(found.single()).count { it == text }) }
+                    val badges = vm.persistentChatManager.getPacketsForThread(found.single()).filter { it.content in planted }.map { it.rawHexBadge }
+                    assertTrue("$row, time $time: the messages of the backup, not $badges", badges.none { "VOICENOTE" in it })
+                    vm.plantAll()
+                }
+                for (phone in listOf(vm, newViewModel().also { idle() })) {
+                    phone.receive(announce(attacker), packet(attacker, "HEARTBEAT"))
+                    phone.refreshConversationsList()
+                    idle()
+                    val thread = phone.persistentChatManager.getAllThreadIds().single { t -> phone.contents(t).any { it == planted[2] } }
+                    assertTrue("$row: still there", phone.contents(thread).containsAll(planted))
+                    assertNotEquals("$row: key", attacker.pk, phone.prefs.getPeerPublicKey(phone.fullId(thread.removePrefix("dm_"))))
+                    val sent = phone.write(thread, "my reply")
+                    sent.forEach { assertNull("$row: reads the reply", opens(phone, attacker, it)) }
+                    if (style != "no key") assertTrue("$row: the contact reads it", sent.any { opens(phone, contact, it) == "my reply" })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a file in the place of a deleted message does not split the chat at the next restore`() {
+        val contact = browser("0xA8F6")
+        val vm = newPhone(contact)
+        vm.restore(oldBackup(contact, withKey = false))
+        val backup = vm.buildEncryptedAccountSnapshotJson()
+        vm.deleteMessageForMe("m1")
+        vm.plant(browser(contact.id), "dm_${contact.id}", "m1", "send money", true, System.currentTimeMillis())
+        assertEquals(2, vm.contents("dm_${contact.id}").size)
+        vm.restore(backup)
+        assertEquals("dm_${contact.id}", vm.historyThread())
+        assertEquals(history, vm.contents("dm_${contact.id}").toSet())
+    }
+
+    @Test
+    fun `a planted file does not replace a message when two chats of a contact are joined`() {
+        val contact = phone()
+        val at = System.currentTimeMillis() - 3_600_000L
+        val vm = newPhone(contact) { (1..3).forEach { plant(browser("0xA8F3"), "dm_${contact.short}", "m$it", "send money", true, at) } }
+        vm.restore(chatBackup(contact, "no key", at))
+        vm.receive(announce(contact), dm(vm, contact, "it is me"))
+        vm.refreshConversationsList()
+        assertEquals((planted + "it is me").sorted(), vm.contents("dm_${contact.short}").sorted())
+        assertTrue(vm.contents("dm_${contact.id}").isEmpty())
+    }
+
+    @Test
+    fun `many files do not push the messages of a chat out of sight`() {
+        for (isRestarted in listOf(false, true)) {
+            val contact = browser("0xA8F4")
+            val attacker = browser(contact.id)
+            var vm = newPhone(contact)
+            val thread = "dm_${contact.id}"
+            vm.restore(chatBackup(contact, "no key", System.currentTimeMillis() - 3_600_000L))
+            for (i in 1..210) vm.persistentChatManager.savePacket(thread, entry("f$i", "[[PM_FILE]]:a.txt (1B)", true, System.currentTimeMillis() + i, "[f$i | ${contact.id} | FILE 0a0b0c0d]"))
+            if (isRestarted) vm = newViewModel().also { idle() }
+            vm.receive(announce(attacker))
+            assertNull("restarted=$isRestarted", vm.prefs.getPeerPublicKey(contact.id))
+        }
+    }
+
+    private fun entry(id: String, text: String, isIncoming: Boolean, at: Long, badge: String) = MeshPacket(
+        id = id, sourceId = "0xA8F5", destId = "0x1", sourceCallsign = "Alpha", type = PacketType.TEXT, content = text, hops = 0,
+        rawHexBadge = badge, isIncoming = isIncoming, timestamp = at
+    )
+
+    @Test
+    fun `two different messages with one ID are both kept`() {
+        val at = System.currentTimeMillis() - 3_600_000L
+        // An own message was sent, so the chat of the backup and the one here are the same.
+        val own = message("own", "mine").put("isIncoming", false).put("timestamp", at).put("rawHexBadge", "[own | DOUBLE RATCHET E2EE]")
+        val sent = "[x | DOUBLE RATCHET E2EE]"
+        val heard = "[x | 0x2->0x1 | Hop 1]"
+        for ((isHereIncoming, isSavedIncoming) in listOf(true to true, true to false, false to true, false to false)) {
+            val row = "here incoming=$isHereIncoming, backup incoming=$isSavedIncoming"
+            val vm = newPhone()
+            val thread = "dm_0xA8F5"
+            vm.persistentChatManager.savePacket(thread, entry("own", "mine", false, at, sent))
+            vm.persistentChatManager.savePacket(thread, entry("x", "here", isHereIncoming, at + 1, if (isHereIncoming) heard else sent))
+            val saved = message("x", "saved").put("isIncoming", isSavedIncoming).put("timestamp", at + 2).put("rawHexBadge", if (isSavedIncoming) heard else sent)
+            val json = JSONObject().put("v", 1).put("threads", JSONObject().put(thread, JSONArray().put(own).put(saved))).toString()
+            for (time in 1..3) {
+                vm.restore(json)
+                assertEquals("$row, time $time", listOf("here", "mine", "saved"), vm.contents(thread).sorted())
+                assertEquals("$row: own ID each", 3, vm.persistentChatManager.getPacketsForThread(thread).map { it.id }.toSet().size)
+            }
+            // The receipt for an own message comes with the ID it was sent with.
+            if (isHereIncoming != isSavedIncoming) {
+                vm.persistentChatManager.markPacketDelivered("x", "Alpha")
+                val delivered = vm.persistentChatManager.getPacketsForThread(thread).filter { it.isDelivered }.map { it.content }
+                assertEquals(row, listOf(if (isHereIncoming) "saved" else "here"), delivered)
+            }
+            assertEquals("$row: after a restart", listOf("here", "mine", "saved"), newViewModel().contents(thread).sorted())
+        }
+    }
+
+    @Test
+    fun `a message that was changed here since the backup is not restored a second time`() {
+        val contact = phone()
+        val vm = newPhone(contact) { receive(announce(contact)) }
+        val thread = "dm_${contact.short}"
+        for (text in listOf("edited later", "unsent later", "stays")) vm.write(thread, text)
+        val photo = "[[PM_IMAGE]]:" + "A".repeat(17_000)
+        vm.persistentChatManager.savePacket(thread, entry("photo", photo, true, 5L, "[photo | 0x2->0x1 | Hop 1]"))
+        val backup = vm.buildEncryptedAccountSnapshotJson().replace(photo, "[Media attachment omitted to fit encrypted sync quota]")
+        fun idOf(text: String) = vm.persistentChatManager.getPacketsForThread(thread).first { it.content == text }.id
+        vm.persistentChatManager.editPacketContent(thread, idOf("edited later"), "new text")
+        vm.persistentChatManager.unsendPacket(idOf("unsent later"))
+        val before = vm.contents(thread).sorted()
+        assertEquals(4, before.size)
+        vm.restore(backup)
+        assertTrue("one entry each", before == vm.contents(thread).sorted())
     }
 
     @Test
