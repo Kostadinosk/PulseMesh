@@ -425,7 +425,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
 
         // Without a name the ID is shown, and the sender chooses that too. The clean-up removes messages under such names.
         val effectiveCallsign = listOf(peerNode?.callsign.orEmpty(), packet.srcCallsign, canonicalSrcId)
-            .firstOrNull { !isBlockedFakeCallsign(it) } ?: "Unknown contact"
+            .firstOrNull { !isBlockedFakeCallsign(it) } ?: com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Unknown contact", "Άγνωστη επαφή")
         val fallbackCallNode = peerNode ?: MeshNode(
             id = canonicalSrcId,
             callsign = effectiveCallsign,

@@ -7,6 +7,7 @@ import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
+import com.kostadinosk.pulsemesh.util.OMITTED_MEDIA
 import com.kostadinosk.pulsemesh.util.PeerIdBook
 import org.json.JSONObject
 
@@ -98,7 +99,7 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
             if (book.provenKey(here!!) != key && !vm.prefs.isPeerExplicitlyVerified(here)) unproven += short
             return short
         }
-        if (owner == null && sharesOwnMessages("dm_0x$short", "dm_0x$short")) return short
+        if (owner == null && isSameOwnChat("dm_0x$short", "dm_0x$short")) return short
         return owner ?: key?.let { idOfKey(it) } ?: PeerKeyPolicy.idHex(book.unknownContactId(short))
     }
 
@@ -108,34 +109,59 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
         val keyHere = vm.prefs.getPeerPublicKey(full)
         if (keyHere == null) return isWithSomeoneElse("dm_0x$full", hasKey = full in keys)
         if (full in keys || PeerKeyPolicy.certifies(full, keyHere) || vm.prefs.isPeerExplicitlyVerified(full)) return false
-        return !sharesOwnMessages("dm_0x$full", "dm_" + book.uiIdOf(full))
+        return !isSameOwnChat("dm_0x$full", "dm_" + book.uiIdOf(full))
     }
 
     /** For a chat that has no key here. [hasKey]: the backup has one for it. */
     private fun isWithSomeoneElse(thread: String, hasKey: Boolean): Boolean =
-        book.isChatInUse(thread.removePrefix("dm_")) && !sharesOwnMessages(thread, thread) && !isSameChat(thread, hasKey)
+        bringsWaiting(thread, thread) ||
+            (book.isChatInUse(thread.removePrefix("dm_")) && !sharesOwnMessages(thread, thread) && !isSameChat(thread, hasKey))
 
     /**
      * True if one of the two chats is completely in the other, word for word. Anyone can send a contact's old packets
      * again, but gets nothing from it: either everything here is the contact's, as if the chat was not here before, or
      * the backup adds nothing to what is here. In the second case a stranger's messages can be among them, so such a
      * chat does not get the contact's key. What does not show who the chat is with is left out on both sides: it can be
-     * newer than the backup, and anyone can put files into any chat.
+     * newer than the backup, and anyone can put files into any chat. If nothing else is in the backup, it shows nothing
+     * about the contact: then everything in it must be here already.
      */
     private fun isSameChat(thread: String, hasKey: Boolean): Boolean {
-        val array = root.optJSONObject("threads")?.optJSONArray(thread) ?: return false
+        val allSaved = entriesInBackup(root, thread)
+        val allHere = vm.persistentChatManager.allEntries(thread)
         fun messages(entries: List<MeshPacket>) = entries.filter { it.showsChatIsWithSomeone(thread.removePrefix("dm_")) }
             .map { listOf(it.id, it.isIncoming, it.timestamp, it.content) }.toSet()
-        val saved = messages((0 until array.length()).mapNotNull { array.optJSONObject(it) }.map { backupEntry(it) })
-        val here = messages(vm.persistentChatManager.allEntries(thread))
-        return array.length() > 0 && (saved.containsAll(here) || (!hasKey && here.containsAll(saved)))
+        val saved = messages(allSaved)
+        if (saved.isEmpty()) {
+            val byId = allHere.associateBy { it.id }
+            return allSaved.isNotEmpty() && allSaved.all { p ->
+                val here = byId[p.id]
+                here != null && here.isIncoming == p.isIncoming && here.timestamp == p.timestamp &&
+                    (here.content == p.content || p.content == OMITTED_MEDIA || here.isUnsent || here.editedAtMs > 0L)
+            }
+        }
+        val here = messages(allHere)
+        return saved.containsAll(here) || (!hasKey && here.containsAll(saved))
     }
+
+    /**
+     * True if the backup has a waiting message that is not in the chat here, and that chat is not empty. The message
+     * would be sent to whoever is in that chat.
+     */
+    private fun bringsWaiting(inBackup: String, here: String): Boolean {
+        val waiting = entriesInBackup(root, inBackup).filter { !it.isIncoming && it.waitsForKey() }.mapTo(HashSet()) { it.id }
+        if (waiting.isEmpty() || !vm.persistentChatManager.hasPacket(here) { true }) return false
+        vm.persistentChatManager.hasPacket(here) { p ->
+            if (!p.isIncoming) waiting -= p.id
+            waiting.isEmpty()
+        }
+        return waiting.isNotEmpty()
+    }
+
+    private fun isSameOwnChat(inBackup: String, here: String) = sharesOwnMessages(inBackup, here) && !bringsWaiting(inBackup, here)
 
     /** True if both chats hold a message that this phone's user wrote. Nobody else can cause that. */
     private fun sharesOwnMessages(inBackup: String, here: String): Boolean {
-        val saved = root.optJSONObject("threads")?.optJSONArray(inBackup) ?: return false
-        val ids = (0 until saved.length()).mapNotNull { saved.optJSONObject(it) }
-            .filter { !it.optBoolean("isIncoming", false) }.map { it.optString("id") }.toSet()
+        val ids = entriesInBackup(root, inBackup).filter { !it.isIncoming }.mapTo(HashSet()) { it.id }
         return vm.persistentChatManager.hasPacket(here) { !it.isIncoming && it.id in ids }
     }
 
@@ -193,6 +219,6 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
         if (keyHere == key || PeerKeyPolicy.certifies(id, keyHere) || vm.prefs.isPeerExplicitlyVerified(id)) return
         val here = "dm_" + book.uiIdOf(id)
         val inBackup = if (owners[id.takeLast(4)] == id || ownerInBackup(id.takeLast(4)) == id) "dm_0x" + id.takeLast(4) else "dm_0x$id"
-        if (!sharesOwnMessages(inBackup, here)) vm.moveChatOf(here, "dm_" + TacticalE2eeManager.derive64BitNodeId(keyHere))
+        if (!isSameOwnChat(inBackup, here)) vm.moveChatOf(here, "dm_" + TacticalE2eeManager.derive64BitNodeId(keyHere))
     }
 }

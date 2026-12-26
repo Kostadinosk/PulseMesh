@@ -202,7 +202,7 @@ class PersistentChatManager(context: Context) {
         if (older.isEmpty()) return
         list.addAll(older)
         list.sortByDescending { it.timestamp }
-        while (list.size > MAX_MEMORY_CACHE_PER_THREAD) list.removeAt(list.lastIndex)
+        trim(list)
     }
 
     private fun isBlockedSystemPayload(content: String): Boolean {
@@ -223,26 +223,39 @@ class PersistentChatManager(context: Context) {
     fun savePacket(threadId: String, packet: MeshPacket) {
         if (isBlockedSystemPayload(packet.content)) return
         val list = memoryCache.getOrPut(threadId) { mutableListOf() }
-        if (list.none { it.id == packet.id } && makeRoomForId(threadId, packet)) {
-            list.add(0, packet) // newest first in hot cache; unlimited history persisted in Room
-            while (list.size > MAX_MEMORY_CACHE_PER_THREAD) {
-                list.removeAt(list.lastIndex)
-            }
-            messageDao.upsert(toEntity(threadId, packet))
-        }
+        if (list.any { it.id == packet.id }) return
+        val toSave = withFreeId(threadId, packet) ?: return
+        list.add(0, toSave) // newest first in hot cache; unlimited history persisted in Room
+        trim(list)
+        messageDao.upsert(toEntity(threadId, toSave))
+    }
+
+    private fun trim(list: MutableList<MeshPacket>) {
+        while (list.size > MAX_MEMORY_CACHE_PER_THREAD) list.removeAt(list.lastIndex)
     }
 
     /**
-     * Senders choose the IDs, so a new message can have the ID of an old one that is only in the database. Then the
-     * old one gets another ID, because receipts are about the new one. False if it is the same message again.
+     * Senders choose the IDs, so a new message can have the ID of an old one that is only in the database. Then one of
+     * them gets another ID: the old one, because receipts are about the new one, unless only the old one is our own.
+     * Null if it is the same message again. One that was unsent or edited here is known by its time or its sender.
      */
-    private fun makeRoomForId(threadId: String, packet: MeshPacket): Boolean {
-        val row = messageDao.getOneInThread(threadId, packet.id) ?: return true
-        val here = fromEntity(row)
-        if (here != null && here.isIncoming == packet.isIncoming && here.content == packet.content) return false
-        val freeId = generateSequence(1) { it + 1 }.map { "${row.id}~$it" }.first { messageDao.getOneInThread(threadId, it) == null }
+    private fun withFreeId(threadId: String, packet: MeshPacket): MeshPacket? {
+        val row = messageDao.getOneInThread(threadId, packet.id) ?: return packet
+        fun isSame(old: MessageEntity): Boolean {
+            if (old.isIncoming != packet.isIncoming) return false
+            val isChanged = old.isUnsent || old.editedAtMs > 0L
+            if (isChanged && (old.timestamp == packet.timestamp || old.sourceId.equals(packet.sourceId, ignoreCase = true))) return true
+            return fromEntity(old)?.content == packet.content
+        }
+        if (isSame(row)) return null
+        var freeId = packet.id
+        for (n in generateSequence(1) { it + 1 }) {
+            freeId = "${packet.id}~$n"
+            if (isSame(messageDao.getOneInThread(threadId, freeId) ?: break)) return null
+        }
+        if (!row.isIncoming && packet.isIncoming) return packet.copy(id = freeId)
         messageDao.upsert(row.copy(id = freeId))
-        return true
+        return packet
     }
 
     /**
@@ -352,15 +365,19 @@ class PersistentChatManager(context: Context) {
         return cached + messageDao.getThreadMessagesDesc(threadId).filter { it.id !in ids }.mapNotNull { fromEntity(it) }
     }
 
-    /** The whole chat from the newest message to the oldest. What is not in memory is read in steps, when it is asked for. */
-    fun newestFirst(threadId: String): Sequence<MeshPacket> = sequence {
+    /**
+     * The whole chat from the newest message to the oldest. What is not in memory is read in steps, when it is asked
+     * for. [isIncoming]: only messages from others, or only own ones.
+     */
+    fun newestFirst(threadId: String, isIncoming: Boolean? = null): Sequence<MeshPacket> = sequence {
+        fun isWanted(incoming: Boolean) = isIncoming == null || incoming == isIncoming
         val cached = getPacketsForThread(threadId)
-        yieldAll(cached)
+        yieldAll(cached.filter { isWanted(it.isIncoming) })
         val seen = cached.mapTo(HashSet()) { it.id }
         var offset = 0
         while (true) {
             val rows = messageDao.getThreadMessagesPaged(threadId, MAX_MEMORY_CACHE_PER_THREAD, offset)
-            for (row in rows) if (seen.add(row.id)) fromEntity(row)?.let { yield(it) }
+            for (row in rows) if (isWanted(row.isIncoming) && seen.add(row.id)) fromEntity(row)?.let { yield(it) }
             if (rows.size < MAX_MEMORY_CACHE_PER_THREAD) break
             offset += rows.size
         }
@@ -409,6 +426,7 @@ class PersistentChatManager(context: Context) {
         cached.removeAll { it.id in changed }
         cached.addAll(changed.values)
         cached.sortByDescending { it.timestamp }
+        trim(cached)
         messageDao.upsertAll(changed.values.map { toEntity(threadId, it) })
         return added
     }
@@ -434,25 +452,17 @@ class PersistentChatManager(context: Context) {
         return removedMem || removedDb
     }
 
+    /** Deletes the messages for which [test] is true. It does not get the text, which can be encrypted. */
     @Synchronized
-    fun deleteAllDataMatchingAccount(username: String, nodeId: String): Int {
-        val normUser = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(username)
-        val normNode = nodeId.trim().uppercase().removePrefix("0X")
-        fun isPeer(id: String) = normNode.isNotBlank() && id.trim().uppercase().removePrefix("0X") == normNode
-        fun namesUser(row: MessageEntity) = normUser.isNotBlank() && (
-            row.sourceCallsign.contains("@$normUser", ignoreCase = true) ||
-                row.sourceCallsign.equals(normUser, ignoreCase = true) ||
-                fromEntity(row)?.content.orEmpty().contains("@$normUser", ignoreCase = true)
-            )
-
-        for (tid in memoryCache.keys.filter { it.startsWith("dm_") && isPeer(it.removePrefix("dm_")) }) memoryCache.remove(tid)
-        val rows = messageDao.getAllMessagesDesc().filter {
-            (it.threadId.startsWith("dm_") && isPeer(it.threadId.removePrefix("dm_"))) || isPeer(it.sourceId) || isPeer(it.destId) || namesUser(it)
-        }
+    fun deleteWhere(test: (MessageEntity) -> Boolean): Int {
+        val rows = messageDao.getAllMessagesDesc().filter(test)
         deleteRows(rows.map { it.rowId })
         for ((tid, removed) in rows.groupBy { it.threadId }) {
+            val list = memoryCache[tid] ?: continue
             val ids = removed.mapTo(HashSet()) { it.id }
-            if (memoryCache[tid]?.removeAll { it.id in ids } == true) refill(tid)
+            list.removeAll { it.id in ids }
+            refill(tid)
+            if (list.isEmpty() && !tid.startsWith("channel_")) memoryCache.remove(tid)
         }
         return rows.size
     }
@@ -608,37 +618,6 @@ class PersistentChatManager(context: Context) {
         return results.sortedByDescending { it.second.timestamp }
     }
 
-    private fun encodeReactionsJson(reactions: Map<String, List<String>>): String {
-        if (reactions.isEmpty()) return ""
-        val rObj = JSONObject()
-        for ((emoji, actors) in reactions) {
-            val arr = JSONArray()
-            actors.forEach { arr.put(it) }
-            rObj.put(emoji, arr)
-        }
-        return rObj.toString()
-    }
-
-    private fun parseReactionsJson(raw: String): Map<String, List<String>> {
-        if (raw.isBlank()) return emptyMap()
-        val parsed = LinkedHashMap<String, List<String>>()
-        runCatching {
-            val rObj = JSONObject(raw)
-            val rKeys = rObj.keys()
-            while (rKeys.hasNext()) {
-                val emoji = rKeys.next()
-                val arr = rObj.optJSONArray(emoji) ?: continue
-                val actors = mutableListOf<String>()
-                for (ri in 0 until arr.length()) {
-                    val a = arr.optString(ri)
-                    if (a.isNotBlank()) actors.add(a)
-                }
-                if (actors.isNotEmpty()) parsed[emoji] = actors
-            }
-        }
-        return parsed
-    }
-
     private fun toEntity(threadId: String, p: MeshPacket): MessageEntity {
         val encryptFields = DatabaseFactory.requiresFieldEncryption()
         val storedContent = if (encryptFields && p.content.isNotEmpty()) {
@@ -728,4 +707,35 @@ class PersistentChatManager(context: Context) {
             voiceDurationMs = e.voiceDurationMs
         )
     }
+}
+
+internal fun encodeReactionsJson(reactions: Map<String, List<String>>): String {
+    if (reactions.isEmpty()) return ""
+    val rObj = JSONObject()
+    for ((emoji, actors) in reactions) {
+        val arr = JSONArray()
+        actors.forEach { arr.put(it) }
+        rObj.put(emoji, arr)
+    }
+    return rObj.toString()
+}
+
+internal fun parseReactionsJson(raw: String): Map<String, List<String>> {
+    if (raw.isBlank()) return emptyMap()
+    val parsed = LinkedHashMap<String, List<String>>()
+    runCatching {
+        val rObj = JSONObject(raw)
+        val rKeys = rObj.keys()
+        while (rKeys.hasNext()) {
+            val emoji = rKeys.next()
+            val arr = rObj.optJSONArray(emoji) ?: continue
+            val actors = mutableListOf<String>()
+            for (ri in 0 until arr.length()) {
+                val a = arr.optString(ri)
+                if (a.isNotBlank()) actors.add(a)
+            }
+            if (actors.isNotEmpty()) parsed[emoji] = actors
+        }
+    }
+    return parsed
 }

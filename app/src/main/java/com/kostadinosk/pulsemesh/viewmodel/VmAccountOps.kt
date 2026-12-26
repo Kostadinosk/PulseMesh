@@ -626,12 +626,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
             val tKeys = threadsObj.keys()
             while (tKeys.hasNext()) {
                 val tid = tKeys.next()
-                val arr = threadsObj.optJSONArray(tid) ?: continue
-                val list = mutableListOf<MeshPacket>()
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    list.add(backupEntry(item))
-                }
+                val list = entriesInBackup(root, tid)
                 if (list.isNotEmpty()) {
                     threadsMap.merge(backupIds.threadHere(tid), list) { a, b -> a + b }
                     restoredThreads++
@@ -938,9 +933,9 @@ internal fun MeshViewModel.buildAccountSnapshot(maxJsonChars: Int): AccountSnaps
     root.put("groups", groupsArr)
 
     root.put("threads", org.json.JSONObject())
-    val (threads, leftOut) = threadsForBackup(maxJsonChars - root.toString().length)
-    root.put("threads", threads)
-    return AccountSnapshot(root.toString(), leftOut)
+    val threads = threadsForBackup(maxJsonChars - root.toString().length)
+    root.put("threads", threads.json)
+    return AccountSnapshot(root.toString(), threads.leftOut, threads.mediaLeftOut)
 }
 
 internal fun MeshViewModel.deleteAllAccountInformationImpl(
@@ -1013,7 +1008,7 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
 
     val authTokenBeforeDelete = prefs.accountAuthToken
     val privKeyBeforeDelete = prefs.ecPrivateKey
-    val erasedMsgs = persistentChatManager.deleteAllDataMatchingAccount(effectiveUser, targetNodeId)
+    val erasedMsgs = deleteMessagesOfAccount(effectiveUser, targetNodeId, isOwn = isLoggedInToTarget)
     val deletedActive = prefs.deleteAccountInformation(effectiveUser)
 
     // Also delete from our Cloudflare Workers + D1 username registry when online
@@ -1034,7 +1029,7 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
         peersBackingMap.entries.removeIf { (_, node) ->
             val normN = normalizeId(node.id)
             (targetNodeId.isNotBlank() && normN == normalizeId(targetNodeId)) ||
-                (effectiveUser.isNotBlank() && node.callsign.contains("@$effectiveUser", ignoreCase = true))
+                namesAccount(node.callsign, effectiveUser)
         }
         _uiState.update { cur ->
             cur.copy(
@@ -1057,7 +1052,7 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
     } else {
         peersBackingMap.entries.removeIf { (_, node) ->
             (targetNodeId.isNotBlank() && normalizeId(node.id) == normalizeId(targetNodeId)) ||
-                (effectiveUser.isNotBlank() && node.callsign.contains("@$effectiveUser", ignoreCase = true))
+                namesAccount(node.callsign, effectiveUser)
         }
     }
     refreshConversationsList()

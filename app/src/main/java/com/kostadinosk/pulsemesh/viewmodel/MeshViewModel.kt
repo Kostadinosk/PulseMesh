@@ -2047,11 +2047,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncAccountBackupNow(onResult: ((Boolean, String) -> Unit)? = null) = syncAccountBackupNowImpl(onResult)
 
+    /** See [encryptedAccountBackup]. */
+    @Volatile internal var lastBackupChars = 0
+
     internal suspend fun syncAccountBackupNowInternal(): Boolean {
         val uname = prefs.claimedUsername
         if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return false
         val maxJsonChars = if (prefs.usernameRelayUrl.isNotBlank()) 450_000 else 180_000
-        val (encrypted, leftOut) = encryptedAccountBackup(maxJsonChars)
+        val (encrypted, snapshot) = encryptedAccountBackup(maxJsonChars)
         if (encrypted.isBlank()) return false
         val authVerifier = prefs.accountAuthToken.takeIf { it.isNotBlank() }?.let {
             TacticalE2eeManager.hashAuthToken(it)
@@ -2066,7 +2069,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (ok) {
             prefs.lastAccountBackupSyncAt = System.currentTimeMillis()
             _uiState.update {
-                it.copy(lastAccountBackupSyncStatus = backupStatus(leftOut))
+                it.copy(lastAccountBackupSyncStatus = backupStatus(it.appLanguage, snapshot.leftOut, snapshot.mediaLeftOut))
             }
         }
         return ok
