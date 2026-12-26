@@ -329,40 +329,72 @@ Phones up to 2.4.9 ignore `MSG_CHANGE` and do not forward it, so they keep the o
 
 ## 10. Groups (2.5.0+)
 
-### 10.1 Who Is a Sender
+### 10.1 Who Is a Sender and Who Is a Member
 
 The group ID, the name and the member IDs are on the air, so the source ID of a packet proves nothing. A sender is proven by the key that made their wrapped key or tag, and only if that key matches their full node ID, or is the key of a contact the user verified or wrote to (and that has not changed unasked).
 
-A member listed with four characters is the full ID recorded for that group. Groups stored by 2.4.9 record, at the first start after the update, the full IDs this phone knows for their members. A member who was not known then is only recognised as a contact the user chose.
+A phone records a full member ID as proven only for a contact the user chose (verified, wrote to, or picked as a member), or from a change of 2.5.0 whose tag is good. Every other entry of a member list, of four characters or of sixteen, is unproven: it cannot change the group, and it gets no key unless it becomes a contact the user chose. This also holds for groups stored by 2.4.9. An accepted identity replacement (`NODE_REPLACED`) replaces the member's old ID with the new one.
 
 ### 10.2 Invitations and Changes
 
 A new group and every change to it (a member added or removed, a new key) travel as a `GROUP_INVITE` to the members the group then has. `payload`, `groupName`, `memberIds` and the wrapped keys (`GW2:`, one per member under the last four characters of the ID) are as in 2.4.9. `ekeys` also holds a block that 2.4.9 does not read:
 
 ```json
-"pm3": {"v": 1766700000000, "m": "<full ID>,<full ID>", "t": ["<tag>", ""]}
+"pm3": {"v": 12, "b": 11, "m": "<full ID>,<full ID>", "r": "<ID>:<number>:<mark>", "h": "<mark>,<mark>", "t": ["<tag>", ""]}
 ```
 
-* `v` is the version of the group: the time of the change in milliseconds, and always more than the version before.
-* `m` lists the members, 16 hex digits each (four for one whose full ID the sender does not know).
-* `t` has one tag per entry of `m`: Base64 of the first 16 bytes of `HMAC-SHA256(secret, text)`, or an empty string. `secret` is the P-256 ECDH secret of the sender's and that member's identity keys. `text` is the JSON array `["PM_GROUP_V3", kind, groupId, sender ID, member ID, groupName, m, v, hex SHA-256 of the group key]`, with `kind` = `invite`.
+* `v` is the number of this state of the group, `b` the number it was made from. A new group is number 1. Each change adds 1. Groups of 2.4.9 are number 0.
+* `m` lists the members, 16 hex digits for a proven one and the last four for any other.
+* `r` lists remembered removals (at most 50): who was dropped, at which number, and the mark of the state that dropped them. `:l` follows for a member who left.
+* `h` lists the marks of the states before this one, newest first (at most 12).
+* `t` has one tag per entry of `m`: Base64 of the first 16 bytes of `HMAC-SHA256(secret, text)`, or an empty string. `secret` is the P-256 ECDH secret of the sender's and that member's identity keys. `text` is the JSON array `["PM_GROUP_V3", kind, groupId, sender ID, member ID, groupName, m, v, hex SHA-256 of the group key, b, r, h]`, with `kind` = `invite`.
 
-For a group a phone has, it takes a change only if the sender is one of its current members, the tag for this phone is good and `v` is newer. Any member can change a group. A removed member gets no wrapped key and no tag.
+The mark of a state is the first 12 hex digits of the SHA-256 of its key bytes. After a leave, which keeps the key, it is the first 12 of the SHA-256 of `leave|<mark of the key>|<leaver's ID>`.
 
-An invitation to a group a phone does not have is taken only if the wrapped key opens with the sender's proven key and the sender is listed. From a contact the user wrote to or verified it joins at once. From anyone else it waits as a request (at most 5 from strangers, one each; at most 10 from contacts), with no notification, unread count or stored message.
+**Marked keys.** A group key made by 2.5.0 is 24 random bytes followed by the first 8 bytes of `SHA-256("PM_GROUP_KEY_V3" + those 24)`. To 2.4.9 it is an ordinary AES-256 key. An invitation without `pm3` whose wrapped key carries the mark had its proof taken off, and is refused.
 
-A group that was left or deleted is not made again by a `GROUP_CHAT`, nor by an invitation that is not newer than the version it had then. A newer one from someone who was in it is shown as a request. A declined invitation stays away until that sender's version is newer.
+For a group a phone has, it looks at a change only if the sender is one of its current members and the tag for this phone is good. A refused invitation does not use up its packet ID.
 
-A QR code or a backup does not change the key, members or name of a group that is on the phone.
+### 10.3 The Order of Changes
 
-### 10.3 Leaving
+A state **knows** a removal if the removal's mark is its own or is in its `h`, or the removal is older than what `h` reaches back to (and in no case if the removal's number is above `b`). A state is **outdated** against another if it lists a member whom the other removed and it does not know of that. Of two states, the one that is not outdated wins; if both or neither are, the higher number, and then the greater mark. Every phone gets the same answer in either order.
 
-`GROUP_LEAVE` carries the same block, with `kind` = `leave`, `m` = the other members, an empty key hash and `v` = the version the leaver had. It removes only its proven sender, and only if `v` is not older than the group.
+A phone with state C that is sent state S:
 
-### 10.4 Group Messages
+1. The same mark: nothing changes.
+2. `S.v` more than 1000 above `C.v`: refused.
+3. S was made knowing C (C's mark is in `S.h`): taken, unless it is outdated.
+4. C was made knowing S, or C wins over S: refused, and C is sent to the sender.
+5. S wins: taken, unless it is outdated or lacks a member of C without naming them in `r`.
 
-A `GROUP_CHAT` never makes or changes a group, whatever member list it carries. One that the group's key does not open is not stored; the chat gets one notice.
+A refused state's key is not used. A phone sends its state to a member who is behind at most once in 10 minutes for each state.
 
-### 10.5 2.4.9
+A phone remembers its own last change until a member shows that they know it. If another change wins that was made without knowing it, and applying it would lose a member this phone added, or either of the two brings back someone the other removed, this phone makes its change again on top: the winner's members, without anyone either side removed, plus the ones it added, with a new key and the next number. A removed member is added again on purpose by any member who has the current state: the new state knows of the removal and no longer lists it.
 
-An invitation without `pm3` comes from 2.4.9 (or had the block removed). For a group a phone has, it can only supply a key that is missing. For a group a phone does not have, it is taken as in 10.2, but its name and member list are not bound to the sender, and it never brings back a group that was left. A `GROUP_LEAVE` of 2.4.9 cannot be proven and is ignored. 2.4.9 phones take changes made by 2.5.0, without checking them.
+A member whose key the changing phone does not know is named on its screen, and is sent the group when the key arrives, if still a member.
+
+### 10.4 Invitations to a Group a Phone Does Not Have
+
+An invitation is taken only if the wrapped key opens with the sender's proven key and the sender is listed, with a number of at most 1,000,000. With `pm3`, from a contact the user wrote to or verified, it joins at once. From anyone else, and from anyone at all without `pm3`, it waits as a request, with no notification, unread count or stored message. A request without `pm3` says that the name and the members are not confirmed, and accepting it records only the sender and this phone as proven.
+
+There is one request for each group. The sender of the waiting one and members it proves bring it up to the newest state, and accepting takes that state. A contact's invitation takes a stranger's place. Strangers have 5 places, one each, and a new stranger takes the oldest stranger's place. Contacts have 10.
+
+A group that was left or deleted is not made again by a `GROUP_CHAT`, nor by an invitation that is not newer than the state it had then. A newer one from someone who was in it is shown as a request. A declined invitation stays away until that sender's number is higher, or for good if the user chose to ignore it.
+
+A backup does not change the key, members or name of a group that is on the phone, and neither does a QR code.
+
+### 10.5 Joining by QR Code
+
+The code of a group carries its ID, name, number (`gv`), key and the ID and key of the phone that shows it. The phone that scans it sends that phone a `GROUP_JOIN` (`payload` = `join`) with a `pm3` block whose `m` is the shower's ID and which has two tags with `kind` = `join`: `t` with the group key's hash and `i` with an empty one. `i` proves who asks, `t` that they have the current key. If the code was on screen within the last hour, the shower adds them with a normal change. Otherwise, within a day of showing it, it answers `GROUP_JOIN` with `payload` = `no` and a tag with `kind` = `join_no`, and both users are told that a member must add them.
+
+### 10.6 Leaving
+
+`GROUP_LEAVE` carries a `pm3` block with `kind` = `leave`, `m` = the other members, an empty key hash and `v` = the number the leaver had. It removes only its proven sender, and only if no change other than another leave was made after `v`. Each phone that takes it raises the number by 1 and remembers the removal. No new key is made.
+
+### 10.7 Group Messages
+
+A `GROUP_CHAT` never makes or changes a group, whatever member list it carries. One that the group's key does not open is not stored; the chat gets one notice for each key, with a count and the time of the last one. A message written while the phone has no key waits, and is sent when the key arrives.
+
+### 10.8 2.4.9
+
+An invitation without `pm3` and without a marked key comes from 2.4.9. For a group a phone has, it can only offer a key that is missing from a group of number 0, from a current member; this too waits as a request. For a group a phone does not have, see 10.4. A `GROUP_LEAVE` of 2.4.9 cannot be proven: nobody is removed, but the user is told who seems to have left and can remove them. 2.4.9 phones take changes made by 2.5.0, without checking them.

@@ -44,11 +44,14 @@ fun GroupManagementSheet(
     onRemoveMember: (String) -> Unit,
     onToggleAdmin: (String) -> Unit,
     onRotateGroupKey: () -> Unit,
-    qrInvitePayload: String
+    qrInvitePayload: String,
+    /** The code is on screen: whoever scans it may now ask to be added. */
+    onQrShown: () -> Unit = {}
 ) {
     val p = LocalPulsePalette.current
     var newMemberInput by remember { mutableStateOf("") }
     var showQr by remember { mutableStateOf(false) }
+    LaunchedEffect(showQr) { if (showQr) onQrShown() }
 
     val qrBitmap = remember(qrInvitePayload, showQr) {
         if (showQr && qrInvitePayload.isNotBlank()) {

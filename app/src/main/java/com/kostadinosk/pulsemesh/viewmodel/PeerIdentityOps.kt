@@ -30,6 +30,16 @@ internal class PeerIdentityState {
 
     /** Group packets this phone could not take, by group, so that a later copy is taken once it can be. */
     val droppedGroupPackets = ConcurrentHashMap<String, MutableSet<String>>()
+    /** Invitations that were not taken: the same ID may be tried again. */
+    val refusedInvites: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** When a member who is behind was last sent the group, by group, member and state. */
+    val lastGroupAnswerMs = ConcurrentHashMap<String, Long>()
+
+    fun clearGroups() {
+        droppedGroupPackets.clear()
+        refusedInvites.clear()
+        lastGroupAnswerMs.clear()
+    }
 }
 
 /** The full ID behind an ID the app shows or stores. */

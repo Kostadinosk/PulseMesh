@@ -68,6 +68,7 @@ internal fun MeshViewModel.moveContactToNewId(c: IncomingPacketContext) {
         ConnectionDoctor.record("MESH", "NODE_REPLACED_UNPROVEN", "Kept ${ConnectionDoctor.redactId(oldId)}: not signed by both IDs")
         return
     }
+    replaceGroupMember(oldId, newId)
     if (hasOwnHistory(newId)) {
         ConnectionDoctor.record("MESH", "NODE_REPLACED_NOT_EMPTY", "Kept ${ConnectionDoctor.redactId(oldId)}: the new ID is a contact already")
         return

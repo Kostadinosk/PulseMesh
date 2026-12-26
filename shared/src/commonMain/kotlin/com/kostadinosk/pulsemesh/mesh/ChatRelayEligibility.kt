@@ -15,6 +15,7 @@ object ChatRelayEligibility {
         "GROUP_INVITE",
         "GROUP_CHAT",
         "GROUP_LEAVE",
+        "GROUP_JOIN",
         // An edit, unsend or reaction, encrypted like the message it changes.
         "MSG_CHANGE",
         "WAYPOINT",

@@ -384,6 +384,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         else -> text
                     }
                     if (wirePayload == null) {
+                        if (isGroup) noteNotSentToGroup(dstNodeId, submitted.packetId)
                         announcePublicKey(force = true)
                         pulseMeshWebServer.notifyStateChanged()
                         return@launch

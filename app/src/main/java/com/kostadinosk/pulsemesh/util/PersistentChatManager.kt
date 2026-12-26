@@ -354,6 +354,11 @@ class PersistentChatManager(context: Context) {
     fun updatePacketTransportBadge(threadId: String, packetId: String, transport: String, rawHexBadge: String): Boolean =
         changePacket(packetId, threadId) { it.copy(transport = transport, rawHexBadge = rawHexBadge) }
 
+    /** A line of this phone's own in a chat, whose text and time move with what it reports. */
+    @Synchronized
+    fun updateNotice(threadId: String, packetId: String, content: String, timestamp: Long, rawHexBadge: String): Boolean =
+        changePacket(packetId, threadId) { it.copy(content = content, timestamp = timestamp, rawHexBadge = rawHexBadge) }
+
     @Synchronized
     fun pruneExpiredPackets(nowMs: Long = System.currentTimeMillis()): Int {
         var removedCount = 0

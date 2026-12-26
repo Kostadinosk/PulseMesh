@@ -420,8 +420,26 @@ object TacticalE2eeManager {
 
     fun rotateGroupKey(currentEpoch: Int): Pair<Int, String> {
         val nextEpoch = currentEpoch.coerceAtLeast(1) + 1
-        return nextEpoch to generateGroupAesKeyBase64()
+        return nextEpoch to generateMarkedGroupKeyBase64()
     }
+
+    private fun groupKeyMark(random: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256")
+        .apply { update("PM_GROUP_KEY_V3".toByteArray()) }.digest(random).copyOf(8)
+
+    /**
+     * A group key of 2.5.0: 24 random bytes and 8 that mark them. The mark is inside the wrapped key, so an
+     * invitation whose proof was stripped still shows that it was made with one. 2.4.9 sees an ordinary AES key.
+     */
+    fun generateMarkedGroupKeyBase64(): String {
+        val random = ByteArray(24)
+        secureRandom.nextBytes(random)
+        return Base64.encodeToString(random + groupKeyMark(random), Base64.NO_WRAP)
+    }
+
+    fun isMarkedGroupKey(groupKeyBase64: String): Boolean = runCatching {
+        val bytes = Base64.decode(groupKeyBase64.trim(), Base64.DEFAULT)
+        bytes.size == 32 && java.security.MessageDigest.isEqual(groupKeyMark(bytes.copyOf(24)), bytes.copyOfRange(24, 32))
+    }.getOrDefault(false)
 
     fun isValidGroupAesKeyBase64(groupKeyBase64: String): Boolean {
         if (groupKeyBase64.isBlank()) return false

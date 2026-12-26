@@ -119,7 +119,9 @@ fun MeshChatScreen(
     onDismissFirstRunGuide: () -> Unit = {},
     onDeleteMessageForMe: (String) -> Unit = {},
     onAcceptGroupRequest: (GroupRequest) -> Unit = {},
-    onDeclineGroupRequest: (GroupRequest) -> Unit = {},
+    onDeclineGroupRequest: (GroupRequest, Boolean) -> Unit = { _, _ -> },
+    onKeepGroupMember: (String, String) -> Unit = { _, _ -> },
+    onGroupCodeShown: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (state.selectedThreadId == null) {
@@ -138,6 +140,8 @@ fun MeshChatScreen(
             onDismissFirstRunGuide = onDismissFirstRunGuide,
             onAcceptGroupRequest = onAcceptGroupRequest,
             onDeclineGroupRequest = onDeclineGroupRequest,
+            onRemoveGroupMember = onRemoveGroupMember,
+            onKeepGroupMember = onKeepGroupMember,
             modifier = modifier
         )
     } else {
@@ -173,6 +177,7 @@ fun MeshChatScreen(
             onToggleGroupAdmin = onToggleGroupAdmin,
             onRotateGroupKey = onRotateGroupKey,
             onBuildGroupInviteQr = onBuildGroupInviteQr,
+            onGroupCodeShown = onGroupCodeShown,
             onSendVoiceNoteClip = onSendVoiceNoteClip,
             onStartVoiceNoteRecording = onStartVoiceNoteRecording,
             onLockVoiceNoteRecording = onLockVoiceNoteRecording,
@@ -207,7 +212,9 @@ private fun ConversationListView(
     onLeaveAndDeleteGroup: (String) -> Unit = {},
     onDismissFirstRunGuide: () -> Unit = {},
     onAcceptGroupRequest: (GroupRequest) -> Unit = {},
-    onDeclineGroupRequest: (GroupRequest) -> Unit = {},
+    onDeclineGroupRequest: (GroupRequest, Boolean) -> Unit = { _, _ -> },
+    onRemoveGroupMember: (String, String) -> Unit = { _, _ -> },
+    onKeepGroupMember: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val p = LocalPulsePalette.current
@@ -489,7 +496,17 @@ private fun ConversationListView(
                     request = request,
                     language = state.appLanguage,
                     onAccept = { onAcceptGroupRequest(request) },
-                    onDecline = { onDeclineGroupRequest(request) }
+                    onDecline = { ignore -> onDeclineGroupRequest(request, ignore) }
+                )
+            }
+            val gone = state.meshGroups.flatMap { group -> group.log.seemsGone.map { group to it } }
+            items(gone, key = { "left_${it.first.groupId}_${it.second}" }) { (group, member) ->
+                com.kostadinosk.pulsemesh.ui.screens.chat.GroupLeaveCard(
+                    groupName = group.groupName,
+                    memberId = member,
+                    language = state.appLanguage,
+                    onRemove = { onRemoveGroupMember(group.groupId, member) },
+                    onKeep = { onKeepGroupMember(group.groupId, member) }
                 )
             }
 
@@ -1146,6 +1163,7 @@ private fun ConversationThreadView(
     onRemoveGroupMember: (String, String) -> Unit = { _, _ -> },
     onToggleGroupAdmin: (String, String) -> Unit = { _, _ -> },
     onRotateGroupKey: (String) -> Unit = {},
+    onGroupCodeShown: (String) -> Unit = {},
     onBuildGroupInviteQr: (String) -> String = { "" },
     onSendVoiceNoteClip: (ByteArray, Long) -> Unit = { _, _ -> },
     onStartVoiceNoteRecording: () -> Unit = {},
@@ -2349,7 +2367,8 @@ private fun ConversationThreadView(
             onRemoveMember = { memberId -> onRemoveGroupMember(activeGroupObj.groupId, memberId) },
             onToggleAdmin = { memberId -> onToggleGroupAdmin(activeGroupObj.groupId, memberId) },
             onRotateGroupKey = { onRotateGroupKey(activeGroupObj.groupId) },
-            qrInvitePayload = onBuildGroupInviteQr(activeGroupObj.groupId)
+            qrInvitePayload = onBuildGroupInviteQr(activeGroupObj.groupId),
+            onQrShown = { onGroupCodeShown(activeGroupObj.groupId) }
         )
     }
     }

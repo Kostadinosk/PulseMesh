@@ -873,7 +873,8 @@ class DevicePreferences(context: Context) {
                 it.type == "CHAT" ||
                     it.type == "E2EE_DM" ||
                     it.type == "GROUP_CHAT" ||
-                    it.type == "GROUP_INVITE"
+                    it.type == "GROUP_INVITE" ||
+                    it.type == "GROUP_JOIN"
             }
             .distinctBy { it.packetId }
             .takeLast(50)
@@ -931,7 +932,8 @@ class DevicePreferences(context: Context) {
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                             groupKeyBase64 = groupKeyB64,
                             version = obj.optLong("version", 0L),
-                            fullMemberIds = if (obj.has("fullIds")) csv(obj.optString("fullIds")) else null
+                            fullMemberIds = if (obj.has("fullIds")) csv(obj.optString("fullIds")) else null,
+                            log = com.kostadinosk.pulsemesh.model.GroupLog.fromJson(obj.optJSONObject("log"))
                         )
                     )
                 }
@@ -956,6 +958,7 @@ class DevicePreferences(context: Context) {
                 }
                 if (grp.version > 0L) put("version", grp.version)
                 grp.fullMemberIds?.let { put("fullIds", it.joinToString(",")) }
+                put("log", grp.log.toJson())
             }
             arr.put(obj)
         }
@@ -995,6 +998,21 @@ class DevicePreferences(context: Context) {
         prefs.edit().putString("declined_invites_json", all.put("$groupId|$senderId", version).toString()).apply()
     }
 
+    /** When this phone last showed the QR code of a group, which lets whoever scans it ask to be added. */
+    fun groupCodeShownAt(groupId: String): Long = prefs.getLong("group_code_shown_$groupId", 0L)
+
+    fun saveGroupCodeShownAt(groupId: String, at: Long) {
+        prefs.edit().putLong("group_code_shown_$groupId", at).apply()
+    }
+
+    /** Everything about groups: for the emergency wipe and the deletion of the account. */
+    private fun removeGroupData(editor: android.content.SharedPreferences.Editor) {
+        prefs.all.keys.filter { it.startsWith("group_aes_key_") || it.startsWith("group_code_shown_") }
+            .forEach { editor.remove(it) }
+        listOf("mesh_groups_json", "group_requests_json", "left_groups_json", "declined_invites_json")
+            .forEach { editor.remove(it) }
+    }
+
     fun loadGroupRequests(): List<com.kostadinosk.pulsemesh.model.GroupRequest> = runCatching {
         val arr = org.json.JSONArray(prefs.getString("group_requests_json", null) ?: "[]")
         (0 until arr.length()).map { i ->
@@ -1007,12 +1025,15 @@ class DevicePreferences(context: Context) {
                     createdAt = o.optLong("createdAt"),
                     groupKeyBase64 = o.getString("groupKeyBase64"),
                     version = o.optLong("version"),
-                    fullMemberIds = csv(o.optString("fullIds"))
+                    fullMemberIds = csv(o.optString("fullIds")),
+                    log = com.kostadinosk.pulsemesh.model.GroupLog.fromJson(o.optJSONObject("log"))
                 ),
                 senderId = o.getString("senderId"),
                 senderName = o.optString("senderName"),
                 receivedAt = o.optLong("receivedAt"),
-                isAskedAgain = o.optBoolean("again")
+                isAskedAgain = o.optBoolean("again"),
+                isUnconfirmed = o.optBoolean("unconfirmed"),
+                isContact = o.optBoolean("contact")
             )
         }
     }.getOrDefault(emptyList())
@@ -1028,6 +1049,7 @@ class DevicePreferences(context: Context) {
                     .put("fullIds", r.group.fullMemberIds.orEmpty().joinToString(","))
                     .put("senderId", r.senderId).put("senderName", r.senderName)
                     .put("receivedAt", r.receivedAt).put("again", r.isAskedAgain)
+                    .put("unconfirmed", r.isUnconfirmed).put("contact", r.isContact).put("log", r.group.log.toJson())
             )
         }
         prefs.edit().putString("group_requests_json", arr.toString()).apply()
@@ -1883,7 +1905,6 @@ class DevicePreferences(context: Context) {
                 .remove("pending_message_changes")
                 .remove("held_message_changes")
                 .remove("reaction_times")
-                .remove("mesh_groups_json")
                 .remove("breadcrumbs_json")
                 .putString("node_id", newId)
                 .putString("callsign", "User-" + newId.takeLast(4))
@@ -1891,6 +1912,7 @@ class DevicePreferences(context: Context) {
                 .putString("ks_ec_priv_v15", wrappedPriv)
                 .putString("ec_p256_fp", kp.fingerprint)
         }
+        if (isDeletingActive) removeGroupData(editor)
         editor.apply()
         forgetLocalAccount(normTarget.ifBlank { normActive })
         if (isDeletingActive) {
@@ -1905,6 +1927,7 @@ class DevicePreferences(context: Context) {
         val wrappedPriv = KeystoreMasterKeyManager.wrapString(appContext, kp.privateKeyBase64)
         val edit = prefs.edit()
         prefs.all.keys.filter { it.startsWith("receipt_proof_") }.forEach { edit.remove(it) }
+        removeGroupData(edit)
         edit
             .remove("claimed_username")
             .remove("account_salt_hex")
@@ -1924,7 +1947,6 @@ class DevicePreferences(context: Context) {
             .remove("pending_message_changes")
             .remove("held_message_changes")
             .remove("reaction_times")
-            .remove("mesh_groups_json")
             .remove("breadcrumbs_json")
             .remove("known_username_claims_json")
             .remove(LOCAL_ACCOUNTS)

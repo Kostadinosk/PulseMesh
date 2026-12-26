@@ -59,9 +59,14 @@ class GroupController(
             put("pmGroupInvite", 2)
             put("groupId", group.groupId)
             put("groupName", group.groupName)
-            put("epoch", group.keyEpoch)
-            put("members", group.memberIds.joinToString(","))
-            if (group.groupKeyBase64.isNotBlank()) put("key", group.groupKeyBase64)
+            put("keyEpoch", group.keyEpoch)
+            put("memberIds", org.json.JSONArray(group.memberIds))
+            put("version", group.version)
+            if (group.groupKeyBase64.isNotBlank()) put("keyBase64", group.groupKeyBase64)
+            // Who shows the code: that phone adds whoever scans it.
+            put("inviterNodeId", prefs.nodeId)
+            put("inviterCallsign", prefs.operatorCallsign)
+            put("inviterPublicKeyBase64", prefs.ecPublicKey)
         }.toString()
     }
 

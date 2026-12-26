@@ -164,7 +164,9 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
         }
         // Only an invitation can make or change a group (see GroupOps). A group message never does.
         val group = if (packet.type == "GROUP_INVITE") {
-            takeGroupInvite(c, grpId) ?: return false
+            val taken = takeGroupInvite(c, grpId)
+            noteInvite(packet.packetId, taken != null)
+            taken ?: return false
         } else {
             known ?: run {
                 noteDroppedGroupPacket(grpId, packet.packetId)

@@ -190,8 +190,11 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         )
 
         // Global 4000-ID deduplication across all radios to prevent multi-hop infinite loops
+        var isRepeat = false
         if (packet.type != "HEARTBEAT" && packet.type != "GPS_BEACON") {
-            if (!recordPacketIdIfNew(packet.packetId)) {
+            isRepeat = !recordPacketIdIfNew(packet.packetId)
+            // An invitation that was not taken is looked at again, but not passed on again.
+            if (isRepeat && !(packet.type == "GROUP_INVITE" && packet.packetId in peerIdentity.refusedInvites)) {
                 // Even when a retried CHAT / E2EE_DM / GROUP_CHAT arrives again, still return a rate-limited CHAT_ACK
                 // if we already received it so the sender doesn't get stuck on "NO ACK / RETRY"!
                 if (packet.packetId.isNotBlank() &&
@@ -238,7 +241,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         // Universal Multi-Hop Flood Relay Rule (TTL = 7) for eligible user packets only
         val isFromInternet = packet.sourceTransport == "HYBRID CELL"
         val isActiveGateway = state.isInternetEnabled && hasValidatedOsInternet()
-        buildRelayedPacketIfEligible(packet, state.localNodeId)?.let { relayed ->
+        (if (isRepeat) null else buildRelayedPacketIfEligible(packet, state.localNodeId))?.let { relayed ->
             viewModelScope.launch(Dispatchers.IO) {
                 // Weak signal repeats first; a strong-signal phone waits and skips if another phone already repeated it.
                 delay(com.kostadinosk.pulsemesh.mesh.RelayDelayPolicy.delayMs(packet.type, packet.rssiDbm, Random.nextDouble()))

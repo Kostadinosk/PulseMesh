@@ -513,6 +513,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         },
         onAcceptChangedPeerKey = { acceptChangedPeerKey(it) },
         onUpdateGroups = { updated -> _uiState.update { it.copy(meshGroups = updated) } },
+        onJoinedByCode = { groupId, inviterId -> requestGroupJoin(groupId, inviterId) },
         onSetMeshChannel = { setMeshChannel(it) },
         onSetMeshPassphrase = { setMeshPassphrase(it) },
         onRefreshConversations = { refreshConversationsList() }
@@ -2393,6 +2394,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal fun flushPendingKeyExchangeDmsForPeer(peerNodeId: String) {
         val normPeer = normalizeId(peerNodeId)
         if (normPeer.isBlank() || normPeer == normalizeId(_uiState.value.localNodeId)) return
+        sendWaitingGroupInvites(peerNodeId)
         val matchingThreads = persistentChatManager.getAllThreadIds().filter { tid ->
             tid.startsWith("dm_") && isSameContact(tid.removePrefix("dm_"), peerNodeId)
         }
@@ -3132,6 +3134,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             "CHAT_READ" -> handleChatRead(c)
             "HOTSPOT_INFO", "HOTSPOT_AUTO_JOIN", "HOTSPOT_CREDENTIALS" -> handleHotspotInfo(c)
             "GROUP_LEAVE" -> handleGroupLeave(c)
+            "GROUP_JOIN" -> handleGroupJoin(c)
             "GROUP_INVITE", "GROUP_CHAT" -> handleGroupInvite(c)
             "CHAT", "E2EE_DM" -> handleChat(c)
             "VOICE", "VOICE_STREAM", "VOICE_PTT", "CALL_AUDIO" -> handleVoice(c)
@@ -4480,6 +4483,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         dtnController.wipeAll()
         securityController.clearAllRatchetSessions()
         peersBackingMap.clear()
+        peerIdentity.clearGroups()
         _uiState.update { cur ->
             cur.copy(
                 localNodeId = prefs.nodeId,
@@ -4493,6 +4497,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 breadcrumbs = emptyList(),
                 waypoints = emptyList(),
                 meshGroups = emptyList(),
+                groupRequests = emptyList(),
                 packets = emptyList()
             )
         }
@@ -4786,8 +4791,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // QR Contact & Group Instant Join (delegated to QrPairingController)
-    fun buildInstantJoinQrPayload(groupId: String? = null): String =
-        qrPairingController.buildInstantJoinQrPayload(_uiState.value, groupId)
+    fun buildInstantJoinQrPayload(groupId: String? = null): String {
+        if (!groupId.isNullOrBlank()) noteGroupCodeShown(groupId)
+        return qrPairingController.buildInstantJoinQrPayload(_uiState.value, groupId)
+    }
 
     fun importInstantJoinQrPayload(rawUri: String): Pair<Boolean, String> {
         val res = qrPairingController.importInstantJoinQrPayload(_uiState.value, rawUri)

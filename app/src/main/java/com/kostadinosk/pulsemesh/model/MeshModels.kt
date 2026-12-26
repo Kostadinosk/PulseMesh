@@ -50,8 +50,64 @@ data class MeshGroup(
     /** When a member last changed the group. A change that is not newer is ignored. 0 for groups of 2.4.9. */
     val version: Long = 0L,
     /** The full IDs (16 hex) of the members, as far as they are known. Null until first recorded. */
-    val fullMemberIds: List<String>? = null
+    val fullMemberIds: List<String>? = null,
+    val log: GroupLog = GroupLog()
 )
+
+/**
+ * A member who is no longer in the group: their ID (16 hex, or 4 if only that is known), the number of the state
+ * that dropped them and that state's mark.
+ */
+data class GroupRemoval(val id: String, val version: Long, val mark: String, val isLeave: Boolean = false) {
+    override fun toString() = "$id:$version:$mark" + if (isLeave) ":l" else ""
+
+    companion object {
+        fun listOf(csv: String): List<GroupRemoval> = csv.split(",").mapNotNull {
+            val p = it.trim().split(":")
+            val version = p.getOrNull(1)?.toLongOrNull()
+            if (p.size !in 3..4 || p[0].length !in intArrayOf(4, 16) || version == null) null
+            else GroupRemoval(p[0], version, p[2], p.size == 4)
+        }
+    }
+}
+
+/** What a phone remembers about how its group came to be as it is (docs/PROTOCOL.md section 10). */
+data class GroupLog(
+    /** Names this state. Empty means: the mark of the current key. */
+    val mark: String = "",
+    /** The marks of the states before this one, newest first. */
+    val history: List<String> = emptyList(),
+    val removed: List<GroupRemoval> = emptyList(),
+    /** A change of this phone that no other member has shown to know yet: who it added, its mark and its number. */
+    val ownAdds: List<String> = emptyList(),
+    val ownMark: String = "",
+    val ownVersion: Long = 0L,
+    /** Members who have not had the invitation, because this phone does not know their key. */
+    val awaitingKey: List<String> = emptyList(),
+    /** Members whose phone said, without proof, that they left. The user decides. */
+    val seemsGone: List<String> = emptyList()
+) {
+    fun toJson(): org.json.JSONObject = org.json.JSONObject()
+        .put("mark", mark)
+        .put("history", history.joinToString(","))
+        .put("removed", removed.joinToString(","))
+        .put("ownAdds", ownAdds.joinToString(","))
+        .put("ownMark", ownMark)
+        .put("ownVersion", ownVersion)
+        .put("awaitingKey", awaitingKey.joinToString(","))
+        .put("seemsGone", seemsGone.joinToString(","))
+
+    companion object {
+        fun fromJson(o: org.json.JSONObject?): GroupLog {
+            if (o == null) return GroupLog()
+            fun list(name: String) = o.optString(name).split(",").filter { it.isNotBlank() }
+            return GroupLog(
+                o.optString("mark"), list("history"), GroupRemoval.listOf(o.optString("removed")),
+                list("ownAdds"), o.optString("ownMark"), o.optLong("ownVersion"), list("awaitingKey"), list("seemsGone")
+            )
+        }
+    }
+}
 
 /** An invitation that waits for the user's answer (see GroupOps). [senderId] is 16 hex characters. */
 data class GroupRequest(
@@ -60,7 +116,10 @@ data class GroupRequest(
     val senderName: String,
     val receivedAt: Long,
     /** The group was here before: the user left or deleted it. */
-    val isAskedAgain: Boolean = false
+    val isAskedAgain: Boolean = false,
+    /** An invitation without proof of its name and members (2.4.9). */
+    val isUnconfirmed: Boolean = false,
+    val isContact: Boolean = false
 )
 
 data class BreadcrumbPoint(

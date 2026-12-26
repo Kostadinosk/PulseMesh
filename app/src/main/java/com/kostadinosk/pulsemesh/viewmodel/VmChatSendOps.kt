@@ -704,7 +704,7 @@ internal fun MeshViewModel.createMeshGroupImpl(
         .filter { it.length >= 3 && it != "0x" }
         .distinct()
 
-    val groupKeyB64 = TacticalE2eeManager.generateGroupAesKeyBase64()
+    val groupKeyB64 = TacticalE2eeManager.generateMarkedGroupKeyBase64()
     prefs.saveGroupAesKey(groupId, groupKeyB64)
 
     val newGroup = MeshGroup(
@@ -713,7 +713,7 @@ internal fun MeshViewModel.createMeshGroupImpl(
         memberIds = normalizedMembers,
         createdAt = System.currentTimeMillis(),
         groupKeyBase64 = groupKeyB64,
-        version = System.currentTimeMillis(),
+        version = 1L,
         fullMemberIds = normalizedMembers.map { PeerKeyPolicy.idHex(fullIdOf(it)) }
             .plus(PeerKeyPolicy.idHex(state.localNodeId)).filter { it.length == 16 }.distinct()
     )

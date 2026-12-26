@@ -89,7 +89,8 @@ object CompactMeshProtocol {
         "GROUP_CALL_INVITE" to 0x1D,
         "NODE_REPLACED" to 0x1E,
         "KEY_RESYNC" to 0x1F,
-        "KEY_ANNOUNCE" to 0x20
+        "KEY_ANNOUNCE" to 0x20,
+        "GROUP_JOIN" to 0x21
     )
 
     private val CODE_TO_TYPE = TYPE_TO_CODE.entries.associate { (k, v) -> v to k }

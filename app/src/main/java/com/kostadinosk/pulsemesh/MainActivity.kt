@@ -70,6 +70,8 @@ import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.acceptGroupRequest
 import com.kostadinosk.pulsemesh.viewmodel.declineGroupRequest
+import com.kostadinosk.pulsemesh.viewmodel.keepGroupMember
+import com.kostadinosk.pulsemesh.viewmodel.noteGroupCodeShown
 import kotlinx.coroutines.flow.MutableStateFlow
 
 data class NavTabItem(
@@ -747,7 +749,9 @@ class MainActivity : FragmentActivity() {
                                         onBroadcastGpsPin = { viewModel.pingMeshNow() },
                                         onSelectThread = { viewModel.selectThread(it) },
                                         onAcceptGroupRequest = { viewModel.acceptGroupRequest(it) },
-                                        onDeclineGroupRequest = { viewModel.declineGroupRequest(it) },
+                                        onDeclineGroupRequest = { request, ignore -> viewModel.declineGroupRequest(request, ignore) },
+                                        onKeepGroupMember = { gid, mid -> viewModel.keepGroupMember(gid, mid) },
+                                        onRemoveGroupMember = { gid, mid -> viewModel.removeGroupMember(gid, mid) },
                                         onBackToList = { viewModel.selectThread(null) },
                                         onSearchQueryChange = { viewModel.setSearchQuery(it) },
                                         onStartCall = { node ->
@@ -786,7 +790,8 @@ class MainActivity : FragmentActivity() {
                                         onBroadcastGpsPin = { viewModel.pingMeshNow() },
                                         onSelectThread = { viewModel.selectThread(it) },
                                         onAcceptGroupRequest = { viewModel.acceptGroupRequest(it) },
-                                        onDeclineGroupRequest = { viewModel.declineGroupRequest(it) },
+                                        onDeclineGroupRequest = { request, ignore -> viewModel.declineGroupRequest(request, ignore) },
+                                        onKeepGroupMember = { gid, mid -> viewModel.keepGroupMember(gid, mid) },
                                         onBackToList = { viewModel.selectThread(null) },
                                         onSearchQueryChange = { viewModel.setSearchQuery(it) },
                                         onStartCall = { node ->
@@ -829,6 +834,7 @@ class MainActivity : FragmentActivity() {
                                         onToggleGroupAdmin = { gid, mid -> viewModel.toggleGroupAdmin(gid, mid) },
                                         onRotateGroupKey = { gid -> viewModel.rotateGroupKeyById(gid) },
                                         onBuildGroupInviteQr = { gid -> viewModel.buildGroupInviteQr(gid) },
+                                        onGroupCodeShown = { viewModel.noteGroupCodeShown(it) },
                                         onSendVoiceNoteClip = { bytes, dur -> viewModel.sendVoiceNoteBytes(activeSplitThread, bytes, dur) },
                                         onStartVoiceNoteRecording = { viewModel.startChatVoiceNoteRecording() },
                                         onLockVoiceNoteRecording = { viewModel.lockChatVoiceNoteRecording() },
@@ -847,7 +853,8 @@ class MainActivity : FragmentActivity() {
                                     onBroadcastGpsPin = { viewModel.pingMeshNow() },
                                     onSelectThread = { viewModel.selectThread(it) },
                                     onAcceptGroupRequest = { viewModel.acceptGroupRequest(it) },
-                                    onDeclineGroupRequest = { viewModel.declineGroupRequest(it) },
+                                    onDeclineGroupRequest = { request, ignore -> viewModel.declineGroupRequest(request, ignore) },
+                                    onKeepGroupMember = { gid, mid -> viewModel.keepGroupMember(gid, mid) },
                                     onBackToList = { viewModel.selectThread(null) },
                                     onSearchQueryChange = { viewModel.setSearchQuery(it) },
                                     onStartCall = { node ->
@@ -898,6 +905,7 @@ class MainActivity : FragmentActivity() {
                                     onToggleGroupAdmin = { gid, mid -> viewModel.toggleGroupAdmin(gid, mid) },
                                     onRotateGroupKey = { gid -> viewModel.rotateGroupKeyById(gid) },
                                     onBuildGroupInviteQr = { gid -> viewModel.buildGroupInviteQr(gid) },
+                                    onGroupCodeShown = { viewModel.noteGroupCodeShown(it) },
                                     onSendVoiceNoteClip = { bytes, dur ->
                                         val tid = state.selectedThreadId ?: "channel_primary"
                                         viewModel.sendVoiceNoteBytes(tid, bytes, dur)

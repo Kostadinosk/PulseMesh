@@ -619,7 +619,8 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
                             version = obj.optLong("version", 0L),
                             fullMemberIds = if (!obj.has("fullIds")) null else obj.optString("fullIds").split(",")
                                 .filter { it.isNotBlank() }
-                                .map { PeerKeyPolicy.idHex(backupIds.memberHere("0x$it")) }
+                                .map { PeerKeyPolicy.idHex(backupIds.memberHere("0x$it")) },
+                            log = com.kostadinosk.pulsemesh.model.GroupLog.fromJson(obj.optJSONObject("log"))
                         )
                     )
                 }
@@ -941,6 +942,7 @@ internal fun MeshViewModel.buildAccountSnapshot(maxJsonChars: Int): AccountSnaps
                 if (grp.groupKeyBase64.isNotBlank()) put("groupKeyBase64", grp.groupKeyBase64)
                 put("version", grp.version)
                 grp.fullMemberIds?.let { put("fullIds", it.joinToString(",")) }
+                put("log", grp.log.toJson())
             }
         )
     }
@@ -1047,6 +1049,7 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
     if (deletedActive) {
         dtnController.wipeAll()
         securityController.clearAllRatchetSessions()
+        peerIdentity.clearGroups()
         peersBackingMap.entries.removeIf { (_, node) ->
             erased.isContact(node.id) || namesAccount(node.callsign, effectiveUser)
         }
@@ -1065,6 +1068,7 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
                 pendingDtnCount = 0,
                 breadcrumbs = emptyList(),
                 meshGroups = emptyList(),
+                groupRequests = emptyList(),
                 selectedThreadId = null
             )
         }

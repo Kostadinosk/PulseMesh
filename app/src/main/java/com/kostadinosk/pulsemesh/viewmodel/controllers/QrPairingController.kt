@@ -11,6 +11,7 @@ import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.util.QrPairingAction
+import com.kostadinosk.pulsemesh.viewmodel.MAX_FIRST_VERSION
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -28,7 +29,9 @@ class QrPairingController(
     private val onUpdateGroups: (List<MeshGroup>) -> Unit,
     private val onSetMeshChannel: (String) -> Unit,
     private val onSetMeshPassphrase: (String) -> Unit,
-    private val onRefreshConversations: () -> Unit
+    private val onRefreshConversations: () -> Unit,
+    /** A group was joined by a code that [inviterId] showed: that phone is asked to add this one. */
+    private val onJoinedByCode: (groupId: String, inviterId: String) -> Unit = { _, _ -> }
 ) {
 
     fun syncNfcPairingPayload(state: MeshUiState) {
@@ -73,6 +76,7 @@ class QrPairingController(
             if (grp != null) {
                 sb.append("&gid=").append(URLEncoder.encode(grp.groupId, "UTF-8"))
                 sb.append("&gn=").append(URLEncoder.encode(grp.groupName, "UTF-8"))
+                sb.append("&gv=").append(grp.version)
                 if (grp.groupKeyBase64.isNotBlank()) {
                     sb.append("&gk=").append(URLEncoder.encode(grp.groupKeyBase64, "UTF-8"))
                 }
@@ -138,12 +142,14 @@ class QrPairingController(
                 groupName = gn,
                 memberIds = members,
                 groupKeyBase64 = gk,
+                version = params["gv"]?.toLongOrNull()?.coerceIn(0L, MAX_FIRST_VERSION) ?: 0L,
                 fullMemberIds = fullIds(members)
             )
             prefs.forgetLeftGroup(gid)
             val updatedGroups = state.meshGroups.filterNot { it.groupId == gid } + merged
             prefs.saveMeshGroups(updatedGroups)
             onUpdateGroups(updatedGroups)
+            onJoinedByCode(gid, peerId)
             joinedGroupNote = " + joined group \"$gn\""
         }
         onRefreshConversations()
@@ -292,12 +298,14 @@ class QrPairingController(
                         memberIds = mergedMembers,
                         groupKeyBase64 = action.keyBase64,
                         keyEpoch = action.keyEpoch,
+                        version = action.version.coerceIn(0L, MAX_FIRST_VERSION),
                         fullMemberIds = fullIds(listOfNotNull(selfId, inviterId.takeIf { it.isNotBlank() }))
                     )
                     prefs.forgetLeftGroup(gid)
                     val updatedGroups = state.meshGroups.filterNot { it.groupId == gid } + mergedGroup
                     prefs.saveMeshGroups(updatedGroups)
                     onUpdateGroups(updatedGroups)
+                    if (inviterId.isNotBlank()) onJoinedByCode(gid, inviterId)
                     onRefreshConversations()
                     Pair(true, "Joined E2EE group \"${mergedGroup.groupName}\"")
                 }
