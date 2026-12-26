@@ -15,6 +15,8 @@ object ChatRelayEligibility {
         "GROUP_INVITE",
         "GROUP_CHAT",
         "GROUP_LEAVE",
+        // An edit, unsend or reaction, encrypted like the message it changes.
+        "MSG_CHANGE",
         "WAYPOINT",
         "SOS",
         "SOS_CLEAR",
@@ -54,7 +56,7 @@ object ChatRelayEligibility {
         // Never flood-relay broadcast acks, nor unicast packets that already reached their destination (us).
         val isBroadcastDst = dst.isBlank() || dst == "ALL" || dst == "BROADCAST"
         if ((packet.type == "CHAT_ACK" || packet.type == "CHAT_READ") && (isBroadcastDst || dst == self)) return false
-        if ((packet.type == "E2EE_DM" || packet.type == "TILE_REQ" || packet.type == "KEY_RESYNC") && dst == self) return false
+        if ((packet.type == "E2EE_DM" || packet.type == "MSG_CHANGE" || packet.type == "TILE_REQ" || packet.type == "KEY_RESYNC") && dst == self) return false
 
         return packet.type in RELAYED_TYPES
     }

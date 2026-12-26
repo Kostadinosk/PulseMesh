@@ -207,7 +207,10 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
                         if (nowAck - lastSent >= 800L) {
                             lastDuplicateAckSentMs[packet.packetId] = nowAck
                             val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                                packetId = "ack_${packet.packetId}_${state.localNodeId}_${nowAck and 0xFFFF}",
+                                packetId = receiptPacketId(
+                                    "CHAT_ACK", packet.packetId, packet.srcNodeId,
+                                    if (packet.type == "GROUP_CHAT") grpId else ""
+                                ),
                                 srcNodeId = state.localNodeId,
                                 srcCallsign = state.operatorCallsign,
                                 dstNodeId = packet.srcNodeId,

@@ -9,19 +9,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import org.json.JSONObject
 
 /**
- * Manages modern messenger interactions (reply/quote, edit, unsend, typing indicators,
- * delivery & read receipts, FTS search, and inline voice-note metadata).
+ * Typing indicators and search. Edits, unsends, reactions and receipts are in MessageChangeOps.
  */
 class ChatController(
     private val chatManager: PersistentChatManager
 ) {
     companion object {
-        const val TYPE_MSG_EDIT = "MSG_EDIT"
-        const val TYPE_MSG_UNSEND = "MSG_UNSEND"
-        const val TYPE_MSG_READ = "MSG_READ"
         const val TYPE_TYPING_START = "TYPING_START"
         const val TYPE_TYPING_STOP = "TYPING_STOP"
     }
@@ -31,18 +26,6 @@ class ChatController(
 
     fun searchThread(query: String, threadIdFilter: String? = null): List<Pair<String, MeshPacket>> {
         return chatManager.searchPackets(query, threadIdFilter)
-    }
-
-    fun applyEdit(threadId: String, packetId: String, newText: String, editedAtMs: Long = System.currentTimeMillis()): Boolean {
-        return chatManager.editPacketContent(threadId, packetId, newText, editedAtMs)
-    }
-
-    fun applyUnsend(packetId: String): Boolean {
-        return chatManager.unsendPacket(packetId)
-    }
-
-    fun applyReadReceipt(packetId: String): Boolean {
-        return chatManager.markPacketRead(packetId)
     }
 
     fun updateTypingIndicator(threadId: String, callsign: String, isTyping: Boolean, nowMs: Long = System.currentTimeMillis()) {
@@ -57,21 +40,5 @@ class ChatController(
         _typingPeersByThread.update { cur ->
             cur.filterValues { (_, ts) -> (nowMs - ts) <= 4_500L }
         }
-    }
-
-    fun encodeEditPayload(targetPacketId: String, threadId: String, newContent: String, editedAtMs: Long): String {
-        return JSONObject().apply {
-            put("targetId", targetPacketId)
-            put("threadId", threadId)
-            put("content", newContent)
-            put("editedAt", editedAtMs)
-        }.toString()
-    }
-
-    fun encodeReadReceiptPayload(targetPacketId: String, threadId: String): String {
-        return JSONObject().apply {
-            put("targetId", targetPacketId)
-            put("threadId", threadId)
-        }.toString()
     }
 }

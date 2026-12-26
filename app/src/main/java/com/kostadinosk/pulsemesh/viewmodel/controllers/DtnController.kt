@@ -19,7 +19,8 @@ class DtnController(
 
     fun enqueue(packet: WireMeshPacket): Int {
         if (packet.type == "CHAT" || packet.type == "E2EE_DM" ||
-            packet.type == "GROUP_CHAT" || packet.type == "GROUP_INVITE" || packet.type == "SOS"
+            packet.type == "GROUP_CHAT" || packet.type == "GROUP_INVITE" || packet.type == "SOS" ||
+            packet.type == "MSG_CHANGE"
         ) {
             dtnEngine.enqueueBundle(packet)
         }

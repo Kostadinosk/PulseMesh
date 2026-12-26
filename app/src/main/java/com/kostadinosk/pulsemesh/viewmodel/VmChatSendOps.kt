@@ -370,6 +370,8 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         }
         else -> state.selectedThreadId ?: "channel_primary"
     }
+    // An unsent message stays unsent, also for a caller that still holds it as it was.
+    if (packet.isUnsent || persistentChatManager.getPacket(threadId, packet.id)?.isUnsent == true) return
     val isGroupChat = threadId.startsWith("group_")
     val isDm = threadId.startsWith("dm_")
     if (isDm && normalizeId(threadId.removePrefix("dm_")) == normalizeId(state.localNodeId)) {
@@ -668,6 +670,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
         )
     }
 
+    val waitingChanges = messagesWithPendingChange()
     _uiState.update { current ->
         val activeThreadId = current.selectedThreadId?.let { mergedAwayThreads[it] ?: it }
         val activePackets = if (activeThreadId != null) {
@@ -680,7 +683,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             conversations = convos,
             selectedThreadId = activeThreadId ?: current.selectedThreadId,
             activeThreadPackets = activePackets,
-            packets = activePackets
+            packets = activePackets,
+            pendingChangeIds = waitingChanges
         )
     }
 }

@@ -290,8 +290,19 @@ class PersistentChatManager(context: Context) {
     fun setAttachment(threadId: String, packetId: String, path: String): Boolean =
         changePacket(packetId, threadId) { if (it.isUnsent) null else it.copy(attachmentPath = path) }
 
+    /** A message of one chat, also one that is only in the database. */
     @Synchronized
-    fun unsendPacket(packetId: String): Boolean = changePacket(packetId) {
+    fun getPacket(threadId: String, packetId: String): MeshPacket? =
+        memoryCache[threadId]?.firstOrNull { it.id == packetId }
+            ?: messageDao.getOneInThread(threadId, packetId)?.let { fromEntity(it) }
+
+    /** The chats that hold a message of this phone with this ID. */
+    @Synchronized
+    fun threadsWithOwnMessage(packetId: String): List<String> =
+        messageDao.getByPacketId(packetId).filter { !it.isIncoming }.map { it.threadId }
+
+    @Synchronized
+    fun unsendPacket(packetId: String, threadId: String? = null): Boolean = changePacket(packetId, threadId) {
         it.copy(isUnsent = true, content = "[Message unsent]", attachmentPath = "", attachmentName = "", attachmentSizeBytes = 0L)
     }
 
@@ -583,21 +594,25 @@ class PersistentChatManager(context: Context) {
         return importedCount
     }
 
+    /** For the public channels, where 2.4.9 also sends a reaction that switches. Elsewhere use [setReaction]. */
     @Synchronized
-    fun toggleReaction(packetId: String, emoji: String, actorCallsign: String): Boolean {
+    fun toggleReaction(packetId: String, emoji: String, actorCallsign: String, threadId: String? = null): Boolean {
         if (packetId.isBlank() || emoji.isBlank()) return false
         val cleanActor = actorCallsign.ifBlank { "Peer" }
-        return changePacket(packetId) { p ->
-            val nextMap = p.reactions.mapValues { it.value.toMutableList() }.toMutableMap()
-            val actors = nextMap.getOrPut(emoji) { mutableListOf() }
-            if (actors.contains(cleanActor)) {
-                actors.remove(cleanActor)
-                if (actors.isEmpty()) nextMap.remove(emoji)
-            } else {
-                actors.add(cleanActor)
-            }
-            p.copy(reactions = nextMap.mapValues { it.value.toList() })
-        }
+        return changePacket(packetId, threadId) { p -> p.withReaction(emoji, cleanActor, cleanActor !in p.reactions[emoji].orEmpty()) }
+    }
+
+    private fun MeshPacket.withReaction(emoji: String, actor: String, on: Boolean): MeshPacket? {
+        val actors = reactions[emoji].orEmpty()
+        if (on == (actor in actors)) return null
+        val next = if (on) actors + actor else actors - actor
+        return copy(reactions = if (next.isEmpty()) reactions - emoji else reactions + (emoji to next))
+    }
+
+    @Synchronized
+    fun setReaction(threadId: String, packetId: String, emoji: String, actor: String, on: Boolean): Boolean {
+        if (packetId.isBlank() || emoji.isBlank()) return false
+        return changePacket(packetId, threadId) { it.withReaction(emoji, actor.ifBlank { "Peer" }, on) }
     }
 
     @Synchronized

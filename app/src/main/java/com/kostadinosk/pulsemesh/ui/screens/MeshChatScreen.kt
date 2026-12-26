@@ -1722,7 +1722,8 @@ private fun ConversationThreadView(
                         onStartReply = onStartReply,
                         onStartEdit = onStartEdit,
                         onUnsendMessage = onUnsendMessage,
-                        onDeleteMessageForMe = onDeleteMessageForMe
+                        onDeleteMessageForMe = onDeleteMessageForMe,
+                        isChangeWaiting = packet.id in state.pendingChangeIds
                     )
                 }
             }

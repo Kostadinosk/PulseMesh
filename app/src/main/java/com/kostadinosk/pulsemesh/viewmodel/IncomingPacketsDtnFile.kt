@@ -32,16 +32,6 @@ internal fun MeshViewModel.handleDtnBloomSync(c: IncomingPacketContext): Boolean
     return true
 }
 
-/** Handles `DtnController.TYPE_DTN_CUSTODY_ACK`. Returns false when the original code returned early (no web-state notify). */
-internal fun MeshViewModel.handleDtnCustodyAck(c: IncomingPacketContext): Boolean {
-    with(c) {
-        markOutgoingRelayed(packet.payload.trim())
-        val remaining = dtnController.onCustodyAckReceived(packet.payload.trim())
-        _uiState.update { it.copy(pendingDtnCount = remaining) }
-    }
-    return true
-}
-
 private const val VOICE_NOTE_MIME = ChunkedFileTransferManager.VOICE_NOTE_MIME
 
 /** A file that is offered again goes in a message with the entry's ID, this mark and something new. */

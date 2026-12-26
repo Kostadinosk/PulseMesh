@@ -287,6 +287,8 @@ data class MeshUiState(
     val typingPeersByThread: Map<String, Pair<String, Long>> = emptyMap(),
     val replyingToPacket: MeshPacket? = null,
     val editingPacket: MeshPacket? = null,
+    /** Own messages whose edit or unsend waits for an encryption key. */
+    val pendingChangeIds: Set<String> = emptySet(),
     val inChatSearchQuery: String = "",
     val inChatSearchResults: List<MeshPacket> = emptyList(),
     val availableAudioRoutes: List<com.kostadinosk.pulsemesh.voice.AudioRoute> = listOf(
@@ -2419,6 +2421,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         for (pkt in pending) {
             retrySendChatPacket(pkt)
         }
+        sendPendingMessageChanges()
     }
 
     /**
@@ -2448,6 +2451,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 pkt.type == "GROUP_INVITE" ||
                 pkt.type == "GROUP_CHAT" ||
                 pkt.type == "SOS" ||
+                pkt.type == TYPE_MSG_CHANGE ||
                 normalizeId(pkt.dstNodeId) == normPeer
         }
 
@@ -2658,7 +2662,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             .take(10)
         for (incoming in recentIncoming) {
             val readPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = "read_${incoming.id}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
+                packetId = receiptPacketId("CHAT_READ", incoming.id, threadId.removePrefix("dm_")),
                 srcNodeId = state.localNodeId,
                 srcCallsign = state.operatorCallsign,
                 dstNodeId = peerNodeId,
@@ -3121,10 +3125,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val c = buildIncomingContext(packet) ?: return
         val notify = when (packet.type) {
             DtnController.TYPE_DTN_BLOOM_SYNC -> handleDtnBloomSync(c)
-            DtnController.TYPE_DTN_CUSTODY_ACK -> handleDtnCustodyAck(c)
-            ChatController.TYPE_MSG_EDIT -> handleMsgEdit(c)
-            ChatController.TYPE_MSG_UNSEND -> handleMsgUnsend(c)
-            ChatController.TYPE_MSG_READ -> handleMsgRead(c)
+            TYPE_MSG_CHANGE -> handleMessageChange(c)
             ChatController.TYPE_TYPING_START -> handleTypingStart(c)
             ChatController.TYPE_TYPING_STOP -> handleTypingStop(c)
             ChunkedFileTransferManager.TYPE_FILE_OFFER -> handleFileOffer(c)
@@ -4738,27 +4739,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     // Message Reactions (lightweight mesh reaction packets)
     fun sendReaction(packetId: String, emoji: String) {
-        val st = _uiState.value
-        if (packetId.isBlank() || emoji.isBlank()) return
-        if (persistentChatManager.toggleReaction(packetId, emoji, st.operatorCallsign)) {
-            refreshConversationsList()
-        }
-        val payloadJson = org.json.JSONObject().apply {
-            put("targetId", packetId)
-            put("emoji", emoji)
-        }.toString()
-        sendOmniPacket(
-            com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = "rxn_${System.currentTimeMillis() and 0xFFFFF}",
-                srcNodeId = st.localNodeId,
-                srcCallsign = st.operatorCallsign,
-                dstNodeId = "ALL",
-                type = "REACTION",
-                payload = payloadJson,
-                ttl = 5,
-                hops = 0
-            )
-        )
+        reactToMessage(packetId, emoji)
         triggerHaptic(20)
     }
 
@@ -5100,7 +5081,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startEditPacket(packet: MeshPacket) {
-        if (packet.isIncoming || packet.isUnsent) return
+        if (packet.isIncoming || !packet.isEditable()) return
         _uiState.update { it.copy(editingPacket = packet, replyingToPacket = null) }
     }
 
@@ -5108,59 +5089,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(editingPacket = null) }
     }
 
-    fun sendEditedMessage(threadId: String, targetPacketId: String, newText: String) {
-        val clean = newText.trim()
-        if (clean.isEmpty()) return
-        val editedAt = System.currentTimeMillis()
-        if (chatController.applyEdit(threadId, targetPacketId, clean, editedAt)) {
-            _uiState.update { cur ->
-                cur.copy(
-                    editingPacket = null,
-                    activeThreadPackets = cur.activeThreadPackets.map {
-                        if (it.id == targetPacketId) it.copy(content = clean, editedAtMs = editedAt) else it
-                    }
-                )
-            }
-            refreshConversationsList()
-            val payload = chatController.encodeEditPayload(targetPacketId, threadId, clean, editedAt)
-            val dest = if (threadId.startsWith("dm_")) threadId.removePrefix("dm_") else "ALL"
-            sendMeshPacket(
-                com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                    packetId = "edit_${targetPacketId}_${editedAt and 0xFFFF}",
-                    srcNodeId = _uiState.value.localNodeId,
-                    srcCallsign = _uiState.value.operatorCallsign,
-                    dstNodeId = dest,
-                    type = ChatController.TYPE_MSG_EDIT,
-                    payload = payload
-                )
-            )
-        }
-    }
+    fun sendEditedMessage(threadId: String, targetPacketId: String, newText: String) =
+        editOwnMessage(threadId, targetPacketId, newText)
 
-    fun unsendMessage(packetId: String) {
-        val tid = _uiState.value.selectedThreadId ?: ""
-        if (chatController.applyUnsend(packetId)) {
-            _uiState.update { cur ->
-                cur.copy(
-                    activeThreadPackets = cur.activeThreadPackets.map {
-                        if (it.id == packetId) it.copy(isUnsent = true, content = "[Message unsent]") else it
-                    }
-                )
-            }
-            refreshConversationsList()
-            val dest = if (tid.startsWith("dm_")) tid.removePrefix("dm_") else "ALL"
-            sendMeshPacket(
-                com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                    packetId = "unsend_${packetId}_${System.currentTimeMillis() and 0xFFFF}",
-                    srcNodeId = _uiState.value.localNodeId,
-                    srcCallsign = _uiState.value.operatorCallsign,
-                    dstNodeId = dest,
-                    type = ChatController.TYPE_MSG_UNSEND,
-                    payload = packetId
-                )
-            )
-        }
-    }
+    fun unsendMessage(packetId: String) = unsendOwnMessage(packetId)
 
     fun sendTypingStatus(threadId: String, isTyping: Boolean) {
         val dest = if (threadId.startsWith("dm_")) threadId.removePrefix("dm_") else "ALL"
@@ -5173,22 +5105,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 type = if (isTyping) ChatController.TYPE_TYPING_START else ChatController.TYPE_TYPING_STOP,
                 payload = threadId,
                 ttl = 1
-            )
-        )
-    }
-
-    fun sendReadReceipt(threadId: String, packetId: String) {
-        if (packetId.isBlank()) return
-        val dest = if (threadId.startsWith("dm_")) threadId.removePrefix("dm_") else "ALL"
-        val payload = chatController.encodeReadReceiptPayload(packetId, threadId)
-        sendMeshPacket(
-            com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = "read_${packetId}_${System.currentTimeMillis() and 0xFFFF}",
-                srcNodeId = _uiState.value.localNodeId,
-                srcCallsign = _uiState.value.operatorCallsign,
-                dstNodeId = dest,
-                type = ChatController.TYPE_MSG_READ,
-                payload = payload
             )
         )
     }

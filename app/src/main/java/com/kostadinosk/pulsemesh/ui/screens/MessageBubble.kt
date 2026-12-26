@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.ui.theme.*
+import com.kostadinosk.pulsemesh.viewmodel.waitsForKey
+import com.kostadinosk.pulsemesh.viewmodel.isEditable
 import com.kostadinosk.pulsemesh.util.ThemeBrightness
 import com.kostadinosk.pulsemesh.util.ThemePreset
 import java.text.SimpleDateFormat
@@ -54,7 +56,9 @@ internal fun MessageBubble(
     onStartReply: (MeshPacket) -> Unit = {},
     onStartEdit: (MeshPacket) -> Unit = {},
     onUnsendMessage: (String) -> Unit = {},
-    onDeleteMessageForMe: (String) -> Unit = {}
+    onDeleteMessageForMe: (String) -> Unit = {},
+    /** An edit or unsend of this message has not left the phone yet. */
+    isChangeWaiting: Boolean = false
 ) {
     val p = LocalPulsePalette.current
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
@@ -553,6 +557,19 @@ internal fun MessageBubble(
                     }
                 }
 
+                changeNotice(packet, isChangeWaiting, appLanguage)?.let { notice ->
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (isChangeWaiting) p.amber else p.textMuted
+                        ),
+                        modifier = Modifier.testTag("bubble_change_note_${packet.id}")
+                    )
+                }
+
                 if (isSessionFailed(packet)) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
@@ -802,7 +819,7 @@ internal fun MessageBubble(
                                 .padding(horizontal = 4.dp)
                                 .testTag("bubble_reply_btn_${packet.id}")
                         )
-                        if (isOutgoing) {
+                        if (isOutgoing && packet.isEditable()) {
                             Text(
                                 text = "✎",
                                 fontSize = 11.sp,
@@ -1037,6 +1054,45 @@ private val UNENCRYPTED_FILE = Regex(""" \| NOT ENCRYPTED \| FILE [^|]*]$""")
 
 /** A file whose offer arrived encrypted, and an own message that was encrypted. */
 private val ENCRYPTED_FILE = Regex(""" \| E2EE FILE [0-9a-f]{16}]$""")
+/**
+ * Under an own message that was edited or unsent: whether that left this phone, and who still sees what it said.
+ * Null for other messages, and for one that was never sent.
+ */
+internal fun changeNotice(packet: MeshPacket, isWaiting: Boolean, language: String): String? {
+    fun tr(en: String, el: String) = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, en, el)
+    if (packet.isIncoming || !(packet.isUnsent || packet.editedAtMs > 0L) || packet.waitsForKey()) return null
+    return when {
+        isWaiting -> tr(
+            "Change not sent yet. It waits for the encryption key.",
+            "Η αλλαγή δεν στάλθηκε ακόμη. Περιμένει το κλειδί κρυπτογράφησης."
+        )
+        packet.isUnsent -> tr(
+            "Still there for anyone this did not reach, or on PulseMesh older than 2.5.0.",
+            "Παραμένει σε όποιον δεν έλαβε την αναίρεση ή έχει PulseMesh παλαιότερο του 2.5.0."
+        )
+        else -> tr(
+            "Anyone this did not reach, or on PulseMesh older than 2.5.0, sees the old text.",
+            "Όποιος δεν έλαβε την αλλαγή ή έχει PulseMesh παλαιότερο του 2.5.0 βλέπει το παλιό κείμενο."
+        )
+    }
+}
+
+@Preview(name = "Edit waiting for the key", showBackground = true)
+@Composable
+private fun PreviewWaitingEditBubble() {
+    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
+        MessageBubble(
+            packet = MeshPacket(
+                id = "preview_edit", sourceId = "0xA1B2", destId = "0xF0E1", sourceCallsign = "Alpha",
+                type = com.kostadinosk.pulsemesh.model.PacketType.TEXT, content = "Meet at the north gate",
+                hops = 0, rawHexBadge = "[preview_edit | 0xA1B2->0xF0E1 | DOUBLE RATCHET PMDR3 FS + AES-256-GCM]",
+                isIncoming = false, editedAtMs = 1L
+            ),
+            isChangeWaiting = true
+        )
+    }
+}
+
 private val ENCRYPTED_OWN = Regex(""" \| (DOUBLE RATCHET[^|\]]*|PMDR2_NO_PREKEY|GROUP AES-256-GCM)]$""")
 
 /** A file of a public channel, or one that 2.4.9 sent or received: none of them was encrypted. */

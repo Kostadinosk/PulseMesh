@@ -15,83 +15,31 @@ import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 
-/** Handles `ChatController.TYPE_MSG_EDIT`. Returns false when the original code returned early (no web-state notify). */
-internal fun MeshViewModel.handleMsgEdit(c: IncomingPacketContext): Boolean {
-    with(c) {
-        runCatching {
-            val obj = org.json.JSONObject(packet.payload)
-            val targetId = obj.optString("targetId")
-            val tid = obj.optString("threadId")
-            val content = obj.optString("content")
-            val editedAt = obj.optLong("editedAt", System.currentTimeMillis())
-            if (targetId.isNotBlank() && tid.isNotBlank() && chatController.applyEdit(tid, targetId, content, editedAt)) {
-                _uiState.update { cur ->
-                    cur.copy(
-                        activeThreadPackets = cur.activeThreadPackets.map {
-                            if (it.id == targetId) it.copy(content = content, editedAtMs = editedAt) else it
-                        }
-                    )
-                }
-                refreshConversationsList()
-            }
+/**
+ * The chat in which [c]'s sender is typing, or null. The packet is not authenticated, so it never chooses a direct
+ * chat: that is the one with its source.
+ */
+private fun MeshViewModel.typingThread(c: IncomingPacketContext): String? = with(c) {
+    val named = packet.payload.trim()
+    when {
+        named.startsWith("group_") -> named.takeIf {
+            val group = _uiState.value.meshGroups.firstOrNull { g -> g.groupId == named.removePrefix("group_") }
+            group != null && group.memberIds.any { isSameContact(it, identityId) }
         }
+        normalizeId(packet.dstNodeId) == normSelf -> "dm_$canonicalSrcId"
+        else -> named.takeIf { it == "channel_primary" || it == "channel_encrypted" }
     }
-    return true
-}
-
-/** Handles `ChatController.TYPE_MSG_UNSEND`. Returns false when the original code returned early (no web-state notify). */
-internal fun MeshViewModel.handleMsgUnsend(c: IncomingPacketContext): Boolean {
-    with(c) {
-        val targetId = packet.payload.trim()
-        if (targetId.isNotBlank() && chatController.applyUnsend(targetId)) {
-            _uiState.update { cur ->
-                cur.copy(
-                    activeThreadPackets = cur.activeThreadPackets.map {
-                        if (it.id == targetId) it.copy(isUnsent = true, content = "[Message unsent]") else it
-                    }
-                )
-            }
-            refreshConversationsList()
-        }
-    }
-    return true
-}
-
-/** Handles `ChatController.TYPE_MSG_READ`. Returns false when the original code returned early (no web-state notify). */
-internal fun MeshViewModel.handleMsgRead(c: IncomingPacketContext): Boolean {
-    with(c) {
-        runCatching {
-            val obj = org.json.JSONObject(packet.payload)
-            val targetId = obj.optString("targetId")
-            if (targetId.isNotBlank() && chatController.applyReadReceipt(targetId)) {
-                _uiState.update { cur ->
-                    cur.copy(
-                        activeThreadPackets = cur.activeThreadPackets.map {
-                            if (it.id == targetId && !it.awaitsFileAck) it.copy(isDelivered = true, deliveryStatus = "READ") else it
-                        }
-                    )
-                }
-            }
-        }
-    }
-    return true
 }
 
 /** Handles `ChatController.TYPE_TYPING_START`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleTypingStart(c: IncomingPacketContext): Boolean {
-    with(c) {
-        val tid = packet.payload.ifBlank { "dm_${canonicalSrcId}" }
-        chatController.updateTypingIndicator(tid, effectiveCallsign, isTyping = true)
-    }
+    typingThread(c)?.let { chatController.updateTypingIndicator(it, c.effectiveCallsign, isTyping = true) }
     return true
 }
 
 /** Handles `ChatController.TYPE_TYPING_STOP`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleTypingStop(c: IncomingPacketContext): Boolean {
-    with(c) {
-        val tid = packet.payload.ifBlank { "dm_${canonicalSrcId}" }
-        chatController.updateTypingIndicator(tid, effectiveCallsign, isTyping = false)
-    }
+    typingThread(c)?.let { chatController.updateTypingIndicator(it, c.effectiveCallsign, isTyping = false) }
     return true
 }
 
@@ -99,7 +47,16 @@ internal fun MeshViewModel.handleTypingStop(c: IncomingPacketContext): Boolean {
 internal fun MeshViewModel.handleChatAck(c: IncomingPacketContext): Boolean {
     with(c) {
         val ackedId = packet.payload.trim()
-        if (ackedId.isNotBlank()) {
+        // Only who the message was sent to can confirm it.
+        if (ackedId.isNotBlank() && chatsOfReceipt(c, ackedId) != null) {
+            markAsDelivered(c, ackedId)
+        }
+    }
+    return true
+}
+
+private fun MeshViewModel.markAsDelivered(c: IncomingPacketContext, ackedId: String) {
+    with(c) {
             pendingChatAcks[ackedId] = true
             pendingAckFailoverJobs.remove(ackedId)?.cancel()
             val ackTier = packetPrimaryTierMap.remove(ackedId) ?: mapTransportToTier(packet.sourceTransport)
@@ -137,16 +94,20 @@ internal fun MeshViewModel.handleChatAck(c: IncomingPacketContext): Boolean {
                 refreshConversationsList()
             }
             pulseMeshWebServer.notifyStateChanged()
-        }
     }
-    return true
 }
 
 /** Handles `"CHAT_READ"`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleChatRead(c: IncomingPacketContext): Boolean {
     with(c) {
         val readId = packet.payload.trim()
-        if (readId.isNotBlank()) {
+        val chats = if (readId.isBlank()) null else chatsOfReceipt(c, readId)
+        if (chats != null) {
+            // Only a direct message has one reader. Elsewhere a read receipt just says that it arrived.
+            if (chats.isNotEmpty() && chats.none { it.startsWith("dm_") }) {
+                markAsDelivered(c, readId)
+                return true
+            }
             pendingChatAcks[readId] = true
             pendingAckFailoverJobs.remove(readId)?.cancel()
             val remainingDtn = dtnController.onCustodyAckReceived(readId)
@@ -232,6 +193,14 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             return false
         }
 
+        // A change is never a message of the group, and changes nothing about the group.
+        val knownKey = prefs.getGroupAesKey(grpId) ?: existingGroup?.groupKeyBase64.orEmpty()
+        val asChange = TacticalE2eeManager.decryptWithGroupKey(packet.payload, knownKey).orEmpty()
+        if (isMessageChange(asChange)) {
+            applyGroupChange(c, grpId, asChange)
+            return true
+        }
+
         val senderPubForWrap = contactKeyOf(identityId).orEmpty()
 
         if (packet.encryptedKeysJson.isNotBlank() && senderPubForWrap.isNotBlank()) {
@@ -275,7 +244,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
 
         if (packet.packetId.isNotBlank()) {
             val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = "ack_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
+                packetId = receiptPacketId("CHAT_ACK", packet.packetId, identityId, grpId),
                 srcNodeId = state.localNodeId,
                 srcCallsign = state.operatorCallsign,
                 dstNodeId = packet.srcNodeId,
@@ -294,6 +263,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
 
         val decryptedText = TacticalE2eeManager.decryptWithGroupKey(packet.payload, activeGroupKey)
         val groupThreadId = "group_$grpId"
+        if (wasChanged(groupThreadId, packet.packetId, identityId)) return true
         val groupMsgPkt = MeshPacket(
             id = packet.packetId,
             sourceId = peerNode?.id ?: canonicalSrcId,
@@ -375,6 +345,12 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                     }
                 }
                 else -> packet.payload
+            }
+
+            // A change is never a message. Only one that a contact encrypted for this chat is applied here.
+            if (isMessageChange(displayContent)) {
+                if (threadId.startsWith("dm_") && isDmCiphertext(packet.payload)) applyDirectChange(c, displayContent)
+                return true
             }
 
             // Authenticated Double-Ratchet encrypted hotspot credential share (replaces cleartext BLE broadcast)
@@ -475,7 +451,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                     prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty()
                 }
                 val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                    packetId = "ack_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
+                    packetId = receiptPacketId("CHAT_ACK", packet.packetId, identityId),
                     srcNodeId = state.localNodeId,
                     srcCallsign = state.operatorCallsign,
                     dstNodeId = packet.srcNodeId,
@@ -491,6 +467,9 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                     meshNetworkService.sendDirectPacketToUsername(ackTargetUsername, ackPkt, allowDirectSend = true)
                 }
             }
+
+            // A copy of a message that was edited or unsent here shows nothing again.
+            if (wasChanged(threadId, packet.packetId, identityId)) return true
 
             val legacySuffix = if (isLegacyNoForwardSecrecy) " | LEGACY_NO_FS" else ""
             val chatPkt = MeshPacket(
@@ -550,7 +529,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                     prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty()
                 }
                 val readPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                    packetId = "read_${packet.packetId}_${state.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
+                    packetId = receiptPacketId("CHAT_READ", packet.packetId, identityId),
                     srcNodeId = state.localNodeId,
                     srcCallsign = state.operatorCallsign,
                     dstNodeId = packet.srcNodeId,
@@ -591,11 +570,16 @@ internal fun MeshViewModel.handleReaction(c: IncomingPacketContext): Boolean {
             targetId = parts[0].trim()
             emoji = parts.getOrElse(1) { "" }.trim()
         }
-        if (targetId.isNotBlank() && emoji.isNotBlank()) {
-            if (persistentChatManager.toggleReaction(targetId, emoji, effectiveCallsign)) {
-                refreshConversationsList()
-                pulseMeshWebServer.notifyStateChanged()
-            }
+        // In the clear it counts in the public channels only, and for a web portal guest in the guest's own chat.
+        val threads = listOfNotNull(
+            "channel_primary",
+            "channel_encrypted",
+            "dm_$canonicalSrcId".takeIf { packet.sourceTransport == "WEB PORTAL" }
+        )
+        val thread = threads.firstOrNull { persistentChatManager.getPacket(it, targetId) != null }
+        if (thread != null && persistentChatManager.toggleReaction(targetId, emoji, effectiveCallsign, thread)) {
+            refreshConversationsList()
+            pulseMeshWebServer.notifyStateChanged()
         }
     }
     return true

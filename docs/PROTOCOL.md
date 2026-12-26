@@ -274,3 +274,39 @@ Delivery limits that are lower in practice: the flood limiter passes 20 packets 
 ### 8.5 Older Senders
 
 A plain `FILE_OFFER` needs the SHA-256 of the file as 64 hex digits, as 2.4.9 sends it, and the received bytes must match it. One from a 2.4.9 phone that is addressed to this phone's full ID is shown in that sender's chat, marked "Not encrypted". Plain files for other phones or for groups are not saved. A plain file or voice note never counts as a message of the contact. A chunked voice note is stored only if the text inside opens with the sender's key (contact chat) or the group key (group chat) and is a voice note.
+
+---
+
+## 9. Edits, Unsends, Reactions and Receipts (2.5.0+)
+
+### 9.1 Packet and Encryption
+
+A change to a stored message is a `MSG_CHANGE` packet. Its payload is encrypted the way the message was: the direct message ratchet for a private chat, the group key for a group, the `ENC:` form for `#TacNet-Encrypted`. In the public channel it is not encrypted. The plaintext is `[[PM_CHANGE_V1]]:` followed by JSON:
+
+| Field | Meaning |
+|---|---|
+| `op` | `edit`, `unsend` or `react` |
+| `id` | ID of the message |
+| `at` | Time of the change in milliseconds. An edit or reaction that is not newer than the last one is ignored |
+| `text` | New text (`edit`) |
+| `emoji`, `on` | Reaction, and whether it is set or taken back (`react`) |
+| `to`, `by`, `pk`, `sig` | Group and public channel only, see 9.2 |
+
+A text that starts with `[[PM_CHANGE` is never shown or stored as a message, whatever packet carried it.
+
+### 9.2 Who May Change What
+
+* Private chat: only the contact whose session decrypted the change, only in the chat with them, and `edit` and `unsend` only for their own messages.
+* Group and public channels: a group key or a channel does not say who wrote, so the change is signed. `to` is the group ID, `ALL` or `ENC_TACNET`, `by` is the signer's node ID, `pk` their public key, and `sig` is ECDSA (SHA-256) over the JSON array `["PM_CHANGE_V1", to, by, op, id, at, text, emoji, on]` (empty string or `false` for absent fields). The receiver uses the key it knows for `by`, or `pk` if the node ID is derived from it. In a group `by` must be a member.
+* Edit and unsend apply to the signer's own message only. Files, media, SOS and entries the app writes cannot be edited.
+* Reactions in the two public channels stay the clear `REACTION` packet, which counts nowhere else (except for a web portal guest in the guest's own chat).
+
+`MSG_EDIT`, `MSG_UNSEND`, `MSG_READ` and `DTN_CUSTODY_ACK` are ignored. A change that arrives before its message is dropped. A change that cannot be encrypted yet waits on the sender's phone.
+
+### 9.3 Receipts
+
+The payload of `CHAT_ACK` and `CHAT_READ` stays the message ID. The packet ID ends in `_p` and the first 16 bytes, in hex, of `HMAC-SHA256(secret, "PM_RCPT_V1|" || type || "|" || message ID || "|" || acker's node ID in upper case hex without 0x)`. `secret` is the P-256 ECDH secret of the two identity keys, or the group key. A receipt for a private or group message counts only from who it was sent to. Once that contact has sent a valid proof, a receipt without one is ignored. Only a private message can be marked as read.
+
+### 9.4 Older Versions
+
+Phones up to 2.4.9 ignore `MSG_CHANGE` and do not forward it, so they keep the old text. Their `MSG_EDIT` and `MSG_UNSEND` are ignored. Their receipts carry no proof and therefore anyone who can send packets under their node ID can forge them.

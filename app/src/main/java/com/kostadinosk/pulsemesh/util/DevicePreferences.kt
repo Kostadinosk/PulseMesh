@@ -617,6 +617,21 @@ class DevicePreferences(context: Context) {
     fun getPeerPublicKey(nodeId: String): String? =
         peerString(PeerIdBook.KEY, nodeId)?.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
 
+    /** Edits, unsends and reactions that still have to be sent. No message text is in it. */
+    var pendingMessageChanges: String
+        get() = prefs.getString("pending_message_changes", "[]") ?: "[]"
+        set(value) = prefs.edit().putString("pending_message_changes", value).apply()
+
+    /** When each reaction of someone else was last changed, so that an older copy does nothing. */
+    var reactionTimes: String
+        get() = prefs.getString("reaction_times", "{}") ?: "{}"
+        set(value) = prefs.edit().putString("reaction_times", value).apply()
+
+    /** True once [contact] (a key, or a group member) has sent a receipt that proves who sent it. */
+    fun provesReceipts(contact: String): Boolean = prefs.getBoolean("receipt_proof_$contact", false)
+
+    fun setProvesReceipts(contact: String) = prefs.edit().putBoolean("receipt_proof_$contact", true).apply()
+
     /** True while a different key of a verified contact waits for the user's decision. The old key stays in use. */
     fun isPeerKeyChanged(nodeId: String): Boolean {
         val norm = normalizePeerKeyId(nodeId)
@@ -1818,6 +1833,8 @@ class DevicePreferences(context: Context) {
             .remove("ks_ec_spk_active_v3")
             .remove("ks_ec_spk_hist_v3")
             .remove("pending_dtn_packets_json")
+            .remove("pending_message_changes")
+            .remove("reaction_times")
             .remove("mesh_groups_json")
             .remove("breadcrumbs_json")
             .remove("known_username_claims_json")
