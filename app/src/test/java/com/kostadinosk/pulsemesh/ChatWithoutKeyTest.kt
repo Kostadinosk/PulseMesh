@@ -273,11 +273,11 @@ class ChatWithoutKeyTest : PeerIdentityTestBase() {
     /** Entries that are shown as incoming, but that the person whose chat it is did not write. */
     private val notes: Map<String, (MeshViewModel, Phone) -> Unit> = linkedMapOf(
         "declined call" to { vm, p -> vm.recordCallEventInChat(p.id, "Alpha", "Declined voice call", isOutgoing = false) },
-        // The sender of a file says itself which chat it goes to.
+        // A plain file goes to the chat of its sender's ID, which anyone can put in a packet.
         "file from anyone" to { vm, p ->
             val data = "a file".toByteArray()
             val sha = java.security.MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
-            val sender = browser(nextShort())
+            val sender = browser(p.id)
             val offer = JSONObject().put("tid", "t${p.short}").put("threadId", "dm_${p.id}").put("name", "a.txt").put("mime", "text/plain")
                 .put("size", data.size).put("chunks", 1).put("chunkSize", 512).put("sha256", sha)
             val chunk = JSONObject().put("tid", "t${p.short}").put("idx", 0).put("total", 1)

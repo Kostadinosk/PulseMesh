@@ -219,3 +219,39 @@ Signed prekeys (`spkId`, `spkPub`, `spkSig`) are distributed across all pairing 
    - **`PM3:` Encrypted Channels & `pm3_` Topics**: `210,000` iterations of `PBKDF2-HMAC-SHA256` with independent domain-separated salts (`PULSEMESH_CHANNEL_ENC_KEY_V3` and `PULSEMESH_CHANNEL_TOPIC_KDF_V3`), or `HKDF-SHA256` when using a generated 256-bit `PMCK3:` random channel key.
    - **Local Device App Lock PIN**: `100,000` iterations of `PBKDF2-HMAC-SHA256` (local UI lock only; never used to derive identity vault keys).
 
+---
+
+## 8. Files and Photos in Private and Group Chats (2.5.0+)
+
+The shared channel is public: files sent there travel as before (`FILE_OFFER` and `FILE_CHUNK` in plain Base64) and anyone who hears them can read them. Files in a contact chat or a group chat are encrypted as follows.
+
+### 8.1 Offer
+
+Each file has its own random 256-bit AES key and a random transfer ID (`ft_` + 16 hex digits). The offer is an ordinary chat message of the chat: `E2EE_DM` for a contact (the usual ratchet), `GROUP_CHAT` for a group (the group key). It adds no key exchange. Its plaintext is:
+
+1. A readable sentence that says a file was sent and that PulseMesh 2.5.0 or newer is needed to open it.
+2. The text `PMF1:` + Base64(JSON), written in Unicode tag characters (`U+E0000` + ASCII code), which screens do not draw.
+
+```json
+{"t": "transfer ID", "n": "file name", "m": "MIME type", "s": 1234, "c": 3, "z": 512, "h": "SHA-256 of the file, hex", "k": "Base64 AES-256 key"}
+```
+
+The offer names no chat. The receiver files it under the chat of the phone whose message opened.
+
+There is no version field for contacts, so a 2.5.0 phone sends the same thing to every contact. A 2.4.9 phone decrypts the message, shows the sentence, and ignores the chunks because it saw no `FILE_OFFER`. Copying that message on 2.4.9 also copies the hidden text, which includes the file key.
+
+### 8.2 Chunks
+
+Chunks keep the packet type `FILE_CHUNK` and the payload `{"tid", "idx", "total", "data"}`. `data` is Base64 of `nonce (12 bytes) || AES-256-GCM(chunk) || tag (16 bytes)`, with the associated data `PMF1|tid|idx|total`. A changed chunk, a chunk moved to another number or transfer, or a changed count does not open. A file is stored only when every chunk opened and size and SHA-256 match the offer.
+
+On air a chunk shows the sender and recipient IDs, the transfer ID, its number, the count and its length. It shows no name, type, hash or content.
+
+### 8.3 Limits
+
+At most 4096 chunks of at most 32 KiB (128 MiB). A receiver keeps at most 4 unfinished transfers per sender and 16 in total (encrypted and public files are counted apart), and drops one that got no chunk for 30 minutes. Unfinished transfers are kept in memory only.
+
+Delivery limits that are lower in practice: the flood limiter passes 20 packets per 10 seconds from one sender, chunks are not relayed over further hops, and chunks are never sent over the internet relay. A large file, or a file for a contact who is only reachable over the internet, therefore stays incomplete and the chat says so.
+
+### 8.4 Older Senders
+
+A plain `FILE_OFFER` from a 2.4.9 phone that is addressed to this phone's full ID is shown in that sender's chat, marked "Not encrypted". Plain files for other phones or for groups are not saved. A plain file or voice note never counts as a message of the contact. A chunked voice note is stored only if the text inside opens with the sender's key (contact chat) or the group key (group chat).

@@ -2401,11 +2401,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val matchingThreads = persistentChatManager.getAllThreadIds().filter { tid ->
             tid.startsWith("dm_") && isSameContact(tid.removePrefix("dm_"), peerNodeId)
         }
-        val pending = matchingThreads.flatMap { persistentChatManager.getPacketsForThread(it) }.filter { pkt ->
-            !pkt.isIncoming &&
-                !pkt.isDelivered &&
-                pkt.waitsForKey()
-        }
+        // The whole chat: newer entries, which others can add, must not hide a message that waits.
+        val pending = matchingThreads.flatMap { tid ->
+            persistentChatManager.findPackets(tid) { !it.isIncoming && it.waitsForKey() }
+        }.filter { !it.isDelivered }
         if (pending.isNotEmpty()) {
             ConnectionDoctor.logEvent(
                 ConnectionDoctor.Transport.DM,
@@ -2463,6 +2462,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Unified 9-Layer Omni-Connection Router (Outbound).
      */
+    /** Tests hear what this phone sends through this, as a phone nearby would. */
+    internal var packetTapForTest: ((com.kostadinosk.pulsemesh.service.WireMeshPacket) -> Unit)? = null
+
     fun sendOmniPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
         sendMeshPacket(packet)
     }

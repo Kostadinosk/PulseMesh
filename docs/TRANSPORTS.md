@@ -59,9 +59,9 @@ PulseMesh supports `minSdk = 24` (Android 7.0) through `targetSdk = 35` (Android
 | 2 | `WIFI_DIRECT_OR_HOTSPOT` | 15 | 5 MB (stream) | Text, SOS, Location, Voice (full), Files, Map Packs, APK Beam, DTN Bulk, iPhone Web Portal |
 | 3 | `USB_ETH` (experimental) | 12 | 5 MB (stream) | Same as Wi-Fi when user opts into Experimental Transports |
 | 4 | `BLE_L2CAP` | 25 | 64 KB (length-prefixed `PMB2`) | Text, SOS, Location, Voice (low-bitrate codec), Small DTN |
-| 5 | `BLE_GATT` | 55 | 2 KB (MTU fragmented) | Short Text, SOS, Location only (API 24-28 fallback) |
+| 5 | `BLE_GATT` | 55 | 2 KB (MTU fragmented) | Short Text, SOS, Location (API 24-28 fallback). File chunks and longer packets go here in parts when no other link takes them |
 | 6 | `LORA` | 70 | 200 B (fragmented private portnum) | Text, SOS, Location only (no files, no voice) |
-| 7 | `RELAY` | 80 | 64 KB (envelope cap) | Text, SOS, Location, Voice (WebRTC/TURN), Small Attachments (only when Hybrid Mode enabled) |
+| 7 | `RELAY` | 80 | 64 KB (envelope cap) | Text, SOS, Location, Voice (WebRTC/TURN), file offers but not file chunks (only when Hybrid Mode enabled) |
 | 8 | `ACOUSTIC` (experimental) | 95 | 72 B (~40 s/frame) | Near-field Pairing, Key Verification, Emergency Short SOS only |
 
 `planRoute(capabilities: Set<TransportTier>, payloadBytes: Int, packetType: PacketClass)` selects the lowest-cost available tier that supports both the packet class and payload size. If no local link is available and Hybrid Mode is off, it returns `RouteDecision.QueuedDtn` rather than falsely claiming `BLE_GATT`.

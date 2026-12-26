@@ -27,10 +27,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.ui.theme.*
+import com.kostadinosk.pulsemesh.util.ThemeBrightness
+import com.kostadinosk.pulsemesh.util.ThemePreset
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -612,6 +615,8 @@ internal fun MessageBubble(
                     )
                 }
 
+                FileNoticeLine(packet, appLanguage)
+
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // Upgrade 4: Inline Transport / Hop / RSSI Pill Badges + Delivery Receipt Tick Footer
@@ -1008,6 +1013,62 @@ internal fun MessageBubble(
                     )
                 }
             }
+        )
+    }
+}
+
+/** What the chat says under a file: who can read it, and whether it is complete. Null for other messages. */
+internal fun fileNotice(packet: MeshPacket, language: String): String? {
+    // A typed text or a restored entry has no attachment name, and nothing is known about it.
+    if (!packet.content.startsWith("[[PM_FILE]]:") || packet.attachmentName.isBlank() || packet.isUnsent) return null
+    fun tr(en: String, el: String) = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, en, el)
+    val badge = packet.rawHexBadge
+    return when {
+        listOf("ALL", "BROADCAST", "ENC_TACNET").any { packet.destId.equals(it, ignoreCase = true) } ->
+            tr("Anyone can read this file", "Όλοι μπορούν να διαβάσουν αυτό το αρχείο")
+        // The bubble already says that it waits for the key.
+        badge.contains("KEY EXCHANGE PENDING") -> null
+        // The sender's ID is in the badge too, so only whole marks count.
+        listOf("RATCHET", "GROUP AES", "| E2EE FILE ").none { badge.contains(it) } ->
+            tr("Not encrypted", "Χωρίς κρυπτογράφηση")
+        !packet.isIncoming -> tr(
+            "Encrypted. Opening it needs PulseMesh 2.5.0 or newer.",
+            "Κρυπτογραφημένο. Για να ανοίξει χρειάζεται PulseMesh 2.5.0 ή νεότερο."
+        )
+        packet.attachmentPath.isBlank() && packet.attachmentSizeBytes > 0L ->
+            tr("Encrypted. Not received completely yet.", "Κρυπτογραφημένο. Δεν έχει ληφθεί ακόμη ολόκληρο.")
+        else -> tr("Encrypted", "Κρυπτογραφημένο")
+    }
+}
+
+@Composable
+private fun FileNoticeLine(packet: MeshPacket, appLanguage: String) {
+    val notice = fileNotice(packet, appLanguage) ?: return
+    val p = LocalPulsePalette.current
+    val isEncrypted = listOf("RATCHET", "GROUP AES", "| E2EE FILE ").any { packet.rawHexBadge.contains(it) }
+    Spacer(modifier = Modifier.height(3.dp))
+    Text(
+        text = notice,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            color = if (isEncrypted) p.textSecondary else p.amber
+        ),
+        modifier = Modifier.testTag("bubble_file_notice_${packet.id}")
+    )
+}
+
+@Preview(name = "Encrypted file sent", showBackground = true)
+@Composable
+private fun PreviewFileBubble() {
+    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
+        MessageBubble(
+            packet = MeshPacket(
+                id = "preview_file", sourceId = "0xA1B2", destId = "0xF0E1", sourceCallsign = "Alpha",
+                type = com.kostadinosk.pulsemesh.model.PacketType.TEXT, content = "[[PM_FILE]]:route.gpx (4096B)",
+                hops = 0, rawHexBadge = "[preview_file | 0xA1B2->0xF0E1 | DOUBLE RATCHET PMDR3 FS + AES-256-GCM]",
+                isIncoming = false, attachmentName = "route.gpx", attachmentSizeBytes = 4096L
+            )
         )
     }
 }

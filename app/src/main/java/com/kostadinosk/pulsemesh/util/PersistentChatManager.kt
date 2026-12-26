@@ -8,6 +8,7 @@ import com.kostadinosk.pulsemesh.crypto.KeystoreMasterKeyManager
 import com.kostadinosk.pulsemesh.data.db.DatabaseFactory
 import com.kostadinosk.pulsemesh.data.db.MessageDao
 import com.kostadinosk.pulsemesh.data.db.MessageEntity
+import com.kostadinosk.pulsemesh.data.db.MessageHead
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
 import com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine
@@ -284,6 +285,11 @@ class PersistentChatManager(context: Context) {
         !isBlockedSystemPayload(newContent) &&
             changePacket(packetId, threadId) { it.copy(content = newContent, editedAtMs = editedAtMs) }
 
+    /** A received file is complete. An entry that was unsent meanwhile stays without it. */
+    @Synchronized
+    fun setAttachment(threadId: String, packetId: String, path: String): Boolean =
+        changePacket(packetId, threadId) { if (it.isUnsent) null else it.copy(attachmentPath = path) }
+
     @Synchronized
     fun unsendPacket(packetId: String): Boolean = changePacket(packetId) {
         it.copy(isUnsent = true, content = "[Message unsent]", attachmentPath = "", attachmentName = "", attachmentSizeBytes = 0L)
@@ -497,16 +503,25 @@ class PersistentChatManager(context: Context) {
     @Synchronized
     fun hasPacket(threadId: String, test: (MeshPacket) -> Boolean): Boolean {
         val cached = memoryCache[threadId] ?: return false
-        return cached.any { test(it.copy(content = "", replyToPreview = "")) } || messageDao.getThreadHeads(threadId).any {
-            test(
-                MeshPacket(
-                    id = it.id, sourceId = it.sourceId, destId = it.destId, sourceCallsign = it.sourceCallsign,
-                    type = PacketType.TEXT, content = "", hops = 0, transport = it.transport,
-                    rawHexBadge = it.rawHexBadge, isIncoming = it.isIncoming
-                )
-            )
-        }
+        return cached.any { test(it.copy(content = "", replyToPreview = "")) } ||
+            messageDao.getThreadHeads(threadId).any { test(headOf(it)) }
     }
+
+    /** The messages of the whole chat for which [test] is true. Like [hasPacket], [test] does not get the text. */
+    @Synchronized
+    fun findPackets(threadId: String, test: (MeshPacket) -> Boolean): List<MeshPacket> {
+        val cached = memoryCache[threadId].orEmpty()
+        val ids = cached.mapTo(HashSet()) { it.id }
+        val older = messageDao.getThreadHeads(threadId).filter { it.id !in ids && test(headOf(it)) }
+            .mapNotNull { head -> messageDao.getOneInThread(threadId, head.id)?.let { fromEntity(it) } }
+        return cached.filter { test(it.copy(content = "", replyToPreview = "")) } + older
+    }
+
+    private fun headOf(head: MessageHead) = MeshPacket(
+        id = head.id, sourceId = head.sourceId, destId = head.destId, sourceCallsign = head.sourceCallsign,
+        type = PacketType.TEXT, content = "", hops = 0, transport = head.transport,
+        rawHexBadge = head.rawHexBadge, isIncoming = head.isIncoming
+    )
 
     /** Newest message of a thread without copying the whole list (the chat list needs only this). */
     @Synchronized

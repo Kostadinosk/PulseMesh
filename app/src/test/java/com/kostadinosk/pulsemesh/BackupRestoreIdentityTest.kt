@@ -325,6 +325,7 @@ class BackupRestoreIdentityTest : PeerIdentityTestBase() {
     private fun MeshViewModel.plant(from: Phone, thread: String, id: String, text: String, isVoice: Boolean, at: Long) {
         val data = text.toByteArray()
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+        // A file goes to the chat of its sender, whatever chat the offer names. A plain voice note is not stored at all.
         val offer = JSONObject().put("tid", id).put("threadId", thread).put("name", "a.txt")
             .put("mime", if (isVoice) "audio/pulsemesh-voicenote" else "text/plain")
             .put("size", data.size).put("chunks", 1).put("chunkSize", 1024).put("sha256", sha)
@@ -334,6 +335,15 @@ class BackupRestoreIdentityTest : PeerIdentityTestBase() {
         receive(
             packet(from, "FILE_OFFER", offer.toString(), dst = me, pk = ""),
             packet(from, "FILE_CHUNK", chunk.toString(), dst = me, pk = "").copy(timestamp = at)
+        )
+        // Older versions did store it, in the chat that its offer named. They could not read it, so it shows as a file.
+        if (isVoice) persistentChatManager.savePacket(
+            thread,
+            MeshPacket(
+                id = id, sourceId = from.id, destId = me, sourceCallsign = "Alpha", type = PacketType.TEXT,
+                content = "[[PM_FILE]]:a.txt (${data.size}B)", hops = 0, isIncoming = true, timestamp = at, rawHexBadge = "[$id | ${from.id} | VOICENOTE ${sha.take(8)}]",
+                attachmentMime = "audio/pulsemesh-voicenote"
+            )
         )
     }
 

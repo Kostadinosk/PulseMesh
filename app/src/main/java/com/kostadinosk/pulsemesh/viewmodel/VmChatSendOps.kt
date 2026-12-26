@@ -8,8 +8,11 @@ import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
+import com.kostadinosk.pulsemesh.service.FileCrypto
+import com.kostadinosk.pulsemesh.service.FileOffer
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import com.kostadinosk.pulsemesh.service.TacticalAudioService
+import com.kostadinosk.pulsemesh.util.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -19,7 +22,9 @@ import kotlin.random.Random
 
 internal fun MeshViewModel.sendMessageInThreadImpl(
     threadId: String,
-    text: String
+    text: String,
+    /** A file of a private or group chat: [text] is its offer, and the chat shows the file instead. */
+    file: OutgoingFile? = null
 ) {
     if (text.isBlank()) return
     val state = _uiState.value
@@ -144,7 +149,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     val nowMs = System.currentTimeMillis()
     val effectiveBurnSec = state.perThreadBurnTtlMap[threadId] ?: state.messageBurnTtlSeconds
     val burnExpMs = if (effectiveBurnSec > 0) nowMs + effectiveBurnSec * 1000L else 0L
-    val replyTarget = state.replyingToPacket
+    val replyTarget = if (file == null) state.replyingToPacket else null
     val parsedVoiceNote = com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(trimmed)
     val hasOutboundPath = canTransmitWire && (
         state.isInternetEnabled ||
@@ -174,7 +179,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         destId = targetDest,
         sourceCallsign = "${state.operatorCallsign} (Self)",
         type = PacketType.TEXT,
-        content = trimmed,
+        content = file?.entryContent ?: trimmed,
         hops = 0,
         rssiDbm = realOutboundRssi,
         transport = when {
@@ -197,7 +202,10 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         replyToId = replyTarget?.id.orEmpty(),
         replyToSender = replyTarget?.sourceCallsign.orEmpty(),
         replyToPreview = replyTarget?.content?.take(80).orEmpty(),
-        attachmentMime = if (parsedVoiceNote != null) "audio/pulsemesh-voicenote" else "",
+        attachmentPath = file?.blobPath.orEmpty(),
+        attachmentMime = file?.offer?.mime ?: if (parsedVoiceNote != null) "audio/pulsemesh-voicenote" else "",
+        attachmentName = file?.offer?.name.orEmpty(),
+        attachmentSizeBytes = file?.offer?.size ?: 0L,
         voiceDurationMs = parsedVoiceNote?.durationMs ?: 0L
     )
     if (replyTarget != null) {
@@ -267,6 +275,9 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
             allowDirectSend = true
         )
     }
+    if (file != null) {
+        sendFileChunks(threadId, targetDest, file)
+    }
     if (isPrimary && trimmed.length <= 10) {
         offGridBleEngine.broadcastShortChatInScanResponse(trimmed)
     }
@@ -331,7 +342,8 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
     if (!forceReencryptDm && packet.isDelivered) return
     val state = _uiState.value
     val existingDtn = dtnController.activeBundles().find { it.packetId == packet.id }
-    if (existingDtn != null && !forceReencryptDm && existingDtn.type != "E2EE_DM") {
+    // A file needs its chunks as well, so it is not enough to send a kept packet again.
+    if (existingDtn != null && !forceReencryptDm && existingDtn.type != "E2EE_DM" && packet.attachmentName.isBlank()) {
         pendingChatAcks[packet.id] = false
         announcePublicKey(force = true)
         sendOmniPacket(existingDtn)
@@ -353,7 +365,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         packet.destId.isNotBlank() -> {
             // The chat the message is in says who it is for. Its saved destination can be a short ID two contacts share.
             persistentChatManager.getAllThreadIds().firstOrNull { tid ->
-                tid.startsWith("dm_") && persistentChatManager.getPacketsForThread(tid).any { it.id == packet.id }
+                tid.startsWith("dm_") && persistentChatManager.hasPacket(tid) { it.id == packet.id }
             } ?: ("dm_" + prefs.peerIds.uiIdOf(fullIdOf(packet.destId)))
         }
         else -> state.selectedThreadId ?: "channel_primary"
@@ -372,17 +384,30 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         state.meshGroups.find { it.groupId == targetDest } ?: prefs.loadMeshGroups().find { it.groupId == targetDest }
     } else null
 
+    // A file is offered again, with a new key, and its chunks follow. A restored entry has lost its file.
+    val isFile = (isDm || isGroupChat) && packet.content.startsWith("[[PM_FILE]]:")
+    val file = if (!isFile) null else {
+        val bytes = chunkedFileTransferManager.readEncryptedAttachment(packet.attachmentPath)
+        if (bytes == null) {
+            persistentChatManager.markPacketNotSent(packet.id)
+            refreshConversationsList()
+            return
+        }
+        outgoingFile(packet.attachmentName, packet.attachmentMime, bytes)
+    }
+    val text = file?.text ?: packet.content
+
     val wirePayload: String? = when {
         isGroupChat -> {
             val groupKeyB64 = groupObj?.groupKeyBase64?.takeIf { TacticalE2eeManager.isValidGroupAesKeyBase64(it) }
                 ?: prefs.getGroupAesKey(targetDest)
             if (!groupKeyB64.isNullOrBlank()) {
-                TacticalE2eeManager.encryptWithGroupKey(packet.content, groupKeyB64)
+                TacticalE2eeManager.encryptWithGroupKey(text, groupKeyB64)
             } else null
         }
         isDm -> {
             val peerPubKey = contactKeyOf(targetDest).orEmpty()
-            when (val dmRes = securityController.encryptDmResult(fullIdOf(targetDest), peerPubKey, packet.content)) {
+            when (val dmRes = securityController.encryptDmResult(fullIdOf(targetDest), peerPubKey, text)) {
                 is com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult.Success -> {
                     if (_uiState.value.dmSecurityErrorBanner.isNotEmpty()) {
                         _uiState.update { it.copy(dmSecurityErrorBanner = "") }
@@ -454,6 +479,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         dtnController.onCustodyAckReceived(packet.id)
         enqueueDtnPacket(wirePkt)
         sendOmniPacket(wirePkt)
+        file?.let { sendFileChunks(threadId, targetDest, it) }
         val canDirectInboxOnline = state.isInternetEnabled || hasValidatedOsInternet()
         if (isDm && recipientClaim != null && canDirectInboxOnline) {
             meshNetworkService.sendDirectPacketToUsername(
@@ -802,6 +828,7 @@ internal fun MeshViewModel.sendMeshPacketImpl(
     }
     val state = _uiState.value
     val filteredPacket = buildOutgoingPacket(packet)
+    packetTapForTest?.invoke(filteredPacket)
 
     val availableTiers = LinkedHashSet<com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>().apply {
         if (autoHotspotNegotiator.isWifiAwareRuntimeAvailable && autoHotspotNegotiator.hasHighSpeedLink()) {
@@ -852,7 +879,10 @@ internal fun MeshViewModel.sendMeshPacketImpl(
         }
     } else {
         // Directed DM / peer-specific packet: send on lowest-cost link first, escalate on ACK timeout
-        val primaryTier = plan.orderedTiers.first()
+        // The router names no link for a file chunk or a long packet without Wi-Fi. They go over Bluetooth, which
+        // sends long packets in parts.
+        val primaryTier = plan.orderedTiers.firstOrNull()
+            ?: com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_GATT
         packetPrimaryTierMap[filteredPacket.packetId] = primaryTier
         dispatchPacketOnTier(primaryTier, filteredPacket, plan.useCompactBinary, state.isInternetEnabled)
 
@@ -1026,64 +1056,130 @@ internal fun MeshViewModel.buildRelayedPacketIfEligibleImpl(
     }
     return packet.copy(ttl = packet.ttl - 1, hops = packet.hops + 1)
 }
+/** A file of a private or group chat on its way out: what its offer says and what its chunks are made of. */
+internal class OutgoingFile(val offer: FileOffer, val bytes: ByteArray, val blobPath: String, val text: String) {
+    val entryContent get() = "[[PM_FILE]]:${offer.name} (${offer.size}B)"
+}
+
+private fun MeshViewModel.hasHighSpeedPath() = autoHotspotNegotiator.hasHighSpeedLink() || _uiState.value.isInternetEnabled
+
+private fun MeshViewModel.fileChunkSize() = if (hasHighSpeedPath()) ChunkedFileTransferManager.CHUNK_SIZE_BYTES else 2048
+
+/** A new key and transfer ID for [bytes], and the message that offers them. */
+internal fun MeshViewModel.outgoingFile(fileName: String, mimeType: String, bytes: ByteArray): OutgoingFile {
+    // A large file needs larger chunks to stay within their limit.
+    val chunkSize = maxOf(fileChunkSize(), (bytes.size + FileCrypto.MAX_CHUNKS - 1) / FileCrypto.MAX_CHUNKS)
+        .coerceAtMost(FileCrypto.MAX_CHUNK_BYTES)
+    val offer = FileOffer(
+        transferId = FileCrypto.newTransferId(),
+        name = fileName,
+        mime = mimeType,
+        size = bytes.size.toLong(),
+        chunks = (bytes.size + chunkSize - 1) / chunkSize,
+        chunkSize = chunkSize,
+        sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
+        key = FileCrypto.newKey()
+    )
+    // A phone with 2.4.9 shows this sentence, and nothing else of the offer.
+    val sentence = AppStrings.tr(
+        _uiState.value.appLanguage,
+        "I sent you a file. You need PulseMesh 2.5.0 or newer to open it.",
+        "Σου έστειλα ένα αρχείο. Χρειάζεσαι το PulseMesh 2.5.0 ή νεότερο για να το ανοίξεις."
+    )
+    val blobPath = chunkedFileTransferManager.storeAttachment(bytes)
+    return OutgoingFile(offer, bytes, blobPath, FileCrypto.offerText(sentence, offer))
+}
+
+/** Puts the encrypted chunks of [file] on air, after its offer. */
+internal fun MeshViewModel.sendFileChunks(threadId: String, dest: String, file: OutgoingFile) {
+    val offer = file.offer
+    transmitFilePackets(
+        chunkedFileTransferManager.startOutboundTransfer(
+            transferId = offer.transferId,
+            threadId = threadId,
+            targetNodeId = dest,
+            fileName = offer.name,
+            mimeType = offer.mime,
+            rawBytes = file.bytes,
+            chunkSize = offer.chunkSize,
+            key = offer.key
+        )
+    )
+}
+
+private fun MeshViewModel.transmitFilePackets(packets: List<com.kostadinosk.pulsemesh.service.WireMeshPacket>) {
+    val st = _uiState.value
+    val pause = if (hasHighSpeedPath()) 12L else 75L
+    viewModelScope.launch(Dispatchers.IO) {
+        for (pkt in packets) {
+            delay(pause)
+            sendMeshPacket(pkt.copy(srcNodeId = st.localNodeId, srcCallsign = st.operatorCallsign))
+        }
+    }
+}
+
 internal fun MeshViewModel.sendFileAttachmentImpl(threadId: String, fileName: String, mimeType: String, rawBytes: ByteArray) {
     if (rawBytes.isEmpty()) return
-    val tid = "ft_${System.currentTimeMillis()}_${(1000..9999).random()}"
-    val dest = when {
-        threadId.startsWith("dm_") -> threadId.removePrefix("dm_")
-        threadId.startsWith("group_") -> threadId.removePrefix("group_")
-        else -> "ALL"
-    }
-    val isHighSpeed = autoHotspotNegotiator.hasHighSpeedLink() || _uiState.value.isInternetEnabled
-    val effectiveBytes = if (mimeType.startsWith("image/", ignoreCase = true)) {
-        chunkedFileTransferManager.prepareAdaptivePhotoBytes(rawBytes, isHighSpeedLink = isHighSpeed)
+    val bytes = if (mimeType.startsWith("image/", ignoreCase = true)) {
+        chunkedFileTransferManager.prepareAdaptivePhotoBytes(rawBytes, isHighSpeedLink = hasHighSpeedPath())
     } else {
         rawBytes
     }
+    if (bytes.size > FileCrypto.MAX_FILE_BYTES) {
+        _uiState.update {
+            it.copy(
+                dmSecurityErrorBanner = AppStrings.tr(
+                    it.appLanguage, "File not sent: it is over 128 MB.", "Το αρχείο δεν στάλθηκε: ξεπερνά τα 128 MB."
+                )
+            )
+        }
+        return
+    }
+    // Nothing of a file of a private or group chat goes out in the clear: its offer is a message of the chat.
+    if (threadId.startsWith("dm_") || threadId.startsWith("group_")) {
+        val file = outgoingFile(fileName, mimeType, bytes)
+        sendMessageInThreadImpl(threadId, file.text, file)
+    } else {
+        sendPublicFile(threadId, fileName, mimeType, bytes)
+    }
+}
+
+/** A file in a public channel: anyone nearby can read it. */
+private fun MeshViewModel.sendPublicFile(threadId: String, fileName: String, mimeType: String, bytes: ByteArray) {
+    val tid = "ft_${System.currentTimeMillis()}_${(1000..9999).random()}"
     val st = _uiState.value
-    val chunkSize = if (isHighSpeed) ChunkedFileTransferManager.CHUNK_SIZE_BYTES else 2048
     val wirePackets = chunkedFileTransferManager.startOutboundTransfer(
         transferId = tid,
         threadId = threadId,
-        targetNodeId = dest,
+        targetNodeId = "ALL",
         fileName = fileName,
         mimeType = mimeType,
-        rawBytes = effectiveBytes,
-        chunkSize = chunkSize
+        rawBytes = bytes,
+        chunkSize = fileChunkSize()
     )
     val blobPath = chunkedFileTransferManager.transfers.value[tid]?.blobPath.orEmpty()
     val msgPkt = MeshPacket(
         id = tid,
         sourceId = st.localNodeId,
-        destId = dest,
+        destId = "ALL",
         sourceCallsign = st.operatorCallsign,
         type = PacketType.TEXT,
-        content = "[[PM_FILE]]:$fileName (${effectiveBytes.size}B)",
+        content = "[[PM_FILE]]:$fileName (${bytes.size}B)",
         hops = 0,
-        transport = if (isHighSpeed) "Wi-Fi Direct / Hybrid" else "BLE Mesh",
-        rawHexBadge = "[$tid | FILE ${effectiveBytes.size}B]",
+        transport = if (hasHighSpeedPath()) "Wi-Fi Direct / Hybrid" else "BLE Mesh",
+        rawHexBadge = "[$tid | FILE ${bytes.size}B]",
         isIncoming = false,
         attachmentPath = blobPath,
         attachmentMime = mimeType,
         attachmentName = fileName,
-        attachmentSizeBytes = effectiveBytes.size.toLong()
+        attachmentSizeBytes = bytes.size.toLong()
     )
     persistentChatManager.savePacket(threadId, msgPkt)
     if (_uiState.value.selectedThreadId == threadId) {
         _uiState.update { it.copy(activeThreadPackets = persistentChatManager.getPacketsForThread(threadId)) }
     }
     refreshConversationsList()
-    viewModelScope.launch(Dispatchers.IO) {
-        for (pkt in wirePackets) {
-            sendMeshPacket(
-                pkt.copy(
-                    srcNodeId = st.localNodeId,
-                    srcCallsign = st.operatorCallsign
-                )
-            )
-            delay(if (isHighSpeed) 12L else 75L)
-        }
-    }
+    transmitFilePackets(wirePackets)
 }
 
 internal fun MeshViewModel.sendQuickStatusImpl(status: QuickStatusCode, speakAloud: Boolean = _uiState.value.quickStatusVoiceEnabled) {

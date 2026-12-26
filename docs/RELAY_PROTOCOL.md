@@ -237,7 +237,9 @@ A relay operator has full access to the host OS, database, and TLS termination. 
 
 | Data Category | Visible to Relay Operator? | Stored at Rest? | Notes |
 | :--- | :---: | :---: | :--- |
-| Message plaintext, call audio, file contents | **No** | **No** | Encrypted end-to-end before leaving the client. |
+| Direct and group message text | **No** | **No** | Encrypted on the client with the contact's session or the group key. |
+| Shared channel messages, live voice, call audio | **No** | **No** | Encrypted on the client before upload, with the team channel key or to the recipient's account key. Anyone who has the channel key can read what is sent to the channel. |
+| Files and photos in direct and group chats (2.5.0+) | **No** | **No** | Only the offer reaches the relay, inside an encrypted message. Chunks are not sent over the relay. See `PROTOCOL.md` section 8. |
 | Identity private key, vault passphrase | **No** | **No** | Vaults are `PV3:` ciphertext; server only sees hashed verifiers. |
 | Client IP address | **Yes** | Rate-limit buckets only (short window) | Used for per-IP rate limiting; avoid persistent IP access logs. |
 | Registered usernames & public keys (`publicKeyBase64`, `nodeId`, `displayName`) | **Yes** | Yes (`users` table) | Needed for public directory lookup and signature verification. |

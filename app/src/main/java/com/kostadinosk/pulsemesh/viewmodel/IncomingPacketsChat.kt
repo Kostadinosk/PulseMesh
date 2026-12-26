@@ -5,6 +5,9 @@ package com.kostadinosk.pulsemesh.viewmodel
 
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.service.FileCrypto
+import com.kostadinosk.pulsemesh.service.FileOffer
+import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
@@ -305,7 +308,11 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             isIncoming = true,
             timestamp = packet.timestamp
         )
-        persistentChatManager.savePacket(groupThreadId, groupMsgPkt)
+        // The group's key opened the text, so a member wrote the offer in it.
+        val offer = if (packet.type == "GROUP_CHAT") FileCrypto.readOffer(decryptedText) else null
+        val entry = if (offer == null) groupMsgPkt else fileEntry(c, offer, groupThreadId, groupMsgPkt) ?: return true
+        persistentChatManager.savePacket(groupThreadId, entry)
+        offer?.let { chunkedFileTransferManager.openEncryptedTransfer(it, groupThreadId, canonicalSrcId, entry.id) }
         if (!state.isAppInForeground || state.selectedTabIndex != 1 || state.selectedThreadId != groupThreadId) {
             unreadCountsByThread.compute(groupThreadId) { _, prev -> (prev ?: 0) + 1 }
             val grpName = state.meshGroups.find { it.groupId == grpId }?.groupName ?: "Group $grpId"
@@ -313,7 +320,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
                 threadId = groupThreadId,
                 senderCallsign = "$effectiveCallsign @ $grpName",
                 senderNodeId = canonicalSrcId,
-                messagePreview = decryptedText,
+                messagePreview = offer?.let { fileNotificationText(state.appLanguage, it) } ?: decryptedText,
                 transport = resolvedTransport
             )
         }
@@ -347,9 +354,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
 
             var isLegacyNoForwardSecrecy = false
             val displayContent = when {
-                packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX_V3) ||
-                    packet.payload.startsWith(DoubleRatchetEngine.ENVELOPE_PREFIX) ||
-                    packet.payload.startsWith("E2EE_ECDH_V2:") -> {
+                isDmCiphertext(packet.payload) -> {
                     val opened = decryptFromContact(c, packet.payload)
                     isLegacyNoForwardSecrecy = opened?.isLegacyStaticEcdh == true
                     opened?.plaintext ?: "[Key Exchange Pending / Decryption Failed]"
@@ -521,7 +526,14 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                     )
                 }
             }
-            persistentChatManager.savePacket(threadId, chatPkt)
+            // A file's offer counts only in a direct message that opened: only this sender could have written it.
+            val offer = if (threadId.startsWith("dm_") && isDmCiphertext(packet.payload)) {
+                FileCrypto.readOffer(displayContent)
+            } else null
+            val entry = if (offer == null) chatPkt else fileEntry(c, offer, threadId, chatPkt) ?: return true
+            persistentChatManager.savePacket(threadId, entry)
+            offer?.let { chunkedFileTransferManager.openEncryptedTransfer(it, threadId, canonicalSrcId, entry.id) }
+            val preview = offer?.let { fileNotificationText(state.appLanguage, it) } ?: displayContent
             val isCurrentlyViewingThisThread = appInForeground &&
                 _uiState.value.selectedTabIndex == 1 &&
                 _uiState.value.selectedThreadId == threadId
@@ -531,7 +543,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                     threadId = threadId,
                     senderCallsign = effectiveCallsign,
                     senderNodeId = canonicalSrcId,
-                    messagePreview = displayContent,
+                    messagePreview = preview,
                     transport = resolvedTransport
                 )
             } else if (threadId.startsWith("dm_") && packet.packetId.isNotBlank()) {
@@ -563,6 +575,9 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
     }
     return true
 }
+
+private fun fileNotificationText(language: String, offer: FileOffer): String =
+    AppStrings.tr(language, "File: ${offer.name}", "Αρχείο: ${offer.name}")
 
 /** Handles `"REACTION"`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleReaction(c: IncomingPacketContext): Boolean {
