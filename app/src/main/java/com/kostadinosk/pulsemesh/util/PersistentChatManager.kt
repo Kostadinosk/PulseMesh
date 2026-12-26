@@ -383,6 +383,9 @@ class PersistentChatManager(context: Context) {
         }
     }
 
+    /** Every ID that this phone wrote messages under. */
+    fun ownSourceIds(): List<String> = messageDao.getOwnSourceIds()
+
     /** How many messages there are in all chats. */
     fun countAll(): Int = messageDao.countAll()
 

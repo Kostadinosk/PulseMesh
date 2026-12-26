@@ -108,6 +108,7 @@ class DevicePreferences(context: Context) {
         val stored = prefs.getString("node_id", null)?.trim().orEmpty()
         if (stored.uppercase().removePrefix("0X") == derived.uppercase().removePrefix("0X")) return null
         prefs.edit().putString("node_id", derived).apply()
+        noteLocalAccount()
         return derived
     }
 
@@ -520,6 +521,7 @@ class DevicePreferences(context: Context) {
         rotateSignedPreKey()
         // Keep the node ID equal to the hash of the new key so other phones keep accepting our Wi-Fi packets.
         prefs.edit().putString("node_id", TacticalE2eeManager.derive64BitNodeId(kp.publicKeyBase64)).apply()
+        noteLocalAccount()
         val nextEpoch = encryptionKeyEpoch + 1
         prefs.edit().putInt("encryption_key_epoch", nextEpoch).apply()
         return nextEpoch
@@ -968,6 +970,50 @@ class DevicePreferences(context: Context) {
     var claimedUsername: String
         get() = prefs.getString("claimed_username", "") ?: ""
         set(value) = prefs.edit().putString("claimed_username", TacticalE2eeManager.normalizeUsername(value)).apply()
+
+    /**
+     * The accounts that were logged in on this phone and every ID (hex) each of them used here. Only this phone writes
+     * it: a claim that someone sent says nothing about who used this phone.
+     */
+    fun localAccounts(): Map<String, Set<String>> = runCatching {
+        val saved = JSONObject(prefs.getString(LOCAL_ACCOUNTS, null) ?: return emptyMap())
+        saved.keys().asSequence().associateWith { name ->
+            val ids = saved.getJSONArray(name)
+            (0 until ids.length()).mapTo(LinkedHashSet<String>()) { ids.getString(it) }
+        }
+    }.getOrDefault(emptyMap())
+
+    fun addLocalAccount(username: String, nodeIds: Collection<String>) {
+        val name = TacticalE2eeManager.normalizeUsername(username)
+        if (name.isBlank()) return
+        val accounts = localAccounts()
+        val known = accounts[name].orEmpty()
+        val all = known + nodeIds.filter { it.isNotBlank() }.map { PeerKeyPolicy.idHex(it) }
+        if (name !in accounts || all.size > known.size) saveLocalAccounts(accounts + (name to all))
+    }
+
+    /** Call this when username, key and node ID all belong to the account that is logged in now. */
+    fun noteLocalAccount() = addLocalAccount(claimedUsername, currentIds())
+
+    /** For a name that was never ours after all. */
+    fun forgetLocalAccount(username: String) = saveLocalAccounts(localAccounts() - TacticalE2eeManager.normalizeUsername(username))
+
+    /** False until accounts from before this list existed were looked for. Once only: an erased account must stay away. */
+    var isLocalAccountsFilled: Boolean
+        get() = prefs.getBoolean(LOCAL_ACCOUNTS_FILLED, false)
+        set(value) = prefs.edit().putBoolean(LOCAL_ACCOUNTS_FILLED, value).apply()
+
+    /** The IDs this phone has now: the one it uses, and the one of its key, which it uses after the next start. */
+    fun currentIds(): Set<String> = listOfNotNull(
+        nodeId,
+        ecPublicKey.takeIf { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }?.let { TacticalE2eeManager.derive64BitNodeId(it) }
+    ).mapTo(LinkedHashSet()) { PeerKeyPolicy.idHex(it) }
+
+    private fun saveLocalAccounts(accounts: Map<String, Set<String>>) {
+        val json = JSONObject()
+        accounts.forEach { (name, ids) -> json.put(name, JSONArray(ids.toList())) }
+        prefs.edit().putString(LOCAL_ACCOUNTS, json.toString()).apply()
+    }
 
     var accountSaltHex: String
         get() = prefs.getString("account_salt_hex", "") ?: ""
@@ -1552,6 +1598,7 @@ class DevicePreferences(context: Context) {
             arr.put(item.toJson())
         }
         prefs.edit().putString("known_username_claims_json", arr.toString()).apply()
+        if (norm == claimedUsername) noteLocalAccount()
         return true
     }
 
@@ -1744,6 +1791,7 @@ class DevicePreferences(context: Context) {
                 .putString("ec_p256_fp", kp.fingerprint)
         }
         editor.apply()
+        forgetLocalAccount(normTarget.ifBlank { normActive })
         if (isDeletingActive) {
             runCatching { rotateSignedPreKey() }
         }
@@ -1773,6 +1821,7 @@ class DevicePreferences(context: Context) {
             .remove("mesh_groups_json")
             .remove("breadcrumbs_json")
             .remove("known_username_claims_json")
+            .remove(LOCAL_ACCOUNTS)
             .putString("node_id", newId)
             .putString("callsign", "User-" + newId.takeLast(4))
             .putString("ec_p256_pub", kp.publicKeyBase64)
@@ -1824,6 +1873,10 @@ class DevicePreferences(context: Context) {
             // Repair phones whose ID drifted away from their key (older Rotate Keys / Regenerate Node ID).
             reconcileNodeIdWithKey()
         }
+        noteLocalAccount()
     }
 }
+
+private const val LOCAL_ACCOUNTS = "local_accounts_v1"
+private const val LOCAL_ACCOUNTS_FILLED = "local_accounts_filled"
 

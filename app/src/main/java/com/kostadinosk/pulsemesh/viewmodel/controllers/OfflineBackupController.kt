@@ -56,7 +56,9 @@ class OfflineBackupController(
         return EncryptedBackupManager.importEncryptedBackup(envelope, passphrase).onSuccess { payload ->
             if (payload.operatorCallsign.isNotBlank()) prefs.operatorCallsign = payload.operatorCallsign
             if (payload.nodeId.isNotBlank()) prefs.nodeId = payload.nodeId
-            if (payload.claimedUsername.isNotBlank()) prefs.claimedUsername = payload.claimedUsername
+            // Until everything is set, the new key must not count as one of the account that was here before.
+            val username = payload.claimedUsername.ifBlank { prefs.claimedUsername }
+            prefs.claimedUsername = ""
             if (payload.ecPublicKey.isNotBlank() && payload.ecPrivateKey.isNotBlank()) {
                 prefs.ecPublicKey = payload.ecPublicKey
                 prefs.ecPrivateKey = payload.ecPrivateKey
@@ -64,6 +66,8 @@ class OfflineBackupController(
                 prefs.rotateSignedPreKey()
                 securityController.clearAllRatchetSessions()
             }
+            prefs.claimedUsername = username
+            prefs.noteLocalAccount()
             if (payload.iceMedicalInfo.isNotBlank()) prefs.iceNotes = payload.iceMedicalInfo
             if (payload.meshChannel.isNotBlank()) prefs.meshChannel = payload.meshChannel
         }

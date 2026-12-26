@@ -6,7 +6,6 @@ package com.kostadinosk.pulsemesh.viewmodel
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
-import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.OMITTED_MEDIA
 import com.kostadinosk.pulsemesh.util.encodeReactionsJson
@@ -217,28 +216,3 @@ internal fun backupEntry(item: JSONObject) = MeshPacket(
     isPinned = item.optBoolean("isPinned", false),
     reactions = parseReactionsJson(item.optJSONObject("reactions")?.toString().orEmpty())
 )
-
-/** True if a sender's name holds exactly this @username, not a longer one. */
-internal fun namesAccount(callsign: String, username: String): Boolean = username.isNotBlank() &&
-    Regex("(?<![\\p{L}\\p{N}_-])@" + Regex.escape(username) + "(?![\\p{L}\\p{N}_-])", RegexOption.IGNORE_CASE).containsMatchIn(callsign)
-
-/**
- * Deletes what an account wrote or received. [isOwn]: it is the account of this phone. Then its direct and group chats
- * go too, and what it wrote under an earlier ID, but not what is known to be from another account used here.
- */
-internal fun MeshViewModel.deleteMessagesOfAccount(username: String, nodeId: String, isOwn: Boolean = false): Int {
-    val name = TacticalE2eeManager.normalizeUsername(username)
-    fun full(id: String) = PeerKeyPolicy.idHex(fullIdOf(id))
-    val target = if (nodeId.isBlank()) "" else full(nodeId)
-    fun isTarget(id: String) = target.isNotEmpty() && id.isNotBlank() && full(id) == target
-    val otherAccounts = if (!isOwn) emptySet() else prefs.getAllKnownUsernameClaims()
-        .filter { it.nodeId.isNotBlank() && TacticalE2eeManager.normalizeUsername(it.username) != name }
-        .map { full(it.nodeId) }.toSet() - target - full(prefs.nodeId)
-    return persistentChatManager.deleteWhere { row ->
-        val isPublic = row.threadId.startsWith("channel_")
-        val ownId = if (row.isIncoming) row.destId else row.sourceId
-        val isOfOwnAccount = isOwn && (!row.isIncoming || !isPublic) && full(ownId) !in otherAccounts
-        isOfOwnAccount || isTarget(row.sourceId) || isTarget(row.destId) || namesAccount(row.sourceCallsign, name) ||
-            (row.threadId.startsWith("dm_") && isTarget(row.threadId.removePrefix("dm_")))
-    }
-}

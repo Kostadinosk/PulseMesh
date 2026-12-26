@@ -49,6 +49,10 @@ interface MessageDao {
     @Query("SELECT id, sourceId, destId, sourceCallsign, transport, rawHexBadge, isIncoming FROM messages WHERE threadId = :threadId")
     fun getThreadHeads(threadId: String): List<MessageHead>
 
+    /** Every ID that this phone wrote messages under. */
+    @Query("SELECT DISTINCT sourceId FROM messages WHERE isIncoming = 0")
+    fun getOwnSourceIds(): List<String>
+
     @Query("SELECT COUNT(*) FROM messages")
     fun countAll(): Int
 

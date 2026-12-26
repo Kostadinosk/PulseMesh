@@ -74,6 +74,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
         val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
         prefs.claimedUsername = norm
         prefs.nodeId = record.nodeId
+        prefs.noteLocalAccount()
         migrateLocalNodeIdInGroups(previousNodeId, record.nodeId)
         prefs.operatorCallsign = record.displayName
         prefs.accountSaltHex = record.saltHex
@@ -181,6 +182,8 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
             if (unlockedVault != null) {
                 val keypairChanged = unlockedVault.privateKeyBase64 != prefs.ecPrivateKey ||
                     unlockedVault.publicKeyBase64 != prefs.ecPublicKey
+                // Until everything is set, the new key must not count as one of the account that was here before.
+                prefs.claimedUsername = ""
                 prefs.ecPrivateKey = unlockedVault.privateKeyBase64
                 prefs.ecPublicKey = unlockedVault.publicKeyBase64
                 prefs.fingerprint = TacticalE2eeManager.deriveFingerprint(unlockedVault.publicKeyBase64)
@@ -202,6 +205,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                 ?: existingClaim.displayName.ifBlank { "@$norm" }
             prefs.claimedUsername = norm
             prefs.nodeId = existingClaim.nodeId
+            prefs.noteLocalAccount()
             migrateLocalNodeIdInGroups(previousNodeId, existingClaim.nodeId)
             prefs.operatorCallsign = displayCallsign
             prefs.accountSaltHex = existingClaim.saltHex
@@ -417,6 +421,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
             val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
             prefs.claimedUsername = norm
             prefs.nodeId = assignedNodeId
+            prefs.noteLocalAccount()
             migrateLocalNodeIdInGroups(previousNodeId, assignedNodeId)
             prefs.operatorCallsign = displayCallsign
             prefs.accountSaltHex = saltHex
@@ -680,6 +685,7 @@ internal fun MeshViewModel.syncPendingUsernameHoldIfOnlineImpl(
                 prefs.isUsernameOnHold = false
                 prefs.pendingUsernameHold = ""
                 prefs.claimedUsername = ""
+                prefs.forgetLocalAccount(heldName)
                 prefs.accountSaltHex = ""
                 prefs.accountPinHash = ""
                 prefs.accountRecoveryKey = ""
@@ -1004,11 +1010,18 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
         }
     }
 
-    val targetNodeId = matchingClaim?.nodeId ?: if (isLoggedInToTarget) state.localNodeId else ""
+    // Who is not logged in has shown the PIN and the recovery key, so this claim and its vault are the account's.
+    val claimIds = if (isLoggedInToTarget || matchingClaim == null) emptySet() else {
+        val vault = TacticalE2eeManager.decryptAccountVault(
+            effectiveUser, matchingClaim.saltHex.ifBlank { prefs.accountSaltHex }, pinInput.trim(), matchingClaim.pinVault
+        )
+        val keys = listOfNotNull(matchingClaim.publicKeyBase64, vault?.publicKeyBase64).filter { TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+        setOfNotNull(matchingClaim.nodeId, vault?.nodeId) + keys.map { TacticalE2eeManager.derive64BitNodeId(it) }
+    }
 
     val authTokenBeforeDelete = prefs.accountAuthToken
     val privKeyBeforeDelete = prefs.ecPrivateKey
-    val erasedMsgs = deleteMessagesOfAccount(effectiveUser, targetNodeId, isOwn = isLoggedInToTarget)
+    val erased = deleteMessagesOfAccount(effectiveUser, claimIds, isOwn = isLoggedInToTarget)
     val deletedActive = prefs.deleteAccountInformation(effectiveUser)
 
     // Also delete from our Cloudflare Workers + D1 username registry when online
@@ -1027,9 +1040,7 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
         dtnController.wipeAll()
         securityController.clearAllRatchetSessions()
         peersBackingMap.entries.removeIf { (_, node) ->
-            val normN = normalizeId(node.id)
-            (targetNodeId.isNotBlank() && normN == normalizeId(targetNodeId)) ||
-                namesAccount(node.callsign, effectiveUser)
+            erased.isContact(node.id) || namesAccount(node.callsign, effectiveUser)
         }
         _uiState.update { cur ->
             cur.copy(
@@ -1051,14 +1062,14 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
         }
     } else {
         peersBackingMap.entries.removeIf { (_, node) ->
-            (targetNodeId.isNotBlank() && normalizeId(node.id) == normalizeId(targetNodeId)) ||
-                namesAccount(node.callsign, effectiveUser)
+            erased.isContact(node.id) || namesAccount(node.callsign, effectiveUser)
         }
     }
     refreshConversationsList()
     triggerHaptic(80)
-    val label = if (effectiveUser.isNotBlank()) "@$effectiveUser" else "active account"
-    return Pair(true, "Deleted all local account data for $label ($erasedMsgs message(s) removed).")
+    return erased.result(state.appLanguage, effectiveUser).also { (_, message) ->
+        if (deletedActive && erased.isOtherUserKnown) _uiState.update { it.copy(usernameAuthStatus = message) }
+    }
 }
 
 internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(

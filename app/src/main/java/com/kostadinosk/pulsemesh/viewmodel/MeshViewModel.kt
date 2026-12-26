@@ -797,6 +797,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         // First of all: who owns which short ID, so that no packet, screen or clean-up sees an open question.
         securityController.hydrateRatchetSessions()
         bindSavedContacts()
+        findEarlierAccounts()
 
         // Automatic startup migration: scrub any legacy bot claims/threads (e.g. "Bravo Relay") left from older installs
         prefs.purgeLegacyBotRecords()

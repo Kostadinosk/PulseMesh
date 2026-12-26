@@ -332,6 +332,7 @@ internal fun MeshViewModel.saveDeviceProfileImpl(
         prefs.ecPrivateKey = keyPair.privateKeyBase64
         prefs.fingerprint = keyPair.fingerprint
     }
+    prefs.noteLocalAccount()
     val activePub = prefs.ecPublicKey
     val activeFp = prefs.fingerprint.ifBlank { TacticalE2eeManager.deriveFingerprint(activePub) }
 
