@@ -7,6 +7,7 @@ import android.util.Base64
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.GroupKey
 import com.kostadinosk.pulsemesh.model.GroupLog
+import com.kostadinosk.pulsemesh.model.GroupMember
 import com.kostadinosk.pulsemesh.model.GroupRequest
 import com.kostadinosk.pulsemesh.model.GroupState
 import com.kostadinosk.pulsemesh.model.MAX_KEY_NUMBER
@@ -41,12 +42,16 @@ private const val JOIN_ASKED = "join"
 private const val JOIN_REFUSED = "no"
 /** A state without a key, for one phone. In a GROUP_INVITE 2.4.9 would show it as a message it cannot read. */
 private const val JOIN_STATE = "state"
+private const val JOIN_ANSWER = "join|"
 private const val MAX_STRANGER_REQUESTS = 5
 private const val MAX_CONTACT_REQUESTS = 10
 private const val MAX_DROPPED_PER_GROUP = 50
 private const val MAX_DROPPED_GROUPS = 100
 private const val MAX_REFUSED_INVITES = 200
 private const val MAX_ANSWERS = 500
+/** Of strangers who write as members: lines in the chat of one group in a day. */
+private const val MAX_STRANGER_LINES = 3
+private const val STRANGER_LINES_MS = 24 * 60 * 60_000L
 private const val ANSWER_INTERVAL_MS = 10 * 60_000L
 private const val RESEND_AGE_MS = 10 * 60_000L
 private const val MAX_RESENT = 5
@@ -128,23 +133,30 @@ private fun MeshViewModel.provenKeys(c: IncomingPacketContext): List<String> {
 
 /**
  * The full ID that four characters stand for, if it is a contact the user chose. They are easy to copy, and a full ID
- * in a list of 2.4.9 is only a claim, so nobody else counts for them.
+ * in a list of 2.4.9 is only a claim, so nobody else counts for them. For the ID of a contact's name it is the one of
+ * their key, if the claim to that name has the key that this phone has for them.
  */
 private fun MeshViewModel.provenIdOf(hex: String): String? {
     val self = selfHex()
     if (hex.length == 4 && hex in ownShorts()) return self
     val full = if (hex.length == 16) hex else hexOf(fullIdOf("0x$hex"))
-    return full.takeIf { it.length == 16 && (it == self || isChosenContact("0x$it")) }
+    return full.takeIf { it.length == 16 && (it == self || isChosenContact("0x$it")) }?.let { groupIdOf("0x$it") }
 }
 
 /** The state of a group. One stored by 2.4.9 gets its first here. */
 internal fun MeshViewModel.stateOf(group: MeshGroup): GroupState {
     val state = group.state ?: GroupState.of(
-        group.memberIds.map { hexOf(it) }.filter { MEMBER_HEX.matches(it) }.map { provenIdOf(it) ?: it.takeLast(4) },
+        group.memberIds.map { hexOf(it) }.filter { MEMBER_HEX.matches(it) }.map { id ->
+            provenIdOf(id)?.takeIf { it == selfHex() || it.endsWith(id.takeLast(4)) } ?: id.takeLast(4)
+        },
         prefs.getGroupAesKey(group.groupId) ?: group.groupKeyBase64, group.groupName
     )
     // Somebody the user has chosen meanwhile.
-    return state.openShorts.fold(state) { known, short -> provenIdOf(short)?.let { known.withProven(short, it) } ?: known }
+    return state.openShorts.fold(state) { known, short ->
+        val full = provenIdOf(short) ?: return@fold known
+        // This phone's own are of its key, whatever name it signed up with.
+        if (full.endsWith(short) || full == selfHex()) known.withProven(short, full) else known.withLinked(short, full)
+    }
 }
 
 /** The ID in [state] of the member that is shown as [entry]. */
@@ -182,7 +194,10 @@ internal fun MeshViewModel.recordGroupMemberIds() {
         val self = selfHex()
         if (group.state != null) group.copy(memberIds = withState(group, state).memberIds)
         // Others stay as they are listed: a full ID there still says which contact is meant.
-        else group.copy(state = state, memberIds = group.memberIds.map { if (memberId(state, it) == self) shownId(self) else it }.distinct())
+        else group.copy(state = state, memberIds = group.memberIds.map { listed ->
+            val member = memberId(state, listed)
+            if (member != null && (member == self || !member.endsWith(hexOf(listed).takeLast(4)))) shownId(member) else listed
+        }.distinct())
     }
     if (recorded == groups) return
     prefs.saveMeshGroups(recorded)
@@ -199,7 +214,7 @@ internal fun MeshViewModel.saveGroup(group: MeshGroup) {
 
 /** The group with the state [next], and what follows from it. [sender] is who told this phone, if it was not the user. */
 private fun MeshViewModel.storeState(
-    group: MeshGroup, next: GroupState, sender: String? = null, isPublished: Boolean = false
+    group: MeshGroup, next: GroupState, sender: String? = null, incoming: GroupState? = null, isPublished: Boolean = false
 ): MeshGroup {
     val before = stateOf(group)
     val changed = withState(group, next)
@@ -209,11 +224,13 @@ private fun MeshViewModel.storeState(
     if (changed == group) return group
     // Whoever goes out can have a code that was shown while they were in.
     if (before.inIds.any { !next.isIn(it) }) endGroupCode(group.groupId)
-    if (sender != null) tellChanges(changed, before, next, sender)
+    if (sender != null) tellChanges(changed, before, next, sender, incoming)
     refreshConversationsList()
     scheduleAccountBackupSync()
     if (changed.groupKeyBase64.isNotBlank() && changed.groupKeyBase64 != group.groupKeyBase64) {
-        sendWaitingGroupMessages(group.groupId, wasReplaced = before.key?.let { !next.isLive(it) } == true)
+        // The last key may have ended before this one came: when somebody left.
+        val last = before.key ?: before.keys.maxOrNull()
+        sendWaitingGroupMessages(group.groupId, wasReplaced = last?.let { !next.isLive(it) } == true)
     }
     return changed
 }
@@ -275,12 +292,13 @@ internal fun MeshViewModel.noteInvite(packetId: String, wasTaken: Boolean) {
     refused.add(packetId)
 }
 
-/** True once in [forMs] for the same [what]. */
+/** True once in [forMs] for the same [what]. Those who only ask to join have places of their own: anyone can ask. */
 private fun MeshViewModel.isFirst(what: String, forMs: Long): Boolean {
     val until = peerIdentity.groupAnswersUntilMs
     val now = System.currentTimeMillis()
     until.values.removeAll { it <= now }
-    if (until.containsKey(what) || until.size >= MAX_ANSWERS) return false
+    fun isJoin(key: String) = key.startsWith(JOIN_ANSWER)
+    if (until.containsKey(what) || until.keys.count { isJoin(it) == isJoin(what) } >= MAX_ANSWERS) return false
     until[what] = now + forMs
     return true
 }
@@ -388,7 +406,7 @@ internal fun MeshViewModel.takeGroupInvite(c: IncomingPacketContext, groupId: St
     val group = storedGroup(groupId)
     if (group != null) {
         // Asked first: opening needs work, and whoever is not in it can send any number of them.
-        if (!mayTell(group, c)) return null
+        if (!mayTell(group, c) { openInvitation(c, groupId) != null }) return null
         val invitation = openInvitation(c, groupId) ?: return null
         return if (invitation.isProven) takeState(c, group, invitation.state) else takeOfferedKey(c, group, invitation.state)
     }
@@ -425,8 +443,11 @@ internal fun MeshViewModel.takeGroupInvite(c: IncomingPacketContext, groupId: St
     return null
 }
 
-/** True if [c]'s sender is in the group. If not, whoever should know why hears it. */
-private fun MeshViewModel.mayTell(group: MeshGroup, c: IncomingPacketContext): Boolean {
+/**
+ * True if [c]'s sender is in the group. If not, whoever should know why hears it. [isTheirs] opens the packet, to
+ * tell if they made it.
+ */
+private fun MeshViewModel.mayTell(group: MeshGroup, c: IncomingPacketContext, isTheirs: () -> Boolean = { false }): Boolean {
     val sender = hexOf(c.identityId)
     val state = stateOf(group)
     if (state.isIn(sender)) return true
@@ -447,14 +468,45 @@ private fun MeshViewModel.mayTell(group: MeshGroup, c: IncomingPacketContext): B
                 )
             )
         }
+    } else if (sender.length == 16) {
+        tellOfUnknownMember(group, c, sender, isTheirs)
     }
     return false
+}
+
+/**
+ * Someone writes as a member, but nobody who is in has said that they are. They may have been added by someone who was
+ * being removed, or be listed by another ID. The user hears it once for each, and of few strangers.
+ */
+private fun MeshViewModel.tellOfUnknownMember(group: MeshGroup, c: IncomingPacketContext, sender: String, isTheirs: () -> Boolean) {
+    val thread = "group_${group.groupId}"
+    val prefix = "gnew_${group.groupId}_"
+    if (persistentChatManager.getPacket(thread, prefix + sender) != null) return
+    if (!isChosenContact("0x$sender")) {
+        val oldest = System.currentTimeMillis() - STRANGER_LINES_MS
+        val told = persistentChatManager.findPackets(thread) { it.id.startsWith(prefix) && it.timestamp >= oldest }
+        if (told.count { !isChosenContact("0x" + it.id.removePrefix(prefix)) } >= MAX_STRANGER_LINES) return
+    }
+    if (!isTheirs()) return
+    addGroupLine(
+        group, prefix + sender,
+        tr(
+            "${c.effectiveCallsign} (${shownId(sender)}) writes to this group as a member, but is not a member on this " +
+                "phone, so nothing from them was taken. If you know them and want them in the group, add them in the " +
+                "group settings. If they are listed there with another ID, remove that one. If you do not know them, " +
+                "you do not have to do anything.",
+            "Ο χρήστης ${c.effectiveCallsign} (${shownId(sender)}) γράφει σε αυτή την ομάδα ως μέλος, αλλά σε αυτό το " +
+                "τηλέφωνο δεν είναι μέλος, άρα δεν έγινε δεκτό τίποτα από αυτόν. Αν τον γνωρίζετε και τον θέλετε στην " +
+                "ομάδα, προσθέστε τον από τις ρυθμίσεις της ομάδας. Αν υπάρχει εκεί με άλλο ID, αφαιρέστε εκείνο. Αν " +
+                "δεν τον γνωρίζετε, δεν χρειάζεται να κάνετε τίποτα."
+        )
+    )
 }
 
 /** What a current member sent: the two states are merged, and a sender who is behind gets the result. */
 private fun MeshViewModel.takeState(c: IncomingPacketContext, group: MeshGroup, incoming: GroupState): MeshGroup {
     val sender = hexOf(c.identityId)
-    val changed = storeState(group, stateOf(group).withoutUnheardId(selfHex(), incoming).merged(incoming, sender), sender)
+    val changed = storeState(group, stateOf(group).withoutUnheardId(selfHex(), incoming).merged(incoming, sender), sender, incoming)
     if (stateOf(changed).isAheadOf(incoming)) answerBehind(changed, listOf(sender))
     // Whom this phone added has no key that was made without knowing of them.
     val after = stateOf(changed)
@@ -609,13 +661,50 @@ private fun MeshViewModel.addGroupLine(
     refreshConversationsList()
 }
 
-/** One line for each change that came from [sender]: what, and who did it as far as [sender] says. */
-private fun MeshViewModel.tellChanges(group: MeshGroup, before: GroupState, after: GroupState, sender: String) {
+/**
+ * One line for each change that came from [sender]: what, and who did it as far as [sender] says. Any member can put
+ * any name on a change, so whoever comes in by the word of somebody else is not said to be added by them. [incoming]
+ * is what [sender] had.
+ */
+private fun MeshViewModel.tellChanges(
+    group: MeshGroup, before: GroupState, after: GroupState, sender: String, incoming: GroupState?
+) {
     val self = selfHex()
     fun line(id: String, by: String, en: String, el: String, enTail: String = "", elTail: String = "") {
         val isHearsay = by.isNotEmpty() && by != sender && sender != self
         val source = if (isHearsay) tr(" (according to ${nameOf(sender)})", " (σύμφωνα με: ${nameOf(sender)})") else ""
         addGroupLine(group, "gline_${group.groupId}_$id", tr(en, el) + source + "." + tr(enTail, elTail))
+    }
+    // Who is out here and was still in for them: then someone who is out can be behind what they say.
+    val unheard = before.members.filter { (first, m) ->
+        !m.isIn && incoming != null && (incoming.members[first]?.number ?: 0) < m.number &&
+            (incoming.isIn(first) || incoming.isIn(m.id))
+    }.map { nameOf(it.value.id) }.distinct().take(3).joinToString(", ")
+    fun lineOfBroughtIn(id: String, now: GroupMember, name: String) {
+        val source = nameOf(sender)
+        val isMe = now.id == self
+        val isAgain = now.number > 1
+        val en = when {
+            isMe -> "You came into the group again with a message from $source"
+            else -> "$name came into the group${if (isAgain) " again" else ""} with a message from $source"
+        }
+        val el = when {
+            isMe -> "Μπήκατε ξανά στην ομάδα με μήνυμα από: $source"
+            else -> "Μπήκε${if (isAgain) " ξανά" else ""} στην ομάδα: $name, με μήνυμα από: $source"
+        }
+        val (enClaim, elClaim) = when {
+            now.by.isEmpty() || (isMe && now.by == self) -> "" to ""
+            now.by == self -> " It says that you added them, but this phone did not add them. If you do not know them, remove them." to
+                " Το μήνυμα λέει ότι τον προσθέσατε εσείς, αλλά αυτό το τηλέφωνο δεν τον πρόσθεσε. Αν δεν τον γνωρίζετε, αφαιρέστε τον."
+            else -> " It names ${nameOf(now.by)} as the one who added ${if (isMe) "you" else "them"}. This phone cannot check that." to
+                " Το μήνυμα αναφέρει ότι την προσθήκη έκανε: ${nameOf(now.by)}. Αυτό το τηλέφωνο δεν μπορεί να το ελέγξει."
+        }
+        val (enOut, elOut) = if (unheard.isEmpty()) "" to "" else
+            " $source had not heard yet who is out of the group: $unheard." to
+                " Το τηλέφωνο του $source δεν ήξερε ακόμα ποιος είναι εκτός ομάδας: $unheard."
+        val (enAgain, elAgain) = if (!isAgain || isMe || now.by == self) "" to "" else
+            " If you do not agree, remove them, or make a new group." to " Αν δεν συμφωνείτε, αφαιρέστε τον ή φτιάξτε νέα ομάδα."
+        line(id, "", en, el, enClaim + enOut + enAgain, elClaim + elOut + elAgain)
     }
     var hasMemberLine = false
     for ((first, now) in after.members) {
@@ -625,10 +714,14 @@ private fun MeshViewModel.tellChanges(group: MeshGroup, before: GroupState, afte
         val by = now.by.ifEmpty { sender }
         val id = "${first}_${now.number}_${now.idChanges}"
         val name = nameOf(now.id)
+        // Four characters linked to an ID that has an entry of its own: the line is about that one.
+        if (first.length == 4 && now.id != first && (old?.id != first || after.isIn(first))) continue
         when {
             // Only proven to be who was listed by four characters before, or the other way round.
             !wasIn && isIn && (first.takeLast(4) in before.openShorts || now.id in before.inIds) -> continue
+            !wasIn && isIn && before.openShorts.any { after.members[it]?.id == now.id } -> continue
             wasIn && !isIn && first.length == 4 && after.inFull.any { it.endsWith(first) } -> continue
+            !wasIn && isIn && now.by != sender -> lineOfBroughtIn(id, now, name)
             !wasIn && isIn && now.id == self -> line(id, by, "${nameOf(by)} added you to the group again", "Σας πρόσθεσε ξανά στην ομάδα: ${nameOf(by)}")
             !wasIn && isIn && now.number > 1 -> line(
                 id, by,
@@ -640,6 +733,12 @@ private fun MeshViewModel.tellChanges(group: MeshGroup, before: GroupState, afte
             wasIn && !isIn && now.id == self -> line(
                 id, "", "You are no longer in this group, says ${nameOf(sender)}", "Δεν είστε πια σε αυτή την ομάδα, λέει ο χρήστης ${nameOf(sender)}",
                 " What you write here is not sent.", " Ό,τι γράφετε εδώ δεν στέλνεται."
+            )
+            // Nobody removed them: someone who is out has their ID.
+            wasIn && !isIn && now.isIn -> line(
+                id, now.id, "$name is the same person as a member who is out, and is out too",
+                "Το μέλος $name είναι το ίδιο άτομο με κάποιον που είναι εκτός ομάδας, άρα είναι και αυτό εκτός",
+                " If you want them in the group, add them again.", " Αν το θέλετε στην ομάδα, προσθέστε το ξανά."
             )
             wasIn && !isIn && (by == now.id || by == first) -> line(id, by, "$name left the group", "Έφυγε από την ομάδα: $name")
             wasIn && !isIn -> line(id, by, "${nameOf(by)} removed $name", "Αφαιρέθηκε: $name (από: ${nameOf(by)})")
@@ -663,10 +762,11 @@ internal fun MeshViewModel.showUnreadableGroupNotice(group: MeshGroup, timestamp
     val old = persistentChatManager.getPacket(thread, id)
     val count = (old?.rawHexBadge?.substringAfter('|', "")?.removeSuffix("]")?.trim()?.toIntOrNull() ?: 0) + 1
     val text = tr(
-        "Messages that could not be read: $count. The phones of the group are comparing their keys. Then new messages " +
-            "can be read again. If one is missing, ask its writer to send it again.",
-        "Μηνύματα που δεν μπόρεσαν να διαβαστούν: $count. Τα τηλέφωνα της ομάδας συγκρίνουν τα κλειδιά τους. Μετά τα νέα " +
-            "μηνύματα θα διαβάζονται ξανά. Αν λείπει κάποιο, ζητήστε από όποιον το έγραψε να το ξαναστείλει."
+        "Messages that could not be read: $count. The phones of the group are comparing their keys. If new messages still " +
+            "cannot be read after that, ask a member to add you again. If one is missing, ask its writer to send it again.",
+        "Μηνύματα που δεν μπόρεσαν να διαβαστούν: $count. Τα τηλέφωνα της ομάδας συγκρίνουν τα κλειδιά τους. Αν και " +
+            "μετά δεν διαβάζονται τα νέα μηνύματα, ζητήστε από ένα μέλος να σας προσθέσει ξανά. Αν λείπει κάποιο, " +
+            "ζητήστε από όποιον το έγραψε να το ξαναστείλει."
     )
     val badge = "[GROUP NOTICE | $count]"
     if (old == null) {
@@ -832,6 +932,14 @@ private fun MeshViewModel.sendGroupPacket(wire: WireMeshPacket) {
     sendOmniPacket(wire)
 }
 
+/**
+ * The member list of a packet. 2.4.9 drops a packet if its own ID is not in it: that is the one of its name until it
+ * is started again, and then the one of its key.
+ */
+internal fun MeshViewModel.memberListOf(group: MeshGroup): String =
+    (group.memberIds + stateOf(group).inIds.flatMap { listOfNotNull(it, nameIdOf(it)) }.map { "0x${normalizeId("0x${hexOf(it)}")}" })
+        .distinctBy { normalizeId(it) }.joinToString(",")
+
 /** The group's state and key, to all members or only to those in [only]. [text] is what 2.4.9 shows. */
 private fun MeshViewModel.sendState(group: MeshGroup, only: List<String>? = null, text: String? = null) {
     val state = stateOf(group)
@@ -851,17 +959,13 @@ private fun MeshViewModel.sendState(group: MeshGroup, only: List<String>? = null
         tagBlock(group.groupId, group.groupName, "invite", state, full, key)
     )
     val blocks = JSONObject(wire.encryptedKeysJson)
-    val names = mutableListOf<String>()
     for ((id, peerKey) in recipients) {
         if (peerKey == null) continue
         val wrapped = TacticalE2eeManager.wrapGroupKeyForMember(key.text, prefs.ecPrivateKey, peerKey) ?: continue
         blocks.put(normalizeId("0x$id"), wrapped)
-        nameIdOf(id)?.let { normalizeId(it) }?.takeUnless { blocks.has(it) }?.let {
-            blocks.put(it, wrapped)
-            names += "0x$it"
-        }
+        nameIdOf(id)?.let { normalizeId(it) }?.takeUnless { blocks.has(it) }?.let { blocks.put(it, wrapped) }
     }
-    sendGroupPacket(wire.copy(encryptedKeysJson = blocks.toString(), memberIdsCsv = (group.memberIds + names).distinct().joinToString(",")))
+    sendGroupPacket(wire.copy(encryptedKeysJson = blocks.toString(), memberIdsCsv = memberListOf(group)))
 }
 
 /** [state] without a key, to [member] alone. */
@@ -920,8 +1024,9 @@ internal fun MeshViewModel.handleGroupJoin(c: IncomingPacketContext): Boolean {
     val block = blockOf(c) ?: return false
     val sender = hexOf(c.identityId)
     if (c.packet.payload == JOIN_STATE) {
-        if (!mayTell(group, c)) return false
-        val state = provenKeys(c).firstNotNullOfOrNull { checkTag(c, block, it, "state", groupId) } ?: return false
+        fun state() = provenKeys(c).firstNotNullOfOrNull { checkTag(c, block, it, "state", groupId) }
+        if (!mayTell(group, c) { state() != null }) return false
+        val state = state() ?: return false
         takeState(c, group, state)
         return true
     }
@@ -956,7 +1061,7 @@ internal fun MeshViewModel.handleGroupJoin(c: IncomingPacketContext): Boolean {
         changeGroup(groupId) { it.added(sender, selfHex()) }
         return true
     }
-    if (!isFirst("join|$groupId|$sender", CODE_ANSWER_MS)) return false
+    if (!isFirst("$JOIN_ANSWER$groupId|$sender", CODE_ANSWER_MS)) return false
     sendGroupPacket(
         groupPacket(
             group, "GROUP_JOIN", "gjoin", c.identityId, JOIN_REFUSED,

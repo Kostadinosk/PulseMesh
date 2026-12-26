@@ -68,6 +68,9 @@ data class GroupState(
         first.length > 4 && (first.endsWith(short) || m.id.endsWith(short))
     }
 
+    /** Four characters that are known to be a full ID with another ending, which has an entry of its own (see [withLinked]). */
+    private fun isLinked(first: String, m: GroupMember) = first.length == 4 && m.id.length > 4 && m.id in members
+
     /**
      * IDs in use by an entry that is out. Such an ID is out, also if another entry has it too: a member could put
      * their own ID into the entry of someone else, and come back by it after they were removed.
@@ -77,8 +80,8 @@ data class GroupState(
     /** Everyone who is in: full IDs, and four characters where nobody is proven. The same order on every phone. */
     val inIds: List<String> by lazy {
         members.entries.filter { it.value.isIn }
-            .filter { if (it.key.length == 4) !isCovered(it.key) else it.value.number > outOfShort(it) && it.value.id !in outIds }
-            .map { it.value.id }.distinct().sorted()
+            .filter { if (it.key.length == 4) !isCovered(it.key) && !isLinked(it.key, it.value) else it.value.number > outOfShort(it) && it.value.id !in outIds }
+            .map { if (it.key.length == 4) it.key else it.value.id }.distinct().sorted()
     }
 
     val inFull: List<String> get() = inIds.filter { it.length > 4 }
@@ -111,7 +114,7 @@ data class GroupState(
     }
 
     fun removed(id: String, by: String): GroupState = copy(
-        members = members.mapValues { (_, m) -> if (m.id == id && m.isIn) m.copy(number = m.number + 1, by = by) else m }
+        members = members.mapValues { (first, m) -> if ((m.id == id || first == id && id.length == 4) && m.isIn) m.copy(number = m.number + 1, by = by) else m }
     )
 
     /** The person who used [old] uses [new] from now on. Someone who is out stays out, also with the new ID. */
@@ -141,12 +144,28 @@ data class GroupState(
         return if (short !in openShorts) this else copy(members = members + (full to GroupMember(m.number, full, by = m.by)))
     }
 
+    /**
+     * The four characters [short] are the ID of a name, and [full] is the ID of the same person's key. Unlike a new ID
+     * this ends no key: they had it before, and 2.4.9 phones go on with it.
+     */
+    fun withLinked(short: String, full: String): GroupState {
+        val m = members[short] ?: return this
+        if (short !in openShorts || m.idChanges >= MAX_ID_CHANGES) return this
+        val own = members[full] ?: GroupMember(m.number, full, by = m.by)
+        return copy(members = members + (short to m.copy(id = full, idChanges = m.idChanges + 1)) + (full to own))
+    }
+
     // --- Keys -------------------------------------------------------------------------------------
 
-    /** Names everyone who is out and every ID that was replaced: all who can have a key and should not. */
+    /**
+     * Names everyone who is out and every ID that was replaced: all who can have a key and should not. With the ID in
+     * use, because that one is out too, also where it is listed as somebody else. Linked four characters count only
+     * if the person they stand for is not in.
+     */
     val outs: String by lazy {
-        val gone = members.toSortedMap().filterValues { !it.isIn || it.idChanges > 0 }
-            .map { (first, m) -> if (m.isIn) "$first>${m.id}@${m.idChanges}" else "$first:${m.number}" }
+        val gone = members.toSortedMap()
+            .filter { (first, m) -> !m.isIn || (m.idChanges > 0 && !(first.length == 4 && isIn(if (isLinked(first, m)) m.id else first))) }
+            .map { (first, m) -> first + (if (m.isIn) "" else ":${m.number}") + (if (m.idChanges == 0) "" else ">${m.id}@${m.idChanges}") }
         if (gone.isEmpty()) "" else MessageDigest.getInstance("SHA-256").digest(gone.joinToString(",").toByteArray())
             .take(12).joinToString("") { "%02x".format(it) }
     }
@@ -158,6 +177,9 @@ data class GroupState(
 
     private fun withKey(key: GroupKey): GroupState {
         val same = keys.firstOrNull { it.text == key.text }
+        // One that somebody who is out has does not count again, whoever says so. Number 0: from a code or from 2.4.9,
+        // where nothing said who was out.
+        if (same != null && same.number > 0 && same.outs != key.outs) return this
         val all = keys.filterNot { it.text == key.text } + key.copy(number = maxOf(key.number, same?.number ?: 0))
         return copy(
             keys = all.sortedWith(compareByDescending<GroupKey> { isLive(it) }.then(compareByDescending { it })).take(MAX_KEYS_KEPT)
@@ -188,9 +210,11 @@ data class GroupState(
             if (mine == null && all.size >= MAX_MEMBERS_KEPT) continue
             var taken = theirs
             if (sender.isNotEmpty() && (first == sender || theirs.id == sender || mine?.id == sender)) {
-                if (mine == null) continue
-                if (theirs.id == sender) taken = taken.copy(id = mine.id, idChanges = mine.idChanges)
-                if (theirs.isIn) taken = taken.copy(number = mine.number, by = mine.by)
+                if (mine != null) {
+                    if (theirs.id == sender) taken = taken.copy(id = mine.id, idChanges = mine.idChanges)
+                    if (theirs.isIn) taken = taken.copy(number = mine.number, by = mine.by)
+                } else if (theirs.id != sender || !isIn(sender)) continue
+                // Otherwise they were in as somebody else as well. That lets nobody in, and a removal ends both.
             }
             all[first] = mine?.merged(taken) ?: taken
         }

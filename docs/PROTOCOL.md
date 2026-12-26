@@ -335,7 +335,9 @@ The group ID, the name and the member IDs are on the air, so the source ID of a 
 
 A phone records a full member ID as proven only for a contact the user chose (verified, wrote to, or picked as a member), or from a state of 2.5.0 whose tag is good. In a list of 2.4.9 every other entry, of four characters or of sixteen, is kept as four characters: it cannot change the group, and it gets no key unless it becomes a contact the user chose. This also holds for groups stored by 2.4.9. If such a member changes the group, the user is told once to write to them or verify them.
 
-**This phone's own ID.** In groups a phone always goes by the ID that its key certifies, and uses it as the source of its group packets other than messages. After signing up a phone uses an ID made from its name until its next start. That is only another name for the same member: it changes no state, and group packets for it are taken. A member picked by such an ID is entered with the ID of the key in their name claim. For 2.4.9 the key is also wrapped under the last four characters of the name's ID.
+**This phone's own ID.** In groups a phone always goes by the ID that its key certifies, and uses it as the source of its group packets other than messages. After signing up a phone uses an ID made from its name until its next start. That is only another name for the same member: it changes no state, and group packets for it are taken. A member picked by such an ID is entered with the ID of the key in their name claim. For 2.4.9 the key is also wrapped under the last four characters of the name's ID, and every group packet with a member list (`GROUP_INVITE`, `GROUP_CHAT`, `MSG_CHANGE`) names both IDs: a 2.4.9 phone drops one that does not have the ID it uses at the time.
+
+A group stored by 2.4.9 can list a member by the last four characters of their name's ID. They are linked to the ID of the key only if the name belongs to a contact the user chose and the key in the claim is the one this phone already has for that contact. A claim alone links nobody.
 
 When a phone gets a new key and the old one can sign for it, it records its own new ID like any replacement. If a member then adds the new ID as somebody new, because nobody heard the proof, the phone drops its own record and takes theirs.
 
@@ -350,15 +352,15 @@ Every packet about a group carries the whole state as its sender knows it, never
 
 Entries of people who are out are kept as long as the group. An ID used by an entry that is out is out, also if another entry has the same ID. At most 250 entries.
 
-Four characters stand for nobody any more once a full ID with that ending is or was in the group. Removing four characters also removes the full IDs with that ending whose number is not higher.
+Four characters stand for nobody any more once a full ID with that ending is or was in the group. Removing four characters also removes the full IDs with that ending whose number is not higher. Four characters that are linked to the ID of a key (10.1) are written like an ID that changed, and the full ID gets an entry of its own. They stand for nobody as long as that entry exists. Without it the link counts for nothing.
 
-**The sender's own entry.** About themselves a sender can only say that they are out. A higher odd number for their own ID, a new entry for it, or their ID in another entry is ignored, and the rest is merged. A state counts only if its sender is in the group on the phone that receives it.
+**The sender's own entry.** About themselves a sender can only say that they are out. A higher odd number for their own ID, or their ID in another entry, is ignored, and the rest is merged. A new entry with their ID is ignored too unless they are in already: then it lets nobody in, and it is needed to know who goes out with them. A state counts only if its sender is in the group on the phone that receives it.
 
 **The name** has its own number. The larger wins, then the greater text.
 
-**Keys.** Each key has a number, and the *outs* it was made with: the first 12 bytes of the SHA-256 of all entries that are out (`<first ID>:<number>`) or whose ID changed (`<first ID>><ID now>@<count>`), sorted by first ID and joined with commas, or empty if there are none. A key is live only while the outs of the state are the same, that is, while nobody went out and no ID was replaced since it was made. The key in use is the live one with the highest number, then the greater text. Numbers go up to 1,000,000.
+**Keys.** Each key has a number, and the *outs* it was made with: the first 12 bytes of the SHA-256 of all entries that are out or whose ID changed, sorted by first ID and joined with commas, or empty if there are none. Each is `<first ID>`, then `:<number>` if they are out, then `><ID now>@<count>` if the ID changed. The ID in use is part of it because whoever else is listed with the ID of someone who is out is out as well. Linked four characters are left out while the person they stand for is in. A key is live only while the outs of the state are the same, that is, while nobody went out and no ID was replaced since it was made. The key in use is the live one with the highest number, then the greater text. Numbers go up to 1,000,000.
 
-A key in a packet is taken only if the outs of the sender's table equal those of the merged state and the sender is still in. The outs are worked out from the table and never sent. After a removal or a leave no old key counts, whatever its number, and the next one is numbered after the highest known number below 500,000.
+A key in a packet is taken only if the outs of the sender's table equal those of the merged state and the sender is still in. The outs are worked out from the table and never sent. A key that a phone knows with one outs is not taken again with another, unless its number is 0. After a removal or a leave no old key counts, whatever its number, and the next one is numbered after the highest known number below 500,000.
 
 A phone keeps up to 6 keys. It sends with the one in use, and reads messages with any live one, so that messages in flight are not lost. A key that is not live opens nothing.
 
@@ -373,9 +375,9 @@ Who gave a number to an entry and who made a key are also sent, for the lines in
 * **A message uses an older live key**: the state goes to its writer.
 * **Someone who is out sends something for the group**: only their own entry, with an empty name, so that they learn that they are out and nothing else.
 
-The answers go to the same member at most once in 10 minutes for the same state. An answer without a live key travels as a `GROUP_JOIN` with `payload` = `state`.
+The answers go to the same member at most once in 10 minutes for the same state. A phone remembers at most 500 answers, and apart from those at most 500 to people who ask to join (10.6), so that strangers cannot use up the places of members. An answer without a live key travels as a `GROUP_JOIN` with `payload` = `state`.
 
-If the key in use stops being live, a phone sends its own text messages of the last 10 minutes that nobody confirmed (at most 5) again with the next key and the same packet ID.
+If the key in use stops being live, also when that happens some time before the next key comes, a phone sends its own text messages of the last 10 minutes that nobody confirmed (at most 5) again with the next key and the same packet ID.
 
 A member whose key the phone does not know is named on its screen and gets the state when the key arrives. One whose key is known but proves nothing is named too, with the advice to write to them or verify them, and gets it then.
 
@@ -425,9 +427,13 @@ A `GROUP_LEAVE` is the leaver's state with themselves out. The other members the
 
 ### 10.8 Messages and Lines in the Chat
 
-A `GROUP_CHAT` never makes or changes a group, whatever member list it carries. One that no live key opens is not stored, and a later copy is looked at again; the chat gets one notice for each key, with a count and the time of the last one. A message written while the phone has no key waits, and is sent when the key arrives.
+A `GROUP_CHAT` never makes or changes a group, whatever member list it carries. One that no live key opens is not stored, and a later copy is looked at again; the chat gets one notice for each key, with a count, the time of the last one, and the advice to ask a member to add this phone again if it goes on. A message written while the phone has no key waits, and is sent when the key arrives.
 
 Each addition, removal, leave, new ID or new key that another phone made leaves one line in the chat, with who did it as far as the sender of the state says.
+
+Whoever comes in is said to be added by a member only if that member sent the state. Otherwise the line says whose message brought them in, and names the adder in it only as a claim. If the claim names the user of this phone, the line says that this phone did not add them and to remove them if they are unknown. If the sender of the state had not heard of a removal that this phone knows, the line says that and who is out.
+
+If someone who is not in the group on this phone proves who they are and sends a state or invitation for it, nothing is taken, and the chat says once who it is and what to do: add them, or remove an old ID of theirs. For people who are no contacts the user chose, there are at most 3 such lines for each group in a day.
 
 ### 10.9 2.4.9
 
@@ -437,5 +443,7 @@ An invitation without `pm3` and without a marked key comes from 2.4.9. For a gro
 
 * Any member can add and remove others. A member can also spoil a group on purpose, for example by filling the table or using up numbers. Nobody else is locked in: a new group without them is the way out.
 * Whoever was removed by one phone while another added them again on purpose stays in. If two members remove each other at the same time, both are out.
-* Someone added only by a member who was being removed at that moment, or who left before anyone else heard of it, is not taken by the others: that cannot be told from a removed member who brings someone in. They must be added again.
+* Someone added only by a member who was being removed at that moment, or who left before anyone else heard of it, is not taken by the others: that cannot be told from a removed member who brings someone in. They must be added again. Their own phone and those that refuse them say so (10.8).
+* Someone who was removed can still bring in a second identity through a member who has not heard of the removal, and that identity gets the key. This is not prevented: the same person could have been brought in just before the removal, and a rule about who told whom would split honest groups. The chat says whose message brought them in (10.8), and any member can remove them.
+* A member who is listed by the ID of their name, and whose key cannot be linked to it (10.1), has to be added again by the ID of their key.
 * A phone that has heard nothing of a removal goes on using the last key until it hears one packet of a member who has.

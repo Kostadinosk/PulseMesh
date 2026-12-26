@@ -442,7 +442,7 @@ private fun MeshViewModel.sendChange(pending: PendingChange): Boolean {
         payload = payload,
         groupId = group?.groupId.orEmpty(),
         groupName = group?.groupName.orEmpty(),
-        memberIdsCsv = group?.memberIds?.joinToString(",").orEmpty(),
+        memberIdsCsv = group?.let { memberListOf(it) }.orEmpty(),
         senderPubKey = if (isDm) prefs.ecPublicKey else "",
         srcUsername = state.claimedUsername,
         dstUsername = recipient.orEmpty()

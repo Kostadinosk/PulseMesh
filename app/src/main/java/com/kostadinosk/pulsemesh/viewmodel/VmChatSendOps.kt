@@ -256,7 +256,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         rssiDbm = realOutboundRssi,
         groupId = if (isGroupChat) targetDest else "",
         groupName = groupObj?.groupName ?: "",
-        memberIdsCsv = groupObj?.memberIds?.joinToString(",") ?: "",
+        memberIdsCsv = groupObj?.let { memberListOf(it) }.orEmpty(),
         senderPubKey = if (isDm || isGroupChat) prefs.ecPublicKey else "",
         srcUsername = state.claimedUsername,
         dstUsername = recipientClaim?.username ?: ""
@@ -482,7 +482,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
             rssiDbm = realOutboundRssi,
             groupId = if (isGroupChat) targetDest else "",
             groupName = groupObj?.groupName ?: "",
-            memberIdsCsv = groupObj?.memberIds?.joinToString(",") ?: "",
+            memberIdsCsv = groupObj?.let { memberListOf(it) }.orEmpty(),
             senderPubKey = if (isDm || isGroupChat) prefs.ecPublicKey else "",
             srcUsername = state.claimedUsername,
             dstUsername = recipientClaim?.username ?: ""

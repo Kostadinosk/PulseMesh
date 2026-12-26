@@ -17,12 +17,29 @@ import kotlin.random.Random
 /** Phones that miss, repeat and reorder each other's changes end with the same group. */
 class GroupStatePropertyTest {
 
+    private companion object {
+        /**
+         * Whenever a listed member stops being listed, no key from before is used for sending. Four characters that
+         * give way to a full ID that is in are still the same person.
+         */
+        fun assertNoOldKey(where: String, before: GroupState, after: GroupState) {
+            val gone = before.inIds.filter { id -> !after.isIn(id) && !(id.length == 4 && after.inFull.any { it !in before.inIds }) }
+            if (gone.isEmpty()) return
+            assertTrue("$where: $gone went out and the key goes on", after.key == null || before.keys.none { it.text == after.key!!.text })
+        }
+    }
+
     private class Packet(val from: String, val to: String, val state: GroupState, val isLeave: Boolean = false)
 
     /** [seed] decides everything, so that a failure can be run again. */
     private class World(val seed: Int, val hostile: String? = null, val noAddingByRemoved: Boolean = false) {
         val random = Random(seed)
-        val phones = sortedMapOf<String, GroupState>()
+        val phones = object : java.util.TreeMap<String, GroupState>() {
+            override fun put(key: String, value: GroupState): GroupState? {
+                get(key)?.let { assertNoOldKey("seed $seed at $key", it, value) }
+                return super.put(key, value)
+            }
+        }
         val queue = mutableListOf<Packet>()
         /** Every key somebody has seen, also when they did not take it. */
         val seen = HashMap<String, MutableSet<String>>()
@@ -71,14 +88,13 @@ class GroupStatePropertyTest {
                 if (p.state.isIn(p.from) && p.state.isIn(p.to) && !p.isLeave) phones[p.to] = GroupState().merged(p.state, "")
                 return
             }
-            if (!mine.isIn(p.to)) return
             if (!mine.isIn(p.from)) {
                 mine.goodbyeTo(p.from)?.let { queue += Packet(p.to, p.from, it) }
                 return
             }
             val after = mine.merged(p.state, p.from)
             phones[p.to] = after
-            if (answers && after.isAheadOf(p.state) && after.isIn(p.from) && random.nextInt(3) > 0) send(p.to, listOf(p.from))
+            if (answers && after.isIn(p.to) && after.isAheadOf(p.state) && after.isIn(p.from) && random.nextInt(3) > 0) send(p.to, listOf(p.from))
         }
 
         fun honest() = phones.keys.filter { it != hostile && it !in left && phones.getValue(it).isIn(it) }
@@ -87,8 +103,8 @@ class GroupStatePropertyTest {
             val who = honest().randomOrNull(random) ?: return
             val mine = phones.getValue(who)
             fun others() = mine.inFull.filter { it != who }
-            val kind = random.nextInt(8)
-            if (noAddingByRemoved && kind <= 4) {
+            val kind = random.nextInt(10)
+            if (noAddingByRemoved && (kind <= 4 || kind >= 8)) {
                 // Whoever adds is a member for everyone, and whoever removes knows everyone whom the others added.
                 val all = phones.values.flatMap { it.members.entries }
                 if (all.any { (_, m) -> m.id == who && !m.isIn }) return
@@ -106,16 +122,23 @@ class GroupStatePropertyTest {
                     left += who
                 }
                 7 -> replace(others().randomOrNull(random) ?: return)
+                // Someone who has another ID by now is added by it, also by a phone that has not heard the proof.
+                8 -> replaced.values.filter { !mine.isIn(it) && it !in left && it !in replaced }.randomOrNull(random)
+                    ?.let { publish(who, (mine.added(it, who) ?: return).withNewKey(newKey(), who) ?: return) }
+                // A second identity takes the place of the first, which may be out.
+                9 -> replace(phones.keys.filter { it != who }.randomOrNull(random) ?: return, others().randomOrNull(random) ?: return)
             }
         }
 
         /** The proof reaches some of the phones only. */
-        private fun replace(old: String) {
+        private fun replace(old: String, onto: String? = null) {
             if (old == hostile || old in left || old in replaced) return
-            val new = id()
+            if (onto != null && (onto == old || onto == hostile || onto in left || onto in replaced)) return
+            val new = onto ?: id()
             replaced[old] = new
-            phones.remove(old)?.let { phones[new] = it.withNewId(old, new) }
-            seen[new] = seen[old] ?: mutableSetOf()
+            val state = phones.remove(old)
+            (phones[new] ?: state)?.let { phones[new] = it.withNewId(old, new) }
+            seen[new] = (seen[old].orEmpty() + seen[new].orEmpty()).toMutableSet()
             phones.keys.filter { it != new && it != hostile && random.nextBoolean() }
                 .forEach { phones[it] = phones.getValue(it).withNewId(old, new) }
         }
@@ -205,6 +228,8 @@ class GroupStatePropertyTest {
                 // A member can give away any key, so what others hold is known only once the hostile one is out.
                 if (hostile != null && mine.isIn(hostile)) continue
                 for ((first, m) in mine.members) {
+                    // An ID that somebody who is out has too is out.
+                    if (m.isIn && mine.members.values.any { !it.isIn && it.id == m.id }) continue
                     if (m.isIn) assertTrue("$here $first is missing", mine.isIn(m.id)) else
                         assertTrue("$here ${m.id} is out and has the key", mine.isIn(m.id) || mine.key!!.text !in seen[m.id].orEmpty())
                 }
@@ -349,6 +374,64 @@ class GroupStatePropertyTest {
         assertEquals(listOf(a, b), proven.inIds)
         assertEquals("the four characters bring nobody back", listOf(a), proven.removed(b, a).merged(old, a).inIds)
         assertEquals("removed as four characters", listOf(a), proven.merged(old.removed("0002", a), a).inIds)
+    }
+
+    @Test
+    fun noKeyGoesOnWhenSomeoneGoesOutByASharedId() {
+        val d = "DDDDDDDDDDDD0004"
+        // C is out, and D turns out to be C.
+        val before = start(a, b, c, d).removed(c, a).withNewKey("k1", a)!!
+        val after = before.withNewId(c, d)
+        assertEquals(listOf(a, b), after.inIds)
+        assertEquals(null, after.key)
+        assertEquals("told by another member", null, before.merged(after, b).key)
+    }
+
+    @Test
+    fun whoIsAddedByANewIdGoesOutWithTheKeyAndStaysWhenAddedAgain() {
+        val b2 = "B0B0B0B0B0B00004"
+        val removed = start(a, b, c).removed(b, a).withNewKey("k1", a)!!
+        val atC = removed.withNewId(b, b2)
+        val atA = removed.added(b2, a)!!.withNewKey("k2", a)!!
+        val c2 = atC.merged(atA, a)
+        val a2 = atA.merged(c2, c)
+        assertEquals(listOf(a, c), a2.inIds)
+        assertEquals(null, a2.key)
+        assertEquals(null, c2.key)
+        val again = a2.added(b2, a)!!.withNewKey("k3", a)!!
+        for (late in listOf(atA, atC, removed, c2)) assertEquals(listOf(a, b2, c).sorted(), again.merged(late, c).inIds)
+        assertEquals(again.inIds, c2.merged(again, a).inIds)
+        assertEquals("k3", c2.merged(again, a).key!!.text)
+    }
+
+    @Test
+    fun theIdOfANameIsLinkedToTheIdOfTheKeyWithoutEndingTheKey() {
+        val old = start(a, "0009").withNewKey("k1", a)!!
+        val linked = old.withLinked("0009", b)
+        assertEquals(listOf(a, b), linked.inIds)
+        assertEquals("k1", linked.key!!.text)
+        assertEquals(linked.members, GroupState.membersOf(linked.membersText())!!.mapValues { (k, v) -> v.copy(by = linked.members.getValue(k).by) })
+        assertEquals("told by another member", listOf(a, b), old.merged(linked, a).inIds)
+        // A link to somebody who has no entry stands for nobody, and one to somebody who is out ends the key.
+        val claim = GroupState(mapOf("0009" to GroupMember(1, c, 1)))
+        assertEquals(listOf("0009", a), old.merged(claim, a).inIds)
+        assertEquals(listOf(a), old.merged(claim, a).removed("0009", a).inIds)
+        val removed = linked.removed(b, a).withNewKey("k2", a)!!
+        assertEquals(listOf(a), removed.inIds)
+        assertEquals(listOf(a), removed.merged(old, a).inIds)
+        val other = start(a, "0009", b).removed(b, a).withNewKey("k3", a)!!
+        val late = other.merged(GroupState(mapOf("0009" to GroupMember(1, b, 1))), a)
+        assertEquals(listOf(a), late.inIds)
+        assertEquals(null, late.key)
+    }
+
+    @Test
+    fun aKnownKeyIsNotTakenBackForAGroupWithoutSomeone() {
+        val before = start(a, b, c).withNewKey("k1", a)!!
+        val table = before.removed(c, b)
+        val after = before.merged(table.withGivenKey("k1", 1, b), b)
+        assertEquals(listOf(a, b), after.inIds)
+        assertEquals(null, after.key)
     }
 
     @Test
