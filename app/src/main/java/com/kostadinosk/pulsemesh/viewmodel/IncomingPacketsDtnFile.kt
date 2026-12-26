@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
+import com.kostadinosk.pulsemesh.service.FileCrypto
 import com.kostadinosk.pulsemesh.service.FileOffer
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
@@ -41,7 +42,10 @@ internal fun MeshViewModel.handleDtnCustodyAck(c: IncomingPacketContext): Boolea
     return true
 }
 
-private const val VOICE_NOTE_MIME = "audio/pulsemesh-voicenote"
+private const val VOICE_NOTE_MIME = ChunkedFileTransferManager.VOICE_NOTE_MIME
+
+/** A file that is offered again goes in a message with the entry's ID, this mark and something new. */
+internal const val RETRY_MARK = "~r"
 
 /** True if [payload] is a direct message's ciphertext. */
 internal fun isDmCiphertext(payload: String): Boolean =
@@ -56,23 +60,61 @@ private fun sha256Start(text: String): String = java.security.MessageDigest.getI
 private fun MeshViewModel.freeEntryId(thread: String, wanted: String, seed: String): String =
     if (wanted.isNotBlank() && !persistentChatManager.hasPacket(thread) { it.id == wanted }) wanted else "file_$seed"
 
+/** True if the user has written to the contact of this chat, or verified them: their files get limits of their own. */
+private fun MeshViewModel.isKnownContact(thread: String): Boolean {
+    if (!thread.startsWith("dm_")) return false
+    val id = thread.removePrefix("dm_")
+    return prefs.isPeerExplicitlyVerified(id) ||
+        persistentChatManager.hasPacket(thread) { !it.isIncoming && it.showsChatIsWithSomeone(id) }
+}
+
 /**
- * The entry for a file whose offer arrived in an encrypted message of [c]'s sender, in place of that [message].
- * Its chunks can follow. Null if this file is in the chat already.
+ * Takes a file offer that arrived in an encrypted message of [c]'s sender. True if the file is new: then its entry is
+ * saved in place of [message]. A file that was offered before gets no second entry.
  */
-internal fun MeshViewModel.fileEntry(c: IncomingPacketContext, offer: FileOffer, thread: String, message: MeshPacket): MeshPacket? {
-    val fingerprint = sha256Start(android.util.Base64.encodeToString(offer.key, android.util.Base64.NO_WRAP))
-    val mark = "E2EE FILE $fingerprint]"
-    if (persistentChatManager.hasPacket(thread) { it.rawHexBadge.endsWith(mark) }) return null
-    val id = freeEntryId(thread, message.id, fingerprint)
-    return message.copy(
-        id = id,
-        content = "[[PM_FILE]]:${offer.name} (${offer.size}B)",
-        rawHexBadge = "[$id | ${c.canonicalSrcId}->${message.destId} | $mark",
-        attachmentMime = offer.mime,
-        attachmentName = offer.name,
-        attachmentSizeBytes = offer.size
+internal fun MeshViewModel.takeFileOffer(c: IncomingPacketContext, offer: FileOffer, thread: String, message: MeshPacket): Boolean {
+    // An offer that is sent again names the message that offered the file first. Only its sender can use that name.
+    val ref = offer.ref.ifEmpty { FileCrypto.refOf(message.id) }
+    val mark = "E2EE FILE ${sha256Start("${c.canonicalSrcId}|$ref")}]"
+    val known = persistentChatManager.findPackets(thread) { it.isIncoming && it.rawHexBadge.endsWith(mark) }.firstOrNull()
+    if (known != null) {
+        // The same file, offered again: only its chunks can be missing.
+        val isSameFile = offer.size == known.attachmentSizeBytes && offer.name == known.attachmentName
+        when {
+            known.isUnsent || !isSameFile -> Unit
+            known.attachmentPath.isNotBlank() ->
+                sendFileAck(c, offer.transferId, FileCrypto.ackProof(offer.key, offer.transferId))
+            else -> openFile(c, offer, thread, known.id)
+        }
+        return false
+    }
+    // The same key under another name: an offer of a group, passed off as someone else's.
+    val key = sha256Start(android.util.Base64.encodeToString(offer.key, android.util.Base64.NO_WRAP))
+    val sameKey = Regex(""" \| KEY $key \| E2EE FILE [0-9a-f]{16}]$""")
+    if (persistentChatManager.hasPacket(thread) { sameKey.containsMatchIn(it.rawHexBadge) }) return false
+
+    val id = freeEntryId(thread, message.id.substringBeforeLast(RETRY_MARK), key)
+    persistentChatManager.savePacket(
+        thread,
+        message.copy(
+            id = id,
+            content = "[[PM_FILE]]:${offer.name} (${offer.size}B)",
+            rawHexBadge = "[$id | ${c.canonicalSrcId}->${message.destId} | KEY $key | $mark",
+            attachmentMime = offer.mime,
+            attachmentName = offer.name,
+            attachmentSizeBytes = offer.size
+        )
     )
+    openFile(c, offer, thread, id)
+    return true
+}
+
+private fun MeshViewModel.openFile(c: IncomingPacketContext, offer: FileOffer, thread: String, entryId: String) {
+    // In a group the key that opened the offer shows a member.
+    val isKnown = thread.startsWith("group_") || isKnownContact(thread)
+    chunkedFileTransferManager
+        .openEncryptedTransfer(offer, thread, c.canonicalSrcId, entryId, isKnown)
+        ?.let { finishFile(c, it) }
 }
 
 /**
@@ -82,8 +124,7 @@ internal fun MeshViewModel.fileEntry(c: IncomingPacketContext, offer: FileOffer,
 private fun MeshViewModel.plainOfferThread(c: IncomingPacketContext, offer: org.json.JSONObject): String? = with(c) {
     val dst = packet.dstNodeId.trim()
     val isVoiceNote = offer.optString("mime").equals(VOICE_NOTE_MIME, ignoreCase = true)
-    val isMyGroup = (state.meshGroups + prefs.loadMeshGroups())
-        .any { group -> group.groupId == dst && group.memberIds.any { normalizeId(it) == normSelf } }
+    val isMyGroup = isMyGroup(c, dst)
     when {
         dst.equals("ALL", ignoreCase = true) || dst.equals("BROADCAST", ignoreCase = true) ->
             if (offer.optString("threadId") == "channel_encrypted") "channel_encrypted" else "channel_primary"
@@ -102,38 +143,58 @@ internal fun MeshViewModel.handleFileOffer(c: IncomingPacketContext): Boolean {
     with(c) {
         val offer = runCatching { org.json.JSONObject(packet.payload) }.getOrNull() ?: return true
         val thread = plainOfferThread(c, offer) ?: return true
-        chunkedFileTransferManager.handleIncomingOffer(packet.payload, thread, canonicalSrcId)
+        chunkedFileTransferManager
+            .handleIncomingOffer(packet.payload, thread, canonicalSrcId, isKnownContact(thread))
+            ?.let { finishFile(c, it) }
     }
     return true
 }
 
+private fun MeshViewModel.isMyGroup(c: IncomingPacketContext, groupId: String): Boolean =
+    (c.state.meshGroups + prefs.loadMeshGroups())
+        .any { group -> group.groupId == groupId && group.memberIds.any { normalizeId(it) == c.normSelf } }
+
 /** Handles `ChunkedFileTransferManager.TYPE_FILE_CHUNK`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleFileChunk(c: IncomingPacketContext): Boolean {
     with(c) {
+        val dst = packet.dstNodeId.trim()
+        val isForMe = normalizeId(dst) == normSelf || dst.equals("ALL", ignoreCase = true) ||
+            dst.equals("BROADCAST", ignoreCase = true) || isMyGroup(c, dst)
         // A refused chunk must not use up the packet ID of the real one.
-        val done = chunkedFileTransferManager.handleIncomingChunk(packet.payload, canonicalSrcId) {
+        val done = chunkedFileTransferManager.handleIncomingChunk(packet.payload, canonicalSrcId, mayHold = isForMe) {
             forgetSeenPacketId(packet.packetId)
         } ?: return true
-        if (done.state != FileTransferState.COMPLETED) return true
-        when {
-            done.entryId.isNotBlank() -> persistentChatManager.setAttachment(done.threadId, done.entryId, done.blobPath)
-            done.mimeType.equals(VOICE_NOTE_MIME, ignoreCase = true) -> if (!storeChunkedVoiceNote(c, done)) return true
-            else -> storePlainFile(c, done)
-        }
-        refreshConversationsList()
-        val ackPayload = org.json.JSONObject().put("tid", done.transferId).toString()
-        sendMeshPacket(
-            com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = "fack_${done.transferId}",
-                srcNodeId = state.localNodeId,
-                srcCallsign = state.operatorCallsign,
-                dstNodeId = canonicalSrcId,
-                type = ChunkedFileTransferManager.TYPE_FILE_ACK,
-                payload = ackPayload
-            )
-        )
+        finishFile(c, done)
     }
     return true
+}
+
+/** Puts a complete file into its chat and tells its sender. */
+private fun MeshViewModel.finishFile(c: IncomingPacketContext, done: FileTransferProgress) {
+    if (done.state != FileTransferState.COMPLETED) return
+    val voice = done.voiceBytes
+    when {
+        done.entryId.isNotBlank() -> persistentChatManager.setAttachment(done.threadId, done.entryId, done.blobPath)
+        voice != null -> if (!storeChunkedVoiceNote(c, done, voice)) return
+        else -> storePlainFile(c, done)
+    }
+    refreshConversationsList()
+    sendFileAck(c, done.transferId, done.ackProof)
+}
+
+private fun MeshViewModel.sendFileAck(c: IncomingPacketContext, transferId: String, proof: String) {
+    val payload = org.json.JSONObject().put("tid", transferId)
+    if (proof.isNotBlank()) payload.put("p", proof)
+    sendMeshPacket(
+        com.kostadinosk.pulsemesh.service.WireMeshPacket(
+            packetId = "fack_$transferId",
+            srcNodeId = c.state.localNodeId,
+            srcCallsign = c.state.operatorCallsign,
+            dstNodeId = c.canonicalSrcId,
+            type = ChunkedFileTransferManager.TYPE_FILE_ACK,
+            payload = payload.toString()
+        )
+    )
 }
 
 private fun IncomingPacketContext.entryOfTransfer(id: String, content: String, badge: String) = MeshPacket(
@@ -190,16 +251,17 @@ private fun MeshViewModel.openVoiceNote(c: IncomingPacketContext, thread: String
 }
 
 /** Stores a voice note that arrived in chunks, as older versions and this one send them. False if it is not stored. */
-private fun MeshViewModel.storeChunkedVoiceNote(c: IncomingPacketContext, done: FileTransferProgress): Boolean {
-    val raw = chunkedFileTransferManager.readEncryptedAttachment(done.blobPath)?.let { String(it, Charsets.UTF_8).trim() }
-    chunkedFileTransferManager.deleteAttachment(done.blobPath)
+private fun MeshViewModel.storeChunkedVoiceNote(c: IncomingPacketContext, done: FileTransferProgress, bytes: ByteArray): Boolean {
+    val raw = String(bytes, Charsets.UTF_8).trim()
     // The transfer has the ID of the message itself, which can have arrived already or still arrive.
-    if (raw.isNullOrBlank() || persistentChatManager.hasPacket(done.threadId) { it.id == done.transferId && it.isIncoming }) {
+    if (raw.isBlank() || persistentChatManager.hasPacket(done.threadId) { it.id == done.transferId && it.isIncoming }) {
         return false
     }
     if (!recordPacketIdIfNew(done.transferId)) return false
     val text = openVoiceNote(c, done.threadId, raw)
-    if (text.isNullOrBlank()) {
+    // Only a voice note: what opens here could as well be a captured message with something secret in it.
+    val note = text?.let { com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(it) }
+    if (text == null || note == null) {
         forgetSeenPacketId(done.transferId)
         return false
     }
@@ -210,7 +272,7 @@ private fun MeshViewModel.storeChunkedVoiceNote(c: IncomingPacketContext, done: 
         entry.copy(
             attachmentMime = done.mimeType,
             attachmentSizeBytes = done.totalBytes,
-            voiceDurationMs = com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(text)?.durationMs ?: 0L
+            voiceDurationMs = note.durationMs
         )
     )
     return true
@@ -219,7 +281,22 @@ private fun MeshViewModel.storeChunkedVoiceNote(c: IncomingPacketContext, done: 
 /** Handles `ChunkedFileTransferManager.TYPE_FILE_ACK`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleFileAck(c: IncomingPacketContext): Boolean {
     with(c) {
-        chunkedFileTransferManager.handleIncomingAck(packet.payload)
+        val done = chunkedFileTransferManager.handleIncomingAck(packet.payload) ?: return true
+        if (done.entryId.isBlank() ||
+            !persistentChatManager.markPacketDelivered(done.entryId, effectiveCallsign, isFileAck = true)
+        ) return true
+        fun MeshPacket.delivered() = if (id != done.entryId || isIncoming) this else copy(
+            isDelivered = true,
+            deliveryStatus = if (deliveryStatus == "READ") "READ" else "RECEIVED",
+            ackedByCallsign = effectiveCallsign.ifBlank { ackedByCallsign }
+        )
+        _uiState.update { cur ->
+            cur.copy(
+                packets = cur.packets.map { it.delivered() },
+                activeThreadPackets = cur.activeThreadPackets.map { it.delivered() }
+            )
+        }
+        refreshConversationsList()
     }
     return true
 }

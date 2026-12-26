@@ -111,6 +111,14 @@ data class MeshPacket(
 ) {
     val transportUsed: String
         get() = transport
+
+    /**
+     * True for an own file of a private or group chat that no recipient has confirmed as complete. Only a `FILE_ACK`
+     * does: a receipt for the message says no more than that the offer arrived.
+     */
+    val awaitsFileAck: Boolean
+        get() = !isIncoming && !isDelivered && attachmentSizeBytes > 0L && content.startsWith("[[PM_FILE]]:") &&
+            listOf("ALL", "BROADCAST", "ENC_TACNET").none { destId.equals(it, ignoreCase = true) }
 }
 
 enum class ChipsetProfile(

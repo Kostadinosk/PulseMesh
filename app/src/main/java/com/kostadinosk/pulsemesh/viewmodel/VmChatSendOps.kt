@@ -276,7 +276,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         )
     }
     if (file != null) {
-        sendFileChunks(threadId, targetDest, file)
+        sendFileChunks(threadId, targetDest, file, pktId)
     }
     if (isPrimary && trimmed.length <= 10) {
         offGridBleEngine.broadcastShortChatInScanResponse(trimmed)
@@ -385,6 +385,9 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
     } else null
 
     // A file is offered again, with a new key, and its chunks follow. A restored entry has lost its file.
+    // If it was sent before, it goes in a message with a new ID, because a phone that has the first one drops a second
+    // one with the same ID. The offer names the first, so that there is still one entry.
+    val wasSent = !packet.waitsForKey()
     val isFile = (isDm || isGroupChat) && packet.content.startsWith("[[PM_FILE]]:")
     val file = if (!isFile) null else {
         val bytes = chunkedFileTransferManager.readEncryptedAttachment(packet.attachmentPath)
@@ -393,9 +396,13 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
             refreshConversationsList()
             return
         }
-        outgoingFile(packet.attachmentName, packet.attachmentMime, bytes)
+        outgoingFile(
+            packet.attachmentName, packet.attachmentMime, bytes,
+            ref = if (wasSent) FileCrypto.refOf(packet.id) else ""
+        )
     }
     val text = file?.text ?: packet.content
+    val wireId = if (file != null && wasSent) "${packet.id}$RETRY_MARK${"%04x".format(Random.nextInt(0x10000))}" else packet.id
 
     val wirePayload: String? = when {
         isGroupChat -> {
@@ -452,7 +459,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         }
         val recipientClaim = if (isDm) prefs.findUsernameClaimByNodeId(fullIdOf(targetDest)) else null
         val wirePkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-            packetId = packet.id,
+            packetId = wireId,
             srcNodeId = state.localNodeId,
             srcCallsign = state.operatorCallsign,
             dstNodeId = targetDest,
@@ -475,11 +482,11 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
             srcUsername = state.claimedUsername,
             dstUsername = recipientClaim?.username ?: ""
         )
-        pendingChatAcks[packet.id] = false
+        pendingChatAcks[wireId] = false
         dtnController.onCustodyAckReceived(packet.id)
         enqueueDtnPacket(wirePkt)
         sendOmniPacket(wirePkt)
-        file?.let { sendFileChunks(threadId, targetDest, it) }
+        file?.let { sendFileChunks(threadId, targetDest, it, packet.id) }
         val canDirectInboxOnline = state.isInternetEnabled || hasValidatedOsInternet()
         if (isDm && recipientClaim != null && canDirectInboxOnline) {
             meshNetworkService.sendDirectPacketToUsername(
@@ -490,7 +497,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         }
         viewModelScope.launch(Dispatchers.IO) {
             delay(750L)
-            if (pendingChatAcks[packet.id] != true) {
+            if (pendingChatAcks[wireId] != true) {
                 sendOmniPacket(wirePkt)
                 if (isDm && recipientClaim != null && (_uiState.value.isInternetEnabled || hasValidatedOsInternet())) {
                     meshNetworkService.sendDirectPacketToUsername(
@@ -1066,32 +1073,30 @@ private fun MeshViewModel.hasHighSpeedPath() = autoHotspotNegotiator.hasHighSpee
 private fun MeshViewModel.fileChunkSize() = if (hasHighSpeedPath()) ChunkedFileTransferManager.CHUNK_SIZE_BYTES else 2048
 
 /** A new key and transfer ID for [bytes], and the message that offers them. */
-internal fun MeshViewModel.outgoingFile(fileName: String, mimeType: String, bytes: ByteArray): OutgoingFile {
+internal fun MeshViewModel.outgoingFile(fileName: String, mimeType: String, bytes: ByteArray, ref: String = ""): OutgoingFile {
     // A large file needs larger chunks to stay within their limit.
     val chunkSize = maxOf(fileChunkSize(), (bytes.size + FileCrypto.MAX_CHUNKS - 1) / FileCrypto.MAX_CHUNKS)
         .coerceAtMost(FileCrypto.MAX_CHUNK_BYTES)
     val offer = FileOffer(
-        transferId = FileCrypto.newTransferId(),
         name = fileName,
         mime = mimeType,
         size = bytes.size.toLong(),
-        chunks = (bytes.size + chunkSize - 1) / chunkSize,
         chunkSize = chunkSize,
-        sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
-        key = FileCrypto.newKey()
+        key = FileCrypto.newKey(),
+        ref = ref
     )
     // A phone with 2.4.9 shows this sentence, and nothing else of the offer.
     val sentence = AppStrings.tr(
         _uiState.value.appLanguage,
         "I sent you a file. You need PulseMesh 2.5.0 or newer to open it.",
-        "Σου έστειλα ένα αρχείο. Χρειάζεσαι το PulseMesh 2.5.0 ή νεότερο για να το ανοίξεις."
+        "Σου έστειλα αρχείο. Ανοίγει με PulseMesh 2.5.0 ή νεότερο."
     )
     val blobPath = chunkedFileTransferManager.storeAttachment(bytes)
     return OutgoingFile(offer, bytes, blobPath, FileCrypto.offerText(sentence, offer))
 }
 
 /** Puts the encrypted chunks of [file] on air, after its offer. */
-internal fun MeshViewModel.sendFileChunks(threadId: String, dest: String, file: OutgoingFile) {
+internal fun MeshViewModel.sendFileChunks(threadId: String, dest: String, file: OutgoingFile, entryId: String) {
     val offer = file.offer
     transmitFilePackets(
         chunkedFileTransferManager.startOutboundTransfer(
@@ -1102,7 +1107,8 @@ internal fun MeshViewModel.sendFileChunks(threadId: String, dest: String, file: 
             mimeType = offer.mime,
             rawBytes = file.bytes,
             chunkSize = offer.chunkSize,
-            key = offer.key
+            key = offer.key,
+            entryId = entryId
         )
     )
 }

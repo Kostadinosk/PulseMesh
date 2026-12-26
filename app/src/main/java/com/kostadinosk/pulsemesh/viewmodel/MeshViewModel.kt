@@ -2374,14 +2374,17 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
         val now = System.currentTimeMillis()
         val matchingPackets = mutableListOf<MeshPacket>()
+        // A file that was offered again is asked for under the ID of that try.
+        val targetId = targetPacketId.substringBefore(RETRY_MARK)
         for (tid in candidateThreads) {
             val pkts = persistentChatManager.getPacketsForThread(tid)
-            if (targetPacketId.isNotBlank()) {
-                pkts.firstOrNull { !it.isIncoming && it.id == targetPacketId }?.let { matchingPackets.add(it) }
+            if (targetId.isNotBlank()) {
+                pkts.firstOrNull { !it.isIncoming && it.id == targetId }?.let { matchingPackets.add(it) }
             }
             if (matchingPackets.isEmpty()) {
+                // A file only goes again if it is the one asked for: it is large, and 2.4.9 never confirms it.
                 matchingPackets.addAll(
-                    pkts.filter { !it.isIncoming && !it.isDelivered && (now - it.timestamp) <= 600_000L }
+                    pkts.filter { !it.isIncoming && !it.isDelivered && !it.awaitsFileAck && (now - it.timestamp) <= 600_000L }
                         .takeLast(5)
                 )
             }
@@ -4329,7 +4332,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (packetId.isBlank()) return
         if (!persistentChatManager.markPacketRelayed(packetId)) return
         fun MeshPacket.relayed() =
-            if (id == packetId && !isIncoming && !isDelivered && deliveryStatus.uppercase() != "READ" && deliveryStatus.uppercase() != "RECEIVED")
+            if (id == packetId && !isIncoming && !isDelivered && !awaitsFileAck && deliveryStatus.uppercase() != "READ" && deliveryStatus.uppercase() != "RECEIVED")
                 copy(deliveryStatus = "RELAYED") else this
         _uiState.update { cur ->
             cur.copy(packets = cur.packets.map { it.relayed() }, activeThreadPackets = cur.activeThreadPackets.map { it.relayed() })

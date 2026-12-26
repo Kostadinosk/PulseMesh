@@ -553,7 +553,7 @@ internal fun MessageBubble(
                     }
                 }
 
-                if (packet.transport == "SESSION FAILED" || packet.rawHexBadge.contains("SECURE SESSION COULD NOT BE ESTABLISHED", ignoreCase = true)) {
+                if (isSessionFailed(packet)) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
@@ -569,7 +569,7 @@ internal fun MessageBubble(
                         ),
                         modifier = Modifier.testTag("bubble_session_failed_${packet.id}")
                     )
-                } else if (packet.transport == "ECDH KEY PENDING" || packet.rawHexBadge.contains("KEY EXCHANGE PENDING")) {
+                } else if (isWaitingForKey(packet)) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Key exchange pending: queued locally", "Εκκρεμεί ανταλλαγή κλειδιού: σε τοπική ουρά"),
@@ -581,7 +581,7 @@ internal fun MessageBubble(
                     )
                 }
 
-                if (!isOutgoing && packet.rawHexBadge.contains("LEGACY_NO_FS")) {
+                if (isLegacyWithoutForwardSecrecy(packet)) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
@@ -597,7 +597,7 @@ internal fun MessageBubble(
                         ),
                         modifier = Modifier.testTag("bubble_legacy_no_fs_${packet.id}")
                     )
-                } else if (packet.rawHexBadge.contains("PMDR2_NO_PREKEY")) {
+                } else if (isLegacyWithoutPrekey(packet)) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
@@ -1017,27 +1017,66 @@ internal fun MessageBubble(
     }
 }
 
+// A badge starts with IDs that senders choose. Its end is written by this app, so only the end says anything about a
+// message of someone else. What can only be said of an own message is not looked for in theirs.
+
+internal fun isSessionFailed(packet: MeshPacket): Boolean = packet.transport == "SESSION FAILED" ||
+    (!packet.isIncoming && packet.rawHexBadge.contains("SECURE SESSION COULD NOT BE ESTABLISHED", ignoreCase = true))
+
+internal fun isWaitingForKey(packet: MeshPacket): Boolean = !packet.isIncoming &&
+    (packet.transport == "ECDH KEY PENDING" || packet.rawHexBadge.endsWith("KEY EXCHANGE PENDING]"))
+
+internal fun isLegacyWithoutForwardSecrecy(packet: MeshPacket): Boolean =
+    packet.isIncoming && packet.rawHexBadge.endsWith(" | LEGACY_NO_FS]")
+
+internal fun isLegacyWithoutPrekey(packet: MeshPacket): Boolean =
+    !packet.isIncoming && packet.rawHexBadge.endsWith(" | PMDR2_NO_PREKEY]")
+
+/** A file of someone's plain offer, in a private chat. */
+private val UNENCRYPTED_FILE = Regex(""" \| NOT ENCRYPTED \| FILE \w*]$""")
+
+/** A file whose offer arrived encrypted, and an own message that was encrypted. */
+private val ENCRYPTED_FILE = Regex(""" \| E2EE FILE [0-9a-f]{16}]$""")
+private val ENCRYPTED_OWN = Regex(""" \| (DOUBLE RATCHET[^|\]]*|PMDR2_NO_PREKEY|GROUP AES-256-GCM)]$""")
+
+/** A file of a public channel, or one that 2.4.9 sent or received: none of them was encrypted. */
+private val OTHER_FILE = Regex(""" \| FILE \w*]$""")
+
+private enum class FileSecrecy { PUBLIC, PLAIN, SENT, PARTLY_RECEIVED, RECEIVED }
+
+/** Null if the message is not a file, or an own one that has not left this phone encrypted. */
+private fun fileSecrecy(packet: MeshPacket): FileSecrecy? {
+    if (!packet.content.startsWith("[[PM_FILE]]:") || packet.isUnsent) return null
+    val badge = packet.rawHexBadge
+    val isPublic = listOf("ALL", "BROADCAST", "ENC_TACNET").any { packet.destId.equals(it, ignoreCase = true) }
+    return when {
+        UNENCRYPTED_FILE.containsMatchIn(badge) -> FileSecrecy.PLAIN
+        isPublic -> FileSecrecy.PUBLIC
+        packet.isIncoming && ENCRYPTED_FILE.containsMatchIn(badge) ->
+            if (packet.attachmentPath.isBlank() && packet.attachmentSizeBytes > 0L) FileSecrecy.PARTLY_RECEIVED
+            else FileSecrecy.RECEIVED
+        // A typed text has no size: it is no file.
+        !packet.isIncoming && ENCRYPTED_OWN.containsMatchIn(badge) ->
+            FileSecrecy.SENT.takeIf { packet.attachmentSizeBytes > 0L }
+        OTHER_FILE.containsMatchIn(badge) -> FileSecrecy.PLAIN
+        else -> null
+    }
+}
+
 /** What the chat says under a file: who can read it, and whether it is complete. Null for other messages. */
 internal fun fileNotice(packet: MeshPacket, language: String): String? {
-    // A typed text or a restored entry has no attachment name, and nothing is known about it.
-    if (!packet.content.startsWith("[[PM_FILE]]:") || packet.attachmentName.isBlank() || packet.isUnsent) return null
     fun tr(en: String, el: String) = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, en, el)
-    val badge = packet.rawHexBadge
-    return when {
-        listOf("ALL", "BROADCAST", "ENC_TACNET").any { packet.destId.equals(it, ignoreCase = true) } ->
-            tr("Anyone can read this file", "Όλοι μπορούν να διαβάσουν αυτό το αρχείο")
-        // The bubble already says that it waits for the key.
-        badge.contains("KEY EXCHANGE PENDING") -> null
-        // The sender's ID is in the badge too, so only whole marks count.
-        listOf("RATCHET", "GROUP AES", "| E2EE FILE ").none { badge.contains(it) } ->
-            tr("Not encrypted", "Χωρίς κρυπτογράφηση")
-        !packet.isIncoming -> tr(
+    return when (fileSecrecy(packet)) {
+        null -> null
+        FileSecrecy.PUBLIC -> tr("Anyone can read this file", "Όλοι μπορούν να διαβάσουν αυτό το αρχείο")
+        FileSecrecy.PLAIN -> tr("Not encrypted", "Χωρίς κρυπτογράφηση")
+        FileSecrecy.SENT -> tr(
             "Encrypted. Opening it needs PulseMesh 2.5.0 or newer.",
             "Κρυπτογραφημένο. Για να ανοίξει χρειάζεται PulseMesh 2.5.0 ή νεότερο."
         )
-        packet.attachmentPath.isBlank() && packet.attachmentSizeBytes > 0L ->
+        FileSecrecy.PARTLY_RECEIVED ->
             tr("Encrypted. Not received completely yet.", "Κρυπτογραφημένο. Δεν έχει ληφθεί ακόμη ολόκληρο.")
-        else -> tr("Encrypted", "Κρυπτογραφημένο")
+        FileSecrecy.RECEIVED -> tr("Encrypted", "Κρυπτογραφημένο")
     }
 }
 
@@ -1045,7 +1084,8 @@ internal fun fileNotice(packet: MeshPacket, language: String): String? {
 private fun FileNoticeLine(packet: MeshPacket, appLanguage: String) {
     val notice = fileNotice(packet, appLanguage) ?: return
     val p = LocalPulsePalette.current
-    val isEncrypted = listOf("RATCHET", "GROUP AES", "| E2EE FILE ").any { packet.rawHexBadge.contains(it) }
+    val secrecy = fileSecrecy(packet)
+    val isEncrypted = secrecy != FileSecrecy.PUBLIC && secrecy != FileSecrecy.PLAIN
     Spacer(modifier = Modifier.height(3.dp))
     Text(
         text = notice,

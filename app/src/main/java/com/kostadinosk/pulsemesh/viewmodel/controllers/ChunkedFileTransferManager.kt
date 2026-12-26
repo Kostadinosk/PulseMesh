@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
-import java.util.BitSet
 import java.util.concurrent.ConcurrentHashMap
 
 enum class FileTransferDirection { OUTBOUND, INBOUND }
@@ -36,8 +35,12 @@ data class FileTransferProgress(
     val direction: FileTransferDirection,
     val state: FileTransferState,
     val blobPath: String = "",
-    /** The chat entry that an incoming file of a private or group chat belongs to. */
-    val entryId: String = ""
+    /** The chat entry of a file of a private or group chat: the one that waits for it, or that sent it. */
+    val entryId: String = "",
+    /** For a complete encrypted file, what tells its sender so. */
+    val ackProof: String = "",
+    /** The bytes of a complete voice note in chunks. It is not stored as a file. */
+    val voiceBytes: ByteArray? = null
 ) {
     val fraction: Float
         get() = if (totalChunks <= 0) 0f else (completedChunks.toFloat() / totalChunks.toFloat()).coerceIn(0f, 1f)
@@ -65,13 +68,27 @@ class ChunkedFileTransferManager(context: Context) {
 
         const val MAX_OPEN_PER_SENDER = 4
         const val MAX_OPEN_TOTAL = 16
+        const val MAX_POOL_BYTES = 2 * FileCrypto.MAX_FILE_BYTES
+
+        /** What all unfinished incoming files together may hold in memory. */
+        const val MAX_BUFFERED_BYTES = 2 * FileCrypto.MAX_FILE_BYTES
         const val EXPIRY_MS = 30 * 60_000L
+        const val VOICE_NOTE_MIME = "audio/pulsemesh-voicenote"
+
+        /** Chunks that came before their offer: this many at most, from one sender and in total. */
+        const val MAX_HELD_PER_SENDER = 32
+        const val MAX_HELD = 64
+        const val HELD_MS = 5 * 60_000L
+        private const val MAX_HELD_CHARS = 48_000
     }
 
     private val blobStore = MediaBlobStore(context)
 
     /** Tests move time with this, for the expiry of unfinished transfers. */
     internal var clock: () -> Long = System::currentTimeMillis
+
+    /** Tests set this. */
+    internal var maxBufferedBytes = MAX_BUFFERED_BYTES
 
     private val _transfers = MutableStateFlow<Map<String, FileTransferProgress>>(emptyMap())
     val transfers: StateFlow<Map<String, FileTransferProgress>> = _transfers.asStateFlow()
@@ -80,24 +97,35 @@ class ChunkedFileTransferManager(context: Context) {
         val progress: FileTransferProgress,
         val rawBytes: ByteArray,
         val targetNodeId: String,
-        val acked: BitSet = BitSet(progress.totalChunks)
+        val key: ByteArray?
     )
 
-    /** [key] is null for a plain offer: anyone can have written it. */
+    /** [key] is null for a plain offer: anyone can have written it. [isKnown]: the user has dealt with the sender. */
     private class InboundSession(
         val progress: FileTransferProgress,
         val sender: String,
         val chunkSize: Int,
         val key: ByteArray?,
+        isKnown: Boolean,
         var lastChunkAt: Long,
         val chunks: Array<ByteArray?> = arrayOfNulls(progress.totalChunks)
     ) {
+        /** How much the transfer is trusted. Each rank has its own limits. */
+        val rank = (if (key != null) 2 else 0) + (if (isKnown) 1 else 0)
+        var bufferedBytes = 0L
+        val fraction get() = chunks.count { it != null }.toFloat() / chunks.size
+
         fun chunkBytes(index: Int): Long =
             if (index < chunks.size - 1) chunkSize.toLong() else progress.totalBytes - chunkSize.toLong() * index
     }
 
     private val outboundMap = ConcurrentHashMap<String, OutboundSession>()
     private val inboundMap = ConcurrentHashMap<String, InboundSession>()
+
+    private class HeldChunk(val transferId: String, val payload: String, val sender: String, val at: Long)
+
+    /** Oldest first. */
+    private val held = mutableListOf<HeldChunk>()
 
     fun prepareAdaptivePhotoBytes(rawJpegOrPng: ByteArray, isHighSpeedLink: Boolean): ByteArray {
         val maxDim = if (isHighSpeedLink) 1600 else 320
@@ -130,7 +158,8 @@ class ChunkedFileTransferManager(context: Context) {
         rawBytes: ByteArray,
         chunkSize: Int = CHUNK_SIZE_BYTES,
         /** With a key the chunks are encrypted and there is no plain offer: it goes in an encrypted message. */
-        key: ByteArray? = null
+        key: ByteArray? = null,
+        entryId: String = ""
     ): List<WireMeshPacket> {
         val sha256 = sha256Hex(rawBytes)
         val (blobPath, _) = blobStore.storeEncryptedBlob(rawBytes)
@@ -148,9 +177,10 @@ class ChunkedFileTransferManager(context: Context) {
             sha256 = sha256,
             direction = FileTransferDirection.OUTBOUND,
             state = FileTransferState.ACTIVE,
-            blobPath = blobPath
+            blobPath = blobPath,
+            entryId = entryId
         )
-        outboundMap[transferId] = OutboundSession(progress, rawBytes, targetNodeId)
+        outboundMap[transferId] = OutboundSession(progress, rawBytes, targetNodeId, key)
         updateUiTransfer(progress)
 
         val packets = mutableListOf<WireMeshPacket>()
@@ -228,8 +258,13 @@ class ChunkedFileTransferManager(context: Context) {
         )
     }
 
-    /** A plain offer. The chat comes from the caller: the one that the offer names says nothing. */
-    fun handleIncomingOffer(payloadJson: String, threadId: String, sender: String = ""): FileTransferProgress? {
+    /**
+     * A plain offer. The chat comes from the caller: the one that the offer names says nothing. Null if it is not taken,
+     * and complete already if all its chunks came first.
+     */
+    fun handleIncomingOffer(
+        payloadJson: String, threadId: String, sender: String = "", isKnown: Boolean = false
+    ): FileTransferProgress? {
         val obj = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return null
         val tid = obj.optString("tid")
         val totalBytes = obj.optLong("size", -1L)
@@ -241,15 +276,24 @@ class ChunkedFileTransferManager(context: Context) {
             tid, threadId, obj.optString("name", "file.bin"), obj.optString("mime", "application/octet-stream"),
             totalBytes, totalChunks, obj.optString("sha256")
         )
-        return progress.takeIf { open(InboundSession(progress, sender, chunkSize, null, clock())) }
+        val session = InboundSession(progress, sender, chunkSize, null, isKnown, clock())
+        if (!open(session)) return null
+        return takeHeldChunks(tid) ?: progress
     }
 
-    /** An offer that arrived in an encrypted message. [entryId] is the chat entry that waits for the file. */
-    fun openEncryptedTransfer(offer: FileOffer, threadId: String, sender: String, entryId: String): Boolean {
+    /**
+     * An offer that arrived in an encrypted message. [entryId] is the chat entry that waits for the file. Returns the
+     * file if it is complete already, because its chunks came first.
+     */
+    fun openEncryptedTransfer(
+        offer: FileOffer, threadId: String, sender: String, entryId: String, isKnown: Boolean
+    ): FileTransferProgress? {
+        // No hash: every chunk is authenticated with its number and the count, and its length is checked.
         val progress = inboundProgress(
-            offer.transferId, threadId, offer.name, offer.mime, offer.size, offer.chunks, offer.sha256
+            offer.transferId, threadId, offer.name, offer.mime, offer.size, offer.chunks, sha256 = ""
         ).copy(entryId = entryId)
-        return open(InboundSession(progress, sender, offer.chunkSize, offer.key, clock()))
+        if (!open(InboundSession(progress, sender, offer.chunkSize, offer.key, isKnown, clock()))) return null
+        return takeHeldChunks(offer.transferId)
     }
 
     private fun inboundProgress(
@@ -267,41 +311,90 @@ class ChunkedFileTransferManager(context: Context) {
         state = FileTransferState.ACTIVE
     )
 
+    private fun drop(session: InboundSession) {
+        inboundMap.remove(session.progress.transferId)
+        updateUiTransfer(session.progress.copy(state = FileTransferState.FAILED))
+    }
+
     private fun dropExpired() {
         val oldest = clock() - EXPIRY_MS
-        for ((tid, session) in inboundMap) {
-            if (session.lastChunkAt < oldest) {
-                inboundMap.remove(tid)
-                updateUiTransfer(session.progress.copy(state = FileTransferState.FAILED))
-            }
-        }
+        inboundMap.values.filter { it.lastChunkAt < oldest }.forEach { drop(it) }
+        held.removeAll { it.at < clock() - HELD_MS }
     }
 
     /**
-     * Encrypted and plain transfers have their own limits, so that plain offers, which anyone can send, do not keep
-     * encrypted files out. A plain offer never replaces a transfer, an encrypted one replaces a plain one.
+     * Takes a new transfer. Where there is no room, the least advanced and then oldest one of the same rank goes, first
+     * of the same sender. So a new file is never refused, and nobody pushes out the file of someone trusted more.
+     * A plain offer never replaces a transfer with its ID, an encrypted one only one that is trusted less.
      */
+    @Synchronized
     private fun open(session: InboundSession): Boolean {
         dropExpired()
         val tid = session.progress.transferId
         val current = inboundMap[tid]
-        if (current != null && (current.key != null || session.key == null)) return false
-        val others = inboundMap.values.filter { (it.key != null) == (session.key != null) && it.progress.transferId != tid }
-        val isFull = others.size >= MAX_OPEN_TOTAL ||
-            others.count { it.sender == session.sender } >= MAX_OPEN_PER_SENDER ||
-            others.sumOf { it.progress.totalBytes } + session.progress.totalBytes > FileCrypto.MAX_FILE_BYTES
-        if (isFull) return false
+        if (current != null && (session.key == null || current.rank >= session.rank)) return false
+        inboundMap.remove(tid)
+
+        fun makeRoom(maxCount: Int, maxBytes: Long, counts: (InboundSession) -> Boolean) {
+            while (true) {
+                val others = inboundMap.values.filter { it.rank == session.rank && counts(it) }
+                val fits = others.size < maxCount &&
+                    others.sumOf { it.progress.totalBytes } + session.progress.totalBytes <= maxBytes
+                if (fits) return
+                drop(others.minWithOrNull(compareBy({ it.fraction }, { it.lastChunkAt })) ?: return)
+            }
+        }
+        makeRoom(MAX_OPEN_PER_SENDER, FileCrypto.MAX_FILE_BYTES) { it.sender == session.sender }
+        makeRoom(MAX_OPEN_TOTAL, MAX_POOL_BYTES) { true }
+
         inboundMap[tid] = session
         updateUiTransfer(session.progress)
         return true
     }
 
     /**
-     * Stores an incoming chunk. When all chunks arrive and match SHA-256, writes the reassembled
-     * payload encrypted to [MediaBlobStore] and returns completed [FileTransferProgress].
-     * [onRefused] is called for a chunk that is not taken.
+     * Makes room for [count] more bytes of [session], by dropping transfers that are trusted no more than it. False if
+     * that was not enough and it was dropped itself.
      */
-    fun handleIncomingChunk(payloadJson: String, sender: String = "", onRefused: () -> Unit = {}): FileTransferProgress? {
+    private fun makeMemory(session: InboundSession, count: Int): Boolean {
+        while (inboundMap.values.sumOf { it.bufferedBytes } + count > maxBufferedBytes) {
+            val victim = inboundMap.values
+                .filter { it !== session && it.rank <= session.rank && it.bufferedBytes > 0 }
+                .minWithOrNull(compareBy({ it.rank }, { it.fraction }, { it.lastChunkAt }))
+            drop(victim ?: session)
+            if (victim == null) return false
+        }
+        return true
+    }
+
+    /** Keeps a chunk whose offer has not arrived. Anyone can send one, so only a few are kept, and not for long. */
+    private fun hold(transferId: String, payloadJson: String, sender: String) {
+        if (transferId.isBlank() || payloadJson.length > MAX_HELD_CHARS || held.any { it.payload == payloadJson }) return
+        held.add(HeldChunk(transferId, payloadJson, sender, clock()))
+        if (held.count { it.sender == sender } > MAX_HELD_PER_SENDER) {
+            held.removeAt(held.indexOfFirst { it.sender == sender })
+        }
+        if (held.size > MAX_HELD) held.removeAt(0)
+    }
+
+    private fun takeHeldChunks(transferId: String): FileTransferProgress? {
+        val early = synchronized(this) {
+            held.filter { it.transferId == transferId }.also { held.removeAll(it.toSet()) }
+        }
+        var done: FileTransferProgress? = null
+        early.forEach { chunk -> handleIncomingChunk(chunk.payload, chunk.sender)?.let { done = it } }
+        return done
+    }
+
+    /**
+     * Stores an incoming chunk. When all chunks arrive and match, writes the reassembled payload encrypted to
+     * [MediaBlobStore] and returns completed [FileTransferProgress]. [onRefused] is called for a chunk that is not
+     * taken. With [mayHold], one without an offer is kept for a while.
+     */
+    @Synchronized
+    fun handleIncomingChunk(
+        payloadJson: String, sender: String = "", mayHold: Boolean = false, onRefused: () -> Unit = {}
+    ): FileTransferProgress? {
         dropExpired()
         val obj = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return null
         val tid = obj.optString("tid")
@@ -309,11 +402,17 @@ class ChunkedFileTransferManager(context: Context) {
         val session = inboundMap[tid]
         val bytes = session?.let { chunkBytesOf(it, idx, obj, sender) }
         if (session == null || bytes == null) {
+            if (session == null && mayHold) hold(tid, payloadJson, sender)
             onRefused()
             return null
         }
         if (session.chunks[idx] == null) {
+            if (!makeMemory(session, bytes.size)) {
+                onRefused()
+                return null
+            }
             session.chunks[idx] = bytes
+            session.bufferedBytes += bytes.size
             session.lastChunkAt = clock()
         }
         val receivedCount = session.chunks.count { it != null }
@@ -337,14 +436,17 @@ class ChunkedFileTransferManager(context: Context) {
             return failed
         }
 
-        val (blobPath, _) = blobStore.storeEncryptedBlob(fullBytes)
+        // A voice note in chunks becomes a message. Blobs are named by their content, so storing it and deleting it
+        // again could take the file of another entry with it.
+        val isVoiceNote = session.key == null && session.progress.mimeType.equals(VOICE_NOTE_MIME, ignoreCase = true)
         val completed = session.progress.copy(
             completedChunks = session.chunks.size,
             state = FileTransferState.COMPLETED,
-            blobPath = blobPath
+            blobPath = if (isVoiceNote) "" else blobStore.storeEncryptedBlob(fullBytes).first,
+            ackProof = session.key?.let { FileCrypto.ackProof(it, tid) }.orEmpty()
         )
         updateUiTransfer(completed)
-        return completed
+        return if (isVoiceNote) completed.copy(voiceBytes = fullBytes) else completed
     }
 
     /** The bytes of a chunk, decrypted. Null if it does not belong to [session]. */
@@ -361,24 +463,26 @@ class ChunkedFileTransferManager(context: Context) {
         return plain.takeIf { it.size.toLong() == session.chunkBytes(idx) }
     }
 
-    fun handleIncomingAck(payloadJson: String) {
-        val obj = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return
+    /**
+     * The transfer that a `FILE_ACK` confirms, or null. For an encrypted file it must prove that its writer has the key:
+     * the transfer ID is on every chunk.
+     */
+    fun handleIncomingAck(payloadJson: String): FileTransferProgress? {
+        val obj = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return null
         val tid = obj.optString("tid")
-        val out = outboundMap[tid] ?: return
+        val out = outboundMap[tid] ?: return null
+        if (out.key != null && obj.optString("p") != FileCrypto.ackProof(out.key, tid)) return null
         val done = out.progress.copy(
             completedChunks = out.progress.totalChunks,
             state = FileTransferState.COMPLETED
         )
         updateUiTransfer(done)
+        return done
     }
 
     fun readEncryptedAttachment(blobPath: String): ByteArray? = blobStore.readDecryptedBlob(blobPath)
 
     fun storeAttachment(bytes: ByteArray): String = blobStore.storeEncryptedBlob(bytes).first
-
-    fun deleteAttachment(blobPath: String) {
-        blobStore.deleteBlob(blobPath)
-    }
 
     private fun updateUiTransfer(progress: FileTransferProgress) {
         _transfers.update { cur -> cur + (progress.transferId to progress) }

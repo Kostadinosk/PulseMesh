@@ -227,31 +227,46 @@ The shared channel is public: files sent there travel as before (`FILE_OFFER` an
 
 ### 8.1 Offer
 
-Each file has its own random 256-bit AES key and a random transfer ID (`ft_` + 16 hex digits). The offer is an ordinary chat message of the chat: `E2EE_DM` for a contact (the usual ratchet), `GROUP_CHAT` for a group (the group key). It adds no key exchange. Its plaintext is:
+Each sending of a file has its own random 256-bit AES key. The transfer ID is `ft_` + the first 8 bytes, in hex, of `SHA-256("PMF1 id" || key)`. The offer is an ordinary chat message of the chat: `E2EE_DM` for a contact (the usual ratchet), `GROUP_CHAT` for a group (the group key). It adds no key exchange. Its plaintext is a readable sentence that says a file was sent and that PulseMesh 2.5.0 or newer is needed to open it, followed by the offer as Unicode variation selectors, one per byte, which screens do not draw (byte `b` below 16 is `U+FE00 + b`, otherwise `U+E0100 + b - 16`). Only the run of selectors at the very end of the text is read.
 
-1. A readable sentence that says a file was sent and that PulseMesh 2.5.0 or newer is needed to open it.
-2. The text `PMF1:` + Base64(JSON), written in Unicode tag characters (`U+E0000` + ASCII code), which screens do not draw.
+| Bytes | Field |
+| --- | --- |
+| 3 | `'P'`, `'F'`, version `1` |
+| 1 | flags: bit 0 set if `ref` is present |
+| 32 | AES-256 key |
+| 4 | file size, big endian |
+| 2 | chunk size, big endian |
+| 6 | `ref`, only for a file that is offered again: first 6 bytes of `SHA-256(ID of the message that first offered it)` |
+| 1 | type: 1 to 18 for a common MIME type (see `FileCrypto.TYPES`), or 0 |
+| 1 + n | only if type is 0: length and MIME type, at most 32 bytes (a longer one is sent as `application/octet-stream`) |
+| rest | file name in UTF-8 |
 
-```json
-{"t": "transfer ID", "n": "file name", "m": "MIME type", "s": 1234, "c": 3, "z": 512, "h": "SHA-256 of the file, hex", "k": "Base64 AES-256 key"}
-```
+The literal MIME type and the name together take at most 48 bytes. A longer name is cut and keeps its ending. The chunk count is `max(1, ceil(size / chunk size))`.
 
-The offer names no chat. The receiver files it under the chat of the phone whose message opened.
+The offer is this small because the whole wire packet has to stay under 2048 bytes: a 2.4.9 phone that only has Bluetooth LE GATT crashes when it forwards a longer one.
 
-There is no version field for contacts, so a 2.5.0 phone sends the same thing to every contact. A 2.4.9 phone decrypts the message, shows the sentence, and ignores the chunks because it saw no `FILE_OFFER`. Copying that message on 2.4.9 also copies the hidden text, which includes the file key.
+The offer names no chat. The receiver files it under the chat of the phone whose message opened. There is no version field for contacts, so a 2.5.0 phone sends the same thing to every contact. A 2.4.9 phone decrypts the message, shows the sentence, and ignores the chunks because it saw no `FILE_OFFER`. Copying that message on 2.4.9 also copies the hidden text, which includes the file key.
 
 ### 8.2 Chunks
 
-Chunks keep the packet type `FILE_CHUNK` and the payload `{"tid", "idx", "total", "data"}`. `data` is Base64 of `nonce (12 bytes) || AES-256-GCM(chunk) || tag (16 bytes)`, with the associated data `PMF1|tid|idx|total`. A changed chunk, a chunk moved to another number or transfer, or a changed count does not open. A file is stored only when every chunk opened and size and SHA-256 match the offer.
+Chunks keep the packet type `FILE_CHUNK` and the payload `{"tid", "idx", "total", "data"}`. `data` is Base64 of `nonce (12 bytes) || AES-256-GCM(chunk) || tag (16 bytes)`, with the associated data `PMF1|tid|idx|total`. A changed chunk, a chunk moved to another number or transfer, or a changed count does not open. A file is stored only when every chunk opened and each has the length that the size and chunk size give.
 
 On air a chunk shows the sender and recipient IDs, the transfer ID, its number, the count and its length. It shows no name, type, hash or content.
 
-### 8.3 Limits
+A receiver keeps a chunk that arrives before its offer for up to 5 minutes: at most 64 such chunks, 32 from one sender ID.
 
-At most 4096 chunks of at most 32 KiB (128 MiB). A receiver keeps at most 4 unfinished transfers per sender and 16 in total (encrypted and public files are counted apart), and drops one that got no chunk for 30 minutes. Unfinished transfers are kept in memory only.
+### 8.3 Delivery and Sending Again
 
-Delivery limits that are lower in practice: the flood limiter passes 20 packets per 10 seconds from one sender, chunks are not relayed over further hops, and chunks are never sent over the internet relay. A large file, or a file for a contact who is only reachable over the internet, therefore stays incomplete and the chat says so.
+A `CHAT_ACK` or read receipt for the offer does not mark a file as delivered. Only `FILE_ACK` with `{"tid", "p"}` does, where `p` is the first 16 bytes, in hex, of `HMAC-SHA256(key, "PMF1 ack|" || tid)`. The receiver sends it when the file is complete.
 
-### 8.4 Older Senders
+A file that is sent again gets a new key, a new offer with `ref` and a new message ID (the first ID + `~r` + 4 hex digits), so that a phone that has the first offer processes it. The receiver keeps one entry per file: if it is complete it only answers with `FILE_ACK`, otherwise it takes the new chunks into the same entry. A 2.4.9 phone shows the sentence once more.
 
-A plain `FILE_OFFER` from a 2.4.9 phone that is addressed to this phone's full ID is shown in that sender's chat, marked "Not encrypted". Plain files for other phones or for groups are not saved. A plain file or voice note never counts as a message of the contact. A chunked voice note is stored only if the text inside opens with the sender's key (contact chat) or the group key (group chat).
+### 8.4 Limits
+
+At most 4096 chunks of at most 32 KiB (128 MiB). Unfinished incoming transfers are counted in four separate groups: encrypted or plain, each from a contact the user has written to or verified (a group member counts as one) or from anyone else. In each group one sender has at most 4 transfers and 128 MiB of declared size, and all senders together at most 16 transfers and 256 MiB. A new offer is never refused for these limits: the transfer of the same group that is least advanced, and then longest idle, is dropped instead. Together, unfinished transfers hold at most 256 MiB of received bytes in memory; beyond that, transfers that are trusted no more than the one receiving are dropped, or that one itself. A transfer that gets no chunk for 30 minutes is dropped. Unfinished transfers are kept in memory only.
+
+Delivery limits that are lower in practice: the flood limiter passes 20 packets per 10 seconds from one sender, chunks are not relayed over further hops, and chunks are never sent over the internet relay. A 2.4.9 phone does not forward `FILE_CHUNK`, `FILE_OFFER`, `FILE_ACK` or `FILE_RESUME`. A large file, or a file for a contact who is only reachable over the internet, therefore stays incomplete and the chat says so.
+
+### 8.5 Older Senders
+
+A plain `FILE_OFFER` from a 2.4.9 phone that is addressed to this phone's full ID is shown in that sender's chat, marked "Not encrypted". Plain files for other phones or for groups are not saved. A plain file or voice note never counts as a message of the contact. A chunked voice note is stored only if the text inside opens with the sender's key (contact chat) or the group key (group chat) and is a voice note.

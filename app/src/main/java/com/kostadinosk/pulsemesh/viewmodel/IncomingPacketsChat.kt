@@ -67,7 +67,7 @@ internal fun MeshViewModel.handleMsgRead(c: IncomingPacketContext): Boolean {
                 _uiState.update { cur ->
                     cur.copy(
                         activeThreadPackets = cur.activeThreadPackets.map {
-                            if (it.id == targetId) it.copy(isDelivered = true, deliveryStatus = "READ") else it
+                            if (it.id == targetId && !it.awaitsFileAck) it.copy(isDelivered = true, deliveryStatus = "READ") else it
                         }
                     )
                 }
@@ -110,7 +110,7 @@ internal fun MeshViewModel.handleChatAck(c: IncomingPacketContext): Boolean {
             // Immediately update in-memory UI packets so the checkmark flips to RECEIVED without delay
             _uiState.update { cur ->
                 val updatedPkts = cur.packets.map { mp ->
-                    if (mp.id == ackedId && (!mp.isDelivered || (effectiveCallsign.isNotBlank() && mp.ackedByCallsign.isBlank()))) {
+                    if (mp.id == ackedId && !mp.awaitsFileAck && (!mp.isDelivered || (effectiveCallsign.isNotBlank() && mp.ackedByCallsign.isBlank()))) {
                         mp.copy(
                             isDelivered = true,
                             deliveryStatus = if (mp.deliveryStatus == "READ") "READ" else "RECEIVED",
@@ -119,7 +119,7 @@ internal fun MeshViewModel.handleChatAck(c: IncomingPacketContext): Boolean {
                     } else mp
                 }
                 val updatedThreadPkts = cur.activeThreadPackets.map { mp ->
-                    if (mp.id == ackedId && (!mp.isDelivered || (effectiveCallsign.isNotBlank() && mp.ackedByCallsign.isBlank()))) {
+                    if (mp.id == ackedId && !mp.awaitsFileAck && (!mp.isDelivered || (effectiveCallsign.isNotBlank() && mp.ackedByCallsign.isBlank()))) {
                         mp.copy(
                             isDelivered = true,
                             deliveryStatus = if (mp.deliveryStatus == "READ") "READ" else "RECEIVED",
@@ -153,7 +153,7 @@ internal fun MeshViewModel.handleChatRead(c: IncomingPacketContext): Boolean {
             val updated = persistentChatManager.markPacketRead(readId)
             _uiState.update { cur ->
                 val updatedPkts = cur.packets.map { mp ->
-                    if (mp.id == readId) {
+                    if (mp.id == readId && !mp.awaitsFileAck) {
                         mp.copy(
                             isDelivered = true,
                             deliveryStatus = "READ",
@@ -162,7 +162,7 @@ internal fun MeshViewModel.handleChatRead(c: IncomingPacketContext): Boolean {
                     } else mp
                 }
                 val updatedThreadPkts = cur.activeThreadPackets.map { mp ->
-                    if (mp.id == readId) {
+                    if (mp.id == readId && !mp.awaitsFileAck) {
                         mp.copy(
                             isDelivered = true,
                             deliveryStatus = "READ",
@@ -310,9 +310,8 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
         )
         // The group's key opened the text, so a member wrote the offer in it.
         val offer = if (packet.type == "GROUP_CHAT") FileCrypto.readOffer(decryptedText) else null
-        val entry = if (offer == null) groupMsgPkt else fileEntry(c, offer, groupThreadId, groupMsgPkt) ?: return true
-        persistentChatManager.savePacket(groupThreadId, entry)
-        offer?.let { chunkedFileTransferManager.openEncryptedTransfer(it, groupThreadId, canonicalSrcId, entry.id) }
+        if (offer == null) persistentChatManager.savePacket(groupThreadId, groupMsgPkt)
+        else if (!takeFileOffer(c, offer, groupThreadId, groupMsgPkt)) return true
         if (!state.isAppInForeground || state.selectedTabIndex != 1 || state.selectedThreadId != groupThreadId) {
             unreadCountsByThread.compute(groupThreadId) { _, prev -> (prev ?: 0) + 1 }
             val grpName = state.meshGroups.find { it.groupId == grpId }?.groupName ?: "Group $grpId"
@@ -530,9 +529,8 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             val offer = if (threadId.startsWith("dm_") && isDmCiphertext(packet.payload)) {
                 FileCrypto.readOffer(displayContent)
             } else null
-            val entry = if (offer == null) chatPkt else fileEntry(c, offer, threadId, chatPkt) ?: return true
-            persistentChatManager.savePacket(threadId, entry)
-            offer?.let { chunkedFileTransferManager.openEncryptedTransfer(it, threadId, canonicalSrcId, entry.id) }
+            if (offer == null) persistentChatManager.savePacket(threadId, chatPkt)
+            else if (!takeFileOffer(c, offer, threadId, chatPkt)) return true
             val preview = offer?.let { fileNotificationText(state.appLanguage, it) } ?: displayContent
             val isCurrentlyViewingThisThread = appInForeground &&
                 _uiState.value.selectedTabIndex == 1 &&

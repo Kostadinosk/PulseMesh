@@ -312,15 +312,17 @@ class PersistentChatManager(context: Context) {
     @Synchronized
     fun markPacketRelayed(packetId: String): Boolean = changePacket(packetId) {
         val status = it.deliveryStatus.trim().uppercase()
-        val isSettled = it.isIncoming || it.isDelivered || status == "RELAYED" || status == "RECEIVED" || status == "READ"
+        // A relay or courier holds only the message, never the chunks of its file.
+        val isSettled = it.isIncoming || it.isDelivered || it.awaitsFileAck ||
+            status == "RELAYED" || status == "RECEIVED" || status == "READ"
         if (isSettled) null else it.copy(deliveryStatus = "RELAYED")
     }
 
     @Synchronized
-    fun markPacketDelivered(packetId: String, ackerCallsign: String = ""): Boolean = changePacket(packetId) {
+    fun markPacketDelivered(packetId: String, ackerCallsign: String = "", isFileAck: Boolean = false): Boolean = changePacket(packetId) {
         val isOurs = !it.isIncoming || it.transport == "WEB PORTAL"
         val isNews = !it.isDelivered || (ackerCallsign.isNotBlank() && it.ackedByCallsign.isBlank())
-        if (!isOurs || !isNews) return@changePacket null
+        if (!isOurs || !isNews || (it.awaitsFileAck && !isFileAck)) return@changePacket null
         it.copy(
             isDelivered = true,
             deliveryStatus = if (it.deliveryStatus == "READ") "READ" else "RECEIVED",
@@ -330,7 +332,7 @@ class PersistentChatManager(context: Context) {
 
     @Synchronized
     fun markPacketRead(packetId: String): Boolean = changePacket(packetId) {
-        if (it.deliveryStatus == "READ") null else it.copy(isDelivered = true, deliveryStatus = "READ")
+        if (it.deliveryStatus == "READ" || it.awaitsFileAck) null else it.copy(isDelivered = true, deliveryStatus = "READ")
     }
 
     @Synchronized

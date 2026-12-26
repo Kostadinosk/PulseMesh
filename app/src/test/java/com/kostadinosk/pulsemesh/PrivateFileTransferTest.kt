@@ -3,18 +3,29 @@
 
 package com.kostadinosk.pulsemesh
 
+import com.kostadinosk.pulsemesh.viewmodel.controllers.ChunkedFileTransferManager
+import com.kostadinosk.pulsemesh.viewmodel.controllers.FileTransferState
+import androidx.test.core.app.ApplicationProvider
+import android.app.Application
 import android.util.Base64
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
+import com.kostadinosk.pulsemesh.service.FileCrypto
+import com.kostadinosk.pulsemesh.service.FileOffer
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.ui.screens.fileNotice
+import com.kostadinosk.pulsemesh.ui.screens.isLegacyWithoutForwardSecrecy
+import com.kostadinosk.pulsemesh.ui.screens.isLegacyWithoutPrekey
+import com.kostadinosk.pulsemesh.ui.screens.isSessionFailed
+import com.kostadinosk.pulsemesh.ui.screens.isWaitingForKey
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.showsChatIsWithSomeone
 import java.security.MessageDigest
 import java.util.Collections
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -250,10 +261,11 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
         thread: String,
         bytes: ByteArray = "hi".toByteArray(),
         type: String = "text/plain",
-        chunkSize: Int = 1024
+        chunkSize: Int = 1024,
+        fileName: String = "$tid.txt"
     ) {
         val chunks = bytes.toList().chunked(chunkSize).map { it.toByteArray() }
-        val offer = JSONObject().put("tid", tid).put("threadId", thread).put("name", "$tid.txt").put("mime", type)
+        val offer = JSONObject().put("tid", tid).put("threadId", thread).put("name", fileName).put("mime", type)
             .put("size", bytes.size).put("chunks", chunks.size).put("chunkSize", chunkSize).put("sha256", sha256(bytes))
         vm.receive(packet(from, "FILE_OFFER", offer.toString(), dst = dst, pk = "", id = "foff_$tid"))
         chunks.forEachIndexed { i, c ->
@@ -372,8 +384,8 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
         val offer = sendFile(vm, thread).first { it.type == "E2EE_DM" }
 
         val text = opens(vm, b, offer)!!
-        // What a screen shows: the invisible tag characters of the offer are not drawn.
-        val visible = text.codePoints().toArray().filter { it !in 0xE0000..0xE007F }
+        // What a screen shows: the variation selectors of the offer are not drawn.
+        val visible = text.codePoints().toArray().filter { it !in 0xE0100..0xE01EF && it !in 0xFE00..0xFE0F }
             .joinToString("") { String(Character.toChars(it)) }
         assertEquals("I sent you a file. You need PulseMesh 2.5.0 or newer to open it.", visible)
         assertFalse(text.startsWith("[[PM_"))
@@ -389,7 +401,7 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
 
         val text = opens(vm, b, sendFile(vm, thread).first { it.type == "E2EE_DM" })!!
 
-        assertTrue(text, text.startsWith("Σου έστειλα ένα αρχείο. Χρειάζεσαι το PulseMesh 2.5.0 ή νεότερο"))
+        assertTrue(text, text.startsWith("Σου έστειλα αρχείο. Ανοίγει με PulseMesh 2.5.0 ή νεότερο."))
     }
 
     private fun group(vm: MeshViewModel, id: String, key: String, vararg members: Phone) {
@@ -442,12 +454,16 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
     private fun chunkedVoiceNote(vm: MeshViewModel, from: Phone, tid: String, body: String, dst: String) =
         plantPlain(vm, from, tid, dst, "dm_$dst", body.toByteArray(), "audio/pulsemesh-voicenote", 1024)
 
+    private fun voiceNote(ms: Int) =
+        "[[PM_VOICENOTE]]:ADPCM8K:$ms:10,20,30:" + Base64.encodeToString(ByteArray(600) { 7 }, Base64.NO_WRAP)
+
     @Test
     fun aVoiceNoteInChunksIsStoredOnlyIfItOpensWithTheSendersKey() {
         val vm = tapped()
         val (b, thread) = knownContact(vm)
         val me = vm.uiState.value.localNodeId
-        val voice = "[[PM_VOICENOTE]]:2|3000|AAAA|" + Base64.encodeToString(ByteArray(600) { 7 }, Base64.NO_WRAP)
+        val voice = voiceNote(3000)
+        val later = voiceNote(3100)
 
         chunkedVoiceNote(vm, b, "fake1", voice, me)
         assertEquals("plaintext is not a voice note of the contact", emptyList<String>(), vm.contents(thread))
@@ -463,10 +479,10 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
         assertEquals(listOf(voice), vm.contents(thread))
 
         // The message arrives first: the chunks of the same message add nothing.
-        val second = dm(vm, b, voice + "x", id = "PKT#VOICE2")
+        val second = dm(vm, b, later, id = "PKT#VOICE2")
         vm.receive(second)
         chunkedVoiceNote(vm, b, "PKT#VOICE2", second.payload, me)
-        assertEquals(listOf(voice + "x", voice), vm.contents(thread))
+        assertEquals(listOf(later, voice), vm.contents(thread))
     }
 
     @Test
@@ -584,13 +600,393 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
         // A node ID can contain the letters of a mark.
         assertEquals("Not encrypted", notice(file(true, "[f | 0xAAE2EE | NOT ENCRYPTED | FILE ab]")))
         assertEquals("Not encrypted", notice(file(false, "[ft_1 | FILE 2B]")))
-        assertEquals("Encrypted", notice(file(true, "[f | 0x2->0x1 | E2EE FILE ab]")))
-        assertEquals("Encrypted. Not received completely yet.", notice(file(true, "[f | 0x2->0x1 | E2EE FILE ab]", path = "")))
+        assertEquals("Encrypted", notice(file(true, "[f | 0x2->0x1 | E2EE FILE 0123456789abcdef]")))
+        assertEquals("Encrypted. Not received completely yet.", notice(file(true, "[f | 0x2->0x1 | E2EE FILE 0123456789abcdef]", path = "")))
         val sent = "Encrypted. Opening it needs PulseMesh 2.5.0 or newer."
         assertEquals(sent, notice(file(false, "[f | 0x2->0x1 | DOUBLE RATCHET PMDR3 FS + AES-256-GCM]")))
         assertEquals(sent, notice(file(false, "[f | 0x2->g1 | GROUP AES-256-GCM]")))
         assertEquals(null, notice(file(false, "[f | ECDH KEY EXCHANGE PENDING]")))
         assertEquals(null, notice(file(true, "[f]").copy(content = "hello")))
         assertEquals("a typed text", null, notice(file(true, "[f | 0x2->0x1 | Hop 1]").copy(attachmentName = "")))
+    }
+
+    /**
+     * A phone with 2.4.9 that only has Bluetooth crashes when it passes on a packet of more than 2048 bytes. The
+     * offer must stay under that, the whole packet and not only its text.
+     */
+    @Test
+    fun everyOfferStaysSmallEnoughForAPhoneOfTheOldVersionToPassOn() {
+        val vm = tapped()
+        vm.updateCallsign("Alexandros-Papadopoulos")
+        vm._uiState.update { it.copy(claimedUsername = "alexandros_papadop") }
+        val (b, thread) = knownContact(vm)
+        val friends = (1..6).map { phone() }
+        group(vm, "grp_0123456789abcdef", TacticalE2eeManager.generateGroupAesKeyBase64(), b, *friends.toTypedArray())
+        val names = listOf(
+            "a.pdf",
+            "Φωτογραφία της συνάντησης στο βόρειο καταφύγιο 2026.pdf",
+            "x".repeat(250) + ".docx"
+        )
+        val types = listOf(
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/x-" + "y".repeat(100)
+        )
+        val largest = mutableMapOf<String, Int>()
+        // 2.4.9 measures the payload. The whole packet is held to the same limit, so that there is room to spare.
+        fun check(offer: WireMeshPacket, what: String) {
+            val bytes = vm.offGridBleEngine.packetToJson(offer).toByteArray(Charsets.UTF_8).size
+            largest.merge(offer.type, bytes, ::maxOf)
+            largest.merge("${offer.type} payload", offer.payload.toByteArray(Charsets.UTF_8).size, ::maxOf)
+            assertTrue("$what: $bytes bytes", bytes < 2048)
+        }
+        for (language in listOf("en", "el")) {
+            vm.setAppLanguage(language)
+            for (fileName in names) for (type in types) {
+                val dmOffer = sendFile(vm, thread, ByteArray(100) { 1 }, fileName, type).first { it.type == "E2EE_DM" }
+                check(dmOffer, "contact $language $fileName $type")
+                val groupOffer = sendFile(vm, "group_grp_0123456789abcdef", ByteArray(100) { 1 }, fileName, type)
+                    .first { it.type == "GROUP_CHAT" }
+                check(groupOffer, "group $language $fileName $type")
+            }
+            // Offered again, the message carries a little more.
+            val entry = vm.persistentChatManager.getPacketsForThread(thread).first { it.attachmentName == names[2] }
+            wire.clear()
+            vm.retrySendChatPacket(entry)
+            settle({ wire.any { it.type == "E2EE_DM" } })
+            check(wire.first { it.type == "E2EE_DM" }, "offered again $language")
+        }
+        println("largest offer packets: $largest")
+    }
+
+    @Test
+    fun nothingASenderChoosesSetsOrHidesTheLabelOfAFile() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val me = vm.uiState.value.localNodeId
+        val spoof = browser(b.id)
+        val ids = listOf("RATCHET", "GROUP AES", "KEY EXCHANGE PENDING", "| E2EE FILE 0123456789abcdef]")
+
+        ids.forEachIndexed { i, tid -> plantPlain(vm, spoof, tid, me, thread, "x$i".toByteArray()) }
+        plantPlain(vm, spoof, "noname", me, thread, "no name".toByteArray(), fileName = "")
+
+        val planted = files(vm)
+        assertEquals(5, planted.size)
+        planted.forEach { assertEquals(it.second.rawHexBadge, "Not encrypted", fileNotice(it.second, "en")) }
+    }
+
+    @Test
+    fun nothingASenderChoosesStartsTheOtherNotesUnderAMessage() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val ids = listOf(
+            "KEY EXCHANGE PENDING", "SECURE SESSION COULD NOT BE ESTABLISHED", "LEGACY_NO_FS", "PMDR2_NO_PREKEY"
+        )
+
+        ids.forEach { vm.receive(dm(vm, b, "hello $it", id = it)) }
+
+        val entries = vm.persistentChatManager.getPacketsForThread(thread)
+        assertEquals(ids.size, entries.size)
+        entries.forEach {
+            assertFalse(it.rawHexBadge, isWaitingForKey(it))
+            assertFalse(it.rawHexBadge, isSessionFailed(it))
+            assertFalse(it.rawHexBadge, isLegacyWithoutForwardSecrecy(it))
+            assertFalse(it.rawHexBadge, isLegacyWithoutPrekey(it))
+        }
+    }
+
+    private fun hugeOffer() = FileOffer("x.bin", "application/octet-stream", FileCrypto.MAX_FILE_BYTES, 32_768, FileCrypto.newKey())
+
+    private fun isStored(vm: MeshViewModel) = files(vm).any { it.second.attachmentPath.isNotBlank() }
+
+    /** A contact is someone this user has written to. */
+    private fun recipientWhoWroteTo(vm: MeshViewModel, b: Phone): MeshViewModel =
+        recipientOf(vm, b).also { it.oldMessage(chatWith(it, b), "hello") }
+
+    @Test
+    fun aStrangersHugeOfferDoesNotKeepAContactsFileOut() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = capture(vm, b, thread)
+        vm = recipientWhoWroteTo(vm, b)
+
+        repeat(3) {
+            val stranger = phone()
+            vm.receive(announce(stranger))
+            vm.receive(dm(vm, stranger, FileCrypto.offerText("hi", hugeOffer())))
+        }
+        vm.receive(dm(vm, b, sent.offerText))
+        sent.chunks.forEach { vm.receive(it.from(b, vm)) }
+
+        assertTrue(isStored(vm))
+    }
+
+    @Test
+    fun strangersCannotPushARunningFileOfAContactOut() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = capture(vm, b, thread)
+        vm = recipientWhoWroteTo(vm, b)
+        vm.receive(dm(vm, b, sent.offerText))
+        val chunks = sent.chunks.map { it.from(b, vm) }
+        vm.receive(chunks[0])
+
+        repeat(20) {
+            val stranger = phone()
+            vm.receive(announce(stranger))
+            vm.receive(dm(vm, stranger, FileCrypto.offerText("hi", hugeOffer())))
+            plantPlain(vm, browser("0x11112222333344$it"), "p$it", vm.uiState.value.localNodeId, thread)
+        }
+        vm.receive(chunks[1], chunks[2])
+
+        assertArrayEquals(content, bytesOf(vm, files(vm).single { it.second.attachmentName == name }.second))
+    }
+
+    @Test
+    fun aHugePlainOfferDoesNotKeepOtherPlainFilesOut() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val me = vm.uiState.value.localNodeId
+        val huge = JSONObject().put("tid", "huge").put("name", "x").put("size", FileCrypto.MAX_FILE_BYTES)
+            .put("chunks", 4096).put("chunkSize", 32_768)
+        vm.receive(packet(browser("0x1111222233334444"), "FILE_OFFER", huge.toString(), dst = me, pk = ""))
+
+        plantPlain(vm, b, "old1", me, thread)
+
+        assertArrayEquals("hi".toByteArray(), bytesOf(vm, files(vm).single().second))
+    }
+
+    @Test
+    fun lostFilesOfAContactMakeRoomForTheNextOne() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = (1..5).map { capture(vm, b, thread) }
+        vm = recipientWhoWroteTo(vm, b)
+
+        sent.take(4).forEach { vm.receive(dm(vm, b, it.offerText)) }
+        // The first one got something, so it is not the one that goes.
+        vm.receive(sent[0].chunks[0].from(b, vm))
+        vm.receive(dm(vm, b, sent[4].offerText))
+        sent[4].chunks.forEach { vm.receive(it.from(b, vm)) }
+        sent[0].chunks.drop(1).forEach { vm.receive(it.from(b, vm)) }
+
+        assertEquals(2, files(vm).count { it.second.attachmentPath.isNotBlank() })
+    }
+
+    private fun ack(from: Phone, vm: MeshViewModel, type: String, payload: String) =
+        packet(from, type, payload, dst = vm.uiState.value.localNodeId, pk = "")
+
+    private fun own(vm: MeshViewModel, thread: String) =
+        vm.persistentChatManager.getPacketsForThread(thread).single { !it.isIncoming }
+
+    private fun offerOf(vm: MeshViewModel, b: Phone, sent: WireMeshPacket) = FileCrypto.readOffer(opens(vm, b, sent)!!)!!
+
+    @Test
+    fun aFileIsDeliveredOnlyWhenTheRecipientSaysItIsComplete() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val message = sendFile(vm, thread).first { it.type == "E2EE_DM" }
+        val offer = offerOf(vm, b, message)
+
+        vm.receive(ack(b, vm, "CHAT_ACK", message.packetId))
+        vm.receive(ack(b, vm, "CHAT_READ", message.packetId))
+        vm.receive(ack(b, vm, "MSG_READ", JSONObject().put("targetId", message.packetId).toString()))
+        vm.receive(ack(b, vm, "DTN_CUSTODY_ACK", message.packetId))
+        assertFalse(own(vm, thread).isDelivered)
+        assertFalse(own(vm, thread).deliveryStatus in listOf("RECEIVED", "READ", "RELAYED"))
+
+        val done = JSONObject().put("tid", offer.transferId)
+        vm.receive(ack(b, vm, "FILE_ACK", done.toString()))
+        vm.receive(ack(b, vm, "FILE_ACK", done.put("p", "0123").toString()))
+        assertFalse("anyone who hears the chunks knows the transfer ID", own(vm, thread).isDelivered)
+
+        vm.receive(ack(b, vm, "FILE_ACK", done.put("p", FileCrypto.ackProof(offer.key, offer.transferId)).toString()))
+        assertTrue(own(vm, thread).isDelivered)
+        vm.receive(ack(b, vm, "CHAT_READ", own(vm, thread).id))
+        assertEquals("READ", own(vm, thread).deliveryStatus)
+    }
+
+    /** What the user's second try puts on the air. */
+    private fun sendAgain(vm: MeshViewModel, thread: String): List<WireMeshPacket> {
+        wire.clear()
+        vm.retrySendChatPacket(own(vm, thread))
+        settle({ chunksOnWire().size >= chunkCount(content) })
+        return wire.toList()
+    }
+
+    @Test
+    fun aSecondTryReachesAPhoneThatHasTheFirstOfferAndAddsNoSecondEntry() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val first = sendFile(vm, thread)
+        val firstOffer = first.first { it.type == "E2EE_DM" }
+        val firstText = opens(vm, b, firstOffer)!!
+        vm.receive(ack(b, vm, "CHAT_ACK", firstOffer.packetId))
+        val second = sendAgain(vm, thread)
+        val secondOffer = second.first { it.type == "E2EE_DM" }
+        val secondText = opens(vm, b, secondOffer)!!
+        assertNotEquals("a new message, or it is taken for a repeat", firstOffer.packetId, secondOffer.packetId)
+        assertEquals(1, vm.persistentChatManager.getPacketsForThread(thread).size)
+
+        vm = recipientOf(vm, b)
+        vm.receive(dm(vm, b, firstText, id = firstOffer.packetId))
+        vm.receive(first.first { it.type == "FILE_CHUNK" }.from(b, vm))
+        vm.receive(dm(vm, b, secondText, id = secondOffer.packetId))
+        wire.clear()
+        second.filter { it.type == "FILE_CHUNK" }.forEach { vm.receive(it.from(b, vm)) }
+
+        val entry = files(vm).single().second
+        assertEquals(firstOffer.packetId, entry.id)
+        assertArrayEquals(content, bytesOf(vm, entry))
+        val offer = FileCrypto.readOffer(secondText)!!
+        assertEquals(
+            FileCrypto.ackProof(offer.key, offer.transferId),
+            JSONObject(wire.single { it.type == "FILE_ACK" }.payload).getString("p")
+        )
+    }
+
+    @Test
+    fun aSecondTryForAFileThatIsCompleteIsOnlyConfirmed() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val first = sendFile(vm, thread)
+        val firstOffer = first.first { it.type == "E2EE_DM" }
+        val firstText = opens(vm, b, firstOffer)!!
+        val secondOffer = sendAgain(vm, thread).first { it.type == "E2EE_DM" }
+        val secondText = opens(vm, b, secondOffer)!!
+
+        vm = recipientOf(vm, b)
+        vm.receive(dm(vm, b, firstText, id = firstOffer.packetId))
+        first.filter { it.type == "FILE_CHUNK" }.forEach { vm.receive(it.from(b, vm)) }
+        wire.clear()
+        vm.receive(dm(vm, b, secondText, id = secondOffer.packetId))
+
+        assertEquals(1, files(vm).size)
+        assertEquals(1, wire.count { it.type == "FILE_ACK" })
+    }
+
+    @Test
+    fun aPhoneThatCannotOpenASecondTryGetsTheFileAgain() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        sendFile(vm, thread)
+        val secondOffer = sendAgain(vm, thread).first { it.type == "E2EE_DM" }
+
+        wire.clear()
+        vm.receive(packet(b, "KEY_RESYNC", secondOffer.packetId, dst = vm.uiState.value.localNodeId))
+        settle({ chunksOnWire().size >= chunkCount(content) })
+
+        assertEquals(chunkCount(content), chunksOnWire().size)
+    }
+
+    @Test
+    fun chunksThatArriveBeforeTheirOfferAreNotLost() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = capture(vm, b, thread)
+        vm = recipientOf(vm, b)
+
+        sent.chunks.forEach { vm.receive(it.from(b, vm)) }
+        vm.receive(dm(vm, b, sent.offerText))
+
+        assertArrayEquals(content, bytesOf(vm, files(vm).single().second))
+    }
+
+    @Test
+    fun aCapturedOfferSentAsAVoiceNoteIsNotStored() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = capture(vm, b, thread)
+        vm = recipientOf(vm, b)
+        val original = dm(vm, b, sent.offerText, id = "PKT#ORIG")
+
+        chunkedVoiceNote(vm, browser(b.id), "PKT#ORIG", original.payload, vm.uiState.value.localNodeId)
+
+        assertEquals(emptyList<String>(), vm.contents(chatWith(vm, b)))
+    }
+
+    @Test
+    fun aVoiceNoteNeverTakesAwayTheFileOfAnotherEntry() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val me = vm.uiState.value.localNodeId
+        val message = dm(vm, b, voiceNote(3000), id = "PKT#VOICE9")
+        val same = message.payload.toByteArray()
+
+        plantPlain(vm, b, "keep", me, thread, same, "application/octet-stream", same.size)
+        chunkedVoiceNote(vm, b, "PKT#VOICE9", message.payload, me)
+
+        val kept = vm.persistentChatManager.getPacketsForThread(thread).single { it.attachmentName == "keep.txt" }
+        assertArrayEquals(same, bytesOf(vm, kept))
+        assertEquals(2, vm.persistentChatManager.getPacketsForThread(thread).size)
+    }
+
+    @Test
+    fun onlyAFewChunksWaitForTheirOfferAndNotForLong() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val sender = ChunkedFileTransferManager(app)
+        fun transfer(tid: String, count: Int) = sender.startOutboundTransfer(
+            tid, "dm_0xB2", "0xB2", "x", "text/plain", ByteArray(count * 512) { 1 }, chunkSize = 512
+        )
+        fun completeAfterHolding(packets: List<WireMeshPacket>, waitMs: Long): Boolean {
+            val receiver = ChunkedFileTransferManager(app)
+            var now = 0L
+            receiver.clock = { now }
+            packets.drop(1).forEach { receiver.handleIncomingChunk(it.payload, "s", mayHold = true) }
+            now = waitMs
+            val state = receiver.handleIncomingOffer(packets.first().payload, "dm_0xB2", "s")?.state
+            return state == FileTransferState.COMPLETED
+        }
+        val few = transfer("few", ChunkedFileTransferManager.MAX_HELD_PER_SENDER)
+
+        assertTrue(completeAfterHolding(few, 1_000L))
+        assertFalse(completeAfterHolding(few, ChunkedFileTransferManager.HELD_MS + 1))
+        assertFalse(completeAfterHolding(transfer("many", ChunkedFileTransferManager.MAX_HELD_PER_SENDER + 1), 1_000L))
+    }
+
+    @Test
+    fun anOfferThatNamesAnEarlierFileCannotPutAnotherFileInItsPlace() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = capture(vm, b, thread)
+        vm = recipientOf(vm, b)
+        vm.receive(dm(vm, b, sent.offerText, id = "PKT#F1"))
+        val other = FileOffer("other.bin", "text/plain", 600, 2048, FileCrypto.newKey(), FileCrypto.refOf("PKT#F1"))
+        val chunks = ChunkedFileTransferManager(ApplicationProvider.getApplicationContext()).startOutboundTransfer(
+            other.transferId, thread, vm.uiState.value.localNodeId, other.name, other.mime, ByteArray(600) { 9 },
+            chunkSize = 2048, key = other.key
+        )
+
+        vm.receive(dm(vm, b, FileCrypto.offerText("hi", other), id = "PKT#F1~r0001"))
+        chunks.forEach { vm.receive(it.from(b, vm)) }
+
+        assertEquals("", files(vm).single().second.attachmentPath)
+        sent.chunks.forEach { vm.receive(it.from(b, vm)) }
+        assertArrayEquals(content, bytesOf(vm, files(vm).single().second))
+    }
+
+    @Test
+    fun whatUnfinishedFilesHoldInMemoryIsBoundedAndStrangersGoFirst() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val sender = ChunkedFileTransferManager(app)
+        val receiver = ChunkedFileTransferManager(app)
+        receiver.maxBufferedBytes = 4 * 512L
+        fun transfer(tid: String) = sender.startOutboundTransfer(
+            tid, "dm_0xB2", "0xB2", "x", "text/plain", ByteArray(4 * 512) { 1 }, chunkSize = 512
+        )
+        fun feed(packet: WireMeshPacket, from: String) = receiver.handleIncomingChunk(packet.payload, from)?.state
+        val known = transfer("known")
+        val strangers = transfer("strangers")
+        receiver.handleIncomingOffer(known[0].payload, "dm_0xB2", "friend", isKnown = true)
+        receiver.handleIncomingOffer(strangers[0].payload, "dm_0xC3", "stranger")
+
+        feed(known[1], "friend")
+        feed(known[2], "friend")
+        // More than there is room for: the stranger's own file goes, not the contact's.
+        strangers.drop(1).forEach { feed(it, "stranger") }
+        feed(known[3], "friend")
+
+        assertEquals(FileTransferState.COMPLETED, feed(known[4], "friend"))
+        assertEquals(FileTransferState.FAILED, receiver.transfers.value["strangers"]?.state)
     }
 }
