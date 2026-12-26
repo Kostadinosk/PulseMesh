@@ -413,10 +413,9 @@ class PersistentChatManager(context: Context) {
     }
 
     /**
-     * Moves every message of [fromThread] into [toThread] (skipping ones already there) and removes the
-     * old thread. Used when the same person shows up under two node IDs so one chat holds the history.
+     * Moves every message of [fromThread] into [toThread] and removes the old thread. Used when the same person
+     * shows up under two node IDs so one chat holds the history. [isMessage]: see [addEntries].
      */
-    /** [isMessage]: see [addEntries]. */
     @Synchronized
     fun mergeThread(fromThread: String, toThread: String, isMessage: (MeshPacket) -> Boolean): Int {
         if (fromThread == toThread || !memoryCache.containsKey(fromThread)) return 0

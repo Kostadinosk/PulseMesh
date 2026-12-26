@@ -447,6 +447,19 @@ class BackupRestoreIdentityTest : PeerIdentityTestBase() {
     )
 
     @Test
+    fun `a planted file that looks like the message does not stay in its place`() {
+        val contact = browser("0xA8F7")
+        val vm = newPhone(contact)
+        val thread = "dm_${contact.id}"
+        val at = System.currentTimeMillis() - 3_600_000L
+        // Same ID, time and text as the first message of the backup. Only the badge shows that it is a file.
+        vm.persistentChatManager.savePacket(thread, entry("m1", planted[0], true, at, "[m1 | ${contact.id} | VOICENOTE 0a0b0c0d]"))
+        vm.restore(chatBackup(contact, "no key", at))
+        val first = vm.persistentChatManager.getPacketsForThread(thread).filter { it.content == planted[0] }
+        assertEquals(listOf("[m1 | 0x2->0x1 | Hop 1]"), first.map { it.rawHexBadge })
+    }
+
+    @Test
     fun `two different messages with one ID are both kept`() {
         val at = System.currentTimeMillis() - 3_600_000L
         // An own message was sent, so the chat of the backup and the one here are the same.
