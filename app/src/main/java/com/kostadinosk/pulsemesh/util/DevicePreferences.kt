@@ -622,6 +622,11 @@ class DevicePreferences(context: Context) {
         get() = prefs.getString("pending_message_changes", "[]") ?: "[]"
         set(value) = prefs.edit().putString("pending_message_changes", value).apply()
 
+    /** Changes that arrived before their message, encrypted. */
+    var heldMessageChanges: String
+        get() = prefs.getString("held_message_changes", "") ?: ""
+        set(value) = prefs.edit().putString("held_message_changes", value).apply()
+
     /** When each reaction of someone else was last changed, so that an older copy does nothing. */
     var reactionTimes: String
         get() = prefs.getString("reaction_times", "{}") ?: "{}"
@@ -631,6 +636,8 @@ class DevicePreferences(context: Context) {
     fun provesReceipts(contact: String): Boolean = prefs.getBoolean("receipt_proof_$contact", false)
 
     fun setProvesReceipts(contact: String) = prefs.edit().putBoolean("receipt_proof_$contact", true).apply()
+
+    fun forgetProvesReceipts(contact: String) = prefs.edit().remove("receipt_proof_$contact").apply()
 
     /** True while a different key of a verified contact waits for the user's decision. The old key stays in use. */
     fun isPeerKeyChanged(nodeId: String): Boolean {
@@ -1797,6 +1804,9 @@ class DevicePreferences(context: Context) {
                 .remove("ks_ec_spk_active_v3")
                 .remove("ks_ec_spk_hist_v3")
                 .remove("pending_dtn_packets_json")
+                .remove("pending_message_changes")
+                .remove("held_message_changes")
+                .remove("reaction_times")
                 .remove("mesh_groups_json")
                 .remove("breadcrumbs_json")
                 .putString("node_id", newId)
@@ -1817,7 +1827,9 @@ class DevicePreferences(context: Context) {
         val kp = TacticalE2eeManager.generateKeyPair()
         val newId = TacticalE2eeManager.derive64BitNodeId(kp.publicKeyBase64)
         val wrappedPriv = KeystoreMasterKeyManager.wrapString(appContext, kp.privateKeyBase64)
-        prefs.edit()
+        val edit = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("receipt_proof_") }.forEach { edit.remove(it) }
+        edit
             .remove("claimed_username")
             .remove("account_salt_hex")
             .remove("account_pin_hash")
@@ -1834,6 +1846,7 @@ class DevicePreferences(context: Context) {
             .remove("ks_ec_spk_hist_v3")
             .remove("pending_dtn_packets_json")
             .remove("pending_message_changes")
+            .remove("held_message_changes")
             .remove("reaction_times")
             .remove("mesh_groups_json")
             .remove("breadcrumbs_json")

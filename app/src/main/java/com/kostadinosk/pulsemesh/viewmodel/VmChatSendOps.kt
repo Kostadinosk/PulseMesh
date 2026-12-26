@@ -28,7 +28,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
 ) {
     if (text.isBlank()) return
     val state = _uiState.value
-    val trimmed = text.trim()
+    val trimmed = asTypedText(text.trim())
     val pktId = "PKT#${(System.currentTimeMillis() and 0xFFFFFL).toString(16).uppercase()}${Random.nextInt(100, 999)}"
 
     val isPrimary = threadId == "channel_primary"
@@ -299,6 +299,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         )
         viewModelScope.launch(Dispatchers.IO) {
             for (cPkt in vnChunks) {
+                if (pktId in cancelledSends) break
                 sendMeshPacket(
                     cPkt.copy(
                         srcNodeId = state.localNodeId,
@@ -1113,16 +1114,22 @@ internal fun MeshViewModel.sendFileChunks(threadId: String, dest: String, file: 
             chunkSize = offer.chunkSize,
             key = offer.key,
             entryId = entryId
-        )
+        ),
+        entryId
     )
 }
 
-private fun MeshViewModel.transmitFilePackets(packets: List<com.kostadinosk.pulsemesh.service.WireMeshPacket>) {
+private fun MeshViewModel.transmitFilePackets(
+    packets: List<com.kostadinosk.pulsemesh.service.WireMeshPacket>,
+    entryId: String
+) {
     val st = _uiState.value
     val pause = if (hasHighSpeedPath()) 12L else 75L
     viewModelScope.launch(Dispatchers.IO) {
         for (pkt in packets) {
             delay(pause)
+            // The entry was unsent meanwhile.
+            if (entryId in cancelledSends) break
             sendMeshPacket(pkt.copy(srcNodeId = st.localNodeId, srcCallsign = st.operatorCallsign))
         }
     }
@@ -1189,7 +1196,7 @@ private fun MeshViewModel.sendPublicFile(threadId: String, fileName: String, mim
         _uiState.update { it.copy(activeThreadPackets = persistentChatManager.getPacketsForThread(threadId)) }
     }
     refreshConversationsList()
-    transmitFilePackets(wirePackets)
+    transmitFilePackets(wirePackets, tid)
 }
 
 internal fun MeshViewModel.sendQuickStatusImpl(status: QuickStatusCode, speakAloud: Boolean = _uiState.value.quickStatusVoiceEnabled) {

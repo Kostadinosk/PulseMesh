@@ -43,9 +43,9 @@ private const val OP_REACT = "react"
 private const val TACNET_SECRET = "TACNET_SHARED_SECRET_KEY_001"
 private const val MAX_PENDING_CHANGES = 200
 private const val MAX_REACTION_TIMES = 500
-private const val MAX_EMOJI_CHARS = 16
+internal const val MAX_EMOJI_CHARS = 16
 
-private val PUBLIC_THREADS = setOf("channel_primary", "channel_encrypted")
+internal val PUBLIC_THREADS = setOf("channel_primary", "channel_encrypted")
 
 /** Notes this phone writes into a chat about calls, keys and groups. Nobody else wrote them. */
 private val LOCAL_NOTE = Regex("""^\[VOICE CALL]$|^\[KEY MOVED \||AES-256-GCM RANDOM GROUP KEY]$""")
@@ -57,8 +57,11 @@ private val RECEIPT_PROOF = Regex("""_p([0-9a-f]{32})$""")
 
 internal fun isMessageChange(text: String): Boolean = text.startsWith(CHANGE_PREFIX)
 
+/** What a person typed, as it is sent. One that starts like a change gets an invisible mark, so it stays a message. */
+internal fun asTypedText(text: String): String = if (isMessageChange(text)) "\u2060$text" else text
+
 /** Text a person typed. Media, files and signals have their own marks. */
-private fun isTypedText(text: String): Boolean =
+internal fun isTypedText(text: String): Boolean =
     text.trimStart().let { !it.startsWith("[[PM_") && !it.startsWith("__PM") }
 
 private fun MeshPacket.isNoteOfThisPhone(): Boolean = LOCAL_NOTE.containsMatchIn(rawHexBadge)
@@ -114,8 +117,24 @@ internal data class MessageChange(
 
 // --- Who wrote what ---------------------------------------------------------------------------
 
+/** How a chat entry and a held change name a key. */
+internal fun keyHashOf(key: String): String = hex(MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).copyOf(8))
+
+/**
+ * Noted in the badge of a public or group message: the key its author was known by when it was stored. Only that key,
+ * or one that the ID is made from, can change it later.
+ */
+internal fun MeshViewModel.authorKeyMark(identityId: String): String =
+    contactKeyOf(identityId)?.let { " | BY ${keyHashOf(it)}" }.orEmpty()
+
+/**
+ * How a change was proven. [isCertified]: by the ratchet, or by a key that the author's full ID is made from.
+ * Otherwise [keyHash] names the key, which must be the one the message was stored with.
+ */
+internal data class ChangeProof(val isCertified: Boolean, val keyHash: String = "")
+
 /** Full IDs only: a short ID that nobody is known under is not the author for every ID with that ending. */
-private fun MeshViewModel.isSameAuthor(a: String, b: String): Boolean =
+internal fun MeshViewModel.isSameAuthor(a: String, b: String): Boolean =
     PeerKeyPolicy.idHex(fullIdOf(a)) == PeerKeyPolicy.idHex(fullIdOf(b))
 
 /** True for a message of [author] that was edited or unsent here. A copy that arrives again is not shown. */
@@ -179,7 +198,7 @@ internal fun MeshViewModel.handleMessageChange(c: IncomingPacketContext): Boolea
 internal fun MeshViewModel.applyDirectChange(c: IncomingPacketContext, plaintext: String) {
     val change = MessageChange.parse(plaintext) ?: return
     contactKeyOf(c.identityId)?.let { prefs.setProvesReceipts(it) }
-    applyChange("dm_${c.canonicalSrcId}", change, c.identityId, c.canonicalSrcId)
+    applyChange("dm_${c.canonicalSrcId}", change, c.identityId, c.canonicalSrcId, ChangeProof(isCertified = true))
 }
 
 /** A change that came encrypted with the key of [groupId]. Every member has that key, so the signature decides. */
@@ -194,35 +213,58 @@ private fun MeshViewModel.applySignedChange(c: IncomingPacketContext, to: String
     if (change.to != to || !isSameAuthor(change.by, c.identityId)) return
     // Anyone reacts in a public channel as before, so only edit and unsend count here.
     if (thread in PUBLIC_THREADS && change.op == OP_REACT) return
-    val key = contactKeyOf(c.identityId)
-        ?: change.pk.takeIf { PeerKeyPolicy.certifies(c.identityId, it) }
-        ?: return
+    // The packet's own key counts only if the author's ID is made from it. Any other must have been known before.
+    val key = change.pk.takeIf { PeerKeyPolicy.certifies(c.identityId, it) } ?: contactKeyOf(c.identityId) ?: return
+    val isCertified = PeerKeyPolicy.certifies(c.identityId, key)
+    if (!isCertified && key != c.keyBefore) return
     if (!TacticalE2eeManager.verifyEcSignature(key, change.signedText(), change.sig)) return
-    applyChange(thread, change, c.identityId, c.canonicalSrcId)
+    applyChange(thread, change, c.identityId, c.canonicalSrcId, ChangeProof(isCertified, keyHashOf(key)))
 }
 
-/** [author] is proven to have made [change]. It is applied to a message of [thread] only. */
-private fun MeshViewModel.applyChange(thread: String, change: MessageChange, author: String, actor: String) {
-    // A change that arrives before its message finds nothing and is dropped.
-    val entry = persistentChatManager.getPacket(thread, change.target) ?: return
-    if (entry.isUnsent || entry.isNoteOfThisPhone()) return
-    if (change.op != OP_REACT) {
-        if (!entry.isIncoming || !isSameAuthor(entry.sourceId, author)) return
-        // A contact's new key does not rewrite what the old one wrote, while the user has not seen the change.
-        if (prefs.peerKeyChangedAt(fullIdOf(author)) > entry.timestamp) return
+/** [author] is proven to have made [change]. It is applied to a message of [thread] only, now or when it arrives. */
+private fun MeshViewModel.applyChange(
+    thread: String, change: MessageChange, author: String, actor: String, proof: ChangeProof
+) {
+    val entry = persistentChatManager.getPacket(thread, change.target)
+    if (entry == null) {
+        holdChange(thread, change, author, actor, proof)
+    } else if (changeEntry(thread, entry, change, author, actor, proof)) {
+        refreshConversationsList()
+        pulseMeshWebServer.notifyStateChanged()
+        scheduleAccountBackupSync()
     }
-    val changed = when (change.op) {
+}
+
+/** True if [change] changed [entry]. */
+internal fun MeshViewModel.changeEntry(
+    thread: String, entry: MeshPacket, change: MessageChange, author: String, actor: String, proof: ChangeProof
+): Boolean {
+    if (entry.isUnsent || entry.isNoteOfThisPhone()) return false
+    if (change.op != OP_REACT) {
+        if (!entry.isIncoming || !isSameAuthor(entry.sourceId, author)) return false
+        if (!proof.isCertified && !entry.rawHexBadge.contains(" | BY ${proof.keyHash}")) return false
+        // A contact's new key does not rewrite what the old one wrote, while the user has not seen the change.
+        if (prefs.peerKeyChangedAt(fullIdOf(author)) > entry.timestamp) return false
+    }
+    return when (change.op) {
         OP_EDIT -> entry.isEditable() && change.at > entry.editedAtMs && change.text.isNotBlank() &&
             isTypedText(change.text) && persistentChatManager.editPacketContent(thread, entry.id, change.text, change.at)
-        OP_UNSEND -> persistentChatManager.unsendPacket(entry.id, thread)
+        OP_UNSEND -> persistentChatManager.unsendPacket(entry.id, thread).also {
+            if (it) dropFileOf(thread, entry)
+        }
         else -> change.emoji.isNotBlank() && change.emoji.length <= MAX_EMOJI_CHARS &&
             isLatestReaction("$thread|${entry.id}|$actor|${change.emoji}", change.at) &&
             persistentChatManager.setReaction(thread, entry.id, change.emoji, actor, change.on)
     }
-    if (changed) {
-        refreshConversationsList()
-        pulseMeshWebServer.notifyStateChanged()
-        scheduleAccountBackupSync()
+}
+
+/** Stops the transfers of an unsent entry and removes its file, unless another entry has the same one. */
+private fun MeshViewModel.dropFileOf(thread: String, entry: MeshPacket) {
+    chunkedFileTransferManager.cancelTransfers(entry.id) {
+        it == thread || (it.startsWith("dm_") && thread.startsWith("dm_"))
+    }
+    if (entry.attachmentPath.isNotBlank() && !persistentChatManager.isAttachmentInUse(entry.attachmentPath)) {
+        chunkedFileTransferManager.deleteAttachment(entry.attachmentPath)
     }
 }
 
@@ -267,6 +309,11 @@ private fun MeshViewModel.savePendingChanges(changes: List<PendingChange>) {
                 .put("on", it.on).put("at", it.at)
         }
     ).toString()
+}
+
+/** Forgets what still had to go out for a chat that is deleted. */
+internal fun MeshViewModel.forgetPendingChanges(threadId: String) {
+    synchronized(outboxLock) { savePendingChanges(loadPendingChanges().filterNot { it.thread == threadId }) }
 }
 
 /** The messages whose edit or unsend has not left this phone. */
@@ -391,6 +438,7 @@ internal fun MeshViewModel.editOwnMessage(threadId: String, packetId: String, ne
     if (!persistentChatManager.editPacketContent(threadId, packetId, clean, editedAt)) return
     _uiState.update { it.copy(editingPacket = null) }
     refreshConversationsList()
+    scheduleAccountBackupSync()
     // A message that has not left yet is sent with the new text when its key arrives.
     if (!entry.waitsForKey()) queueChange(PendingChange(threadId, packetId, OP_EDIT, at = editedAt))
 }
@@ -400,13 +448,25 @@ internal fun MeshViewModel.unsendOwnMessage(packetId: String) {
     val entry = persistentChatManager.getPacket(thread, packetId) ?: return
     if (entry.isIncoming || entry.isUnsent || entry.isNoteOfThisPhone()) return
     if (!persistentChatManager.unsendPacket(packetId, thread)) return
-    // The message itself is not tried again, and this phone no longer hands it on.
-    pendingChatAcks[packetId] = true
-    pendingAckFailoverJobs.remove(packetId)?.cancel()
-    val carried = dtnController.onCustodyAckReceived(packetId)
-    _uiState.update { it.copy(pendingDtnCount = carried) }
+    stopSending(packetId)
+    dropFileOf(thread, entry)
     refreshConversationsList()
+    scheduleAccountBackupSync()
     if (!entry.waitsForKey()) queueChange(PendingChange(thread, packetId, OP_UNSEND))
+}
+
+/** The message, its file and its retries are not tried again, and this phone no longer hands any of them on. */
+private fun MeshViewModel.stopSending(packetId: String) {
+    cancelledSends.add(packetId)
+    // A file that was offered again has an ID of its own.
+    fun isOf(id: String) = id == packetId || id.startsWith("$packetId$RETRY_MARK")
+    val carried = dtnController.activeBundles().map { it.packetId }.filter(::isOf)
+    for (id in (listOf(packetId) + carried + pendingChatAcks.keys.filter(::isOf)).distinct()) {
+        pendingChatAcks[id] = true
+        pendingAckFailoverJobs.remove(id)?.cancel()
+        dtnController.onCustodyAckReceived(id)
+    }
+    _uiState.update { it.copy(pendingDtnCount = dtnController.activeCount()) }
 }
 
 internal fun MeshViewModel.reactToMessage(packetId: String, emoji: String) {
@@ -467,36 +527,43 @@ internal fun MeshViewModel.receiptPacketId(type: String, ackedId: String, toId: 
 }
 
 /**
- * The chats in which [c]'s receipt for [ackedId] counts. Empty if this phone has no message of its own with that
- * ID, null if it has one and the receipt is not from who it was sent to.
+ * What [c]'s receipt for [ackedId] is worth. True: it proves that it comes from who the message was sent to. False:
+ * nothing proves that, so it only shows the message as delivered. Null: it does not count at all.
  */
-internal fun MeshViewModel.chatsOfReceipt(c: IncomingPacketContext, ackedId: String): List<String>? {
-    val own = persistentChatManager.threadsWithOwnMessage(ackedId.substringBefore(RETRY_MARK))
-    if (own.isEmpty() || c.packet.sourceTransport == "WEB PORTAL") return own
+internal fun MeshViewModel.receiptProofOf(c: IncomingPacketContext, ackedId: String): Boolean? {
+    // Nobody confirms a change, and a receipt must not take its queued copy.
+    if (ackedId.startsWith("chg_")) return null
+    val entryId = ackedId.substringBefore(RETRY_MARK)
+    val threads = persistentChatManager.threadsWithOwnMessage(entryId)
+    if (threads.isEmpty()) return false
+    // A message that waits for its key has not left, so nobody can have it.
+    val own = threads.filter { persistentChatManager.getPacket(it, entryId)?.waitsForKey() != true }
     val proof = RECEIPT_PROOF.find(c.packet.packetId)?.groupValues?.get(1)
-    // A contact that has sent a proof once is not believed without one. 2.4.9 never sends one.
-    fun isProven(secret: ByteArray?, contact: String): Boolean {
-        if (proof == null) return !prefs.provesReceipts(contact)
-        if (secret == null) return false
+    // A contact that has sent a proof once is not believed without one. 2.4.9 never sends one. A group's key is
+    // known to every member, so its proof says nothing about what one of them runs.
+    fun check(secret: ByteArray?, contact: String?): Boolean? {
+        if (proof == null) return false.takeIf { contact == null || !prefs.provesReceipts(contact) }
+        if (secret == null) return null
         val expected = receiptProof(secret, c.packet.type, ackedId, c.packet.srcNodeId)
-        val isValid = MessageDigest.isEqual(expected.toByteArray(), proof.toByteArray())
-        if (isValid) prefs.setProvesReceipts(contact)
-        return isValid
+        if (!MessageDigest.isEqual(expected.toByteArray(), proof.toByteArray())) return null
+        contact?.let { prefs.setProvesReceipts(it) }
+        return true
     }
-    return own.filter { thread ->
+    val verdicts = own.mapNotNull { thread ->
         when {
             thread.startsWith("dm_") -> {
                 val peer = thread.removePrefix("dm_")
+                if (!isSameContact(peer, c.identityId)) return@mapNotNull null
                 val key = contactKeyOf(peer)
-                isSameContact(peer, c.identityId) && isProven(key?.let { secretWith(it) }, key ?: peer)
+                check(key?.let { secretWith(it) }, key ?: peer)
             }
             thread.startsWith("group_") -> {
                 val groupId = thread.removePrefix("group_")
                 val group = myGroup(groupId)
-                group != null && isMember(group, c.identityId) &&
-                    isProven(secretOfGroup(groupId), "$groupId|${PeerKeyPolicy.idHex(c.identityId)}")
+                if (group == null || !isMember(group, c.identityId)) null else check(secretOfGroup(groupId), null)
             }
-            else -> true
+            else -> false
         }
-    }.ifEmpty { null }
+    }
+    return if (verdicts.isEmpty()) null else true in verdicts
 }

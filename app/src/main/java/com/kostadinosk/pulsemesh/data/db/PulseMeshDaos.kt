@@ -40,6 +40,9 @@ interface MessageDao {
     @Query("SELECT DISTINCT threadId FROM messages")
     fun getAllThreadIds(): List<String>
 
+    @Query("SELECT COUNT(*) FROM messages WHERE attachmentPath = :path")
+    fun countWithAttachment(path: String): Int
+
     @Query("SELECT * FROM messages WHERE id = :packetId")
     fun getByPacketId(packetId: String): List<MessageEntity>
 

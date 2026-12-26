@@ -474,6 +474,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     // Tracks delivery ACKs for outgoing CHAT and E2EE_DM messages (packetId -> acked)
     val pendingChatAcks = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /** Chat entries that were unsent while their file or voice note was still going out. */
+    internal val cancelledSends: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Tests move this to see held changes expire. */
+    internal var heldClock: () -> Long = System::currentTimeMillis
     internal val lastDuplicateAckSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     val linkCostRouter = com.kostadinosk.pulsemesh.service.LinkCostRouter()
     val floodController = com.kostadinosk.pulsemesh.service.MeshFloodController()
@@ -2281,6 +2287,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val cleanId = threadId.trim()
         if (cleanId.isBlank()) return
         persistentChatManager.deleteThread(cleanId)
+        forgetChangesOfChat(cleanId)
         unreadCountsByThread.remove(cleanId)
         notificationManager.cancelChatNotificationForThread(cleanId)
 
@@ -2378,6 +2385,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val matchingPackets = mutableListOf<MeshPacket>()
         // A file that was offered again is asked for under the ID of that try.
         val targetId = targetPacketId.substringBefore(RETRY_MARK)
+        // Still queued: no receipt has proven that it arrived.
+        val queued = dtnController.activeBundles().mapTo(HashSet()) { it.packetId }
         for (tid in candidateThreads) {
             val pkts = persistentChatManager.getPacketsForThread(tid)
             if (targetId.isNotBlank()) {
@@ -2386,7 +2395,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             if (matchingPackets.isEmpty()) {
                 // A file only goes again if it is the one asked for: it is large, and 2.4.9 never confirms it.
                 matchingPackets.addAll(
-                    pkts.filter { !it.isIncoming && !it.isDelivered && !it.awaitsFileAck && (now - it.timestamp) <= 600_000L }
+                    pkts.filter { !it.isIncoming && (!it.isDelivered || it.id in queued) && !it.awaitsFileAck && (now - it.timestamp) <= 600_000L }
                         .takeLast(5)
                 )
             }
@@ -2451,7 +2460,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 pkt.type == "GROUP_INVITE" ||
                 pkt.type == "GROUP_CHAT" ||
                 pkt.type == "SOS" ||
-                pkt.type == TYPE_MSG_CHANGE ||
+                // A private change goes where the private message goes.
+                (pkt.type == TYPE_MSG_CHANGE && pkt.groupId.isNotBlank()) ||
                 normalizeId(pkt.dstNodeId) == normPeer
         }
 

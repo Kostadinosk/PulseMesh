@@ -60,6 +60,8 @@ internal class IncomingPacketContext(
     val identityId: String,
     /** What [com.kostadinosk.pulsemesh.service.PeerKeyPolicy] said about the attached key. Null if there is none. */
     val keyDecision: PeerKeyPolicy.Decision?,
+    /** The key known for the sender before this packet. One that the packet brought is not in it. */
+    val keyBefore: String?,
     /** The text of a message that was already decrypted, see [claimSavedContact]. */
     val openedDm: DmDecryptResult?,
     /** Set for SOS and SOS_CLEAR. */
@@ -140,6 +142,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         }
 
         // Who this is. From here on keys, sessions and SOS alarms use [who], never the short form in the packet.
+        val keyBefore = contactKeyOf(prefs.peerIds.identify(received.srcNodeId).id)
         val openedDm = claimSavedContact(received)
         val who = prefs.peerIds.identify(received.srcNodeId)
         val sosSigner = if (isSosFamily) identifySosSigner(received, who) else null
@@ -439,5 +442,5 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         if (keyDecision != null && packet.type != "KEY_ANNOUNCE") onPeerKeyDecided(who.id, keyDecision)
 
         // 2. Handle specific packet types
-    return IncomingPacketContext(packet = packet, state = state, normSrc = normSrc, normSelf = normSelf, canonicalSrcId = canonicalSrcId, identityId = who.id, keyDecision = keyDecision, openedDm = openedDm, sosSigner = sosSigner, resolvedTransport = resolvedTransport, resolvedRssiDbm = resolvedRssiDbm, receivedHops = receivedHops, peerNode = peerNode, updatedNodes = updatedNodes, peerCount = peerCount, effectiveCallsign = effectiveCallsign, fallbackCallNode = fallbackCallNode)
+    return IncomingPacketContext(packet = packet, state = state, normSrc = normSrc, normSelf = normSelf, canonicalSrcId = canonicalSrcId, identityId = who.id, keyDecision = keyDecision, keyBefore = keyBefore, openedDm = openedDm, sosSigner = sosSigner, resolvedTransport = resolvedTransport, resolvedRssiDbm = resolvedRssiDbm, receivedHops = receivedHops, peerNode = peerNode, updatedNodes = updatedNodes, peerCount = peerCount, effectiveCallsign = effectiveCallsign, fallbackCallNode = fallbackCallNode)
 }

@@ -296,6 +296,10 @@ class PersistentChatManager(context: Context) {
         memoryCache[threadId]?.firstOrNull { it.id == packetId }
             ?: messageDao.getOneInThread(threadId, packetId)?.let { fromEntity(it) }
 
+    /** Files are stored by their content, so two entries can share one. */
+    @Synchronized
+    fun isAttachmentInUse(path: String): Boolean = messageDao.countWithAttachment(path) > 0
+
     /** The chats that hold a message of this phone with this ID. */
     @Synchronized
     fun threadsWithOwnMessage(packetId: String): List<String> =

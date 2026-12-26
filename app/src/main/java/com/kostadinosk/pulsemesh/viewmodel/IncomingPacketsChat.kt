@@ -48,21 +48,24 @@ internal fun MeshViewModel.handleChatAck(c: IncomingPacketContext): Boolean {
     with(c) {
         val ackedId = packet.payload.trim()
         // Only who the message was sent to can confirm it.
-        if (ackedId.isNotBlank() && chatsOfReceipt(c, ackedId) != null) {
-            markAsDelivered(c, ackedId)
-        }
+        val isProven = if (ackedId.isBlank()) null else receiptProofOf(c, ackedId)
+        if (isProven != null) markAsDelivered(c, ackedId, isProven)
     }
     return true
 }
 
-private fun MeshViewModel.markAsDelivered(c: IncomingPacketContext, ackedId: String) {
+/**
+ * Any receipt that counts ends the quick retries. Only a proven one removes the queued copy, which is what still
+ * reaches the recipient if the receipt was not theirs.
+ */
+private fun MeshViewModel.markAsDelivered(c: IncomingPacketContext, ackedId: String, isProven: Boolean) {
     with(c) {
             pendingChatAcks[ackedId] = true
             pendingAckFailoverJobs.remove(ackedId)?.cancel()
             val ackTier = packetPrimaryTierMap.remove(ackedId) ?: mapTransportToTier(packet.sourceTransport)
             linkCostRouter.recordAckSuccess(packet.srcNodeId, ackTier)
             refreshRouterTelemetry()
-            val remainingDtn = dtnController.onCustodyAckReceived(ackedId)
+            val remainingDtn = if (isProven) dtnController.onCustodyAckReceived(ackedId) else dtnController.activeCount()
             val updated = persistentChatManager.markPacketDelivered(ackedId, effectiveCallsign)
             // Immediately update in-memory UI packets so the checkmark flips to RECEIVED without delay
             _uiState.update { cur ->
@@ -101,11 +104,12 @@ private fun MeshViewModel.markAsDelivered(c: IncomingPacketContext, ackedId: Str
 internal fun MeshViewModel.handleChatRead(c: IncomingPacketContext): Boolean {
     with(c) {
         val readId = packet.payload.trim()
-        val chats = if (readId.isBlank()) null else chatsOfReceipt(c, readId)
-        if (chats != null) {
-            // Only a direct message has one reader. Elsewhere a read receipt just says that it arrived.
-            if (chats.isNotEmpty() && chats.none { it.startsWith("dm_") }) {
-                markAsDelivered(c, readId)
+        val isProven = if (readId.isBlank()) null else receiptProofOf(c, readId)
+        if (isProven != null) {
+            // Without proof it is no more than a delivery receipt. Only a direct message has one reader.
+            val isDirect = persistentChatManager.threadsWithOwnMessage(readId).any { it.startsWith("dm_") }
+            if (!isProven || !isDirect) {
+                markAsDelivered(c, readId, isProven)
                 return true
             }
             pendingChatAcks[readId] = true
@@ -274,14 +278,24 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             hops = receivedHops,
             rssiDbm = resolvedRssiDbm,
             transport = resolvedTransport,
-            rawHexBadge = "[${packet.packetId} | $canonicalSrcId->$grpId | Hop $receivedHops]",
+            rawHexBadge = "[${packet.packetId} | $canonicalSrcId->$grpId | Hop $receivedHops${authorKeyMark(identityId)}]",
             isIncoming = true,
             timestamp = packet.timestamp
         )
         // The group's key opened the text, so a member wrote the offer in it.
         val offer = if (packet.type == "GROUP_CHAT") FileCrypto.readOffer(decryptedText) else null
-        if (offer == null) persistentChatManager.savePacket(groupThreadId, groupMsgPkt)
-        else if (!takeFileOffer(c, offer, groupThreadId, groupMsgPkt)) return true
+        val stored = if (offer != null) {
+            if (!takeFileOffer(c, offer, groupThreadId, groupMsgPkt)) return true
+            null
+        } else {
+            persistentChatManager.savePacket(groupThreadId, groupMsgPkt)
+            applyHeldChanges(c, groupThreadId, groupMsgPkt.id)
+        }
+        // Unsent before it arrived: nothing to show, count or announce.
+        if (stored?.isUnsent == true) {
+            refreshConversationsList()
+            return true
+        }
         if (!state.isAppInForeground || state.selectedTabIndex != 1 || state.selectedThreadId != groupThreadId) {
             unreadCountsByThread.compute(groupThreadId) { _, prev -> (prev ?: 0) + 1 }
             val grpName = state.meshGroups.find { it.groupId == grpId }?.groupName ?: "Group $grpId"
@@ -289,7 +303,8 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
                 threadId = groupThreadId,
                 senderCallsign = "$effectiveCallsign @ $grpName",
                 senderNodeId = canonicalSrcId,
-                messagePreview = offer?.let { fileNotificationText(state.appLanguage, it) } ?: decryptedText,
+                messagePreview = offer?.let { fileNotificationText(state.appLanguage, it) }
+                    ?: stored?.content ?: decryptedText,
                 transport = resolvedTransport
             )
         }
@@ -472,6 +487,8 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             if (wasChanged(threadId, packet.packetId, identityId)) return true
 
             val legacySuffix = if (isLegacyNoForwardSecrecy) " | LEGACY_NO_FS" else ""
+            // A direct chat's changes are proven by its ratchet.
+            val keyMark = if (threadId.startsWith("dm_")) "" else authorKeyMark(identityId)
             val chatPkt = MeshPacket(
                 id = packet.packetId,
                 sourceId = peerNode?.id ?: canonicalSrcId,
@@ -482,7 +499,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                 hops = receivedHops,
                 rssiDbm = resolvedRssiDbm,
                 transport = resolvedTransport,
-                rawHexBadge = "[${packet.packetId} | $canonicalSrcId->${packet.dstNodeId} | Hop $receivedHops$legacySuffix]",
+                rawHexBadge = "[${packet.packetId} | $canonicalSrcId->${packet.dstNodeId} | Hop $receivedHops$legacySuffix$keyMark]",
                 isIncoming = true,
                 timestamp = packet.timestamp
             )
@@ -508,9 +525,18 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             val offer = if (threadId.startsWith("dm_") && isDmCiphertext(packet.payload)) {
                 FileCrypto.readOffer(displayContent)
             } else null
-            if (offer == null) persistentChatManager.savePacket(threadId, chatPkt)
-            else if (!takeFileOffer(c, offer, threadId, chatPkt)) return true
-            val preview = offer?.let { fileNotificationText(state.appLanguage, it) } ?: displayContent
+            val stored = if (offer != null) {
+                if (!takeFileOffer(c, offer, threadId, chatPkt)) return true
+                null
+            } else {
+                persistentChatManager.savePacket(threadId, chatPkt)
+                applyHeldChanges(c, threadId, chatPkt.id)
+            }
+            if (stored?.isUnsent == true) {
+                refreshConversationsList()
+                return true
+            }
+            val preview = offer?.let { fileNotificationText(state.appLanguage, it) } ?: stored?.content ?: displayContent
             val isCurrentlyViewingThisThread = appInForeground &&
                 _uiState.value.selectedTabIndex == 1 &&
                 _uiState.value.selectedThreadId == threadId

@@ -13,6 +13,7 @@ import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.FileCrypto
 import com.kostadinosk.pulsemesh.service.FileOffer
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
@@ -803,7 +804,14 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
 
         vm.receive(ack(b, vm, "FILE_ACK", done.put("p", FileCrypto.ackProof(offer.key, offer.transferId)).toString()))
         assertTrue(own(vm, thread).isDelivered)
-        vm.receive(ack(b, vm, "CHAT_READ", own(vm, thread).id))
+        // Only a receipt that proves its sender shows a message as read.
+        val read = ack(b, vm, "CHAT_READ", own(vm, thread).id)
+        val secret = TacticalE2eeManager.computeEcdhSharedSecret(b.keys.privateKeyBase64, vm.prefs.ecPublicKey)
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            .apply { init(javax.crypto.spec.SecretKeySpec(secret, "HmacSHA256")) }
+        val text = "PM_RCPT_V1|CHAT_READ|${read.payload}|${PeerKeyPolicy.idHex(b.id)}"
+        val proof = mac.doFinal(text.toByteArray()).copyOf(16).joinToString("") { "%02x".format(it) }
+        vm.receive(read.copy(packetId = read.packetId + "_p$proof"))
         assertEquals("READ", own(vm, thread).deliveryStatus)
     }
 

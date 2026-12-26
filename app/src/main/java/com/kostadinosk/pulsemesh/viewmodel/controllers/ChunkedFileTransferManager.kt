@@ -502,6 +502,21 @@ class ChunkedFileTransferManager(context: Context) {
         return done
     }
 
+    /** Ends what is being sent or received for an entry that was unsent. */
+    @Synchronized
+    fun cancelTransfers(entryId: String, isItsChat: (threadId: String) -> Boolean) {
+        fun isOf(p: FileTransferProgress) = isItsChat(p.threadId) && p.entryId.ifBlank { p.transferId } == entryId
+        val out = outboundMap.values.filter { isOf(it.progress) }.map { it.progress.transferId }
+        val into = inboundMap.values.filter { isOf(it.progress) }.map { it.progress.transferId }
+        out.forEach { outboundMap.remove(it) }
+        into.forEach { inboundMap.remove(it) }
+        _transfers.update { it - (out + into).toSet() }
+    }
+
+    fun deleteAttachment(blobPath: String) {
+        blobStore.deleteBlob(blobPath)
+    }
+
     fun readEncryptedAttachment(blobPath: String): ByteArray? = blobStore.readDecryptedBlob(blobPath)
 
     fun storeAttachment(bytes: ByteArray): String = blobStore.storeEncryptedBlob(bytes).first

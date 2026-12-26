@@ -332,7 +332,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                 triggerHaptic(160)
             }
             else -> {
-                val text = submitted.text.ifBlank { submitted.payload }.trim()
+                val text = asTypedText(submitted.text.ifBlank { submitted.payload }.trim())
                 if (text.isBlank()) return@launch
                 val tid = submitted.threadId
                 val isEnc = tid == "channel_encrypted"

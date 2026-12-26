@@ -54,7 +54,7 @@ private fun MeshViewModel.freeEntryId(thread: String, wanted: String, seed: Stri
  * True if the user has dealt with this chat: files in it are trusted more. For a contact, the user has written to them
  * or verified them. Anyone can add this phone to a group, so a group counts only if the user created it or wrote in it.
  */
-private fun MeshViewModel.isKnownChat(thread: String): Boolean {
+internal fun MeshViewModel.isKnownChat(thread: String): Boolean {
     if (thread.startsWith("group_")) return persistentChatManager.hasPacket(thread) { !it.isIncoming }
     if (!thread.startsWith("dm_")) return false
     val id = thread.removePrefix("dm_")
@@ -99,6 +99,7 @@ internal fun MeshViewModel.takeFileOffer(c: IncomingPacketContext, offer: FileOf
             attachmentSizeBytes = offer.size
         )
     )
+    if (applyHeldChanges(c, thread, id)?.isUnsent == true) return false
     openFile(c, offer, thread, id)
     return true
 }
@@ -229,6 +230,7 @@ private fun MeshViewModel.storePlainFile(c: IncomingPacketContext, done: FileTra
             attachmentSizeBytes = done.totalBytes
         )
     )
+    applyHeldChanges(c, done.threadId, id)
 }
 
 /** The text of a voice note that arrived in chunks, or null if it does not open with the chat's key. */
@@ -270,6 +272,7 @@ private fun MeshViewModel.storeChunkedVoiceNote(c: IncomingPacketContext, done: 
             voiceDurationMs = note.durationMs
         )
     )
+    applyHeldChanges(c, done.threadId, done.transferId)
     return true
 }
 

@@ -3,7 +3,16 @@
 
 package com.kostadinosk.pulsemesh
 
+import android.app.Application
+import android.app.NotificationManager
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.kostadinosk.pulsemesh.service.FileCrypto
+import com.kostadinosk.pulsemesh.service.FileOffer
+import com.kostadinosk.pulsemesh.viewmodel.controllers.ChunkedFileTransferManager
+import kotlinx.coroutines.flow.update
+import org.robolectric.Shadows.shadowOf
+import java.io.File
 import androidx.compose.ui.test.onNodeWithTag
 import com.kostadinosk.pulsemesh.ui.screens.MessageBubble
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
@@ -360,15 +369,446 @@ class MessageChangeAuthTest : PeerIdentityTestBase() {
         assertTrue("and nothing confirms it as one", wire.none { it.type == "CHAT_ACK" })
     }
 
+    // --- A change that overtakes its message ----------------------------------------------------
+
+    private fun notifications(): String =
+        shadowOf(app().getSystemService(NotificationManager::class.java)).allNotifications
+            .joinToString("\n") { "${it.extras.getCharSequence("android.title")} ${it.extras.getCharSequence("android.text")}" }
+
+    private fun app() = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun unread(vm: MeshViewModel, thread: String) =
+        vm.uiState.value.conversations.firstOrNull { it.threadId == thread }?.unreadCount ?: 0
+
     @Test
-    fun aChangeThatComesBeforeItsMessageIsDropped() {
+    fun anUnsendThatArrivesFirstHidesTheMessage() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.receive(privately(vm, b, unsend("m1")))
+        // It waits for its message across a restart.
+        vm = tapped()
+
+        vm.receive(dm(vm, b, "regret", id = "m1"))
+
+        assertEquals(listOf("[Message unsent]"), vm.contents(thread))
+        assertEquals(0, unread(vm, thread))
+        assertFalse(notifications(), notifications().contains("regret"))
+    }
+
+    @Test
+    fun anEditAndAReactionThatArriveFirstAreApplied() {
         val vm = tapped()
         val (b, thread) = knownContact(vm)
+        val at = now()
+        vm.receive(privately(vm, b, edit("m1", "older", at)), privately(vm, b, edit("m1", "newer", at + 1)))
+        vm.receive(privately(vm, b, react("m1", "👍")))
 
-        vm.receive(privately(vm, b, edit("m1", "second")))
         vm.receive(dm(vm, b, "first", id = "m1"))
 
-        assertEquals(listOf("first"), vm.contents(thread))
+        assertEquals(listOf("newer"), vm.contents(thread))
+        assertEquals(1, entry(vm, thread, "m1").reactions.getValue("👍").size)
+    }
+
+    @Test
+    fun groupAndPublicUnsendsThatArriveFirstHideTheMessage() {
+        val vm = tapped()
+        val b = phone()
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        group(vm, "g1", key, b)
+        vm.receive(toGroup(key, b, marker + unsend("m1").signed(b, "g1")))
+        vm.receive(inPublic(b, unsend("p1").signed(b, "ALL")))
+
+        vm.receive(toGroup(key, b, "of the group", type = "GROUP_CHAT", id = "m1"))
+        vm.receive(packet(b, "CHAT", "public words", id = "p1"))
+
+        assertEquals(listOf("[Message unsent]"), vm.contents("group_g1"))
+        assertEquals(listOf("[Message unsent]"), vm.contents("channel_primary"))
+        assertEquals(0, unread(vm, "group_g1"))
+        assertFalse(notifications(), notifications().contains("of the group") || notifications().contains("public words"))
+    }
+
+    @Test
+    fun aStrangersHeldChangeDoesNotTouchAnothersMessage() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val (c, _) = knownContact(vm)
+        vm.receive(privately(vm, c, unsend("m1")), inPublic(c, unsend("p1").signed(c, "ALL")))
+
+        vm.receive(dm(vm, b, "stays", id = "m1"), packet(b, "CHAT", "public stays", id = "p1"))
+
+        assertEquals(listOf("stays"), vm.contents(thread))
+        assertEquals(listOf("public stays"), vm.contents("channel_primary"))
+    }
+
+    @Test
+    fun strangersCannotPushOutWhatAContactSent() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.write(thread, "hello")
+        vm.receive(privately(vm, b, unsend("m1")))
+
+        repeat(12) { n ->
+            val stranger = phone()
+            vm.receive(announce(stranger))
+            repeat(25) { vm.receive(privately(vm, stranger, unsend("x${n}_$it"))) }
+            vm.receive(inPublic(stranger, unsend("y$n").signed(stranger, "ALL")))
+        }
+        vm.receive(dm(vm, b, "regret", id = "m1"))
+
+        assertFalse(vm.contents(thread).toString(), "regret" in vm.contents(thread))
+    }
+
+    @Test
+    fun aFileThatWasUnsentBeforeItArrivedIsNotOpened() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val (offerText, chunks) = fileFrom(vm, b, ByteArray(3_000) { 7 })
+        vm.receive(privately(vm, b, unsend("f1")))
+
+        vm.receive(dm(vm, b, offerText, id = "f1"))
+        chunks.forEach { vm.receive(it) }
+
+        val entry = entry(vm, thread, "f1")
+        assertTrue(entry.isUnsent)
+        assertEquals("", entry.attachmentPath)
+        assertEquals(0, unread(vm, thread))
+        assertFalse(notifications(), notifications().contains("plan.pdf"))
+    }
+
+    @Test
+    fun aHeldChangeExpires() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.receive(privately(vm, b, unsend("m1")))
+        vm.heldClock = { System.currentTimeMillis() + 73L * 60 * 60 * 1000 }
+
+        vm.receive(dm(vm, b, "late", id = "m1"))
+
+        assertEquals(listOf("late"), vm.contents(thread))
+    }
+
+    @Test
+    fun aHeldEditIsNotSavedInClear() {
+        val vm = tapped()
+        val (b, _) = knownContact(vm)
+        vm.receive(privately(vm, b, edit("m1", "SECRETWORDS")))
+
+        assertTrue(saved().getString("held_message_changes", "")!!.isNotBlank())
+        assertFalse(saved().all.values.joinToString().contains("SECRETWORDS"))
+    }
+
+    // --- Public edits need the author's own key -------------------------------------------------
+
+    private fun publicContent(vm: MeshViewModel, id: String) = entry(vm, "channel_primary", id).content
+
+    @Test
+    fun aStrangersKeyNeverSpeaksForAnUnknownAuthor() {
+        val vm = tapped()
+        val x = phone()
+        val evil = phone()
+        vm.receive(packet(x, "CHAT", "north gate", pk = "", id = "p1"), packet(x, "CHAT", "second", pk = "", id = "p2"))
+
+        // Sent twice: the first copy leaves the key behind.
+        repeat(2) {
+            vm.receive(inPublic(evil, edit("p1", "forged").signed(evil, "ALL", x.id), srcId = x.id))
+            vm.receive(inPublic(evil, unsend("p2").signed(evil, "ALL", x.id), srcId = x.id))
+        }
+
+        assertEquals("north gate", publicContent(vm, "p1"))
+        assertFalse(entry(vm, "channel_primary", "p2").isUnsent)
+
+        vm.receive(inPublic(x, edit("p1", "south gate").signed(x, "ALL")))
+        assertEquals("south gate", publicContent(vm, "p1"))
+    }
+
+    @Test
+    fun aForgedKeyThatIsAnnouncedLaterDoesNotCount() {
+        val vm = tapped()
+        val x = phone()
+        val evil = phone()
+        vm.receive(packet(x, "CHAT", "north gate", pk = "", id = "p1"))
+        vm.receive(announce(evil, srcId = x.id))
+
+        vm.receive(inPublic(evil, edit("p1", "forged").signed(evil, "ALL", x.id), srcId = x.id))
+        vm.receive(inPublic(evil, unsend("p1").signed(evil, "ALL", x.id), srcId = x.id))
+
+        assertEquals("north gate", publicContent(vm, "p1"))
+        assertFalse(entry(vm, "channel_primary", "p1").isUnsent)
+    }
+
+    @Test
+    fun anIdThatIsNotMadeFromAKeyNeedsTheKeyItHadWithTheMessage() {
+        val vm = tapped()
+        val x = browser()
+        val evil = phone()
+        vm.receive(packet(x, "CHAT", "north gate", id = "p1"))
+
+        vm.receive(inPublic(evil, edit("p1", "forged").signed(evil, "ALL", x.id), srcId = x.id))
+        assertEquals("north gate", publicContent(vm, "p1"))
+
+        vm.receive(inPublic(x, edit("p1", "south gate").signed(x, "ALL")))
+        assertEquals("south gate", publicContent(vm, "p1"))
+
+        val y = browser("0x00DECADE1234F00D")
+        vm.receive(packet(y, "CHAT", "no key yet", pk = "", id = "p2"))
+        repeat(2) { vm.receive(inPublic(evil, unsend("p2").signed(evil, "ALL", y.id), srcId = y.id)) }
+        assertFalse(entry(vm, "channel_primary", "p2").isUnsent)
+    }
+
+    // --- Receipts without proof -----------------------------------------------------------------
+
+    private fun queued(vm: MeshViewModel, id: String) = vm.getPendingDtnPacketsSnapshot().any { it.packetId == id }
+
+    @Test
+    fun aReceiptWithoutProofOnlyShowsDelivery() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.write(thread, "one")
+        val one = own(vm, thread, "one").id
+
+        vm.receive(receipt(vm, b, "CHAT_READ", one, proofBy = null))
+
+        assertTrue(entry(vm, thread, one).isDelivered)
+        assertNotEquals("READ", entry(vm, thread, one).deliveryStatus)
+        assertTrue("the queued copy stays", queued(vm, one))
+
+        vm.receive(receipt(vm, b, "CHAT_ACK", one))
+        assertFalse(queued(vm, one))
+    }
+
+    @Test
+    fun aReceiptWithoutProofDoesNotEndRetriesForGood() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.write(thread, "one")
+        vm.write(thread, "two")
+        val one = own(vm, thread, "one").id
+        val two = own(vm, thread, "two").id
+        vm.receive(receipt(vm, b, "CHAT_ACK", two))
+        vm.receive(receipt(vm, phone(), "CHAT_ACK", one, srcId = b.id, proofBy = null))
+        // A contact that never sent a proof, as on 2.4.9.
+        val (old, oldThread) = knownContact(vm)
+        vm.write(oldThread, "three")
+        val three = own(vm, oldThread, "three").id
+        vm.receive(receipt(vm, old, "CHAT_ACK", three, proofBy = null))
+        wire.clear()
+
+        vm.resyncUndeliveredOutgoingDmsForPeer(old.id)
+        vm.resyncUndeliveredOutgoingDmsForPeer(b.id)
+        settle()
+
+        assertEquals(setOf(one, three), wire.toList().filter { it.type == "E2EE_DM" }.map { it.packetId }.toSet())
+    }
+
+    @Test
+    fun aPortalGuestCannotAcknowledgeAnothersMessage() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.write(thread, "one")
+        val one = own(vm, thread, "one").id
+        val guest = browser()
+
+        vm.receive(receipt(vm, guest, "CHAT_ACK", one, proofBy = null).copy(sourceTransport = "WEB PORTAL"))
+        vm.receive(receipt(vm, guest, "CHAT_READ", one, proofBy = null).copy(sourceTransport = "WEB PORTAL"))
+
+        assertFalse(entry(vm, thread, one).isDelivered)
+        assertTrue(queued(vm, one))
+
+        // The guest's own chat still works.
+        vm.receive(announce(guest))
+        val own = chatWith(vm, guest)
+        vm.write(own, "to the guest")
+        val id = own(vm, own, "to the guest").id
+        vm.receive(receipt(vm, guest, "CHAT_ACK", id, proofBy = null).copy(sourceTransport = "WEB PORTAL"))
+        assertTrue(entry(vm, own, id).isDelivered)
+    }
+
+    @Test
+    fun nobodysReceiptDropsAQueuedChange() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.write(thread, "one")
+        vm.selectThread(thread)
+        vm.unsendMessage(own(vm, thread, "one").id)
+        settle()
+        val change = vm.getPendingDtnPacketsSnapshot().single { it.type == "MSG_CHANGE" }.packetId
+
+        vm.receive(receipt(vm, phone(), "CHAT_ACK", change, proofBy = null))
+        vm.receive(receipt(vm, b, "CHAT_ACK", change))
+
+        assertTrue(queued(vm, change))
+    }
+
+    @Test
+    fun aGroupProofDoesNotStopAnotherMembersPlainReceipts() {
+        val vm = tapped()
+        val b = phone()
+        val c = phone()
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        group(vm, "g1", key, b, c)
+        vm.sendMessageInThread("group_g1", "one")
+        vm.sendMessageInThread("group_g1", "two")
+        idle()
+        val one = own(vm, "group_g1", "one").id
+        val two = own(vm, "group_g1", "two").id
+        val mac = Mac.getInstance("HmacSHA256").apply {
+            init(SecretKeySpec(android.util.Base64.decode(key, android.util.Base64.DEFAULT), "HmacSHA256"))
+        }
+        val proof = hex(mac.doFinal("PM_RCPT_V1|CHAT_ACK|$one|${PeerKeyPolicy.idHex(b.id)}".toByteArray()).copyOf(16))
+        val made = receipt(vm, b, "CHAT_ACK", one, proofBy = null)
+
+        vm.receive(made.copy(packetId = made.packetId + "_p$proof"))
+        vm.receive(receipt(vm, b, "CHAT_ACK", two, proofBy = null))
+
+        assertTrue(entry(vm, "group_g1", one).isDelivered)
+        assertTrue(entry(vm, "group_g1", two).isDelivered)
+    }
+
+    @Test
+    fun whatAContactProvedIsForgottenWithTheChatAndByTheDuressWipe() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val (c, otherThread) = knownContact(vm)
+        vm.receive(privately(vm, b, unsend("x")), privately(vm, c, unsend("y")))
+        fun flags() = saved().all.keys.filter { it.startsWith("receipt_proof_") }
+        assertEquals(2, flags().size)
+
+        vm.deleteChatThread(thread)
+        assertEquals(1, flags().size)
+
+        vm.prefs.wipeSensitiveVaultForDuress()
+        assertEquals(emptyList<String>(), flags())
+    }
+
+    // --- Unsending a file -----------------------------------------------------------------------
+
+    /** A file that [from] sends to this phone: the text of its offer, and its chunks. */
+    private fun fileFrom(vm: MeshViewModel, from: Phone, bytes: ByteArray): Pair<String, List<WireMeshPacket>> {
+        val offer = FileOffer("plan.pdf", "application/pdf", bytes.size.toLong(), 1024, FileCrypto.newKey())
+        val chunks = ChunkedFileTransferManager(app()).startOutboundTransfer(
+            offer.transferId, "x", vm.uiState.value.localNodeId, offer.name, offer.mime, bytes, 1024, offer.key
+        ).map { it.copy(srcNodeId = from.id, srcCallsign = "Alpha") }
+        return FileCrypto.offerText("A file", offer) to chunks
+    }
+
+    @Test
+    fun unsendingAFileStopsItAndRemovesIt() {
+        val vm = tapped()
+        val (_, thread) = knownContact(vm)
+        vm.sendFileAttachment(thread, "plan.pdf", "application/pdf", ByteArray(60_000) { (it % 251).toByte() })
+        settle(ms = 300)
+        val file = vm.persistentChatManager.getPacketsForThread(thread).single()
+        assertTrue(File(app().filesDir, file.attachmentPath).exists())
+        vm.retrySendChatPacket(file)
+        settle(ms = 100)
+        vm.selectThread(thread)
+
+        vm.unsendMessage(file.id)
+        val mark = wire.size
+        settle(ms = 4_000)
+
+        assertEquals(0, wire.toList().drop(mark).count { it.type == "FILE_CHUNK" })
+        assertEquals(emptyList<String>(), vm.getPendingDtnPacketsSnapshot().filter { it.type == "E2EE_DM" }.map { it.packetId })
+        assertFalse(File(app().filesDir, file.attachmentPath).exists())
+    }
+
+    @Test
+    fun anUnsentFileIsRemovedFromTheRecipient() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val (offerText, chunks) = fileFrom(vm, b, ByteArray(3_000) { 9 })
+        vm.receive(dm(vm, b, offerText, id = "f1"))
+        chunks.forEach { vm.receive(it) }
+        val path = entry(vm, thread, "f1").attachmentPath
+        assertTrue(File(app().filesDir, path).exists())
+
+        vm.receive(privately(vm, b, unsend("f1")))
+
+        assertFalse(File(app().filesDir, path).exists())
+    }
+
+    @Test
+    fun aSharedFileStaysAndARunningOneStops() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val bytes = ByteArray(3_000) { 5 }
+        val (first, firstChunks) = fileFrom(vm, b, bytes)
+        vm.receive(dm(vm, b, first, id = "f1"))
+        firstChunks.forEach { vm.receive(it) }
+        val (second, secondChunks) = fileFrom(vm, b, bytes)
+        vm.receive(dm(vm, b, second, id = "f2"))
+        secondChunks.forEach { vm.receive(it) }
+        val path = entry(vm, thread, "f1").attachmentPath
+
+        vm.receive(privately(vm, b, unsend("f1")))
+        assertTrue("another entry has the same file", File(app().filesDir, path).exists())
+
+        val (third, thirdChunks) = fileFrom(vm, b, ByteArray(3_000) { 6 })
+        vm.receive(dm(vm, b, third, id = "f3"))
+        vm.receive(thirdChunks.first())
+        vm.receive(privately(vm, b, unsend("f3")))
+        thirdChunks.drop(1).forEach { vm.receive(it) }
+
+        assertEquals("", entry(vm, thread, "f3").attachmentPath)
+        assertEquals(emptySet<String>(), vm.chunkedFileTransferManager.transfers.value.values
+            .filter { it.entryId == "f3" }.map { it.transferId }.toSet())
+    }
+
+    // --- Smaller rules --------------------------------------------------------------------------
+
+    @Test
+    fun typedTextThatStartsLikeAChangeStaysAMessage() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val typed = marker + unsend("m1")
+
+        val sent = vm.write(thread, typed)
+        vm.sendMessageInThread("channel_primary", typed)
+        idle()
+
+        assertEquals(1, vm.contents(thread).size)
+        assertTrue(vm.contents(thread).single().endsWith(typed))
+        assertFalse(opens(vm, b, sent.first())!!.startsWith(marker))
+        assertTrue(vm.contents("channel_primary").any { it.endsWith(typed) })
+        assertTrue(wire.none { it.type == "CHAT" && it.payload.startsWith(marker) })
+    }
+
+    @Test
+    fun ownEditsAndUnsendsAreBackedUp() {
+        val vm = tapped()
+        val (_, thread) = knownContact(vm)
+        vm.write(thread, "one")
+        val one = own(vm, thread, "one").id
+        vm.selectThread(thread)
+        vm.prefs.claimedUsername = "tester"
+        fun scheduled(change: () -> Unit): Boolean {
+            vm._uiState.update { it.copy(isInternetEnabled = true) }
+            vm.backupSyncJob = null
+            change()
+            val job = vm.backupSyncJob
+            job?.cancel()
+            vm._uiState.update { it.copy(isInternetEnabled = false) }
+            return job != null
+        }
+
+        assertTrue(scheduled { vm.sendEditedMessage(thread, one, "two") })
+        assertTrue(scheduled { vm.unsendMessage(one) })
+    }
+
+    @Test
+    fun aPrivateChangeIsHandedOnlyWhereItsMessageGoes() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.write(thread, "one")
+        vm.selectThread(thread)
+        vm.unsendMessage(own(vm, thread, "one").id)
+        settle()
+        wire.clear()
+
+        vm.flushPendingDtnPacketsToPeer(phone().id)
+        settle()
+
+        assertEquals(emptyList<String>(), wire.toList().filter { it.type == "MSG_CHANGE" }.map { it.packetId })
     }
 
     @Test
