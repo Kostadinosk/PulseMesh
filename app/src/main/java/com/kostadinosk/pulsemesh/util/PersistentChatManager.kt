@@ -17,6 +17,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 private const val MAX_MEMORY_CACHE_PER_THREAD = 200
+private const val ROWS_PER_QUERY = 500
 private const val PRUNE_MIN_INTERVAL_MS = 1_000L
 
 /** What a backup holds instead of a large photo or recording. */
@@ -27,6 +28,9 @@ internal const val OMITTED_MEDIA = "[Media attachment omitted to fit encrypted s
  * Keystore AES-256-GCM field encryption on Lite flavor) with FTS search, full messenger
  * metadata (replies, edits, unsend, delivery/read receipts, attachments, voice notes), and
  * one-time verified migration from legacy `chat_history_v7.json`.
+ *
+ * [memoryCache] holds every chat, but only the newest messages of it. The database holds all: whatever changes,
+ * deletes or looks for a message has to ask it too, and the database is never written from memory as a whole.
  */
 class PersistentChatManager(context: Context) {
 
@@ -135,11 +139,11 @@ class PersistentChatManager(context: Context) {
         memoryCache.clear()
         val allEntities = messageDao.getAllMessagesDesc()
         val seenIdsByThread = HashMap<String, HashSet<String>>()
-        var removedFake = false
+        val junkRows = mutableListOf<Long>()
         for (entity in allEntities) {
             val pkt = fromEntity(entity) ?: continue
-            if (isBlockedSystemPayload(pkt.content) || OffGridBleMeshEngine.isBlockedFakeCallsign(pkt.sourceCallsign)) {
-                removedFake = true
+            if (isJunk(pkt)) {
+                junkRows += entity.rowId
                 continue
             }
             val list = memoryCache.getOrPut(entity.threadId) { mutableListOf() }
@@ -148,9 +152,7 @@ class PersistentChatManager(context: Context) {
                 list.add(pkt)
             }
         }
-        if (removedFake) {
-            purgeCachedFakeThreads()
-        }
+        deleteRows(junkRows)
         seedDefaultChannelsIfMissing()
     }
 
@@ -163,33 +165,44 @@ class PersistentChatManager(context: Context) {
         }
     }
 
+    private fun deleteRows(rowIds: List<Long>) = rowIds.chunked(ROWS_PER_QUERY).forEach { messageDao.deleteRows(it) }
+
+    /** Entries of old bots and signals that are no messages. The user's own name can be any name. */
+    private fun isJunk(p: MeshPacket): Boolean =
+        isBlockedSystemPayload(p.content) || (p.isIncoming && OffGridBleMeshEngine.isBlockedFakeCallsign(p.sourceCallsign))
+
     @Synchronized
     fun purgeCachedFakeThreads(): Int {
         var removedCount = 0
-        val iter = memoryCache.entries.iterator()
-        while (iter.hasNext()) {
-            val entry = iter.next()
-            val tid = entry.key
-            val list = entry.value
-            val before = list.size
-            val removedIds = mutableListOf<String>()
-            list.removeAll { pkt ->
-                val drop = OffGridBleMeshEngine.isBlockedFakeCallsign(pkt.sourceCallsign) ||
-                    isBlockedSystemPayload(pkt.content)
-                if (drop) removedIds.add(pkt.id)
-                drop
+        for ((tid, list) in memoryCache) {
+            // Older junk can come into view when the newest is gone.
+            while (true) {
+                val junk = list.filter { isJunk(it) }
+                if (junk.isEmpty()) break
+                deleteRows(junk.mapNotNull { messageDao.getOneInThread(tid, it.id)?.rowId })
+                list.removeAll(junk)
+                removedCount += junk.size
+                refill(tid)
             }
-            removedCount += (before - list.size)
-            if (tid.startsWith("dm_") && list.isEmpty()) {
-                messageDao.deleteThread(tid)
-                iter.remove()
+            if (tid.startsWith("dm_") && list.isEmpty() && messageDao.countInThread(tid) == 0) {
+                memoryCache.remove(tid)
                 removedCount++
             }
         }
-        if (removedCount > 0) {
-            rebuildRoomFromCache()
-        }
         return removedCount
+    }
+
+    /** Brings older messages into memory after some were removed, so that a chat is empty only if nothing is left. */
+    private fun refill(threadId: String) {
+        val list = memoryCache[threadId] ?: return
+        if (list.size >= MAX_MEMORY_CACHE_PER_THREAD) return
+        val ids = list.mapTo(HashSet()) { it.id }
+        val older = messageDao.getThreadMessagesPaged(threadId, MAX_MEMORY_CACHE_PER_THREAD, 0)
+            .filter { it.id !in ids }.mapNotNull { fromEntity(it) }
+        if (older.isEmpty()) return
+        list.addAll(older)
+        list.sortByDescending { it.timestamp }
+        while (list.size > MAX_MEMORY_CACHE_PER_THREAD) list.removeAt(list.lastIndex)
     }
 
     private fun isBlockedSystemPayload(content: String): Boolean {
@@ -210,7 +223,7 @@ class PersistentChatManager(context: Context) {
     fun savePacket(threadId: String, packet: MeshPacket) {
         if (isBlockedSystemPayload(packet.content)) return
         val list = memoryCache.getOrPut(threadId) { mutableListOf() }
-        if (list.none { it.id == packet.id }) {
+        if (list.none { it.id == packet.id } && makeRoomForId(threadId, packet)) {
             list.add(0, packet) // newest first in hot cache; unlimited history persisted in Room
             while (list.size > MAX_MEMORY_CACHE_PER_THREAD) {
                 list.removeAt(list.lastIndex)
@@ -219,88 +232,58 @@ class PersistentChatManager(context: Context) {
         }
     }
 
-    @Synchronized
-    fun updatePacketInThread(threadId: String, updated: MeshPacket): Boolean {
-        val list = memoryCache[threadId] ?: return false
-        val idx = list.indexOfFirst { it.id == updated.id }
-        if (idx < 0) return false
-        list[idx] = updated
-        val existingRow = messageDao.getOneInThread(threadId, updated.id)
-        val entity = toEntity(threadId, updated).copy(rowId = existingRow?.rowId ?: 0L)
-        messageDao.upsert(entity)
+    /**
+     * Senders choose the IDs, so a new message can have the ID of an old one that is only in the database. Then the
+     * old one gets another ID, because receipts are about the new one. False if it is the same message again.
+     */
+    private fun makeRoomForId(threadId: String, packet: MeshPacket): Boolean {
+        val row = messageDao.getOneInThread(threadId, packet.id) ?: return true
+        val here = fromEntity(row)
+        if (here != null && here.isIncoming == packet.isIncoming && here.content == packet.content) return false
+        val freeId = generateSequence(1) { it + 1 }.map { "${row.id}~$it" }.first { messageDao.getOneInThread(threadId, it) == null }
+        messageDao.upsert(row.copy(id = freeId))
         return true
     }
 
-    @Synchronized
-    fun editPacketContent(threadId: String, packetId: String, newContent: String, editedAtMs: Long = System.currentTimeMillis()): Boolean {
-        val list = memoryCache[threadId] ?: return false
-        val idx = list.indexOfFirst { it.id == packetId }
-        if (idx < 0) return false
-        val updated = list[idx].copy(content = newContent, editedAtMs = editedAtMs)
-        return updatePacketInThread(threadId, updated)
-    }
-
-    @Synchronized
-    fun unsendPacket(packetId: String): Boolean {
+    /**
+     * Changes a message in [threadId], or in every chat that has it. It can be in memory or only in the database.
+     * [change] returns null if there is nothing to change.
+     */
+    private fun changePacket(packetId: String, threadId: String? = null, change: (MeshPacket) -> MeshPacket?): Boolean {
         if (packetId.isBlank()) return false
+        val rows = if (threadId == null) messageDao.getByPacketId(packetId) else listOfNotNull(messageDao.getOneInThread(threadId, packetId))
         var changed = false
-        for ((tid, list) in memoryCache) {
-            for (idx in list.indices) {
-                val p = list[idx]
-                if (p.id == packetId) {
-                    val next = p.copy(
-                        isUnsent = true,
-                        content = "[Message unsent]",
-                        attachmentPath = "",
-                        attachmentName = "",
-                        attachmentSizeBytes = 0L
-                    )
-                    list[idx] = next
-                    val existingRow = messageDao.getOneInThread(tid, p.id)
-                    messageDao.upsert(toEntity(tid, next).copy(rowId = existingRow?.rowId ?: 0L))
-                    changed = true
-                }
-            }
+        for (row in rows) {
+            val list = memoryCache[row.threadId]
+            val idx = list?.indexOfFirst { it.id == packetId } ?: -1
+            val existing = if (list != null && idx >= 0) list[idx] else fromEntity(row) ?: continue
+            val next = change(existing) ?: continue
+            if (list != null && idx >= 0) list[idx] = next
+            messageDao.upsert(toEntity(row.threadId, next).copy(rowId = row.rowId))
+            changed = true
         }
         return changed
     }
 
+    /** False also for a text that [savePacket] refuses: an edit can come from anyone, and would hide the message. */
     @Synchronized
-    fun markPacketSent(packetId: String): Boolean {
-        if (packetId.isBlank()) return false
-        var updatedAny = false
-        for ((tid, list) in memoryCache) {
-            for (idx in list.indices) {
-                val existing = list[idx]
-                if (existing.id == packetId && !existing.isDelivered && existing.deliveryStatus != "SENT" && existing.deliveryStatus != "READ") {
-                    val next = existing.copy(deliveryStatus = "SENT")
-                    list[idx] = next
-                    val existingRow = messageDao.getOneInThread(tid, existing.id)
-                    messageDao.upsert(toEntity(tid, next).copy(rowId = existingRow?.rowId ?: 0L))
-                    updatedAny = true
-                }
-            }
-        }
-        return updatedAny
+    fun editPacketContent(threadId: String, packetId: String, newContent: String, editedAtMs: Long = System.currentTimeMillis()): Boolean =
+        !isBlockedSystemPayload(newContent) &&
+            changePacket(packetId, threadId) { it.copy(content = newContent, editedAtMs = editedAtMs) }
+
+    @Synchronized
+    fun unsendPacket(packetId: String): Boolean = changePacket(packetId) {
+        it.copy(isUnsent = true, content = "[Message unsent]", attachmentPath = "", attachmentName = "", attachmentSizeBytes = 0L)
     }
 
     @Synchronized
-    fun markPacketNotSent(packetId: String): Boolean {
-        if (packetId.isBlank()) return false
-        var updatedAny = false
-        for ((tid, list) in memoryCache) {
-            for (idx in list.indices) {
-                val existing = list[idx]
-                if (existing.id == packetId && !existing.isDelivered && existing.deliveryStatus != "NOT_SENT" && existing.deliveryStatus != "READ") {
-                    val next = existing.copy(deliveryStatus = "NOT_SENT")
-                    list[idx] = next
-                    val existingRow = messageDao.getOneInThread(tid, existing.id)
-                    messageDao.upsert(toEntity(tid, next).copy(rowId = existingRow?.rowId ?: 0L))
-                    updatedAny = true
-                }
-            }
-        }
-        return updatedAny
+    fun markPacketSent(packetId: String): Boolean = changePacket(packetId) {
+        if (it.isDelivered || it.deliveryStatus == "SENT" || it.deliveryStatus == "READ") null else it.copy(deliveryStatus = "SENT")
+    }
+
+    @Synchronized
+    fun markPacketNotSent(packetId: String): Boolean = changePacket(packetId) {
+        if (it.isDelivered || it.deliveryStatus == "NOT_SENT" || it.deliveryStatus == "READ") null else it.copy(deliveryStatus = "NOT_SENT")
     }
 
     /**
@@ -308,107 +291,44 @@ class PersistentChatManager(context: Context) {
      * recipient has not confirmed it yet. Never overrides RECEIVED or READ.
      */
     @Synchronized
-    fun markPacketRelayed(packetId: String): Boolean {
-        if (packetId.isBlank()) return false
-        var updatedAny = false
-        for ((tid, list) in memoryCache) {
-            for (idx in list.indices) {
-                val existing = list[idx]
-                val status = existing.deliveryStatus.trim().uppercase()
-                if (existing.id == packetId && !existing.isIncoming && !existing.isDelivered &&
-                    status != "RELAYED" && status != "RECEIVED" && status != "READ"
-                ) {
-                    val next = existing.copy(deliveryStatus = "RELAYED")
-                    list[idx] = next
-                    val existingRow = messageDao.getOneInThread(tid, existing.id)
-                    messageDao.upsert(toEntity(tid, next).copy(rowId = existingRow?.rowId ?: 0L))
-                    updatedAny = true
-                }
-            }
-        }
-        return updatedAny
+    fun markPacketRelayed(packetId: String): Boolean = changePacket(packetId) {
+        val status = it.deliveryStatus.trim().uppercase()
+        val isSettled = it.isIncoming || it.isDelivered || status == "RELAYED" || status == "RECEIVED" || status == "READ"
+        if (isSettled) null else it.copy(deliveryStatus = "RELAYED")
     }
 
     @Synchronized
-    fun markPacketDelivered(packetId: String, ackerCallsign: String = ""): Boolean {
-        if (packetId.isBlank()) return false
-        var updatedAny = false
-        for ((tid, list) in memoryCache) {
-            for (idx in list.indices) {
-                val existing = list[idx]
-                if (existing.id == packetId && (!existing.isIncoming || existing.transport == "WEB PORTAL")) {
-                    if (!existing.isDelivered || (ackerCallsign.isNotBlank() && existing.ackedByCallsign.isBlank())) {
-                        val nextStatus = if (existing.deliveryStatus == "READ") "READ" else "RECEIVED"
-                        val next = existing.copy(
-                            isDelivered = true,
-                            deliveryStatus = nextStatus,
-                            ackedByCallsign = ackerCallsign.ifBlank { existing.ackedByCallsign }
-                        )
-                        list[idx] = next
-                        val existingRow = messageDao.getOneInThread(tid, existing.id)
-                        messageDao.upsert(toEntity(tid, next).copy(rowId = existingRow?.rowId ?: 0L))
-                        updatedAny = true
-                    }
-                }
-            }
-        }
-        return updatedAny
+    fun markPacketDelivered(packetId: String, ackerCallsign: String = ""): Boolean = changePacket(packetId) {
+        val isOurs = !it.isIncoming || it.transport == "WEB PORTAL"
+        val isNews = !it.isDelivered || (ackerCallsign.isNotBlank() && it.ackedByCallsign.isBlank())
+        if (!isOurs || !isNews) return@changePacket null
+        it.copy(
+            isDelivered = true,
+            deliveryStatus = if (it.deliveryStatus == "READ") "READ" else "RECEIVED",
+            ackedByCallsign = ackerCallsign.ifBlank { it.ackedByCallsign }
+        )
     }
 
     @Synchronized
-    fun markPacketRead(packetId: String): Boolean {
-        if (packetId.isBlank()) return false
-        var updatedAny = false
-        for ((tid, list) in memoryCache) {
-            for (idx in list.indices) {
-                val existing = list[idx]
-                if (existing.id == packetId && existing.deliveryStatus != "READ") {
-                    val next = existing.copy(isDelivered = true, deliveryStatus = "READ")
-                    list[idx] = next
-                    val existingRow = messageDao.getOneInThread(tid, existing.id)
-                    messageDao.upsert(toEntity(tid, next).copy(rowId = existingRow?.rowId ?: 0L))
-                    updatedAny = true
-                }
-            }
-        }
-        return updatedAny
+    fun markPacketRead(packetId: String): Boolean = changePacket(packetId) {
+        if (it.deliveryStatus == "READ") null else it.copy(isDelivered = true, deliveryStatus = "READ")
     }
 
     @Synchronized
-    fun updatePacketTransportBadge(
-        threadId: String,
-        packetId: String,
-        transport: String,
-        rawHexBadge: String
-    ): Boolean {
-        val list = memoryCache[threadId] ?: return false
-        for (idx in list.indices) {
-            val existing = list[idx]
-            if (existing.id == packetId) {
-                val next = existing.copy(transport = transport, rawHexBadge = rawHexBadge)
-                list[idx] = next
-                val existingRow = messageDao.getOneInThread(threadId, existing.id)
-                messageDao.upsert(toEntity(threadId, next).copy(rowId = existingRow?.rowId ?: 0L))
-                return true
-            }
-        }
-        return false
-    }
+    fun updatePacketTransportBadge(threadId: String, packetId: String, transport: String, rawHexBadge: String): Boolean =
+        changePacket(packetId, threadId) { it.copy(transport = transport, rawHexBadge = rawHexBadge) }
 
     @Synchronized
     fun pruneExpiredPackets(nowMs: Long = System.currentTimeMillis()): Int {
         var removedCount = 0
-        for ((_, list) in memoryCache) {
-            val iter = list.iterator()
-            while (iter.hasNext()) {
-                val pkt = iter.next()
-                if (pkt.expiresAtMs in 1..nowMs) {
-                    iter.remove()
-                    removedCount++
-                }
+        val dbRemoved = messageDao.deleteExpired(nowMs)
+        for ((tid, list) in memoryCache) {
+            val before = list.size
+            if (list.removeAll { it.expiresAtMs in 1..nowMs }) {
+                removedCount += before - list.size
+                refill(tid)
             }
         }
-        val dbRemoved = messageDao.deleteExpired(nowMs)
         return maxOf(removedCount, dbRemoved)
     }
 
@@ -424,12 +344,30 @@ class PersistentChatManager(context: Context) {
         return moved
     }
 
-    private fun allEntries(threadId: String): List<MeshPacket> {
+    /** The whole chat. Decrypts what is not in memory, so only for rare actions. */
+    @Synchronized
+    fun allEntries(threadId: String): List<MeshPacket> {
         val cached = memoryCache[threadId].orEmpty()
-        if (cached.size < MAX_MEMORY_CACHE_PER_THREAD) return cached.toList()
         val ids = cached.mapTo(HashSet()) { it.id }
         return cached + messageDao.getThreadMessagesDesc(threadId).filter { it.id !in ids }.mapNotNull { fromEntity(it) }
     }
+
+    /** The whole chat from the newest message to the oldest. What is not in memory is read in steps, when it is asked for. */
+    fun newestFirst(threadId: String): Sequence<MeshPacket> = sequence {
+        val cached = getPacketsForThread(threadId)
+        yieldAll(cached)
+        val seen = cached.mapTo(HashSet()) { it.id }
+        var offset = 0
+        while (true) {
+            val rows = messageDao.getThreadMessagesPaged(threadId, MAX_MEMORY_CACHE_PER_THREAD, offset)
+            for (row in rows) if (seen.add(row.id)) fromEntity(row)?.let { yield(it) }
+            if (rows.size < MAX_MEMORY_CACHE_PER_THREAD) break
+            offset += rows.size
+        }
+    }
+
+    /** How many messages there are in all chats. */
+    fun countAll(): Int = messageDao.countAll()
 
     /**
      * Adds entries of a backup or of another chat. Senders choose the IDs, and the sender of a file also the chat, so
@@ -486,12 +424,13 @@ class PersistentChatManager(context: Context) {
     fun deletePacketById(packetId: String): Boolean {
         if (packetId.isBlank()) return false
         var removedMem = false
-        for ((_, list) in memoryCache) {
+        val removedDb = messageDao.deleteByPacketId(packetId) > 0
+        for ((tid, list) in memoryCache) {
             if (list.removeAll { it.id == packetId }) {
                 removedMem = true
+                refill(tid)
             }
         }
-        val removedDb = messageDao.deleteByPacketId(packetId) > 0
         return removedMem || removedDb
     }
 
@@ -499,39 +438,23 @@ class PersistentChatManager(context: Context) {
     fun deleteAllDataMatchingAccount(username: String, nodeId: String): Int {
         val normUser = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(username)
         val normNode = nodeId.trim().uppercase().removePrefix("0X")
-        var removedCount = 0
+        fun isPeer(id: String) = normNode.isNotBlank() && id.trim().uppercase().removePrefix("0X") == normNode
+        fun namesUser(row: MessageEntity) = normUser.isNotBlank() && (
+            row.sourceCallsign.contains("@$normUser", ignoreCase = true) ||
+                row.sourceCallsign.equals(normUser, ignoreCase = true) ||
+                fromEntity(row)?.content.orEmpty().contains("@$normUser", ignoreCase = true)
+            )
 
-        val threadIter = memoryCache.entries.iterator()
-        while (threadIter.hasNext()) {
-            val entry = threadIter.next()
-            val tid = entry.key
-            val tidPeerNorm = tid.removePrefix("dm_").trim().uppercase().removePrefix("0X")
-            if (tid.startsWith("dm_") && normNode.isNotBlank() && tidPeerNorm == normNode) {
-                removedCount += entry.value.size
-                threadIter.remove()
-                continue
-            }
-            val pktIter = entry.value.iterator()
-            while (pktIter.hasNext()) {
-                val p = pktIter.next()
-                val srcNorm = p.sourceId.trim().uppercase().removePrefix("0X")
-                val dstNorm = p.destId.trim().uppercase().removePrefix("0X")
-                val matchesNode = normNode.isNotBlank() && (srcNorm == normNode || dstNorm == normNode)
-                val matchesUser = normUser.isNotBlank() && (
-                    p.sourceCallsign.contains("@$normUser", ignoreCase = true) ||
-                        p.sourceCallsign.equals(normUser, ignoreCase = true) ||
-                        p.content.contains("@$normUser", ignoreCase = true)
-                    )
-                if (matchesNode || matchesUser) {
-                    pktIter.remove()
-                    removedCount++
-                }
-            }
+        for (tid in memoryCache.keys.filter { it.startsWith("dm_") && isPeer(it.removePrefix("dm_")) }) memoryCache.remove(tid)
+        val rows = messageDao.getAllMessagesDesc().filter {
+            (it.threadId.startsWith("dm_") && isPeer(it.threadId.removePrefix("dm_"))) || isPeer(it.sourceId) || isPeer(it.destId) || namesUser(it)
         }
-        if (removedCount > 0) {
-            rebuildRoomFromCache()
+        deleteRows(rows.map { it.rowId })
+        for ((tid, removed) in rows.groupBy { it.threadId }) {
+            val ids = removed.mapTo(HashSet()) { it.id }
+            if (memoryCache[tid]?.removeAll { it.id in ids } == true) refill(tid)
         }
-        return removedCount
+        return rows.size
     }
 
     @Synchronized
@@ -557,13 +480,19 @@ class PersistentChatManager(context: Context) {
             it.isIncoming && it.sourceCallsign.isNotBlank() && !it.sourceCallsign.contains("(Self)", ignoreCase = true)
         }?.sourceCallsign
 
+    /** True if [test] is true for a message of the chat. It does not get the text, which is slow to decrypt. */
     @Synchronized
     fun hasPacket(threadId: String, test: (MeshPacket) -> Boolean): Boolean {
         val cached = memoryCache[threadId] ?: return false
-        if (cached.any(test)) return true
-        // Only the newest are in memory. The older ones are tested without their text, which is slow to decrypt.
-        return cached.size >= MAX_MEMORY_CACHE_PER_THREAD && messageDao.getThreadMessagesDesc(threadId)
-            .any { row -> fromEntity(row.copy(content = "", replyToPreview = ""))?.let(test) == true }
+        return cached.any { test(it.copy(content = "", replyToPreview = "")) } || messageDao.getThreadHeads(threadId).any {
+            test(
+                MeshPacket(
+                    id = it.id, sourceId = it.sourceId, destId = it.destId, sourceCallsign = it.sourceCallsign,
+                    type = PacketType.TEXT, content = "", hops = 0, transport = it.transport,
+                    rawHexBadge = it.rawHexBadge, isIncoming = it.isIncoming
+                )
+            )
+        }
     }
 
     /** Newest message of a thread without copying the whole list (the chat list needs only this). */
@@ -597,6 +526,7 @@ class PersistentChatManager(context: Context) {
         return memoryCache.keys.toSet()
     }
 
+    /** Only what is in memory: the newest messages of every chat. See [newestFirst] for all of them. */
     @Synchronized
     fun exportAllThreadsMap(): Map<String, List<MeshPacket>> {
         val out = LinkedHashMap<String, List<MeshPacket>>()
@@ -627,45 +557,22 @@ class PersistentChatManager(context: Context) {
     fun toggleReaction(packetId: String, emoji: String, actorCallsign: String): Boolean {
         if (packetId.isBlank() || emoji.isBlank()) return false
         val cleanActor = actorCallsign.ifBlank { "Peer" }
-        var changed = false
-        for ((tid, list) in memoryCache) {
-            for (idx in list.indices) {
-                val p = list[idx]
-                if (p.id == packetId) {
-                    val nextMap = p.reactions.mapValues { it.value.toMutableList() }.toMutableMap()
-                    val actors = nextMap.getOrPut(emoji) { mutableListOf() }
-                    if (actors.contains(cleanActor)) {
-                        actors.remove(cleanActor)
-                        if (actors.isEmpty()) nextMap.remove(emoji)
-                    } else {
-                        actors.add(cleanActor)
-                    }
-                    val next = p.copy(reactions = nextMap.mapValues { it.value.toList() })
-                    list[idx] = next
-                    val existingRow = messageDao.getOneInThread(tid, p.id)
-                    messageDao.upsert(toEntity(tid, next).copy(rowId = existingRow?.rowId ?: 0L))
-                    changed = true
-                }
+        return changePacket(packetId) { p ->
+            val nextMap = p.reactions.mapValues { it.value.toMutableList() }.toMutableMap()
+            val actors = nextMap.getOrPut(emoji) { mutableListOf() }
+            if (actors.contains(cleanActor)) {
+                actors.remove(cleanActor)
+                if (actors.isEmpty()) nextMap.remove(emoji)
+            } else {
+                actors.add(cleanActor)
             }
+            p.copy(reactions = nextMap.mapValues { it.value.toList() })
         }
-        return changed
     }
 
     @Synchronized
-    fun togglePin(threadId: String, packetId: String): Boolean {
-        val list = memoryCache[threadId] ?: return false
-        for (idx in list.indices) {
-            val p = list[idx]
-            if (p.id == packetId) {
-                val next = p.copy(isPinned = !p.isPinned)
-                list[idx] = next
-                val existingRow = messageDao.getOneInThread(threadId, p.id)
-                messageDao.upsert(toEntity(threadId, next).copy(rowId = existingRow?.rowId ?: 0L))
-                return true
-            }
-        }
-        return false
-    }
+    fun togglePin(threadId: String, packetId: String): Boolean =
+        changePacket(packetId, threadId) { it.copy(isPinned = !it.isPinned) }
 
     @Synchronized
     fun searchPackets(query: String, threadIdFilter: String? = null): List<Pair<String, MeshPacket>> {
@@ -699,15 +606,6 @@ class PersistentChatManager(context: Context) {
             }
         }
         return results.sortedByDescending { it.second.timestamp }
-    }
-
-    private fun rebuildRoomFromCache() {
-        messageDao.deleteAll()
-        val entities = mutableListOf<MessageEntity>()
-        for ((tid, list) in memoryCache) {
-            for (pkt in list) entities.add(toEntity(tid, pkt))
-        }
-        if (entities.isNotEmpty()) messageDao.upsertAll(entities)
     }
 
     private fun encodeReactionsJson(reactions: Map<String, List<String>>): String {

@@ -630,26 +630,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
                 val list = mutableListOf<MeshPacket>()
                 for (i in 0 until arr.length()) {
                     val item = arr.optJSONObject(i) ?: continue
-                    list.add(
-                        MeshPacket(
-                            id = item.optString("id", "PKT#000"),
-                            sourceId = item.optString("sourceId", "0x0000"),
-                            destId = item.optString("destId", "ALL"),
-                            sourceCallsign = item.optString("sourceCallsign", "Operator"),
-                            type = runCatching {
-                                PacketType.valueOf(item.optString("type", "TEXT"))
-                            }.getOrDefault(PacketType.TEXT),
-                            content = item.optString("content", ""),
-                            hops = item.optInt("hops", 0),
-                            rssiDbm = if (item.has("rssiDbm") && !item.isNull("rssiDbm")) item.optInt("rssiDbm") else null,
-                            transport = item.optString("transport", "HYBRID RELAY"),
-                            rawHexBadge = item.optString("rawHexBadge", ""),
-                            isIncoming = item.optBoolean("isIncoming", false),
-                            timestamp = item.optLong("timestamp", System.currentTimeMillis()),
-                            isDelivered = item.optBoolean("isDelivered", false),
-                            ackedByCallsign = item.optString("ackedByCallsign", "")
-                        )
-                    )
+                    list.add(backupEntry(item))
                 }
                 if (list.isNotEmpty()) {
                     threadsMap.merge(backupIds.threadHere(tid), list) { a, b -> a + b }
@@ -904,9 +885,8 @@ internal fun MeshViewModel.connectByUsernameImpl(
     }
 }
 
-internal fun MeshViewModel.buildEncryptedAccountSnapshotJsonImpl(
-    maxJsonChars: Int
-) : String {
+/** Builds the backup in at most [maxJsonChars] characters, if contacts, groups and settings leave room for that. */
+internal fun MeshViewModel.buildAccountSnapshot(maxJsonChars: Int): AccountSnapshot {
     val state = _uiState.value
     val root = org.json.JSONObject()
     root.put("v", 1)
@@ -957,55 +937,10 @@ internal fun MeshViewModel.buildEncryptedAccountSnapshotJsonImpl(
     }
     root.put("groups", groupsArr)
 
-    fun serializeThreads(maxPerThread: Int, stripHugeMedia: Boolean): org.json.JSONObject {
-        val threadsObj = org.json.JSONObject()
-        for ((threadId, packets) in persistentChatManager.exportAllThreadsMap()) {
-            val arr = org.json.JSONArray()
-            for (pkt in packets.take(maxPerThread)) {
-                val content = if (stripHugeMedia && pkt.content.length > 16_000 &&
-                    (pkt.content.startsWith("[[PM_IMAGE]]:") ||
-                        pkt.content.startsWith("[[PM_AUDIO]]:") ||
-                        pkt.content.startsWith("[[PM_VOICEDROP]]:"))
-                ) {
-                    com.kostadinosk.pulsemesh.util.OMITTED_MEDIA
-                } else {
-                    pkt.content
-                }
-                arr.put(
-                    org.json.JSONObject().apply {
-                        put("id", pkt.id)
-                        put("sourceId", pkt.sourceId)
-                        put("destId", pkt.destId)
-                        put("sourceCallsign", pkt.sourceCallsign)
-                        put("type", pkt.type.name)
-                        put("content", content)
-                        put("hops", pkt.hops)
-                        if (pkt.rssiDbm != null) put("rssiDbm", pkt.rssiDbm)
-                        put("transport", pkt.transport)
-                        put("rawHexBadge", pkt.rawHexBadge)
-                        put("isIncoming", pkt.isIncoming)
-                        put("timestamp", pkt.timestamp)
-                        put("isDelivered", pkt.isDelivered)
-                        if (pkt.ackedByCallsign.isNotBlank()) put("ackedByCallsign", pkt.ackedByCallsign)
-                    }
-                )
-            }
-            threadsObj.put(threadId, arr)
-        }
-        return threadsObj
-    }
-
-    root.put("threads", serializeThreads(maxPerThread = 200, stripHugeMedia = false))
-    var out = root.toString()
-    if (out.length > maxJsonChars) {
-        root.put("threads", serializeThreads(maxPerThread = 120, stripHugeMedia = true))
-        out = root.toString()
-    }
-    if (out.length > maxJsonChars) {
-        root.put("threads", serializeThreads(maxPerThread = 45, stripHugeMedia = true))
-        out = root.toString()
-    }
-    return out
+    root.put("threads", org.json.JSONObject())
+    val (threads, leftOut) = threadsForBackup(maxJsonChars - root.toString().length)
+    root.put("threads", threads)
+    return AccountSnapshot(root.toString(), leftOut)
 }
 
 internal fun MeshViewModel.deleteAllAccountInformationImpl(
@@ -1369,7 +1304,7 @@ internal fun MeshViewModel.syncAccountBackupNowImpl(onResult: ((Boolean, String)
     viewModelScope.launch(Dispatchers.IO) {
         val ok = syncAccountBackupNowInternal()
         val msg = if (ok) {
-            "Encrypted backup synced (chats, contacts, groups & settings)"
+            _uiState.value.lastAccountBackupSyncStatus
         } else {
             "Backup sync failed — will retry automatically."
         }

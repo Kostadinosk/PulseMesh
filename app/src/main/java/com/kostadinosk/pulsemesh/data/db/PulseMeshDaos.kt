@@ -8,6 +8,17 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 
+/** What tells who wrote a message. Reading it needs no decryption. */
+data class MessageHead(
+    val id: String,
+    val sourceId: String,
+    val destId: String,
+    val sourceCallsign: String,
+    val transport: String,
+    val rawHexBadge: String,
+    val isIncoming: Boolean
+)
+
 @Dao
 interface MessageDao {
 
@@ -34,6 +45,19 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages WHERE threadId = :threadId AND id = :packetId LIMIT 1")
     fun getOneInThread(threadId: String, packetId: String): MessageEntity?
+
+    @Query("SELECT id, sourceId, destId, sourceCallsign, transport, rawHexBadge, isIncoming FROM messages WHERE threadId = :threadId")
+    fun getThreadHeads(threadId: String): List<MessageHead>
+
+    @Query("SELECT COUNT(*) FROM messages")
+    fun countAll(): Int
+
+    @Query("SELECT COUNT(*) FROM messages WHERE threadId = :threadId")
+    fun countInThread(threadId: String): Int
+
+    /** SQLite takes at most 999 values at once. */
+    @Query("DELETE FROM messages WHERE rowid IN (:rowIds)")
+    fun deleteRows(rowIds: List<Long>): Int
 
     @Query("SELECT messages.* FROM messages JOIN messages_fts ON (messages.rowid = messages_fts.rowid) WHERE messages_fts MATCH :ftsQuery ORDER BY messages.timestamp DESC LIMIT 200")
     fun searchFts(ftsQuery: String): List<MessageEntity>

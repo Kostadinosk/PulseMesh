@@ -5,6 +5,7 @@ package com.kostadinosk.pulsemesh.viewmodel
 
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
+import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.util.PeerIdBook
 import org.json.JSONObject
@@ -118,15 +119,16 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
      * True if one of the two chats is completely in the other, word for word. Anyone can send a contact's old packets
      * again, but gets nothing from it: either everything here is the contact's, as if the chat was not here before, or
      * the backup adds nothing to what is here. In the second case a stranger's messages can be among them, so such a
-     * chat does not get the contact's key. Files here are left out, anyone can put them into any chat.
+     * chat does not get the contact's key. What does not show who the chat is with is left out on both sides: it can be
+     * newer than the backup, and anyone can put files into any chat.
      */
     private fun isSameChat(thread: String, hasKey: Boolean): Boolean {
         val array = root.optJSONObject("threads")?.optJSONArray(thread) ?: return false
-        val saved = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-            .map { listOf(it.optString("id"), it.optBoolean("isIncoming", false), it.optLong("timestamp"), it.optString("content")) }.toSet()
-        val here = vm.persistentChatManager.getPacketsForThread(thread)
-            .filter { it.showsChatIsWithSomeone(thread.removePrefix("dm_")) }.map { listOf(it.id, it.isIncoming, it.timestamp, it.content) }.toSet()
-        return saved.isNotEmpty() && (saved.containsAll(here) || (!hasKey && here.containsAll(saved)))
+        fun messages(entries: List<MeshPacket>) = entries.filter { it.showsChatIsWithSomeone(thread.removePrefix("dm_")) }
+            .map { listOf(it.id, it.isIncoming, it.timestamp, it.content) }.toSet()
+        val saved = messages((0 until array.length()).mapNotNull { array.optJSONObject(it) }.map { backupEntry(it) })
+        val here = messages(vm.persistentChatManager.allEntries(thread))
+        return array.length() > 0 && (saved.containsAll(here) || (!hasKey && here.containsAll(saved)))
     }
 
     /** True if both chats hold a message that this phone's user wrote. Nobody else can cause that. */
@@ -134,7 +136,7 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
         val saved = root.optJSONObject("threads")?.optJSONArray(inBackup) ?: return false
         val ids = (0 until saved.length()).mapNotNull { saved.optJSONObject(it) }
             .filter { !it.optBoolean("isIncoming", false) }.map { it.optString("id") }.toSet()
-        return vm.persistentChatManager.getPacketsForThread(here).any { !it.isIncoming && it.id in ids }
+        return vm.persistentChatManager.hasPacket(here) { !it.isIncoming && it.id in ids }
     }
 
     fun idHere(id: String): String =

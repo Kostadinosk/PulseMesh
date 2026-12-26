@@ -24,7 +24,8 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
         if (submitted.clientNodeId.isNotBlank() && !PeerKeyPolicy.isSosFamily(submitted.type) && !mayBrowserUse(srcId, submitted.publicKeyBase64)) {
             return@launch
         }
-        val srcCallsign = submitted.callsign.ifBlank { "WebNode" }
+        // The clean-up removes messages under a blocked name, and other phones drop them, an SOS too.
+        val srcCallsign = submitted.callsign.takeUnless { isBlockedFakeCallsign(it) } ?: "WebNode"
 
         when (submitted.type) {
             "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> {

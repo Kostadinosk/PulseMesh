@@ -2026,7 +2026,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * Builds a complete JSON snapshot of the operator's chats, contacts, trusted peer public keys,
      * mesh groups (with AES keys), and app settings so logging in on another device moves all data.
      */
-    fun buildEncryptedAccountSnapshotJson(maxJsonChars: Int = 340_000) : String = buildEncryptedAccountSnapshotJsonImpl(maxJsonChars)
+    fun buildEncryptedAccountSnapshotJson(maxJsonChars: Int = 340_000) : String = buildAccountSnapshot(maxJsonChars).json
 
     /**
      * Restores all account data (chats, contacts, peer public keys, mesh groups & settings)
@@ -2051,12 +2051,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val uname = prefs.claimedUsername
         if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return false
         val maxJsonChars = if (prefs.usernameRelayUrl.isNotBlank()) 450_000 else 180_000
-        val snapshotJson = buildEncryptedAccountSnapshotJson(maxJsonChars = maxJsonChars)
-        val encrypted = TacticalE2eeManager.encryptAccountBackup(
-            snapshotJson = snapshotJson,
-            privateKeyBase64 = prefs.ecPrivateKey,
-            saltHex = prefs.accountSaltHex
-        )
+        val (encrypted, leftOut) = encryptedAccountBackup(maxJsonChars)
         if (encrypted.isBlank()) return false
         val authVerifier = prefs.accountAuthToken.takeIf { it.isNotBlank() }?.let {
             TacticalE2eeManager.hashAuthToken(it)
@@ -2071,7 +2066,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (ok) {
             prefs.lastAccountBackupSyncAt = System.currentTimeMillis()
             _uiState.update {
-                it.copy(lastAccountBackupSyncStatus = "Encrypted device sync up to date")
+                it.copy(lastAccountBackupSyncStatus = backupStatus(leftOut))
             }
         }
         return ok

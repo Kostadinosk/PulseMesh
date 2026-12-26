@@ -21,8 +21,7 @@ internal fun MeshViewModel.handleMsgEdit(c: IncomingPacketContext): Boolean {
             val tid = obj.optString("threadId")
             val content = obj.optString("content")
             val editedAt = obj.optLong("editedAt", System.currentTimeMillis())
-            if (targetId.isNotBlank() && tid.isNotBlank()) {
-                chatController.applyEdit(tid, targetId, content, editedAt)
+            if (targetId.isNotBlank() && tid.isNotBlank() && chatController.applyEdit(tid, targetId, content, editedAt)) {
                 _uiState.update { cur ->
                     cur.copy(
                         activeThreadPackets = cur.activeThreadPackets.map {
