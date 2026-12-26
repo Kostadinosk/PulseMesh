@@ -71,11 +71,13 @@ private fun sha256Hex(bytes: ByteArray) =
  */
 internal fun MeshViewModel.selfHex() = PeerKeyPolicy.keyedHex(_uiState.value.localNodeId, prefs.ecPublicKey)
 
-/** The short IDs under which this phone is known: of its key, in use now, and made from its name. */
-private fun MeshViewModel.ownShorts(): List<String> = listOfNotNull(
+/** The IDs under which this phone is known: of its key, in use now, and made from its name. */
+private fun MeshViewModel.ownIds(): List<String> = listOfNotNull(
     selfHex(), _uiState.value.localNodeId,
     prefs.claimedUsername.takeIf { it.isNotBlank() }?.let { TacticalE2eeManager.deriveNodeIdFromCallsign(it) }
-).map { normalizeId(it) }.distinct()
+).map { hexOf(it) }.distinct()
+
+private fun MeshViewModel.ownShorts(): List<String> = ownIds().map { normalizeId(it) }.distinct()
 
 /** The claim of [hex], if that is an ID made from a name. */
 private fun MeshViewModel.nameClaimOf(hex: String) = prefs.getAllKnownUsernameClaims().firstOrNull {
@@ -413,7 +415,7 @@ internal fun MeshViewModel.takeGroupInvite(c: IncomingPacketContext, groupId: St
     val invitation = openInvitation(c, groupId) ?: return null
     // Someone else's numbers are not trusted more than those of a member (see GroupState.merged).
     val self = selfHex()
-    val state = GroupState().merged(invitation.state, "").withoutClaimsAbout(self, GroupState())
+    val state = GroupState().merged(invitation.state, "").withoutClaimsAbout(self, GroupState(), ownIds())
     if (!state.isIn(sender) || !state.isIn(self)) return null
     val number = if (invitation.isProven) state.numberOf(self) else 0
     val left = prefs.leftGroup(groupId)
@@ -509,7 +511,7 @@ private fun MeshViewModel.tellOfUnknownMember(group: MeshGroup, c: IncomingPacke
 private fun MeshViewModel.takeState(c: IncomingPacketContext, group: MeshGroup, incoming: GroupState): MeshGroup {
     val sender = hexOf(c.identityId)
     val known = stateOf(group)
-    val next = known.withoutUnheardId(selfHex(), incoming).merged(incoming, sender).withoutClaimsAbout(selfHex(), known)
+    val next = known.withoutUnheardId(selfHex(), incoming).merged(incoming, sender).withoutClaimsAbout(selfHex(), known, ownIds())
     val changed = storeState(group, next, sender, incoming)
     if (stateOf(changed).isAheadOf(incoming)) answerBehind(changed, listOf(sender))
     // Whom this phone added has no key that was made without knowing of them.
@@ -596,7 +598,12 @@ private fun MeshViewModel.addRequest(request: GroupRequest) {
         val takesPlace = request.isContact && !isChosenContact("0x${same.senderId}")
         val newest = when {
             isFromSameGroup && !request.isUnconfirmed && !same.isUnconfirmed ->
-                request.copy(group = withState(request.group, known.merged(stateOf(request.group), request.senderId)))
+                request.copy(
+                    group = withState(
+                        request.group,
+                        known.merged(stateOf(request.group), request.senderId).withoutClaimsAbout(selfHex(), known, ownIds())
+                    )
+                )
             (isFromSameGroup && !request.isUnconfirmed) || takesPlace -> request
             else -> return
         }
@@ -666,26 +673,25 @@ private fun MeshViewModel.addGroupLine(
 }
 
 /**
- * One line for each change that came from [sender]: what, and who did it as far as [sender] says. Any member can put
- * any name on a change, so the line about someone who comes in says only whose message did it. [incoming] is what
- * [sender] had.
+ * One line for each change that came from [sender], and whose message it was. Never who did it: any member can put any
+ * name on a change, and the others pass it on. Only a claim that this phone did it is answered. [incoming] is what
+ * [sender] had, or null if it was the proof of their new ID.
  */
 private fun MeshViewModel.tellChanges(
     group: MeshGroup, before: GroupState, after: GroupState, sender: String, incoming: GroupState?
 ) {
     val self = selfHex()
-    fun line(id: String, by: String, en: String, el: String, enTail: String = "", elTail: String = "") {
-        val isHearsay = by.isNotEmpty() && by != sender && sender != self
-        val source = if (isHearsay) tr(" (according to ${nameOf(sender)})", " (σύμφωνα με: ${nameOf(sender)})") else ""
-        addGroupLine(group, "gline_${group.groupId}_$id", tr(en, el) + source + "." + tr(enTail, elTail))
-    }
+    val source = nameOf(sender)
+    fun line(id: String, en: String, el: String, enTail: String = "", elTail: String = "") =
+        addGroupLine(group, "gline_${group.groupId}_$id", tr("$en.$enTail", "$el.$elTail"))
+    // A proof by both keys needs nobody's word.
+    val (enSays, elSays) = if (incoming == null) "" to "" else ", says $source" to ", λέει ο χρήστης $source"
     // Who is out here and was still in for them: then someone who is out can be behind what they say.
     val unheard = before.members.filter { (first, m) ->
         !m.isIn && incoming != null && (incoming.members[first]?.number ?: 0) < m.number &&
             (incoming.isIn(first) || incoming.isIn(m.id))
     }.map { nameOf(it.value.id) }.distinct().take(3).joinToString(", ")
     fun lineOfBroughtIn(id: String, now: GroupMember, name: String, isSaidOfUs: Boolean) {
-        val source = nameOf(sender)
         val isMe = now.id == self
         val isAgain = now.number > 1
         val en = when {
@@ -697,28 +703,26 @@ private fun MeshViewModel.tellChanges(
             else -> "Μπήκε${if (isAgain) " ξανά" else ""} στην ομάδα: $name, με μήνυμα από: $source"
         }
         val (enClaim, elClaim) = when {
-            isSaidOfUs && !isMe -> " It says that you added them, but this phone did not add them. If you do not know them, remove them." to
+            !isSaidOfUs -> "" to ""
+            isMe -> " It says that you did this, but this phone did not." to " Το μήνυμα λέει ότι το κάνατε εσείς, αλλά δεν το έκανε αυτό το τηλέφωνο."
+            else -> " It says that you added them, but this phone did not add them. If you do not know them, remove them." to
                 " Το μήνυμα λέει ότι τον προσθέσατε εσείς, αλλά αυτό το τηλέφωνο δεν τον πρόσθεσε. Αν δεν τον γνωρίζετε, αφαιρέστε τον."
-            now.by.isEmpty() || now.by == sender || now.by == self -> "" to ""
-            else -> " It names ${nameOf(now.by)} as the one who added ${if (isMe) "you" else "them"}. This phone cannot check that." to
-                " Το μήνυμα αναφέρει ότι την προσθήκη έκανε: ${nameOf(now.by)}. Αυτό το τηλέφωνο δεν μπορεί να το ελέγξει."
         }
         val (enOut, elOut) = if (unheard.isEmpty()) "" to "" else
             " $source had not heard yet who is out of the group: $unheard." to
                 " Το τηλέφωνο του $source δεν ήξερε ακόμα ποιος είναι εκτός ομάδας: $unheard."
         val (enAgain, elAgain) = if (!isAgain || isMe || isSaidOfUs) "" to "" else
             " If you do not agree, remove them, or make a new group." to " Αν δεν συμφωνείτε, αφαιρέστε τον ή φτιάξτε νέα ομάδα."
-        line(id, "", en, el, enClaim + enOut + enAgain, elClaim + elOut + elAgain)
+        line(id, en, el, enClaim + enOut + enAgain, elClaim + elOut + elAgain)
     }
     var hasMemberLine = false
     for ((first, now) in after.members) {
         val old = before.members[first]
         val wasIn = old != null && before.isIn(old.id)
         val isIn = after.isIn(now.id)
-        val by = now.by.ifEmpty { sender }
         val id = "${first}_${now.number}_${now.idChanges}"
         val name = nameOf(now.id)
-        val isSaidOfUs = incoming?.claimsFalsely(self, first, after) == true
+        val isSaidOfUs = incoming?.claimsFalsely(self, ownIds(), first, after) == true
         // Four characters linked to an ID that has an entry of its own: the line is about that one.
         if (first.length == 4 && now.id != first && (old?.id != first || after.isIn(first))) continue
         when {
@@ -728,34 +732,38 @@ private fun MeshViewModel.tellChanges(
             wasIn && !isIn && first.length == 4 && after.inFull.any { it.endsWith(first) } -> continue
             !wasIn && isIn -> lineOfBroughtIn(id, now, name, isSaidOfUs)
             wasIn && !isIn && now.id == self -> line(
-                id, "", "You are no longer in this group, says ${nameOf(sender)}", "Δεν είστε πια σε αυτή την ομάδα, λέει ο χρήστης ${nameOf(sender)}",
-                " What you write here is not sent.", " Ό,τι γράφετε εδώ δεν στέλνεται."
+                id, "You are no longer in this group, says $source", "Δεν είστε πια σε αυτή την ομάδα, λέει ο χρήστης $source",
+                (if (isSaidOfUs) " The message says that you left, but this phone did not leave." else "") + " What you write here is not sent.",
+                (if (isSaidOfUs) " Το μήνυμα λέει ότι φύγατε εσείς, αλλά αυτό το τηλέφωνο δεν έφυγε." else "") + " Ό,τι γράφετε εδώ δεν στέλνεται."
             )
             // Nobody removed them: someone who is out has their ID.
             wasIn && !isIn && now.isIn -> line(
-                id, now.id, "$name is the same person as a member who is out, and is out too",
-                "Το μέλος $name είναι το ίδιο άτομο με κάποιον που είναι εκτός ομάδας, άρα είναι και αυτό εκτός",
+                id, "$name is the same person as a member who is out, and is out too$enSays",
+                "Το μέλος $name είναι το ίδιο άτομο με κάποιον που είναι εκτός ομάδας, άρα είναι και αυτό εκτός$elSays",
                 " If you want them in the group, add them again.", " Αν το θέλετε στην ομάδα, προσθέστε το ξανά."
             )
-            wasIn && !isIn && (by == now.id || by == first) -> line(id, by, "$name left the group", "Έφυγε από την ομάδα: $name")
-            // Nobody is named: the sender passes on what they heard.
-            wasIn && !isIn && now.by.isEmpty() -> line(
-                id, "", "$name is out of the group, says ${nameOf(sender)}", "Εκτός ομάδας: $name, λέει ο χρήστης ${nameOf(sender)}",
+            // Their own packet, which says that they are out.
+            wasIn && !isIn && now.id == sender && incoming?.isIn(sender) == false ->
+                line(id, "$name left the group", "Έφυγε από την ομάδα: $name")
+            wasIn && !isIn -> line(
+                id, "$name is out of the group$enSays", "Εκτός ομάδας: $name$elSays",
                 if (isSaidOfUs) " The message says that you removed them, but this phone did not remove them. If you want them in the group, add them again." else "",
                 if (isSaidOfUs) " Το μήνυμα λέει ότι τον αφαιρέσατε εσείς, αλλά αυτό το τηλέφωνο δεν τον αφαίρεσε. Αν τον θέλετε στην ομάδα, προσθέστε τον ξανά." else ""
             )
-            wasIn && !isIn -> line(id, by, "${nameOf(by)} removed $name", "Αφαιρέθηκε: $name (από: ${nameOf(by)})")
             wasIn && isIn && old!!.id != now.id ->
-                line(id, now.id, "${shownId(old.id)} now uses the ID $name", "Το μέλος ${shownId(old.id)} έχει τώρα το ID $name")
+                line(id, "${shownId(old.id)} now uses the ID $name$enSays", "Το μέλος ${shownId(old.id)} έχει τώρα το ID $name$elSays")
             else -> continue
         }
         hasMemberLine = true
     }
     val key = after.key ?: return
     if (hasMemberLine || key.text == before.key?.text || before.keys.isEmpty()) return
-    val maker = key.maker.ifEmpty { sender }
-    if (maker == self) return
-    line("key_${sha256Hex(key.text.toByteArray()).take(12)}", maker, "${nameOf(maker)} changed the group key", "Νέο κλειδί ομάδας (από: ${nameOf(maker)})")
+    val isSaidOfUs = incoming?.claimsKeyFalsely(self, ownIds(), key, before) == true
+    line(
+        "key_${sha256Hex(key.text.toByteArray()).take(12)}", "The group has a new key$enSays", "Η ομάδα έχει νέο κλειδί$elSays",
+        if (isSaidOfUs) " The message says that you made it, but this phone did not make it." else "",
+        if (isSaidOfUs) " Το μήνυμα λέει ότι το φτιάξατε εσείς, αλλά αυτό το τηλέφωνο δεν το έφτιαξε." else ""
+    )
 }
 
 /** One line in the chat for each key: how many messages could not be read, and when the last one came. */

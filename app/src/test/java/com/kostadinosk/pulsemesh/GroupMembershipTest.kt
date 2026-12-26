@@ -100,10 +100,11 @@ class GroupMembershipTest : PeerIdentityTestBase() {
 
     /** The block of [state] with the tag for this phone. With [isForAll], the others have a place without one. */
     private fun blockFor(
-        vm: MeshViewModel, from: Phone, kind: String, gid: String, name: String, state: GroupState, isForAll: Boolean
+        vm: MeshViewModel, from: Phone, kind: String, gid: String, name: String, state: GroupState, isForAll: Boolean,
+        me: String = myHex(vm)
     ): JSONObject {
-        val mine = tag(from, vm.prefs.ecPublicKey, kind, gid, myHex(vm), name, state)
-        val tags = if (isForAll) state.inFull.map { if (it == myHex(vm)) mine else "" } else listOf(mine)
+        val mine = tag(from, vm.prefs.ecPublicKey, kind, gid, me, name, state)
+        val tags = if (isForAll) state.inFull.map { if (it == me) mine else "" } else listOf(mine)
         val key = state.keys.firstOrNull()
         return JSONObject().put("m", state.membersText()).put("n", state.nameNumber).put("k", key?.number ?: 0)
             .put("w", key?.maker.orEmpty()).put("t", JSONArray(tags))
@@ -140,9 +141,12 @@ class GroupMembershipTest : PeerIdentityTestBase() {
 
     /** [state] without a key, for this phone alone. */
     private fun stateOnly(vm: MeshViewModel, from: Phone, state: GroupState, name: String = "Team") =
+        stateFor(vm, myHex(vm), from, state, name)
+
+    private fun stateFor(vm: MeshViewModel, me: String, from: Phone, state: GroupState, name: String) =
         packet(from, "GROUP_JOIN", "state", dst = myId(vm), id = "gstate_${++seq}").copy(
             groupId = "g1", groupName = name,
-            encryptedKeysJson = JSONObject().put("pm3", blockFor(vm, from, "state", "g1", name, state, false)).toString()
+            encryptedKeysJson = JSONObject().put("pm3", blockFor(vm, from, "state", "g1", name, state, false, me)).toString()
         )
 
     private fun chat(from: Phone, key: String, text: String, gid: String = "g1", id: String = "gmsg_${++seq}", members: String = "") =
@@ -774,7 +778,7 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         idle()
 
         assertUnchanged(vm, theirs, a, c)
-        assertTrue(vm.contents("group_g1").toString(), vm.contents("group_g1").any { "removed" in it && ends(m.id) in it })
+        assertTrue(vm.contents("group_g1").toString(), vm.contents("group_g1").any { "is out of the group" in it && ends(m.id) in it })
     }
 
     @Test
@@ -1363,8 +1367,8 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         fun one(vararg words: String) =
             assertEquals("${words.toList()} in ${lines(vm)}", 1, lines(vm).count { line -> words.all { it in line } })
         one(ends(d.id), " came into the group with a message from ", ends(a.id))
-        one(ends(b.id), "changed the group key")
-        one(ends(b.id), " removed ", ends(d.id))
+        one("The group has a new key", ends(b.id))
+        one(ends(d.id), "is out of the group, says", ends(b.id))
         one(ends(a.id), "left the group")
         assertFalse(lines(vm).any { it.startsWith("Group Team") && "updated" in it })
     }
@@ -1550,10 +1554,10 @@ class GroupMembershipTest : PeerIdentityTestBase() {
     }
 
     /** An invitation of [from] with exactly [state]. */
-    private fun rawInvite(vm: MeshViewModel, from: Phone, state: GroupState): WireMeshPacket {
+    private fun rawInvite(vm: MeshViewModel, from: Phone, state: GroupState, me: String = myHex(vm)): WireMeshPacket {
         val key = state.keys.single().text
         val keys = JSONObject().put(ends(myId(vm)), wrapFor(from, vm.prefs.ecPublicKey, key))
-            .put("pm3", blockFor(vm, from, "invite", "g1", "Team", state, true))
+            .put("pm3", blockFor(vm, from, "invite", "g1", "Team", state, true, me))
         return packet(from, "GROUP_INVITE", TacticalE2eeManager.encryptWithGroupKey("Group Team", key)!!, dst = "g1", id = "ginv_${++seq}")
             .copy(groupId = "g1", groupName = "Team", memberIdsCsv = "", encryptedKeysJson = keys.toString())
     }
@@ -1610,7 +1614,8 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         fun line(id: Phone) = lines(vm).single { ends(id.id) in it }
         assertTrue(state(vm).isIn(hexId(x)))
         assertFalse(line(x), "${ends(a.id)}) added" in line(x) || line(x).startsWith("0x${ends(a.id)} added"))
-        assertTrue(line(x), "came into the group with a message from" in line(x) && ends(c.id) in line(x) && ends(a.id) in line(x))
+        assertTrue(line(x), "came into the group with a message from" in line(x) && ends(c.id) in line(x))
+        assertFalse("the claimed adder in ${line(x)}", ends(a.id) in line(x))
         assertTrue(line(x), "had not heard" in line(x))
         assertTrue(line(y), "this phone did not add" in line(y) && "remove" in line(y))
 
@@ -1677,6 +1682,119 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         assertTrue(state(vm).isIn(hexId(y)))
         assertEquals("Y", "", state(vm).byOf(hexId(y)))
         assertEquals("what this phone did", myHex(vm), state(vm).byOf(hexId(own)))
+    }
+
+    /**
+     * Every kind of change in a state that [c] sends. The lines may depend on what changed and who sent it, never on who
+     * is said to have done it. Only a claim about this phone's user is answered.
+     */
+    @Test
+    fun noGroupLineNamesWhoIsSaidToHaveDoneIt() {
+        val a = phone()
+        val c = phone()
+        val d = phone()
+        val b = phone()
+        val e = phone()
+        val x = phone()
+        val kinds: Map<String, (GroupState, String) -> GroupState> = mapOf(
+            "added" to { s, _ -> s.added(hexId(x), "")!! },
+            "added again" to { s, _ -> s.added(hexId(e), "")!! },
+            "removed" to { s, _ -> s.removed(hexId(b), "") },
+            "this phone removed" to { s, me -> s.removed(me, "") },
+            "this phone added again" to { s, me -> s.added(me, "")!! },
+            "new ID" to { s, _ -> s.withNewId(hexId(b), hexId(x)) },
+            "ID of someone who is out" to { s, _ -> s.withNewId(hexId(e), hexId(b)) },
+            "new key" to { s, _ -> s }
+        )
+        /** The new lines after the change [kind], which [doer] is said to have made. */
+        fun linesFor(kind: String, doer: (MeshViewModel) -> String): List<String> {
+            setUp()
+            val vm = newViewModel()
+            vm.persistentChatManager.wipeAllHistoryForDuress()
+            val all = listOf(a, c, d, b, e)
+            all.forEach { contact(vm, it) }
+            vm.receive(invite(vm, a, newKey(), all, 10))
+            vm.receive(invite(vm, a, newKey(), all - e, 11))
+            val me = myHex(vm)
+            signUp(vm, "ownname")
+            if (kind == "this phone added again") vm.receive(stateFor(vm, me, a, state(vm).removed(me, "").goodbyeTo(me)!!, ""))
+            val base = state(vm).copy(keys = emptyList())
+            val by = doer(vm)
+            val next = kinds.getValue(kind)(base, me)
+            // Four characters have to be in the table to be named. Those of a member stand for nobody beside
+            // the full ID. Those of this phone's name are out, or they would be somebody who comes in.
+            val isOfName = by == ends(myId(vm))
+            val named = if (by.length == 4) mapOf(by to GroupMember(if (isOfName) 2 else 1, by)) else emptyMap()
+            val said = next.copy(members = named + next.members.mapValues { (first, m) -> if (m == base.members[first]) m else m.copy(by = by) })
+            val old = lines(vm)
+            if (kind == "new key") vm.receive(rawInvite(vm, c, said.withGivenKey(newKey(), 12, by), me)) else vm.receive(stateFor(vm, me, c, said, "Team"))
+            return lines(vm).filter { it !in old }
+        }
+        for (kind in kinds.keys) {
+            val plain = linesFor(kind) { "" }
+            assertEquals("$kind: $plain", 1, plain.size)
+            assertTrue("$kind: $plain", ends(c.id) in plain.single())
+            val others = mapOf("another" to hexId(d), "another by four characters" to ends(d.id), "the sender" to hexId(c), "the member" to hexId(b))
+            for ((who, id) in others) assertEquals("$kind by $who", plain, linesFor(kind) { id })
+            if ("ID" in kind) continue
+            val own = mapOf<String, (MeshViewModel) -> String>(
+                "key" to { PeerKeyPolicy.keyedHex(myId(it), it.prefs.ecPublicKey) },
+                "key, four characters" to { PeerKeyPolicy.keyedHex(myId(it), it.prefs.ecPublicKey).takeLast(4) },
+                "name, four characters" to { ends(TacticalE2eeManager.deriveNodeIdFromCallsign("ownname")) }
+            )
+            for ((which, id) in own) {
+                val line = linesFor(kind, id).single()
+                assertTrue("$kind by the ID of the $which: $line", "this phone did not" in line && line.startsWith(plain.single().take(20)))
+            }
+        }
+    }
+
+    @Test
+    fun onlyTheirOwnPacketSaysThatSomeoneLeft() {
+        val vm = newViewModel()
+        val (p, _) = joinedBy(vm, 4)
+        val (_, c, b, d) = p
+        vm.receive(stateOnly(vm, c, state(vm).removed(hexId(b), hexId(b)).copy(keys = emptyList())))
+        vm.receive(leave(vm, d))
+        fun line(id: Phone) = lines(vm).single { ends(id.id) in it }
+        assertTrue(line(b), "is out of the group, says" in line(b) && ends(c.id) in line(b))
+        assertTrue(line(d), "left the group" in line(d))
+    }
+
+    @Test
+    fun aClaimByFourCharactersIsNotPassedOnAsThisPhones() {
+        for (number in 1..2) {
+            setUp()
+            val vm = newViewModel()
+            vm.persistentChatManager.wipeAllHistoryForDuress()
+            val (p, _) = joinedBy(vm, 3)
+            val (_, m, b) = p
+            val x = phone()
+            val me = ends(myId(vm))
+            val base = state(vm)
+            val said = base.copy(members = base.members + (me to GroupMember(number, me))).added(hexId(x), me)!!.removed(hexId(b), me)
+            vm.receive(stateOnly(vm, m, said.copy(keys = emptyList())))
+            assertEquals(listOf("", ""), listOf(x, b).map { state(vm).members.getValue(hexId(it)).by })
+            for (id in listOf(x, b)) assertTrue(lines(vm).single { ends(id.id) in it }.let { "this phone did not" in it })
+        }
+    }
+
+    @Test
+    fun twoInvitationsThatWaitCannotNameThisPhoneTogether() {
+        val vm = newViewModel()
+        val m = phone()
+        vm.receive(announce(m))
+        val b = phone()
+        val ghost = phone()
+        val x = phone()
+        val start = GroupState.of(listOf(m, b, ghost).map { hexId(it) } + myHex(vm), newKey(), "Team", 1, 1)
+        val one = start.removed(hexId(b), hexId(ghost)).added(hexId(x), hexId(ghost))!!
+        vm.receive(rawInvite(vm, m, one.withGivenKey(newKey(), 2, hexId(m))))
+        vm.receive(rawInvite(vm, m, one.withNewId(hexId(ghost), myHex(vm)).withGivenKey(newKey(), 3, hexId(m))))
+        vm.acceptGroupRequest(requests(vm).single())
+        idle()
+        val sent = GroupState.membersOf(state(vm).membersText())!!
+        assertEquals(listOf("", ""), listOf(b, x).map { sent.getValue(hexId(it)).by })
     }
 
     @Test

@@ -27,7 +27,7 @@ private fun jsonOrNull(text: String): JSONObject? = runCatching { JSONObject(tex
 /**
  * One person in the group. [number] is odd while they are in and even when they are out, and only rises. [id] is the
  * ID they use now, after [idChanges] proven changes: a new ID never undoes a removal, because the two are kept apart.
- * [by] says who gave them this number. It is only shown, and decides nothing.
+ * [by] says who gave them this number. Anyone can claim that, so it is never shown and never decides who is in.
  */
 data class GroupMember(val number: Int, val id: String, val idChanges: Int = 0, val by: String = "") {
     val isIn get() = number % 2 == 1
@@ -201,29 +201,38 @@ data class GroupState(
 
     // --- Merging ----------------------------------------------------------------------------------
 
-    /** Every ID of the person who uses [id]. */
+    /** Every full ID of the person who uses [id]. */
     private fun idsOf(id: String): Set<String> = members.filter { (first, m) -> first == id || m.id == id }
         .flatMap { listOf(it.key, it.value.id) }.toSet() + id
 
-    /** True if this packet of another phone says that [self] gave [first] the number that [after] has, and [after] does not. */
-    fun claimsFalsely(self: String, first: String, after: GroupState): Boolean {
-        val own = after.idsOf(self)
+    /** All that can name this phone, [self], in a claim: also [alsoSelf], and the four characters of each. */
+    private fun ownIds(self: String, alsoSelf: Collection<String>): Set<String> =
+        (idsOf(self) + alsoSelf).flatMap { listOf(it, it.takeLast(4)) }.toSet()
+
+    /** True if this packet of another phone says that this phone gave [first] the number that [after] has, and [after] does not. */
+    fun claimsFalsely(self: String, alsoSelf: Collection<String>, first: String, after: GroupState): Boolean {
+        val own = after.ownIds(self, alsoSelf)
         val claim = members[first] ?: return false
         val now = after.members[first] ?: return false
         return claim.number == now.number && claim.by in own && now.by !in own
     }
 
+    /** True if this packet says that this phone made [key], and [before] does not have it. */
+    fun claimsKeyFalsely(self: String, alsoSelf: Collection<String>, key: GroupKey, before: GroupState) =
+        key.maker in ownIds(self, alsoSelf) && keys.any { it.text == key.text } && before.keys.none { it.text == key.text }
+
     /**
-     * This state, merged from [known] and a packet, without the claims in it that [self], this phone, gave a number.
-     * Only what [known] has from this phone itself stays: otherwise it would pass on what others say about it, and be
-     * believed. [GroupMember.by] decides nothing, so phones that differ in it still have the same group.
+     * This state, merged from [known] and a packet, without the claims in it that this phone, [self], gave a number.
+     * Only what [known] has from this phone itself stays: otherwise it would pass on what others say about it.
+     * [GroupMember.by] never decides who is in, so phones that differ in it still have the same group.
      */
-    fun withoutClaimsAbout(self: String, known: GroupState): GroupState {
-        val own = idsOf(self)
+    fun withoutClaimsAbout(self: String, known: GroupState, alsoSelf: Collection<String> = emptyList()): GroupState {
+        val own = ownIds(self, alsoSelf)
+        // What this phone did itself always has its full ID.
         val ownBefore = known.idsOf(self)
         return copy(members = members.mapValues { (first, m) ->
             val before = known.members[first]?.takeIf { it.number == m.number }?.by.orEmpty()
-            if (m.by !in own || before in ownBefore) m else m.copy(by = if (before in own) "" else before)
+            if (m.by !in own) m else m.copy(by = if (before in own && before !in ownBefore) "" else before)
         })
     }
 

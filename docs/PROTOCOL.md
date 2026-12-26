@@ -364,7 +364,7 @@ A key in a packet is taken only if the outs of the sender's table equal those of
 
 A phone keeps up to 6 keys. It sends with the one in use, and reads messages with any live one, so that messages in flight are not lost. A key that is not live opens nothing.
 
-Who gave a number to an entry and who made a key are also sent, for the lines in the chat. No tag proves who did it, only who says so, and they do not decide who is in, a number or a key. A phone does not store a claim that its own user, by any of their IDs, gave an entry its number, unless it already has that from its own change. It keeps what it had for that number, or nobody. Otherwise it would pass the claim on in its own name.
+Who gave a number to an entry and who made a key are also sent. No tag proves who did it, only who says so. They do not decide who is in, a number or a key, and no phone shows them as the one who did it (10.8). A phone does not store a claim that its own user, by any of their IDs or the four characters of one, gave an entry its number, unless it already has that from its own change. It keeps what it had for that number, or nobody. Otherwise it would pass the claim on in its own name.
 
 ### 10.3 When a Phone Sends What
 
@@ -429,9 +429,9 @@ A `GROUP_LEAVE` is the leaver's state with themselves out. The other members the
 
 A `GROUP_CHAT` never makes or changes a group, whatever member list it carries. One that no live key opens is not stored, and a later copy is looked at again; the chat gets one notice for each key, with a count, the time of the last one, and the advice to ask a member to add this phone again if it goes on. A message written while the phone has no key waits, and is sent when the key arrives.
 
-Each addition, removal, leave, new ID or new key that another phone made leaves one line in the chat. Except for additions it says who did it as far as the sender of the state says. If a removal names nobody, the line says only whose message it was. If the message named the user of this phone, the line says that this phone did not remove them.
+Each addition, removal, leave, new ID or new key that another phone made leaves one line in the chat. The line says what changed and whose message it was, never who did it: any member can name anybody, and others pass that on. If the message says that the user of this phone did it, by any of their IDs or the four characters of one, and this phone did not, the line says so. "Left the group" is said only if the packet of that member themselves says that they are out. A new ID that this phone took from the proof itself (`NODE_REPLACED`) needs nobody's word, and that line names no sender.
 
-The line about someone who comes in never says as a fact who added them, also if the sender names themselves. It says whose message brought them in, and names an adder other than the sender only as a claim. If the claim names the user of this phone, the line says that this phone did not add them and to remove them if they are unknown. If the sender of the state had not heard of a removal that this phone knows, the line says that and who is out.
+The line about someone who comes in says whose message brought them in. If the sender of the state had not heard of a removal that this phone knows, the line says that and who is out.
 
 If someone who is not in the group on this phone proves who they are and sends a state or invitation for it, nothing is taken, and the chat says once who it is and what to do: add them, and leave an entry with another ID of theirs as it is. Another phone can have linked the two IDs, and then a removal of the old one puts the new one out as well. For people who are no contacts the user chose, there are at most 3 such lines for each group in a day.
 
@@ -444,6 +444,6 @@ An invitation without `pm3` and without a marked key comes from 2.4.9. For a gro
 * Any member can add and remove others. A member can also spoil a group on purpose, for example by filling the table or using up numbers. Nobody else is locked in: a new group without them is the way out.
 * Whoever was removed by one phone while another added them again on purpose stays in. If two members remove each other at the same time, both are out.
 * Someone added only by a member who was being removed at that moment, or who left before anyone else heard of it, is not taken by the others: that cannot be told from a removed member who brings someone in. They must be added again. Their own phone and those that refuse them say so (10.8).
-* Someone who was removed can still bring in a second identity through a member who has not heard of the removal, and that identity gets the key. This is not prevented: the same person could have been brought in just before the removal, and a rule about who told whom would split honest groups. The chat says whose message brought them in, and that the sender had not heard of the removal (10.8). It never says as a fact who added them. Any member can remove them.
+* Someone who was removed can still bring in a second identity through a member who has not heard of the removal, and that identity gets the key. This is not prevented: the same person could have been brought in just before the removal, and a rule about who told whom would split honest groups. The chat says whose message brought them in, and that the sender had not heard of the removal (10.8). It does not say who added them, because nobody can check that. Any member can remove them.
 * A member who is listed by the ID of their name, and whose key cannot be linked to it (10.1), has to be added again by the ID of their key.
 * A phone that has heard nothing of a removal goes on using the last key until it hears one packet of a member who has.
