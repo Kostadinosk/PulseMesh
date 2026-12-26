@@ -60,8 +60,12 @@ private fun sha256Start(text: String): String = java.security.MessageDigest.getI
 private fun MeshViewModel.freeEntryId(thread: String, wanted: String, seed: String): String =
     if (wanted.isNotBlank() && !persistentChatManager.hasPacket(thread) { it.id == wanted }) wanted else "file_$seed"
 
-/** True if the user has written to the contact of this chat, or verified them: their files get limits of their own. */
-private fun MeshViewModel.isKnownContact(thread: String): Boolean {
+/**
+ * True if the user has dealt with this chat: files in it are trusted more. For a contact, the user has written to them
+ * or verified them. Anyone can add this phone to a group, so a group counts only if the user created it or wrote in it.
+ */
+private fun MeshViewModel.isKnownChat(thread: String): Boolean {
+    if (thread.startsWith("group_")) return persistentChatManager.hasPacket(thread) { !it.isIncoming }
     if (!thread.startsWith("dm_")) return false
     val id = thread.removePrefix("dm_")
     return prefs.isPeerExplicitlyVerified(id) ||
@@ -110,10 +114,8 @@ internal fun MeshViewModel.takeFileOffer(c: IncomingPacketContext, offer: FileOf
 }
 
 private fun MeshViewModel.openFile(c: IncomingPacketContext, offer: FileOffer, thread: String, entryId: String) {
-    // In a group the key that opened the offer shows a member.
-    val isKnown = thread.startsWith("group_") || isKnownContact(thread)
     chunkedFileTransferManager
-        .openEncryptedTransfer(offer, thread, c.canonicalSrcId, entryId, isKnown)
+        .openEncryptedTransfer(offer, thread, c.canonicalSrcId, entryId, isKnownChat(thread))
         ?.let { finishFile(c, it) }
 }
 
@@ -143,8 +145,10 @@ internal fun MeshViewModel.handleFileOffer(c: IncomingPacketContext): Boolean {
     with(c) {
         val offer = runCatching { org.json.JSONObject(packet.payload) }.getOrNull() ?: return true
         val thread = plainOfferThread(c, offer) ?: return true
+        // Anyone can send a plain offer for a group, so only the contact's chat says something about it.
+        val isKnown = thread.startsWith("dm_") && isKnownChat(thread)
         chunkedFileTransferManager
-            .handleIncomingOffer(packet.payload, thread, canonicalSrcId, isKnownContact(thread))
+            .handleIncomingOffer(packet.payload, thread, canonicalSrcId, isKnown)
             ?.let { finishFile(c, it) }
     }
     return true
@@ -187,7 +191,8 @@ private fun MeshViewModel.sendFileAck(c: IncomingPacketContext, transferId: Stri
     if (proof.isNotBlank()) payload.put("p", proof)
     sendMeshPacket(
         com.kostadinosk.pulsemesh.service.WireMeshPacket(
-            packetId = "fack_$transferId",
+            // Every chunk shows the transfer ID. With part of the proof, nobody else can use up this packet's ID first.
+            packetId = "fack_$transferId" + if (proof.isBlank()) "" else "_${proof.take(8)}",
             srcNodeId = c.state.localNodeId,
             srcCallsign = c.state.operatorCallsign,
             dstNodeId = c.canonicalSrcId,
@@ -281,7 +286,12 @@ private fun MeshViewModel.storeChunkedVoiceNote(c: IncomingPacketContext, done: 
 /** Handles `ChunkedFileTransferManager.TYPE_FILE_ACK`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleFileAck(c: IncomingPacketContext): Boolean {
     with(c) {
-        val done = chunkedFileTransferManager.handleIncomingAck(packet.payload) ?: return true
+        val done = chunkedFileTransferManager.handleIncomingAck(packet.payload)
+        if (done == null) {
+            // A refused confirmation must not use up the packet ID of a real one.
+            forgetSeenPacketId(packet.packetId)
+            return true
+        }
         if (done.entryId.isBlank() ||
             !persistentChatManager.markPacketDelivered(done.entryId, effectiveCallsign, isFileAck = true)
         ) return true

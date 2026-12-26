@@ -40,7 +40,7 @@ internal fun MeshPacket.showsChatIsWithSomeone(chatId: String): Boolean = when {
 }
 
 /** The end of the badge of a received file. The start holds the packet ID, which the sender chooses. */
-private val FILE_BADGE = Regex(""" \| (FILE|VOICENOTE) \w*]$""")
+private val FILE_BADGE = Regex(""" \| (FILE|VOICENOTE) [^|]*]$""")
 
 /** True for an own message that could not be encrypted yet because no key is known. */
 internal fun MeshPacket.waitsForKey(): Boolean =

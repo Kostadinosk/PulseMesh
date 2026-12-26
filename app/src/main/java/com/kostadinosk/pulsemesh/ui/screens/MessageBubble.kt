@@ -1033,14 +1033,14 @@ internal fun isLegacyWithoutPrekey(packet: MeshPacket): Boolean =
     !packet.isIncoming && packet.rawHexBadge.endsWith(" | PMDR2_NO_PREKEY]")
 
 /** A file of someone's plain offer, in a private chat. */
-private val UNENCRYPTED_FILE = Regex(""" \| NOT ENCRYPTED \| FILE \w*]$""")
+private val UNENCRYPTED_FILE = Regex(""" \| NOT ENCRYPTED \| FILE [^|]*]$""")
 
 /** A file whose offer arrived encrypted, and an own message that was encrypted. */
 private val ENCRYPTED_FILE = Regex(""" \| E2EE FILE [0-9a-f]{16}]$""")
 private val ENCRYPTED_OWN = Regex(""" \| (DOUBLE RATCHET[^|\]]*|PMDR2_NO_PREKEY|GROUP AES-256-GCM)]$""")
 
 /** A file of a public channel, or one that 2.4.9 sent or received: none of them was encrypted. */
-private val OTHER_FILE = Regex(""" \| FILE \w*]$""")
+private val OTHER_FILE = Regex(""" \| FILE [^|]*]$""")
 
 private enum class FileSecrecy { PUBLIC, PLAIN, SENT, PARTLY_RECEIVED, RECEIVED }
 
@@ -1059,6 +1059,8 @@ private fun fileSecrecy(packet: MeshPacket): FileSecrecy? {
         !packet.isIncoming && ENCRYPTED_OWN.containsMatchIn(badge) ->
             FileSecrecy.SENT.takeIf { packet.attachmentSizeBytes > 0L }
         OTHER_FILE.containsMatchIn(badge) -> FileSecrecy.PLAIN
+        // A file of someone else that nothing shows to be encrypted is not.
+        packet.isIncoming && (packet.attachmentPath.isNotBlank() || packet.attachmentSizeBytes > 0L) -> FileSecrecy.PLAIN
         else -> null
     }
 }

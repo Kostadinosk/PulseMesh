@@ -257,16 +257,20 @@ A receiver keeps a chunk that arrives before its offer for up to 5 minutes: at m
 
 ### 8.3 Delivery and Sending Again
 
-A `CHAT_ACK` or read receipt for the offer does not mark a file as delivered. Only `FILE_ACK` with `{"tid", "p"}` does, where `p` is the first 16 bytes, in hex, of `HMAC-SHA256(key, "PMF1 ack|" || tid)`. The receiver sends it when the file is complete.
+A `CHAT_ACK` or read receipt for the offer does not mark a file as delivered. Only `FILE_ACK` with `{"tid", "p"}` does, where `p` is the first 16 bytes, in hex, of `HMAC-SHA256(key, "PMF1 ack|" || tid)`. The receiver sends it when the file is complete, in a packet with the ID `fack_` + transfer ID + `_` + the first 8 digits of `p`, so that nobody who only heard the chunks can use up that ID first. A refused `FILE_ACK` does not count as seen.
 
 A file that is sent again gets a new key, a new offer with `ref` and a new message ID (the first ID + `~r` + 4 hex digits), so that a phone that has the first offer processes it. The receiver keeps one entry per file: if it is complete it only answers with `FILE_ACK`, otherwise it takes the new chunks into the same entry. A 2.4.9 phone shows the sentence once more.
 
 ### 8.4 Limits
 
-At most 4096 chunks of at most 32 KiB (128 MiB). Unfinished incoming transfers are counted in four separate groups: encrypted or plain, each from a contact the user has written to or verified (a group member counts as one) or from anyone else. In each group one sender has at most 4 transfers and 128 MiB of declared size, and all senders together at most 16 transfers and 256 MiB. A new offer is never refused for these limits: the transfer of the same group that is least advanced, and then longest idle, is dropped instead. Together, unfinished transfers hold at most 256 MiB of received bytes in memory; beyond that, transfers that are trusted no more than the one receiving are dropped, or that one itself. A transfer that gets no chunk for 30 minutes is dropped. Unfinished transfers are kept in memory only.
+At most 4096 chunks of at most 32 KiB (128 MiB). Unfinished incoming transfers have a rank: encrypted above plain, and within each, from a chat the user has dealt with above any other. A contact chat counts when the user has written to the contact or verified them, a group only when the user created it or has written in it, because anyone can send an invite to their own group. A plain offer for a group never counts.
+
+Each rank has its own limits: one sender at most 4 transfers and 128 MiB of declared size, all senders together at most 16 transfers and 256 MiB. Within a rank, a transfer that got a new chunk in the last 60 seconds is never dropped. A new offer takes the place of stalled ones (without any chunk yet, or none for 60 seconds), the least advanced first. If the active ones alone leave no room, the new offer is refused; its sender can send the file again later.
+
+Together, unfinished transfers hold at most 256 MiB of received bytes in memory. Beyond that, a transfer of a higher rank takes from lower ones, or from stalled ones of its own rank; if there are none, the one that is receiving is dropped. A transfer that gets no chunk for 30 minutes is dropped. Unfinished transfers are kept in memory only.
 
 Delivery limits that are lower in practice: the flood limiter passes 20 packets per 10 seconds from one sender, chunks are not relayed over further hops, and chunks are never sent over the internet relay. A 2.4.9 phone does not forward `FILE_CHUNK`, `FILE_OFFER`, `FILE_ACK` or `FILE_RESUME`. A large file, or a file for a contact who is only reachable over the internet, therefore stays incomplete and the chat says so.
 
 ### 8.5 Older Senders
 
-A plain `FILE_OFFER` from a 2.4.9 phone that is addressed to this phone's full ID is shown in that sender's chat, marked "Not encrypted". Plain files for other phones or for groups are not saved. A plain file or voice note never counts as a message of the contact. A chunked voice note is stored only if the text inside opens with the sender's key (contact chat) or the group key (group chat) and is a voice note.
+A plain `FILE_OFFER` needs the SHA-256 of the file as 64 hex digits, as 2.4.9 sends it, and the received bytes must match it. One from a 2.4.9 phone that is addressed to this phone's full ID is shown in that sender's chat, marked "Not encrypted". Plain files for other phones or for groups are not saved. A plain file or voice note never counts as a message of the contact. A chunked voice note is stored only if the text inside opens with the sender's key (contact chat) or the group key (group chat) and is a voice note.

@@ -607,7 +607,8 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
         assertEquals(sent, notice(file(false, "[f | 0x2->g1 | GROUP AES-256-GCM]")))
         assertEquals(null, notice(file(false, "[f | ECDH KEY EXCHANGE PENDING]")))
         assertEquals(null, notice(file(true, "[f]").copy(content = "hello")))
-        assertEquals("a typed text", null, notice(file(true, "[f | 0x2->0x1 | Hop 1]").copy(attachmentName = "")))
+        val typed = file(true, "[f | 0x2->0x1 | Hop 1]", path = "").copy(attachmentName = "", attachmentSizeBytes = 0L)
+        assertEquals("a typed text", null, notice(typed))
     }
 
     /**
@@ -989,4 +990,258 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
         assertEquals(FileTransferState.COMPLETED, feed(known[4], "friend"))
         assertEquals(FileTransferState.FAILED, receiver.transfers.value["strangers"]?.state)
     }
+
+    @Test
+    fun aPlainOfferWithoutARealHashIsNotTaken() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val me = vm.uiState.value.localNodeId
+        val spoof = browser(b.id)
+
+        listOf(" ", "\n", "", "zz", "0".repeat(64)).forEachIndexed { i, hash ->
+            val offer = JSONObject().put("tid", "w$i").put("name", "invoice.pdf").put("mime", "application/pdf")
+                .put("size", 4).put("chunks", 1).put("chunkSize", 1024).put("sha256", hash)
+            val body = JSONObject().put("tid", "w$i").put("idx", 0).put("total", 1)
+                .put("data", Base64.encodeToString("evil".toByteArray(), Base64.NO_WRAP))
+            vm.receive(
+                packet(spoof, "FILE_OFFER", offer.toString(), dst = me, pk = "", id = "foff_w$i"),
+                packet(spoof, "FILE_CHUNK", body.toString(), dst = me, pk = "", id = "fchk_w${i}_0")
+            )
+        }
+
+        assertEquals(emptyList<Pair<String, MeshPacket>>(), files(vm))
+        assertFalse(countsAsMessage(vm, thread))
+    }
+
+    @Test
+    fun aPlainFileWithAnyEndToItsBadgeSaysNotEncrypted() {
+        fun file(badge: String) = MeshPacket(
+            id = "f", sourceId = "0x2", destId = "0x1", sourceCallsign = "A", type = PacketType.TEXT,
+            content = "[[PM_FILE]]:a.txt (2B)", hops = 0, rawHexBadge = badge, isIncoming = true,
+            attachmentPath = "p", attachmentName = "a.txt", attachmentSizeBytes = 2L
+        )
+        // What a phone can have stored with an older version, which took the hash as the sender wrote it.
+        for (badge in listOf("[f | 0x2 | FILE  ]", "[f | 0x2 | FILE \n]", "[f | 0x2 | NOT ENCRYPTED | FILE -]")) {
+            assertEquals(badge, "Not encrypted", fileNotice(file(badge), "en"))
+            assertFalse(badge, file(badge).showsChatIsWithSomeone("0x2"))
+        }
+        assertEquals("Not encrypted", fileNotice(file("[f | something else]"), "en"))
+    }
+
+    /** A recipient that has the offer of [b]'s file and the first of its chunks. */
+    private fun runningTransfer(wrote: Boolean): Triple<MeshViewModel, Phone, List<WireMeshPacket>> {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = capture(vm, b, thread)
+        vm = if (wrote) recipientWhoWroteTo(vm, b) else recipientOf(vm, b)
+        vm.receive(dm(vm, b, sent.offerText))
+        val chunks = sent.chunks.map { it.from(b, vm) }
+        vm.receive(chunks[0])
+        return Triple(vm, b, chunks)
+    }
+
+    private fun smallOffer() = FileOffer("x.bin", "application/octet-stream", 4096, 2048, FileCrypto.newKey())
+
+    private fun firstChunkOf(offer: FileOffer) = JSONObject().put("tid", offer.transferId).put("idx", 0).put("total", 2)
+        .put(
+            "data", Base64.encodeToString(
+                FileCrypto.seal(offer.key, offer.transferId, 0, 2, ByteArray(2048)), Base64.NO_WRAP
+            )
+        ).toString()
+
+    private fun assertContactsFileCompletes(vm: MeshViewModel, chunks: List<WireMeshPacket>) {
+        chunks.drop(1).forEach { vm.receive(it) }
+        assertArrayEquals(content, bytesOf(vm, files(vm).single { it.second.attachmentName == name }.second))
+    }
+
+    /** Four made-up senders, four files each, and one chunk of every file, so that they look further along. */
+    private fun strangersSendFiles(vm: MeshViewModel, chunksToo: Boolean = true) {
+        repeat(4) {
+            val stranger = phone()
+            vm.receive(announce(stranger))
+            repeat(4) {
+                val offer = smallOffer()
+                vm.receive(dm(vm, stranger, FileCrypto.offerText("hi", offer)))
+                if (chunksToo) vm.receive(
+                    packet(
+                        stranger, "FILE_CHUNK", firstChunkOf(offer), dst = vm.uiState.value.localNodeId, pk = "",
+                        id = "fchk_${offer.transferId}_0"
+                    )
+                )
+            }
+        }
+    }
+
+    @Test
+    fun strangersCannotPushOutTheRunningFileOfAContactWhoGotNoAnswerYet() {
+        val (vm, _, chunks) = runningTransfer(wrote = false)
+
+        strangersSendFiles(vm)
+
+        assertContactsFileCompletes(vm, chunks)
+    }
+
+    @Test
+    fun aStrangersGroupCannotPushOutTheRunningFileOfAContact() {
+        val (vm, _, chunks) = runningTransfer(wrote = true)
+        val stranger = phone()
+        vm.receive(announce(stranger))
+        val me = vm.uiState.value.localNodeId
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        val wrapped = TacticalE2eeManager.wrapGroupKeyForMember(key, stranger.keys.privateKeyBase64, vm.prefs.ecPublicKey)!!
+        val members = "${stranger.id},$me"
+        vm.receive(
+            packet(stranger, "GROUP_INVITE", TacticalE2eeManager.encryptWithGroupKey("join", key)!!, dst = "gs").copy(
+                groupId = "gs", groupName = "Free", memberIdsCsv = members,
+                encryptedKeysJson = JSONObject().put(vm.normalizeId(me), wrapped).toString()
+            )
+        )
+        assertEquals("this phone joined the group", key, vm.prefs.getGroupAesKey("gs"))
+
+        repeat(16) { i ->
+            val source = browser("0x22223333444455${10 + i / 4}")
+            val offer = smallOffer()
+            val text = TacticalE2eeManager.encryptWithGroupKey(FileCrypto.offerText("hi", offer), key)!!
+            vm.receive(packet(source, "GROUP_CHAT", text, dst = "gs", pk = "").copy(groupId = "gs", memberIdsCsv = members))
+            vm.receive(
+                packet(source, "FILE_CHUNK", firstChunkOf(offer), dst = "gs", pk = "", id = "fchk_${offer.transferId}_0")
+            )
+        }
+
+        assertContactsFileCompletes(vm, chunks)
+    }
+
+    @Test
+    fun aGroupTheUserHasWrittenInCountsAsKnown() {
+        var vm = tapped()
+        val b = phone()
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        group(vm, "g1", key, b)
+        val packets = sendFile(vm, "group_g1")
+        val text = TacticalE2eeManager.decryptWithGroupKey(packets.first { it.type == "GROUP_CHAT" }.payload, key)!!
+
+        vm = recipientOf(vm, b)
+        group(vm, "g1", key, b)
+        vm.oldMessage("group_g1", "hello")
+        vm.receive(packet(b, "GROUP_CHAT", TacticalE2eeManager.encryptWithGroupKey(text, key)!!, dst = "g1"))
+        // Nothing of the file has arrived yet, and strangers who are trusted less cannot use that.
+        strangersSendFiles(vm)
+        packets.filter { it.type == "FILE_CHUNK" }.forEach { vm.receive(it.from(b, vm).copy(dstNodeId = "g1")) }
+
+        assertArrayEquals(content, bytesOf(vm, files(vm).single { it.second.attachmentName == name }.second))
+    }
+
+    @Test
+    fun offersWithoutChunksBlockNobody() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = capture(vm, b, thread)
+        vm = recipientOf(vm, b)
+
+        strangersSendFiles(vm, chunksToo = false)
+        vm.receive(dm(vm, b, sent.offerText))
+        sent.chunks.forEach { vm.receive(it.from(b, vm)) }
+
+        assertArrayEquals(content, bytesOf(vm, files(vm).single { it.second.attachmentName == name }.second))
+    }
+
+    @Test
+    fun onlyAStalledTransferMakesRoomForAnEqualOne() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val sender = ChunkedFileTransferManager(app)
+        val receiver = ChunkedFileTransferManager(app)
+        var now = 1_000_000L
+        receiver.clock = { now }
+        fun open(tid: String, from: String): List<WireMeshPacket> {
+            val packets = sender.startOutboundTransfer(
+                tid, "dm_0xB2", "0xB2", "x", "text/plain", ByteArray(1024) { 1 }, chunkSize = 512
+            )
+            receiver.handleIncomingOffer(packets[0].payload, "dm_0xB2", from)
+            return packets
+        }
+        fun isOpen(tid: String) = receiver.transfers.value[tid]?.state == FileTransferState.ACTIVE
+        fun start(tid: String, from: String) {
+            receiver.handleIncomingChunk(open(tid, from)[1].payload, from)
+        }
+
+        // One sender has four that receive chunks: a fifth is refused, and none of the four goes.
+        (1..4).forEach { start("s0-$it", "s0") }
+        open("s0-5", "s0")
+        assertFalse(isOpen("s0-5"))
+        assertTrue((1..4).all { isOpen("s0-$it") })
+
+        // The same for all of them together.
+        (1..3).forEach { s -> (1..4).forEach { start("s$s-$it", "s$s") } }
+        open("s4-1", "s4")
+        assertFalse(isOpen("s4-1"))
+        assertEquals(16, receiver.transfers.value.values.count { it.state == FileTransferState.ACTIVE })
+
+        // When no chunk has come for a while, the next one gets in.
+        now += ChunkedFileTransferManager.STALL_MS + 1
+        open("s4-2", "s4")
+        assertTrue(isOpen("s4-2"))
+        assertEquals(16, receiver.transfers.value.values.count { it.state == FileTransferState.ACTIVE })
+    }
+
+    @Test
+    fun aTransferThatIsTrustedMoreTakesTheMemoryOfOneThatIsTrustedLess() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val sender = ChunkedFileTransferManager(app)
+        val receiver = ChunkedFileTransferManager(app)
+        receiver.maxBufferedBytes = 4 * 512L
+        fun transfer(tid: String) = sender.startOutboundTransfer(
+            tid, "dm_0xB2", "0xB2", "x", "text/plain", ByteArray(4 * 512) { 1 }, chunkSize = 512
+        )
+        fun feed(packet: WireMeshPacket, from: String) = receiver.handleIncomingChunk(packet.payload, from)?.state
+        val strangers = transfer("strangers")
+        val known = transfer("known")
+        receiver.handleIncomingOffer(strangers[0].payload, "dm_0xC3", "stranger")
+        receiver.handleIncomingOffer(known[0].payload, "dm_0xB2", "friend", isKnown = true)
+
+        strangers.subList(1, 4).forEach { feed(it, "stranger") }
+        known.subList(1, 4).forEach { feed(it, "friend") }
+
+        assertEquals(FileTransferState.COMPLETED, feed(known[4], "friend"))
+        assertEquals(FileTransferState.FAILED, receiver.transfers.value["strangers"]?.state)
+    }
+
+    @Test
+    fun nobodyCanUseUpTheDeliveryConfirmationBeforeItComes() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val offer = offerOf(vm, b, sendFile(vm, thread).first { it.type == "E2EE_DM" })
+        val tid = offer.transferId
+        val me = vm.uiState.value.localNodeId
+        // Anyone who hears a chunk knows the transfer ID.
+        vm.receive(
+            packet(
+                browser("0x9999000011112222"), "FILE_ACK", JSONObject().put("tid", tid).toString(), dst = me, pk = "",
+                id = "fack_$tid"
+            )
+        )
+
+        // What the recipient really sends.
+        val proof = FileCrypto.ackProof(offer.key, tid)
+        val answer = JSONObject().put("tid", tid).put("p", proof).toString()
+        vm.receive(packet(b, "FILE_ACK", answer, dst = me, pk = "", id = "fack_$tid"))
+
+        assertTrue(own(vm, thread).isDelivered)
+    }
+
+    @Test
+    fun theConfirmationHasAnIdThatOnlyTheRecipientCanMake() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val sent = capture(vm, b, thread)
+        val offer = FileCrypto.readOffer(sent.offerText)!!
+        vm = recipientOf(vm, b)
+
+        vm.receive(dm(vm, b, sent.offerText))
+        sent.chunks.forEach { vm.receive(it.from(b, vm)) }
+
+        val ack = wire.single { it.type == "FILE_ACK" }
+        assertEquals(ackId(offer.transferId, FileCrypto.ackProof(offer.key, offer.transferId)), ack.packetId)
+    }
+
+    private fun ackId(tid: String, proof: String) = "fack_${tid}_${proof.take(8)}"
 }

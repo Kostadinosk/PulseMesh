@@ -73,6 +73,9 @@ class ChunkedFileTransferManager(context: Context) {
         /** What all unfinished incoming files together may hold in memory. */
         const val MAX_BUFFERED_BYTES = 2 * FileCrypto.MAX_FILE_BYTES
         const val EXPIRY_MS = 30 * 60_000L
+
+        /** A transfer that got no new chunk for this long, or none at all, makes room for another of its rank. */
+        const val STALL_MS = 60_000L
         const val VOICE_NOTE_MIME = "audio/pulsemesh-voicenote"
 
         /** Chunks that came before their offer: this many at most, from one sender and in total. */
@@ -80,6 +83,7 @@ class ChunkedFileTransferManager(context: Context) {
         const val MAX_HELD = 64
         const val HELD_MS = 5 * 60_000L
         private const val MAX_HELD_CHARS = 48_000
+        private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
     }
 
     private val blobStore = MediaBlobStore(context)
@@ -110,7 +114,7 @@ class ChunkedFileTransferManager(context: Context) {
         var lastChunkAt: Long,
         val chunks: Array<ByteArray?> = arrayOfNulls(progress.totalChunks)
     ) {
-        /** How much the transfer is trusted. Each rank has its own limits. */
+        /** How much the transfer is trusted. Each rank has its own limits, and a higher one may take from a lower one. */
         val rank = (if (key != null) 2 else 0) + (if (isKnown) 1 else 0)
         var bufferedBytes = 0L
         val fraction get() = chunks.count { it != null }.toFloat() / chunks.size
@@ -270,11 +274,14 @@ class ChunkedFileTransferManager(context: Context) {
         val totalBytes = obj.optLong("size", -1L)
         val totalChunks = obj.optInt("chunks", 0)
         val chunkSize = obj.optInt("chunkSize", 0)
-        if (tid.isBlank() || !FileCrypto.isPlausible(totalBytes, totalChunks, chunkSize)) return null
+        val sha256 = obj.optString("sha256")
+        if (tid.isBlank() || !SHA256_HEX.matches(sha256) || !FileCrypto.isPlausible(totalBytes, totalChunks, chunkSize)) {
+            return null
+        }
 
         val progress = inboundProgress(
             tid, threadId, obj.optString("name", "file.bin"), obj.optString("mime", "application/octet-stream"),
-            totalBytes, totalChunks, obj.optString("sha256")
+            totalBytes, totalChunks, sha256
         )
         val session = InboundSession(progress, sender, chunkSize, null, isKnown, clock())
         if (!open(session)) return null
@@ -322,10 +329,17 @@ class ChunkedFileTransferManager(context: Context) {
         held.removeAll { it.at < clock() - HELD_MS }
     }
 
+    /** A transfer that gets chunks. Without any yet, or none for a while, it is not one. */
+    private fun isActive(session: InboundSession) = session.bufferedBytes > 0 && clock() - session.lastChunkAt <= STALL_MS
+
+    /** The order in which transfers make room: the least trusted, then the least advanced, then the longest idle. */
+    private val firstToGo = compareBy<InboundSession>({ it.rank }, { it.fraction }, { it.lastChunkAt })
+
     /**
-     * Takes a new transfer. Where there is no room, the least advanced and then oldest one of the same rank goes, first
-     * of the same sender. So a new file is never refused, and nobody pushes out the file of someone trusted more.
-     * A plain offer never replaces a transfer with its ID, an encrypted one only one that is trusted less.
+     * Takes a new transfer. Each rank has its own limits, so nobody keeps out or pushes out who is trusted more. Within
+     * a rank, stalled transfers make room, first of the same sender. One that is receiving chunks stays: without room
+     * beside those, the new one is refused. A plain offer never replaces a transfer with its ID, an encrypted one only
+     * one that is trusted less.
      */
     @Synchronized
     private fun open(session: InboundSession): Boolean {
@@ -333,19 +347,23 @@ class ChunkedFileTransferManager(context: Context) {
         val tid = session.progress.transferId
         val current = inboundMap[tid]
         if (current != null && (session.key == null || current.rank >= session.rank)) return false
-        inboundMap.remove(tid)
 
-        fun makeRoom(maxCount: Int, maxBytes: Long, counts: (InboundSession) -> Boolean) {
-            while (true) {
-                val others = inboundMap.values.filter { it.rank == session.rank && counts(it) }
-                val fits = others.size < maxCount &&
-                    others.sumOf { it.progress.totalBytes } + session.progress.totalBytes <= maxBytes
-                if (fits) return
-                drop(others.minWithOrNull(compareBy({ it.fraction }, { it.lastChunkAt })) ?: return)
+        fun peers() = inboundMap.values.filter { it.rank == session.rank && it.progress.transferId != tid }
+        fun ofSender() = peers().filter { it.sender == session.sender }
+        fun fits(others: List<InboundSession>, maxCount: Int, maxBytes: Long) = others.size < maxCount &&
+            others.sumOf { it.progress.totalBytes } + session.progress.totalBytes <= maxBytes
+
+        if (!fits(ofSender().filter { isActive(it) }, MAX_OPEN_PER_SENDER, FileCrypto.MAX_FILE_BYTES) ||
+            !fits(peers().filter { isActive(it) }, MAX_OPEN_TOTAL, MAX_POOL_BYTES)
+        ) return false
+
+        fun makeRoom(others: () -> List<InboundSession>, maxCount: Int, maxBytes: Long) {
+            while (!fits(others(), maxCount, maxBytes)) {
+                drop(others().filterNot { isActive(it) }.minWithOrNull(firstToGo) ?: return)
             }
         }
-        makeRoom(MAX_OPEN_PER_SENDER, FileCrypto.MAX_FILE_BYTES) { it.sender == session.sender }
-        makeRoom(MAX_OPEN_TOTAL, MAX_POOL_BYTES) { true }
+        makeRoom(::ofSender, MAX_OPEN_PER_SENDER, FileCrypto.MAX_FILE_BYTES)
+        makeRoom(::peers, MAX_OPEN_TOTAL, MAX_POOL_BYTES)
 
         inboundMap[tid] = session
         updateUiTransfer(session.progress)
@@ -353,14 +371,15 @@ class ChunkedFileTransferManager(context: Context) {
     }
 
     /**
-     * Makes room for [count] more bytes of [session], by dropping transfers that are trusted no more than it. False if
-     * that was not enough and it was dropped itself.
+     * Makes room for [count] more bytes of [session], by dropping transfers that are trusted less, or as much and
+     * stalled. False if that was not enough and it was dropped itself.
      */
     private fun makeMemory(session: InboundSession, count: Int): Boolean {
         while (inboundMap.values.sumOf { it.bufferedBytes } + count > maxBufferedBytes) {
             val victim = inboundMap.values
-                .filter { it !== session && it.rank <= session.rank && it.bufferedBytes > 0 }
-                .minWithOrNull(compareBy({ it.rank }, { it.fraction }, { it.lastChunkAt }))
+                .filter { it !== session && it.bufferedBytes > 0 }
+                .filter { it.rank < session.rank || (it.rank == session.rank && !isActive(it)) }
+                .minWithOrNull(firstToGo)
             drop(victim ?: session)
             if (victim == null) return false
         }
@@ -430,7 +449,8 @@ class ChunkedFileTransferManager(context: Context) {
         inboundMap.remove(tid)
         val fullBytes = baos.toByteArray()
         val actualHash = sha256Hex(fullBytes)
-        if (session.progress.sha256.isNotBlank() && !actualHash.equals(session.progress.sha256, ignoreCase = true)) {
+        // Only a plain offer names a hash. Chunks with a key are authenticated one by one.
+        if (session.key == null && !actualHash.equals(session.progress.sha256, ignoreCase = true)) {
             val failed = session.progress.copy(state = FileTransferState.FAILED)
             updateUiTransfer(failed)
             return failed
@@ -441,6 +461,8 @@ class ChunkedFileTransferManager(context: Context) {
         val isVoiceNote = session.key == null && session.progress.mimeType.equals(VOICE_NOTE_MIME, ignoreCase = true)
         val completed = session.progress.copy(
             completedChunks = session.chunks.size,
+            // Of the bytes that arrived: what a sender wrote goes into no badge.
+            sha256 = actualHash,
             state = FileTransferState.COMPLETED,
             blobPath = if (isVoiceNote) "" else blobStore.storeEncryptedBlob(fullBytes).first,
             ackProof = session.key?.let { FileCrypto.ackProof(it, tid) }.orEmpty()
