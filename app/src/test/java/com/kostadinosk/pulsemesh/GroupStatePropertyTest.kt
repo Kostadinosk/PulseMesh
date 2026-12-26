@@ -229,7 +229,7 @@ class GroupStatePropertyTest {
                 if (hostile != null && mine.isIn(hostile)) continue
                 for ((first, m) in mine.members) {
                     // An ID that somebody who is out has too is out.
-                    if (m.isIn && mine.members.values.any { !it.isIn && it.id == m.id }) continue
+                    if (m.isIn && mine.members.any { (f, o) -> !o.isIn && (o.id == m.id || f == m.id) }) continue
                     if (m.isIn) assertTrue("$here $first is missing", mine.isIn(m.id)) else
                         assertTrue("$here ${m.id} is out and has the key", mine.isIn(m.id) || mine.key!!.text !in seen[m.id].orEmpty())
                 }
@@ -402,6 +402,54 @@ class GroupStatePropertyTest {
         for (late in listOf(atA, atC, removed, c2)) assertEquals(listOf(a, b2, c).sorted(), again.merged(late, c).inIds)
         assertEquals(again.inIds, c2.merged(again, a).inIds)
         assertEquals("k3", c2.merged(again, a).key!!.text)
+    }
+
+    @Test
+    fun aClaimAboutThisPhoneIsDroppedAndChangesNothingElse() {
+        val d = "DDDDDDDDDDDD0004"
+        val known = start(a, b, c).added(d, a)!!.withNewKey("k1", a)!!
+        val x = "EEEEEEEEEEEE0005"
+        val merged = known.merged(known.added(x, a)!!.removed(b, a).withNewKey("k2", c)!!, c)
+        val clean = merged.withoutClaimsAbout(a, known)
+        assertEquals(listOf("", ""), listOf(clean.members.getValue(x).by, clean.members.getValue(b).by))
+        assertEquals("what this phone did", a, clean.byOf(d))
+        assertEquals(merged.members.mapValues { it.value.copy(by = "") }, clean.members.mapValues { it.value.copy(by = "") })
+        assertEquals(listOf(merged.inIds, merged.outs, merged.key, merged.name), listOf(clean.inIds, clean.outs, clean.key, clean.name))
+        // Somebody else's change is not taken over by a later claim.
+        val byB = start(a, b, c).added(d, "0")!!
+        assertEquals("0", byB.merged(start(a, b, c).added(d, a)!!, c).withoutClaimsAbout(a, byB).byOf(d))
+    }
+
+    @Test
+    fun theFirstIdOfSomeoneWhoIsOutIsOutToo() {
+        val v = "FFFFFFFFFFFF0006"
+        val c2 = "C0C0C0C0C0C00005"
+        val group = start(a, b, c)
+        // C made up an entry with their own ID, and B took it.
+        val atB = group.merged(group.copy(members = group.members + (v to GroupMember(1, c, 1)), keys = emptyList()), c)
+        val removed = group.removed(c, a).withNewKey("k1", a)!!
+        // A hears that C has another ID now.
+        val after = removed.withNewId(c, c2).merged(atB, b)
+        assertEquals(listOf(a, b), after.inIds)
+        assertEquals("told by A", listOf(a, b), atB.merged(after, a).inIds)
+        // On purpose they come back, by the ID that is asked for, also against late packets.
+        for (id in listOf(c, c2)) {
+            val again = after.added(id, a)!!.withNewKey("k2", a)!!
+            assertEquals(listOf(a, b, id).sorted(), again.inIds)
+            for (late in listOf(atB, removed, after)) assertEquals(again.inIds, again.merged(late, b).inIds)
+            assertEquals(again.inIds, atB.merged(again, a).inIds)
+        }
+    }
+
+    @Test
+    fun addingSomeoneBesideTheEntryOfTheirNamePutsThemOutNowhere() {
+        // What the chat advises: B is added, and the entry by the ID of their name stays.
+        val old = start(a, c, "0009")
+        val atA = old.added(b, a)!!.withNewKey("k1", a)!!
+        val atC = old.withLinked("0009", b)
+        assertEquals(listOf(a, b, c), atA.merged(atC, c).inIds)
+        assertEquals(listOf(a, b, c), atC.merged(atA, a).inIds)
+        assertEquals("k1", atA.merged(atC, c).key!!.text)
     }
 
     @Test

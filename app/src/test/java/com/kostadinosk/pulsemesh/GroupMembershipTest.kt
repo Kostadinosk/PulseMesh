@@ -1362,7 +1362,7 @@ class GroupMembershipTest : PeerIdentityTestBase() {
 
         fun one(vararg words: String) =
             assertEquals("${words.toList()} in ${lines(vm)}", 1, lines(vm).count { line -> words.all { it in line } })
-        one(ends(a.id), " added ", ends(d.id))
+        one(ends(d.id), " came into the group with a message from ", ends(a.id))
         one(ends(b.id), "changed the group key")
         one(ends(b.id), " removed ", ends(d.id))
         one(ends(a.id), "left the group")
@@ -1614,11 +1614,80 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         assertTrue(line(x), "had not heard" in line(x))
         assertTrue(line(y), "this phone did not add" in line(y) && "remove" in line(y))
 
-        // Added by the sender themselves: that is known.
+        // Also if the sender says that it was them: another member can have told them so.
         val z = phone()
         vm.receive(invite(vm, a, newKey(), listOf(a, c, x, y, z), 20))
-        assertTrue(line(z), " added " in line(z) && ends(a.id) in line(z))
+        assertTrue(line(z), "came into the group with a message from" in line(z) && ends(a.id) in line(z))
         assertFalse(line(z), "had not heard" in line(z))
+    }
+
+    @Test
+    fun whoPassesAStateOnIsNotSaidToHaveAddedOrRemoved() {
+        val vm = newViewModel()
+        val (p, _) = joinedBy(vm, 4)
+        val (a, c, m, b) = p
+        val before = state(vm)
+        val x = phone()
+        vm.receive(invite(vm, a, newKey(), listOf(a, c, b), 11))
+        // M, who is out here, told C that C added X. C has not heard that M is out.
+        val atC = before.merged(before.added(hexId(x), hexId(c))!!, hexId(m))
+        vm.receive(stateOnly(vm, c, atC.copy(keys = emptyList())))
+
+        fun line(id: Phone) = lines(vm).single { ends(id.id) in it }
+        assertTrue(state(vm).isIn(hexId(x)))
+        assertTrue(line(x), "came into the group with a message from" in line(x) && ends(c.id) in line(x))
+        assertFalse(line(x), " added " in line(x))
+        assertTrue(line(x), "had not heard" in line(x))
+
+        // M told C that C removed B. C's phone passes that on without a name.
+        vm.receive(stateOnly(vm, c, state(vm).removed(hexId(b), "").copy(keys = emptyList())))
+        assertFalse(state(vm).isIn(hexId(b)))
+        assertTrue(line(b), "is out of the group, says" in line(b) && ends(c.id) in line(b))
+        assertFalse(line(b), " removed " in line(b))
+    }
+
+    @Test
+    fun whatThisPhoneDidNotDoIsNeitherSaidNorPassedOnAsItsOwn() {
+        var vm = newViewModel()
+        val (p, _) = joinedBy(vm, 3)
+        val (a, m, b) = p
+        val own = contact(vm)
+        vm.addGroupMember("g1", own.id)
+        idle()
+        val x = phone()
+        val said = state(vm).added(hexId(x), myHex(vm))!!.removed(hexId(b), myHex(vm))
+        vm.receive(stateOnly(vm, m, said.copy(keys = emptyList())))
+
+        fun line(id: Phone) = lines(vm).single { ends(id.id) in it }
+        assertEquals(endsOf(vm, a, m, own, x), members(vm))
+        assertTrue(line(x), "this phone did not add" in line(x) && ends(m.id) in line(x))
+        assertTrue(line(b), "this phone did not remove" in line(b) && ends(m.id) in line(b))
+        vm = newViewModel()
+        assertEquals("X", "", state(vm).byOf(hexId(x)))
+        assertEquals("B", "", state(vm).byOf(hexId(b)))
+        assertEquals("what this phone did", myHex(vm), state(vm).byOf(hexId(own)))
+
+        // In two steps: somebody else did it, and then that one is said to be this phone.
+        val y = phone()
+        val ghost = phone()
+        val first = state(vm).added(hexId(ghost), hexId(m))!!.added(hexId(y), hexId(ghost))!!
+        vm.receive(stateOnly(vm, m, first.copy(keys = emptyList())))
+        vm.receive(stateOnly(vm, m, state(vm).withNewId(hexId(ghost), myHex(vm)).copy(keys = emptyList())))
+        vm = newViewModel()
+        assertTrue(state(vm).isIn(hexId(y)))
+        assertEquals("Y", "", state(vm).byOf(hexId(y)))
+        assertEquals("what this phone did", myHex(vm), state(vm).byOf(hexId(own)))
+    }
+
+    @Test
+    fun anInvitationToANewGroupCannotNameThisPhoneAsTheOneWhoAdded() {
+        val vm = newViewModel()
+        val m = contact(vm)
+        val x = phone()
+        val start = GroupState.of(listOf(hexId(m), myHex(vm)), newKey(), "Team", 1, 1)
+        vm.receive(rawInvite(vm, m, start.added(hexId(x), myHex(vm))!!.withGivenKey(newKey(), 2, hexId(m))))
+        assertTrue(state(vm).isIn(hexId(x)))
+        assertEquals("", state(vm).byOf(hexId(x)))
     }
 
     /** A group of 2.4.9 with [b] by the ID of their name. [claimKey] is the key in the claim to that name. */
@@ -1767,6 +1836,9 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         // A contact is still told about.
         vm.receive(from(e), from(e))
         assertEquals(1, told(e))
+        val advice = lines(vm).single { ends(e.id) in it && "add them" in it }
+        assertTrue(advice, "with another ID, leave that entry" in advice)
+        assertFalse(advice, "remove that one" in advice)
         assertUnchanged(vm, keyOf(vm)!!, *p.toTypedArray())
     }
 

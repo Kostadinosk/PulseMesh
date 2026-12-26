@@ -72,10 +72,10 @@ data class GroupState(
     private fun isLinked(first: String, m: GroupMember) = first.length == 4 && m.id.length > 4 && m.id in members
 
     /**
-     * IDs in use by an entry that is out. Such an ID is out, also if another entry has it too: a member could put
-     * their own ID into the entry of someone else, and come back by it after they were removed.
+     * The first ID and the ID in use of every entry that is out. Such an ID is out, also if another entry has it too: a
+     * member could put their own ID into the entry of someone else, and come back by it after they were removed.
      */
-    private val outIds: Set<String> by lazy { members.values.filter { !it.isIn }.map { it.id }.toSet() }
+    private val outIds: Set<String> by lazy { members.filterValues { !it.isIn }.flatMap { listOf(it.key, it.value.id) }.toSet() }
 
     /** Everyone who is in: full IDs, and four characters where nobody is proven. The same order on every phone. */
     val inIds: List<String> by lazy {
@@ -101,9 +101,10 @@ data class GroupState(
     fun added(id: String, by: String): GroupState? {
         // Also if they are in under a newer ID.
         if (isIn(id) || members[id]?.let { it.id != id && isIn(it.id) } == true) return this
-        val firsts = members.filterValues { it.id == id }.keys.ifEmpty { setOf(id) }
+        // Every entry that would keep them out.
+        val firsts = members.filter { (first, m) -> m.id == id || first == id }.keys.ifEmpty { setOf(id) }
         if (id !in members && firsts == setOf(id) && members.size >= MAX_MEMBERS_KEPT) return null
-        return copy(members = members + firsts.map { first ->
+        val next = copy(members = members + firsts.map { first ->
             val old = members[first]
             val floor = maxOf(old?.number ?: 0, if (id.length > 4) shortOut(id) else 0)
             val number = if (floor % 2 == 0) floor + 1 else floor
@@ -111,6 +112,8 @@ data class GroupState(
             if (number > MAX_MEMBER_NUMBER || changes > MAX_ID_CHANGES) return null
             first to GroupMember(number, id, changes, if (number == old?.number) old.by else by)
         })
+        // Another ID that was out only by one of these entries does not come back with them.
+        return next.inFull.filter { it != id && !isIn(it) }.fold(next) { state, other -> state.removed(other, by) }
     }
 
     fun removed(id: String, by: String): GroupState = copy(
@@ -198,6 +201,32 @@ data class GroupState(
 
     // --- Merging ----------------------------------------------------------------------------------
 
+    /** Every ID of the person who uses [id]. */
+    private fun idsOf(id: String): Set<String> = members.filter { (first, m) -> first == id || m.id == id }
+        .flatMap { listOf(it.key, it.value.id) }.toSet() + id
+
+    /** True if this packet of another phone says that [self] gave [first] the number that [after] has, and [after] does not. */
+    fun claimsFalsely(self: String, first: String, after: GroupState): Boolean {
+        val own = after.idsOf(self)
+        val claim = members[first] ?: return false
+        val now = after.members[first] ?: return false
+        return claim.number == now.number && claim.by in own && now.by !in own
+    }
+
+    /**
+     * This state, merged from [known] and a packet, without the claims in it that [self], this phone, gave a number.
+     * Only what [known] has from this phone itself stays: otherwise it would pass on what others say about it, and be
+     * believed. [GroupMember.by] decides nothing, so phones that differ in it still have the same group.
+     */
+    fun withoutClaimsAbout(self: String, known: GroupState): GroupState {
+        val own = idsOf(self)
+        val ownBefore = known.idsOf(self)
+        return copy(members = members.mapValues { (first, m) ->
+            val before = known.members[first]?.takeIf { it.number == m.number }?.by.orEmpty()
+            if (m.by !in own || before in ownBefore) m else m.copy(by = if (before in own) "" else before)
+        })
+    }
+
     /**
      * This state after a packet of [sender] with [other]. Nobody becomes a member through their own packet: about
      * themselves it can only say that they left. An empty [sender] is this phone itself.
@@ -214,7 +243,7 @@ data class GroupState(
                     if (theirs.id == sender) taken = taken.copy(id = mine.id, idChanges = mine.idChanges)
                     if (theirs.isIn) taken = taken.copy(number = mine.number, by = mine.by)
                 } else if (theirs.id != sender || !isIn(sender)) continue
-                // Otherwise they were in as somebody else as well. That lets nobody in, and a removal ends both.
+                // Otherwise they are in already, as somebody else as well. A removal of either entry ends both (outIds).
             }
             all[first] = mine?.merged(taken) ?: taken
         }

@@ -412,8 +412,8 @@ internal fun MeshViewModel.takeGroupInvite(c: IncomingPacketContext, groupId: St
     }
     val invitation = openInvitation(c, groupId) ?: return null
     // Someone else's numbers are not trusted more than those of a member (see GroupState.merged).
-    val state = GroupState().merged(invitation.state, "")
     val self = selfHex()
+    val state = GroupState().merged(invitation.state, "").withoutClaimsAbout(self, GroupState())
     if (!state.isIn(sender) || !state.isIn(self)) return null
     val number = if (invitation.isProven) state.numberOf(self) else 0
     val left = prefs.leftGroup(groupId)
@@ -493,12 +493,14 @@ private fun MeshViewModel.tellOfUnknownMember(group: MeshGroup, c: IncomingPacke
         tr(
             "${c.effectiveCallsign} (${shownId(sender)}) writes to this group as a member, but is not a member on this " +
                 "phone, so nothing from them was taken. If you know them and want them in the group, add them in the " +
-                "group settings. If they are listed there with another ID, remove that one. If you do not know them, " +
-                "you do not have to do anything.",
+                "group settings. If they are listed there with another ID, leave that entry: on other phones both can stand " +
+                "for the same person, and removing it can put them out of the group. If you do not know them, you do not " +
+                "have to do anything.",
             "Ο χρήστης ${c.effectiveCallsign} (${shownId(sender)}) γράφει σε αυτή την ομάδα ως μέλος, αλλά σε αυτό το " +
                 "τηλέφωνο δεν είναι μέλος, άρα δεν έγινε δεκτό τίποτα από αυτόν. Αν τον γνωρίζετε και τον θέλετε στην " +
-                "ομάδα, προσθέστε τον από τις ρυθμίσεις της ομάδας. Αν υπάρχει εκεί με άλλο ID, αφαιρέστε εκείνο. Αν " +
-                "δεν τον γνωρίζετε, δεν χρειάζεται να κάνετε τίποτα."
+                "ομάδα, προσθέστε τον από τις ρυθμίσεις της ομάδας. Αν υπάρχει εκεί και με άλλο ID, αφήστε το όπως " +
+                "είναι: σε άλλα τηλέφωνα μπορεί και τα δύο να είναι το ίδιο άτομο, και η αφαίρεση μπορεί να τον βγάλει " +
+                "από την ομάδα. Αν δεν τον γνωρίζετε, δεν χρειάζεται να κάνετε τίποτα."
         )
     )
 }
@@ -506,7 +508,9 @@ private fun MeshViewModel.tellOfUnknownMember(group: MeshGroup, c: IncomingPacke
 /** What a current member sent: the two states are merged, and a sender who is behind gets the result. */
 private fun MeshViewModel.takeState(c: IncomingPacketContext, group: MeshGroup, incoming: GroupState): MeshGroup {
     val sender = hexOf(c.identityId)
-    val changed = storeState(group, stateOf(group).withoutUnheardId(selfHex(), incoming).merged(incoming, sender), sender, incoming)
+    val known = stateOf(group)
+    val next = known.withoutUnheardId(selfHex(), incoming).merged(incoming, sender).withoutClaimsAbout(selfHex(), known)
+    val changed = storeState(group, next, sender, incoming)
     if (stateOf(changed).isAheadOf(incoming)) answerBehind(changed, listOf(sender))
     // Whom this phone added has no key that was made without knowing of them.
     val after = stateOf(changed)
@@ -663,8 +667,8 @@ private fun MeshViewModel.addGroupLine(
 
 /**
  * One line for each change that came from [sender]: what, and who did it as far as [sender] says. Any member can put
- * any name on a change, so whoever comes in by the word of somebody else is not said to be added by them. [incoming]
- * is what [sender] had.
+ * any name on a change, so the line about someone who comes in says only whose message did it. [incoming] is what
+ * [sender] had.
  */
 private fun MeshViewModel.tellChanges(
     group: MeshGroup, before: GroupState, after: GroupState, sender: String, incoming: GroupState?
@@ -680,7 +684,7 @@ private fun MeshViewModel.tellChanges(
         !m.isIn && incoming != null && (incoming.members[first]?.number ?: 0) < m.number &&
             (incoming.isIn(first) || incoming.isIn(m.id))
     }.map { nameOf(it.value.id) }.distinct().take(3).joinToString(", ")
-    fun lineOfBroughtIn(id: String, now: GroupMember, name: String) {
+    fun lineOfBroughtIn(id: String, now: GroupMember, name: String, isSaidOfUs: Boolean) {
         val source = nameOf(sender)
         val isMe = now.id == self
         val isAgain = now.number > 1
@@ -693,16 +697,16 @@ private fun MeshViewModel.tellChanges(
             else -> "Μπήκε${if (isAgain) " ξανά" else ""} στην ομάδα: $name, με μήνυμα από: $source"
         }
         val (enClaim, elClaim) = when {
-            now.by.isEmpty() || (isMe && now.by == self) -> "" to ""
-            now.by == self -> " It says that you added them, but this phone did not add them. If you do not know them, remove them." to
+            isSaidOfUs && !isMe -> " It says that you added them, but this phone did not add them. If you do not know them, remove them." to
                 " Το μήνυμα λέει ότι τον προσθέσατε εσείς, αλλά αυτό το τηλέφωνο δεν τον πρόσθεσε. Αν δεν τον γνωρίζετε, αφαιρέστε τον."
+            now.by.isEmpty() || now.by == sender || now.by == self -> "" to ""
             else -> " It names ${nameOf(now.by)} as the one who added ${if (isMe) "you" else "them"}. This phone cannot check that." to
                 " Το μήνυμα αναφέρει ότι την προσθήκη έκανε: ${nameOf(now.by)}. Αυτό το τηλέφωνο δεν μπορεί να το ελέγξει."
         }
         val (enOut, elOut) = if (unheard.isEmpty()) "" to "" else
             " $source had not heard yet who is out of the group: $unheard." to
                 " Το τηλέφωνο του $source δεν ήξερε ακόμα ποιος είναι εκτός ομάδας: $unheard."
-        val (enAgain, elAgain) = if (!isAgain || isMe || now.by == self) "" to "" else
+        val (enAgain, elAgain) = if (!isAgain || isMe || isSaidOfUs) "" to "" else
             " If you do not agree, remove them, or make a new group." to " Αν δεν συμφωνείτε, αφαιρέστε τον ή φτιάξτε νέα ομάδα."
         line(id, "", en, el, enClaim + enOut + enAgain, elClaim + elOut + elAgain)
     }
@@ -714,6 +718,7 @@ private fun MeshViewModel.tellChanges(
         val by = now.by.ifEmpty { sender }
         val id = "${first}_${now.number}_${now.idChanges}"
         val name = nameOf(now.id)
+        val isSaidOfUs = incoming?.claimsFalsely(self, first, after) == true
         // Four characters linked to an ID that has an entry of its own: the line is about that one.
         if (first.length == 4 && now.id != first && (old?.id != first || after.isIn(first))) continue
         when {
@@ -721,15 +726,7 @@ private fun MeshViewModel.tellChanges(
             !wasIn && isIn && (first.takeLast(4) in before.openShorts || now.id in before.inIds) -> continue
             !wasIn && isIn && before.openShorts.any { after.members[it]?.id == now.id } -> continue
             wasIn && !isIn && first.length == 4 && after.inFull.any { it.endsWith(first) } -> continue
-            !wasIn && isIn && now.by != sender -> lineOfBroughtIn(id, now, name)
-            !wasIn && isIn && now.id == self -> line(id, by, "${nameOf(by)} added you to the group again", "Σας πρόσθεσε ξανά στην ομάδα: ${nameOf(by)}")
-            !wasIn && isIn && now.number > 1 -> line(
-                id, by,
-                "${nameOf(by)} added $name again", "Προστέθηκε ξανά: $name (από: ${nameOf(by)})",
-                " If you do not agree, remove them, or make a new group.",
-                " Αν δεν συμφωνείτε, αφαιρέστε τον ή φτιάξτε νέα ομάδα."
-            )
-            !wasIn && isIn -> line(id, by, "${nameOf(by)} added $name", "Προστέθηκε: $name (από: ${nameOf(by)})")
+            !wasIn && isIn -> lineOfBroughtIn(id, now, name, isSaidOfUs)
             wasIn && !isIn && now.id == self -> line(
                 id, "", "You are no longer in this group, says ${nameOf(sender)}", "Δεν είστε πια σε αυτή την ομάδα, λέει ο χρήστης ${nameOf(sender)}",
                 " What you write here is not sent.", " Ό,τι γράφετε εδώ δεν στέλνεται."
@@ -741,6 +738,12 @@ private fun MeshViewModel.tellChanges(
                 " If you want them in the group, add them again.", " Αν το θέλετε στην ομάδα, προσθέστε το ξανά."
             )
             wasIn && !isIn && (by == now.id || by == first) -> line(id, by, "$name left the group", "Έφυγε από την ομάδα: $name")
+            // Nobody is named: the sender passes on what they heard.
+            wasIn && !isIn && now.by.isEmpty() -> line(
+                id, "", "$name is out of the group, says ${nameOf(sender)}", "Εκτός ομάδας: $name, λέει ο χρήστης ${nameOf(sender)}",
+                if (isSaidOfUs) " The message says that you removed them, but this phone did not remove them. If you want them in the group, add them again." else "",
+                if (isSaidOfUs) " Το μήνυμα λέει ότι τον αφαιρέσατε εσείς, αλλά αυτό το τηλέφωνο δεν τον αφαίρεσε. Αν τον θέλετε στην ομάδα, προσθέστε τον ξανά." else ""
+            )
             wasIn && !isIn -> line(id, by, "${nameOf(by)} removed $name", "Αφαιρέθηκε: $name (από: ${nameOf(by)})")
             wasIn && isIn && old!!.id != now.id ->
                 line(id, now.id, "${shownId(old.id)} now uses the ID $name", "Το μέλος ${shownId(old.id)} έχει τώρα το ID $name")
