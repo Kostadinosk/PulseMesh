@@ -4,6 +4,7 @@
 package com.kostadinosk.pulsemesh.viewmodel
 
 import androidx.lifecycle.viewModelScope
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
@@ -61,7 +62,10 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
             if (grp.memberIds.any { normalizeId(it) == oldNorm }) {
                 changed = true
                 val updatedMembers = (grp.memberIds.map { if (normalizeId(it) == oldNorm) newNodeId else it } + newNodeId).distinct()
-                grp.copy(memberIds = updatedMembers)
+                grp.copy(
+                    memberIds = updatedMembers,
+                    fullMemberIds = grp.fullMemberIds?.minus(PeerKeyPolicy.idHex(oldNodeId))?.plus(PeerKeyPolicy.idHex(newNodeId))
+                )
             } else grp
         }
         if (changed) {
@@ -605,21 +609,23 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
                     .distinct()
                 val gKey = obj.optString("groupKeyBase64", "").trim()
                 if (gid.isNotBlank() && gname.isNotBlank()) {
-                    if (gKey.isNotBlank()) prefs.saveGroupAesKey(gid, gKey)
                     restoredList.add(
                         MeshGroup(
                             groupId = gid,
                             groupName = gname,
                             memberIds = members,
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                            groupKeyBase64 = gKey
+                            groupKeyBase64 = gKey,
+                            version = obj.optLong("version", 0L),
+                            fullMemberIds = if (!obj.has("fullIds")) null else obj.optString("fullIds").split(",")
+                                .filter { it.isNotBlank() }
+                                .map { PeerKeyPolicy.idHex(backupIds.memberHere("0x$it")) }
                         )
                     )
                 }
             }
             if (restoredList.isNotEmpty()) {
-                val merged = (prefs.loadMeshGroups() + restoredList).distinctBy { it.groupId }
-                prefs.saveMeshGroups(merged)
+                restoreGroups(restoredList)
                 restoredGroups = restoredList.size
             }
         }
@@ -933,6 +939,8 @@ internal fun MeshViewModel.buildAccountSnapshot(maxJsonChars: Int): AccountSnaps
                 put("memberIdsCsv", grp.memberIds.joinToString(","))
                 put("createdAt", grp.createdAt)
                 if (grp.groupKeyBase64.isNotBlank()) put("groupKeyBase64", grp.groupKeyBase64)
+                put("version", grp.version)
+                grp.fullMemberIds?.let { put("fullIds", it.joinToString(",")) }
             }
         )
     }

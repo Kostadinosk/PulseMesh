@@ -184,7 +184,7 @@ internal fun MeshViewModel.wasOpenedBefore(c: IncomingPacketContext, thread: Str
 }
 
 /** The group, if this phone is one of its members. */
-private fun MeshViewModel.myGroup(groupId: String): MeshGroup? {
+internal fun MeshViewModel.myGroup(groupId: String): MeshGroup? {
     val group = _uiState.value.meshGroups.firstOrNull { it.groupId == groupId }
         ?: prefs.loadMeshGroups().firstOrNull { it.groupId == groupId }
         ?: return null

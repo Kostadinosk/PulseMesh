@@ -7,6 +7,8 @@ import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.service.NfcPairingPayloadStore
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
+import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.util.QrPairingAction
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
@@ -79,6 +81,8 @@ class QrPairingController(
         return sb.toString()
     }
 
+    private fun fullIds(ids: List<String>): List<String> = ids.map { PeerKeyPolicy.idHex(it) }.filter { it.length == 16 }
+
     fun importInstantJoinQrPayload(state: MeshUiState, rawUri: String): Pair<Boolean, String> {
         val trimmed = rawUri.trim()
         if (!trimmed.startsWith("pulsemesh://join?")) {
@@ -125,17 +129,18 @@ class QrPairingController(
         val gn = params["gn"].orEmpty().trim().ifBlank { "Group $gid" }
         val gk = params["gk"].orEmpty().trim()
         var joinedGroupNote = ""
-        if (gid.isNotBlank()) {
-            if (gk.isNotBlank()) prefs.saveGroupAesKey(gid, gk)
+        // A code never changes a group that is here: only its members can (see GroupOps).
+        if (gid.isNotBlank() && prefs.loadMeshGroups().none { it.groupId == gid }) {
             val selfId = state.localNodeId
-            val existing = state.meshGroups.firstOrNull { it.groupId == gid }
-            val members = ((existing?.memberIds ?: emptyList()) + listOf(selfId, peerId)).distinct()
+            val members = listOf(selfId, peerId).distinct()
             val merged = MeshGroup(
                 groupId = gid,
                 groupName = gn,
                 memberIds = members,
-                groupKeyBase64 = gk.ifBlank { existing?.groupKeyBase64.orEmpty() }
+                groupKeyBase64 = gk,
+                fullMemberIds = fullIds(members)
             )
+            prefs.forgetLeftGroup(gid)
             val updatedGroups = state.meshGroups.filterNot { it.groupId == gid } + merged
             prefs.saveMeshGroups(updatedGroups)
             onUpdateGroups(updatedGroups)
@@ -269,19 +274,27 @@ class QrPairingController(
                         if (!trusted) return keyMismatch(inviterId)
                         onRegisterPeer(inviterId, action.inviterCallsign.ifBlank { inviterId }, "QR / NFC GROUP INVITE")
                     }
-                    if (action.keyBase64.isNotBlank()) {
-                        prefs.saveGroupAesKey(gid, action.keyBase64)
+                    if (prefs.loadMeshGroups().any { it.groupId == gid }) {
+                        return Pair(
+                            false,
+                            AppStrings.tr(
+                                state.appLanguage,
+                                "You already have this group. Delete it first to join again from this code.",
+                                "Έχετε ήδη αυτή την ομάδα. Διαγράψτε τη πρώτα για να μπείτε ξανά με αυτόν τον κωδικό."
+                            )
+                        )
                     }
                     val selfId = state.localNodeId
-                    val existing = state.meshGroups.firstOrNull { it.groupId == gid }
-                    val mergedMembers = ((existing?.memberIds ?: emptyList()) + action.memberIds + listOfNotNull(selfId, inviterId.takeIf { it.isNotBlank() })).distinct()
+                    val mergedMembers = (action.memberIds + listOfNotNull(selfId, inviterId.takeIf { it.isNotBlank() })).distinct()
                     val mergedGroup = MeshGroup(
                         groupId = gid,
                         groupName = action.groupName.ifBlank { "Group $gid" },
                         memberIds = mergedMembers,
-                        groupKeyBase64 = action.keyBase64.ifBlank { existing?.groupKeyBase64.orEmpty() },
-                        keyEpoch = maxOf(existing?.keyEpoch ?: 1, action.keyEpoch)
+                        groupKeyBase64 = action.keyBase64,
+                        keyEpoch = action.keyEpoch,
+                        fullMemberIds = fullIds(listOfNotNull(selfId, inviterId.takeIf { it.isNotBlank() }))
                     )
+                    prefs.forgetLeftGroup(gid)
                     val updatedGroups = state.meshGroups.filterNot { it.groupId == gid } + mergedGroup
                     prefs.saveMeshGroups(updatedGroups)
                     onUpdateGroups(updatedGroups)

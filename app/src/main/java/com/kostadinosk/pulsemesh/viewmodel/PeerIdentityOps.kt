@@ -27,6 +27,9 @@ internal class PeerIdentityState {
 
     /** IDs this phone used earlier in this run. Echoes of its own packets still carry them. */
     val formerOwnIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Group packets this phone could not take, by group, so that a later copy is taken once it can be. */
+    val droppedGroupPackets = ConcurrentHashMap<String, MutableSet<String>>()
 }
 
 /** The full ID behind an ID the app shows or stores. */

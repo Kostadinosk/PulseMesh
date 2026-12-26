@@ -4,6 +4,7 @@
 package com.kostadinosk.pulsemesh.viewmodel
 
 import androidx.lifecycle.viewModelScope
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
@@ -73,8 +74,8 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     if (isGroupChat) {
         val groupKeyB64 = groupObj?.groupKeyBase64?.takeIf { TacticalE2eeManager.isValidGroupAesKeyBase64(it) }
             ?: prefs.getGroupAesKey(targetDest)
-            ?: TacticalE2eeManager.generateGroupAesKeyBase64().also { prefs.saveGroupAesKey(targetDest, it) }
-        val encGroup = TacticalE2eeManager.encryptWithGroupKey(trimmed, groupKeyB64)
+        // Without the key the message waits: a key made up here is one that no member has.
+        val encGroup = groupKeyB64?.let { TacticalE2eeManager.encryptWithGroupKey(trimmed, it) }
         if (encGroup != null) {
             wirePayload = encGroup
             badge = "[$pktId | ${state.localNodeId}->$targetDest | GROUP AES-256-GCM]"
@@ -696,7 +697,8 @@ internal fun MeshViewModel.createMeshGroupImpl(
 ) : MeshGroup {
     val state = _uiState.value
     val cleanName = groupName.trim().ifBlank { "Tactical Squad" }
-    val groupId = "GRP-${Random.nextInt(1000, 9999)}"
+    val groupId = generateSequence { "GRP-${Random.nextInt(1000, 9999)}" }
+        .first { id -> prefs.loadMeshGroups().none { it.groupId == id } && prefs.leftGroup(id) == null }
     // The key of the group goes to these members, so two contacts whose IDs end the same must stay apart here.
     val normalizedMembers = (memberNodeIds.map { prefs.peerIds.uiIdOf(fullIdOf(it)) } + "0x${normalizeId(state.localNodeId)}")
         .filter { it.length >= 3 && it != "0x" }
@@ -710,7 +712,10 @@ internal fun MeshViewModel.createMeshGroupImpl(
         groupName = cleanName,
         memberIds = normalizedMembers,
         createdAt = System.currentTimeMillis(),
-        groupKeyBase64 = groupKeyB64
+        groupKeyBase64 = groupKeyB64,
+        version = System.currentTimeMillis(),
+        fullMemberIds = normalizedMembers.map { PeerKeyPolicy.idHex(fullIdOf(it)) }
+            .plus(PeerKeyPolicy.idHex(state.localNodeId)).filter { it.length == 16 }.distinct()
     )
 
     val updatedGroups = (state.meshGroups.filterNot { it.groupId == groupId } + newGroup)
@@ -738,45 +743,7 @@ internal fun MeshViewModel.createMeshGroupImpl(
     refreshConversationsList()
     selectThread(threadId)
 
-    val wrappedKeysObj = org.json.JSONObject()
-    for (memberId in normalizedMembers) {
-        val mNorm = normalizeId(memberId)
-        if (mNorm.isBlank() || mNorm == normalizeId(state.localNodeId)) continue
-        val mPub = contactKeyOf(memberId)
-        if (!mPub.isNullOrBlank()) {
-            TacticalE2eeManager.wrapGroupKeyForMember(
-                groupKeyBase64 = groupKeyB64,
-                myPrivateKeyBase64 = prefs.ecPrivateKey,
-                memberPublicKeyBase64 = mPub
-            )?.let { wrapped ->
-                wrappedKeysObj.put(mNorm, wrapped)
-            }
-        }
-    }
-
-    val encryptedInvite = TacticalE2eeManager.encryptWithGroupKey(systemMsg, groupKeyB64)
-        ?: return newGroup
-    val inviteWire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-        packetId = "ginv_${groupId}_${System.currentTimeMillis()}",
-        srcNodeId = state.localNodeId,
-        srcCallsign = state.operatorCallsign,
-        dstNodeId = groupId,
-        type = "GROUP_INVITE",
-        payload = encryptedInvite,
-        ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-        hops = 0,
-        lat = state.userLatitude,
-        lng = state.userLongitude,
-        altitude = state.barometricAltitudeMeters,
-        battery = state.realBatteryPercent,
-        groupId = groupId,
-        groupName = cleanName,
-        memberIdsCsv = normalizedMembers.joinToString(","),
-        senderPubKey = prefs.ecPublicKey,
-        encryptedKeysJson = wrappedKeysObj.toString()
-    )
-    enqueueDtnPacket(inviteWire)
-    sendOmniPacket(inviteWire)
+    sendGroupInvite(newGroup, systemMsg)
     triggerHaptic(50)
     return newGroup
 }

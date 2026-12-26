@@ -68,6 +68,8 @@ import androidx.compose.ui.window.Dialog
 import com.kostadinosk.pulsemesh.ui.theme.*
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.acceptGroupRequest
+import com.kostadinosk.pulsemesh.viewmodel.declineGroupRequest
 import kotlinx.coroutines.flow.MutableStateFlow
 
 data class NavTabItem(
@@ -744,6 +746,8 @@ class MainActivity : FragmentActivity() {
                                         onSendMessage = { viewModel.sendChatMessage(it) },
                                         onBroadcastGpsPin = { viewModel.pingMeshNow() },
                                         onSelectThread = { viewModel.selectThread(it) },
+                                        onAcceptGroupRequest = { viewModel.acceptGroupRequest(it) },
+                                        onDeclineGroupRequest = { viewModel.declineGroupRequest(it) },
                                         onBackToList = { viewModel.selectThread(null) },
                                         onSearchQueryChange = { viewModel.setSearchQuery(it) },
                                         onStartCall = { node ->
@@ -781,6 +785,8 @@ class MainActivity : FragmentActivity() {
                                         onSendMessage = { viewModel.sendMessageInThread(activeSplitThread, it) },
                                         onBroadcastGpsPin = { viewModel.pingMeshNow() },
                                         onSelectThread = { viewModel.selectThread(it) },
+                                        onAcceptGroupRequest = { viewModel.acceptGroupRequest(it) },
+                                        onDeclineGroupRequest = { viewModel.declineGroupRequest(it) },
                                         onBackToList = { viewModel.selectThread(null) },
                                         onSearchQueryChange = { viewModel.setSearchQuery(it) },
                                         onStartCall = { node ->
@@ -840,6 +846,8 @@ class MainActivity : FragmentActivity() {
                                     onSendMessage = { viewModel.sendChatMessage(it) },
                                     onBroadcastGpsPin = { viewModel.pingMeshNow() },
                                     onSelectThread = { viewModel.selectThread(it) },
+                                    onAcceptGroupRequest = { viewModel.acceptGroupRequest(it) },
+                                    onDeclineGroupRequest = { viewModel.declineGroupRequest(it) },
                                     onBackToList = { viewModel.selectThread(null) },
                                     onSearchQueryChange = { viewModel.setSearchQuery(it) },
                                     onStartCall = { node ->

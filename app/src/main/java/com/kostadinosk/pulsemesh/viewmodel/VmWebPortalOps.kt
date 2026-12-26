@@ -380,6 +380,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         isDm && !peerPub.isNullOrBlank() ->
                             encryptDmWithRatchetOrEcdh(fullIdOf(dstNodeId), peerPub, text)
                         isDm -> null
+                        isGroup -> myGroup(dstNodeId)?.let { TacticalE2eeManager.encryptWithGroupKey(text, it.groupKeyBase64) }
                         else -> text
                     }
                     if (wirePayload == null) {

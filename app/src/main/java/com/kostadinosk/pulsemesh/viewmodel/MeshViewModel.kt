@@ -133,6 +133,7 @@ data class MeshUiState(
     val selectedThreadId: String? = null,
     val conversations: List<ChatConversation> = emptyList(),
     val meshGroups: List<MeshGroup> = emptyList(),
+    val groupRequests: List<GroupRequest> = emptyList(),
     val activeThreadPackets: List<MeshPacket> = emptyList(),
     val searchQuery: String = "",
 
@@ -409,6 +410,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             meshPassphrase = prefs.meshPassphrase,
             pendingDtnCount = 0,
             meshGroups = prefs.loadMeshGroups(),
+            groupRequests = prefs.loadGroupRequests(),
             batteryPowerProfile = prefs.batteryPowerProfile,
             showTacticalHud = prefs.showTacticalHud,
             isHotspotAutoPopupEnabled = prefs.isHotspotAutoPopupEnabled,
@@ -805,6 +807,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         // First of all: who owns which short ID, so that no packet, screen or clean-up sees an open question.
         securityController.hydrateRatchetSessions()
         bindSavedContacts()
+        recordGroupMemberIds()
         findEarlierAccounts()
 
         // Automatic startup migration: scrub any legacy bot claims/threads (e.g. "Bravo Relay") left from older installs
@@ -2250,22 +2253,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun leaveAndDeleteGroup(groupId: String) {
         val cleanGroupId = groupId.trim().removePrefix("group_")
         if (cleanGroupId.isBlank()) return
-        val st = _uiState.value
-        val existing = prefs.loadMeshGroups().firstOrNull { it.groupId == cleanGroupId }
-        if (existing != null) {
-            val leavePkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = "gleave_${cleanGroupId}_${st.localNodeId}_${System.currentTimeMillis() and 0xFFFF}",
-                srcNodeId = st.localNodeId,
-                srcCallsign = st.operatorCallsign,
-                dstNodeId = cleanGroupId,
-                type = "GROUP_LEAVE",
-                payload = st.localNodeId,
-                groupId = cleanGroupId,
-                groupName = existing.groupName,
-                ttl = 5
-            )
-            sendOmniPacket(leavePkt)
-        }
+        sendGroupLeave(cleanGroupId)
         deleteChatThread("group_$cleanGroupId")
     }
 
@@ -2292,14 +2280,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         notificationManager.cancelChatNotificationForThread(cleanId)
 
         when {
-            cleanId.startsWith("group_") -> {
-                val gId = cleanId.removePrefix("group_")
-                val updatedGroups = prefs.loadMeshGroups().filterNot { it.groupId == gId }
-                prefs.saveMeshGroups(updatedGroups)
-                _uiState.update { current ->
-                    current.copy(meshGroups = updatedGroups)
-                }
-            }
+            cleanId.startsWith("group_") -> forgetGroup(cleanId.removePrefix("group_"))
             cleanId.startsWith("dm_") -> {
                 val peerId = cleanId.removePrefix("dm_")
                 prefs.addDeletedDmPeerId(peerId)
@@ -5183,19 +5164,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addGroupMember(groupId: String, memberNodeId: String) {
-        val grp = _uiState.value.meshGroups.find { it.groupId == groupId } ?: return
-        val updated = groupController.addMemberAndRotateKey(grp, memberNodeId)
-        _uiState.update { cur ->
-            cur.copy(meshGroups = cur.meshGroups.filterNot { it.groupId == groupId } + updated)
-        }
+        changeGroup(groupId) { groupController.addMemberAndRotateKey(it, shownMemberId(memberNodeId)) }
     }
 
     fun removeGroupMember(groupId: String, memberNodeId: String) {
-        val grp = _uiState.value.meshGroups.find { it.groupId == groupId } ?: return
-        val updated = groupController.removeMemberAndRotateKey(grp, memberNodeId)
-        _uiState.update { cur ->
-            cur.copy(meshGroups = cur.meshGroups.filterNot { it.groupId == groupId } + updated)
-        }
+        changeGroup(groupId) { groupController.removeMemberAndRotateKey(it, memberNodeId) }
     }
 
     fun toggleGroupAdmin(groupId: String, memberNodeId: String) {
@@ -5212,11 +5185,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rotateGroupKeyById(groupId: String) {
-        val grp = _uiState.value.meshGroups.find { it.groupId == groupId } ?: return
-        val updated = groupController.rotateGroupKey(grp)
-        _uiState.update { cur ->
-            cur.copy(meshGroups = cur.meshGroups.filterNot { it.groupId == groupId } + updated)
-        }
+        changeGroup(groupId) { groupController.rotateGroupKey(it) }
     }
 
     fun pauseFileTransfer(transferId: String) {

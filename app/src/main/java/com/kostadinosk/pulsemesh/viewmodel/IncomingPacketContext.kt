@@ -201,6 +201,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
                     val isDmForMe = normalizeId(packet.dstNodeId) == normSelf
                     val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
                     val isGroupMember = packet.type == "GROUP_CHAT" && grpId.isNotBlank() &&
+                        // One that could not be read is not confirmed.
+                        peerIdentity.droppedGroupPackets[grpId]?.contains(packet.packetId) != true &&
                         (_uiState.value.meshGroups.any { it.groupId == grpId && it.memberIds.any { m -> normalizeId(m) == normSelf } })
                     if (isBroadcastMsg || isDmForMe || isGroupMember) {
                         val nowAck = System.currentTimeMillis()

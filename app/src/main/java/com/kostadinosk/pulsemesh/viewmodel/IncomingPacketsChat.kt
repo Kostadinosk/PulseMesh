@@ -150,104 +150,44 @@ internal fun MeshViewModel.handleChatRead(c: IncomingPacketContext): Boolean {
     return true
 }
 
-/** Handles `"GROUP_LEAVE"`. Returns false when the original code returned early (no web-state notify). */
-internal fun MeshViewModel.handleGroupLeave(c: IncomingPacketContext): Boolean {
-    with(c) {
-        val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
-        if (grpId.isBlank()) return false
-        val existing = _uiState.value.meshGroups.find { it.groupId == grpId }
-            ?: prefs.loadMeshGroups().find { it.groupId == grpId }
-            ?: return false
-        val filteredMembers = existing.memberIds.filterNot { normalizeId(it) == normSrc }
-        val updatedGroup = existing.copy(memberIds = filteredMembers)
-        val updatedGroups = _uiState.value.meshGroups.filterNot { it.groupId == grpId } + updatedGroup
-        prefs.saveMeshGroups(updatedGroups)
-        _uiState.update { it.copy(meshGroups = updatedGroups) }
-        refreshConversationsList()
-    }
-    return true
-}
-
 /** Handles `"GROUP_INVITE", "GROUP_CHAT"`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean {
     with(c) {
         val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
         if (grpId.isBlank()) return false
-        val grpName = packet.groupName.ifBlank { "Group $grpId" }.trim()
-        val parsedMembers = packet.memberIdsCsv
-            .split(",")
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-
-        val existingGroup = _uiState.value.meshGroups.find { it.groupId == grpId }
-            ?: prefs.loadMeshGroups().find { it.groupId == grpId }
-
-        val effectiveMembers = if (parsedMembers.isNotEmpty()) {
-            parsedMembers
-        } else {
-            existingGroup?.memberIds ?: emptyList()
-        }
-
-        // Check if our own myNodeId is in memberIds
-        val isMember = effectiveMembers.any { normalizeId(it) == normSelf } ||
-            (existingGroup?.memberIds?.any { normalizeId(it) == normSelf } == true)
-
-        if (!isMember) {
-            // Not a member: do not display locally (buildRelayedPacketIfEligible already forwarded it with ttl - 1)
-            return false
-        }
-
         val groupThreadId = "group_$grpId"
+        val known = myGroup(grpId)
         // An old message that arrives again changes nothing, not even the group. Its sender hears that it is here.
-        if (isStoredPacket(c, groupThreadId)) {
+        if (known != null && isStoredPacket(c, groupThreadId)) {
             sendChatAck(c, grpId)
             return true
         }
-
-        // A change is never a message of the group, and changes nothing about the group.
-        val knownKey = prefs.getGroupAesKey(grpId) ?: existingGroup?.groupKeyBase64.orEmpty()
-        val asChange = TacticalE2eeManager.decryptWithGroupKey(packet.payload, knownKey).orEmpty()
-        if (isMessageChange(asChange)) {
-            applyGroupChange(c, grpId, asChange)
+        // Only an invitation can make or change a group (see GroupOps). A group message never does.
+        val group = if (packet.type == "GROUP_INVITE") {
+            takeGroupInvite(c, grpId) ?: return false
+        } else {
+            known ?: run {
+                noteDroppedGroupPacket(grpId, packet.packetId)
+                return false
+            }
+        }
+        val decryptedText = openGroupText(packet.payload, group)
+        if (decryptedText == null) {
+            if (packet.type == "GROUP_CHAT") {
+                noteDroppedGroupPacket(grpId, packet.packetId)
+                showUnreadableGroupNotice(group, packet.timestamp)
+            }
             return true
         }
 
-        val senderPubForWrap = contactKeyOf(identityId).orEmpty()
-
-        if (packet.encryptedKeysJson.isNotBlank() && senderPubForWrap.isNotBlank()) {
-            runCatching {
-                val keysObj = org.json.JSONObject(packet.encryptedKeysJson)
-                val wrappedForMe = keysObj.optString(normSelf)
-                    .ifBlank { keysObj.optString("0x$normSelf") }
-                    .ifBlank { keysObj.optString("0X$normSelf") }
-                if (wrappedForMe.isNotBlank()) {
-                    TacticalE2eeManager.unwrapGroupKeyFromMember(
-                        wrappedPayload = wrappedForMe,
-                        myPrivateKeyBase64 = prefs.ecPrivateKey,
-                        senderPublicKeyBase64 = senderPubForWrap
-                    )?.let { unwrappedKey ->
-                        prefs.saveGroupAesKey(grpId, unwrappedKey)
-                    }
-                }
-            }
+        // A change is never a message of the group.
+        if (isMessageChange(decryptedText)) {
+            applyGroupChange(c, grpId, decryptedText)
+            return true
         }
 
-        val activeGroupKey = prefs.getGroupAesKey(grpId)
-            ?: existingGroup?.groupKeyBase64.orEmpty()
-
-        // Automatically add or update the MeshGroup in meshGroups & SharedPreferences
-        val mergedGroup = MeshGroup(
-            groupId = grpId,
-            groupName = if (grpName.startsWith("Group ") && existingGroup != null) existingGroup.groupName else grpName,
-            memberIds = effectiveMembers.map { if (normalizeId(it) == normSelf) "0x$normSelf" else prefs.peerIds.uiIdOf(it) }.distinct(),
-            createdAt = existingGroup?.createdAt ?: packet.timestamp,
-            groupKeyBase64 = activeGroupKey
-        )
-        val updatedGroups = (_uiState.value.meshGroups.filterNot { it.groupId == grpId } + mergedGroup)
-        prefs.saveMeshGroups(updatedGroups)
         _uiState.update {
             it.copy(
-                meshGroups = updatedGroups,
                 nodes = updatedNodes,
                 activePeerCount = peerCount
             )
@@ -255,7 +195,6 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
 
         sendChatAck(c, grpId)
 
-        val decryptedText = TacticalE2eeManager.decryptWithGroupKey(packet.payload, activeGroupKey)
         if (isStoredMessage(c, groupThreadId, decryptedText)) return true
         val groupMsgPkt = MeshPacket(
             id = idForNewMessage(groupThreadId, packet.packetId),
@@ -287,7 +226,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
         }
         if (!state.isAppInForeground || state.selectedTabIndex != 1 || state.selectedThreadId != groupThreadId) {
             unreadCountsByThread.compute(groupThreadId) { _, prev -> (prev ?: 0) + 1 }
-            val grpName = state.meshGroups.find { it.groupId == grpId }?.groupName ?: "Group $grpId"
+            val grpName = group.groupName
             notificationManager.showChatNotification(
                 threadId = groupThreadId,
                 senderCallsign = "$effectiveCallsign @ $grpName",

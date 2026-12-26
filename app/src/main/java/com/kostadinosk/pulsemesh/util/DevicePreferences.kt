@@ -929,7 +929,9 @@ class DevicePreferences(context: Context) {
                             groupName = groupName,
                             memberIds = members,
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                            groupKeyBase64 = groupKeyB64
+                            groupKeyBase64 = groupKeyB64,
+                            version = obj.optLong("version", 0L),
+                            fullMemberIds = if (obj.has("fullIds")) csv(obj.optString("fullIds")) else null
                         )
                     )
                 }
@@ -952,10 +954,83 @@ class DevicePreferences(context: Context) {
                 if (grp.groupKeyBase64.isNotBlank()) {
                     put("groupKeyBase64", grp.groupKeyBase64)
                 }
+                if (grp.version > 0L) put("version", grp.version)
+                grp.fullMemberIds?.let { put("fullIds", it.joinToString(",")) }
             }
             arr.put(obj)
         }
         prefs.edit().putString("mesh_groups_json", arr.toString()).apply()
+    }
+
+    private fun csv(value: String): List<String> = value.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+    fun removeGroupAesKey(groupId: String) {
+        prefs.edit().remove("group_aes_key_${groupId.trim()}").apply()
+    }
+
+    private fun jsonObject(name: String): org.json.JSONObject =
+        runCatching { org.json.JSONObject(prefs.getString(name, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
+
+    /** A group the user left or deleted: its version then, and who was in it. */
+    fun saveLeftGroup(groupId: String, version: Long, members: List<String>) {
+        val entry = org.json.JSONObject().put("v", version).put("m", members.joinToString(","))
+        prefs.edit().putString("left_groups_json", jsonObject("left_groups_json").put(groupId, entry).toString()).apply()
+    }
+
+    fun leftGroup(groupId: String): Pair<Long, List<String>>? =
+        jsonObject("left_groups_json").optJSONObject(groupId)?.let { it.optLong("v") to csv(it.optString("m")) }
+
+    fun forgetLeftGroup(groupId: String) {
+        val all = jsonObject("left_groups_json").apply { remove(groupId) }
+        prefs.edit().putString("left_groups_json", all.toString()).apply()
+    }
+
+    /** The newest version of a group that the user declined from this sender, or null. */
+    fun declinedInvite(groupId: String, senderId: String): Long? =
+        jsonObject("declined_invites_json").let { if (it.has("$groupId|$senderId")) it.getLong("$groupId|$senderId") else null }
+
+    fun saveDeclinedInvite(groupId: String, senderId: String, version: Long) {
+        val all = jsonObject("declined_invites_json")
+        if (all.length() >= MAX_DECLINED_INVITES) all.remove(all.keys().next())
+        prefs.edit().putString("declined_invites_json", all.put("$groupId|$senderId", version).toString()).apply()
+    }
+
+    fun loadGroupRequests(): List<com.kostadinosk.pulsemesh.model.GroupRequest> = runCatching {
+        val arr = org.json.JSONArray(prefs.getString("group_requests_json", null) ?: "[]")
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            com.kostadinosk.pulsemesh.model.GroupRequest(
+                group = com.kostadinosk.pulsemesh.model.MeshGroup(
+                    groupId = o.getString("groupId"),
+                    groupName = o.getString("groupName"),
+                    memberIds = csv(o.optString("memberIdsCsv")),
+                    createdAt = o.optLong("createdAt"),
+                    groupKeyBase64 = o.getString("groupKeyBase64"),
+                    version = o.optLong("version"),
+                    fullMemberIds = csv(o.optString("fullIds"))
+                ),
+                senderId = o.getString("senderId"),
+                senderName = o.optString("senderName"),
+                receivedAt = o.optLong("receivedAt"),
+                isAskedAgain = o.optBoolean("again")
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveGroupRequests(requests: List<com.kostadinosk.pulsemesh.model.GroupRequest>) {
+        val arr = org.json.JSONArray()
+        for (r in requests) {
+            arr.put(
+                org.json.JSONObject()
+                    .put("groupId", r.group.groupId).put("groupName", r.group.groupName)
+                    .put("memberIdsCsv", r.group.memberIds.joinToString(",")).put("createdAt", r.group.createdAt)
+                    .put("groupKeyBase64", r.group.groupKeyBase64).put("version", r.group.version)
+                    .put("fullIds", r.group.fullMemberIds.orEmpty().joinToString(","))
+                    .put("senderId", r.senderId).put("senderName", r.senderName)
+                    .put("receivedAt", r.receivedAt).put("again", r.isAskedAgain)
+            )
+        }
+        prefs.edit().putString("group_requests_json", arr.toString()).apply()
     }
 
     private fun normalizeDeletedDmKey(peerId: String): String =
@@ -1086,6 +1161,7 @@ class DevicePreferences(context: Context) {
     }
 
     companion object {
+        private const val MAX_DECLINED_INVITES = 200
         const val LEGACY_CLOUDFLARE_RELAY_URL = "https://pulsemesh-username-relay.pulsemesh.workers.dev"
 
         /** The only relay the app talks to (v2.3.0: no self-hosting). */

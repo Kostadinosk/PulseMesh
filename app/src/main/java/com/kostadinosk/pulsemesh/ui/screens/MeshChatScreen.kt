@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.kostadinosk.pulsemesh.model.GroupRequest
 import com.kostadinosk.pulsemesh.ui.screens.chat.ChatListFilter
 import com.kostadinosk.pulsemesh.ui.screens.chat.InConversationSearchBar
 import androidx.compose.ui.unit.dp
@@ -117,6 +118,8 @@ fun MeshChatScreen(
     onLeaveAndDeleteGroup: (String) -> Unit = {},
     onDismissFirstRunGuide: () -> Unit = {},
     onDeleteMessageForMe: (String) -> Unit = {},
+    onAcceptGroupRequest: (GroupRequest) -> Unit = {},
+    onDeclineGroupRequest: (GroupRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (state.selectedThreadId == null) {
@@ -133,6 +136,8 @@ fun MeshChatScreen(
             onDeleteThread = onDeleteThread,
             onLeaveAndDeleteGroup = onLeaveAndDeleteGroup,
             onDismissFirstRunGuide = onDismissFirstRunGuide,
+            onAcceptGroupRequest = onAcceptGroupRequest,
+            onDeclineGroupRequest = onDeclineGroupRequest,
             modifier = modifier
         )
     } else {
@@ -201,6 +206,8 @@ private fun ConversationListView(
     onDeleteThread: (String) -> Unit = {},
     onLeaveAndDeleteGroup: (String) -> Unit = {},
     onDismissFirstRunGuide: () -> Unit = {},
+    onAcceptGroupRequest: (GroupRequest) -> Unit = {},
+    onDeclineGroupRequest: (GroupRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val p = LocalPulsePalette.current
@@ -477,6 +484,15 @@ private fun ConversationListView(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(top = 2.dp, bottom = 76.dp)
         ) {
+            items(state.groupRequests, key = { "request_${it.group.groupId}_${it.senderId}" }) { request ->
+                com.kostadinosk.pulsemesh.ui.screens.chat.GroupRequestCard(
+                    request = request,
+                    language = state.appLanguage,
+                    onAccept = { onAcceptGroupRequest(request) },
+                    onDecline = { onDeclineGroupRequest(request) }
+                )
+            }
+
             if (pinnedChannels.isNotEmpty()) {
                 items(pinnedChannels, key = { it.threadId }) { convo ->
                     ConversationItemCard(

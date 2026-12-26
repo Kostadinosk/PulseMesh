@@ -324,3 +324,45 @@ Packet IDs seen are only remembered while the app runs. A received message is th
 ### 9.5 Older Versions
 
 Phones up to 2.4.9 ignore `MSG_CHANGE` and do not forward it, so they keep the old text. Their `MSG_EDIT` and `MSG_UNSEND` are ignored. Their receipts carry no proof, so their messages show as delivered and never as read, the courier copy of a private or group message stays for up to 1 hour, and anyone who can send packets under their node ID can forge that delivery mark.
+
+---
+
+## 10. Groups (2.5.0+)
+
+### 10.1 Who Is a Sender
+
+The group ID, the name and the member IDs are on the air, so the source ID of a packet proves nothing. A sender is proven by the key that made their wrapped key or tag, and only if that key matches their full node ID, or is the key of a contact the user verified or wrote to (and that has not changed unasked).
+
+A member listed with four characters is the full ID recorded for that group. Groups stored by 2.4.9 record, at the first start after the update, the full IDs this phone knows for their members. A member who was not known then is only recognised as a contact the user chose.
+
+### 10.2 Invitations and Changes
+
+A new group and every change to it (a member added or removed, a new key) travel as a `GROUP_INVITE` to the members the group then has. `payload`, `groupName`, `memberIds` and the wrapped keys (`GW2:`, one per member under the last four characters of the ID) are as in 2.4.9. `ekeys` also holds a block that 2.4.9 does not read:
+
+```json
+"pm3": {"v": 1766700000000, "m": "<full ID>,<full ID>", "t": ["<tag>", ""]}
+```
+
+* `v` is the version of the group: the time of the change in milliseconds, and always more than the version before.
+* `m` lists the members, 16 hex digits each (four for one whose full ID the sender does not know).
+* `t` has one tag per entry of `m`: Base64 of the first 16 bytes of `HMAC-SHA256(secret, text)`, or an empty string. `secret` is the P-256 ECDH secret of the sender's and that member's identity keys. `text` is the JSON array `["PM_GROUP_V3", kind, groupId, sender ID, member ID, groupName, m, v, hex SHA-256 of the group key]`, with `kind` = `invite`.
+
+For a group a phone has, it takes a change only if the sender is one of its current members, the tag for this phone is good and `v` is newer. Any member can change a group. A removed member gets no wrapped key and no tag.
+
+An invitation to a group a phone does not have is taken only if the wrapped key opens with the sender's proven key and the sender is listed. From a contact the user wrote to or verified it joins at once. From anyone else it waits as a request (at most 5 from strangers, one each; at most 10 from contacts), with no notification, unread count or stored message.
+
+A group that was left or deleted is not made again by a `GROUP_CHAT`, nor by an invitation that is not newer than the version it had then. A newer one from someone who was in it is shown as a request. A declined invitation stays away until that sender's version is newer.
+
+A QR code or a backup does not change the key, members or name of a group that is on the phone.
+
+### 10.3 Leaving
+
+`GROUP_LEAVE` carries the same block, with `kind` = `leave`, `m` = the other members, an empty key hash and `v` = the version the leaver had. It removes only its proven sender, and only if `v` is not older than the group.
+
+### 10.4 Group Messages
+
+A `GROUP_CHAT` never makes or changes a group, whatever member list it carries. One that the group's key does not open is not stored; the chat gets one notice.
+
+### 10.5 2.4.9
+
+An invitation without `pm3` comes from 2.4.9 (or had the block removed). For a group a phone has, it can only supply a key that is missing. For a group a phone does not have, it is taken as in 10.2, but its name and member list are not bound to the sender, and it never brings back a group that was left. A `GROUP_LEAVE` of 2.4.9 cannot be proven and is ignored. 2.4.9 phones take changes made by 2.5.0, without checking them.

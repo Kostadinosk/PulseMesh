@@ -23,12 +23,14 @@ import com.kostadinosk.pulsemesh.ui.screens.isLegacyWithoutPrekey
 import com.kostadinosk.pulsemesh.ui.screens.isSessionFailed
 import com.kostadinosk.pulsemesh.ui.screens.isWaitingForKey
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.acceptGroupRequest
 import com.kostadinosk.pulsemesh.viewmodel.showsChatIsWithSomeone
 import java.security.MessageDigest
 import java.util.Collections
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1104,6 +1106,9 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
                 encryptedKeysJson = JSONObject().put(vm.normalizeId(me), wrapped).toString()
             )
         )
+        assertNull("a stranger's invitation waits", vm.prefs.getGroupAesKey("gs"))
+        // Also a group the user accepted is not known before they write in it.
+        vm.acceptGroupRequest(vm.uiState.value.groupRequests.single())
         assertEquals("this phone joined the group", key, vm.prefs.getGroupAesKey("gs"))
 
         repeat(16) { i ->

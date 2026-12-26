@@ -46,7 +46,21 @@ data class MeshGroup(
     val createdAt: Long = System.currentTimeMillis(),
     val groupKeyBase64: String = "",
     val adminIds: List<String> = emptyList(),
-    val keyEpoch: Int = 1
+    val keyEpoch: Int = 1,
+    /** When a member last changed the group. A change that is not newer is ignored. 0 for groups of 2.4.9. */
+    val version: Long = 0L,
+    /** The full IDs (16 hex) of the members, as far as they are known. Null until first recorded. */
+    val fullMemberIds: List<String>? = null
+)
+
+/** An invitation that waits for the user's answer (see GroupOps). [senderId] is 16 hex characters. */
+data class GroupRequest(
+    val group: MeshGroup,
+    val senderId: String,
+    val senderName: String,
+    val receivedAt: Long,
+    /** The group was here before: the user left or deleted it. */
+    val isAskedAgain: Boolean = false
 )
 
 data class BreadcrumbPoint(
