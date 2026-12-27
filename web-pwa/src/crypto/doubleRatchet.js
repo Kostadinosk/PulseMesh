@@ -350,9 +350,11 @@ export async function signMessageWithEcKey(privKeyB64, message) {
     false,
     ["sign"]
   );
-  const sig = new Uint8Array(
-    await SUBTLE.sign({ name: "ECDSA", hash: "SHA-256" }, ecdsaPriv, encUtf8(message))
-  );
+  // A raw signature that starts with 0x30 is taken for DER by whoever verifies it (also 2.4.9): sign again then.
+  let sig;
+  do {
+    sig = new Uint8Array(await SUBTLE.sign({ name: "ECDSA", hash: "SHA-256" }, ecdsaPriv, encUtf8(message)));
+  } while (sig[0] === 0x30);
   return bytesToB64(sig);
 }
 

@@ -15,6 +15,11 @@ import { signPacket } from "../src/net/signedPacket.js";
 import { nodeReplacedPacket, planIdentityMove, retargetOutbox } from "../src/net/identityMove.js";
 import { refreshAccountRecord } from "../src/net/accountRecord.js";
 import { TRANSLATIONS } from "../src/i18n.js";
+import { createContacts } from "../src/net/contacts.js";
+import { createMoveAnnouncer } from "../src/net/moveAnnouncer.js";
+import { flushOutbox } from "../src/net/outbox.js";
+import { publicRecord } from "../src/net/cloudflareRealtime.js";
+import { canonicalThreads, hasContact } from "../src/net/chatChanges.js";
 
 async function person(nodeId) {
   const kp = await dr.generateIdentityKeyPair();
@@ -32,6 +37,35 @@ const bookWith = async (...contacts) => {
   for (const c of contacts) await book.offer(c.id, c.pub);
   return book;
 };
+
+/** A relay directory: who holds which @username. */
+async function directory(...owners) {
+  const records = new Map();
+  let down = false;
+  const add = async (name, p) => records.set(name, {
+    username: name, nodeId: p.id, publicKeyBase64: p.pub, claimedAt: 7,
+    sig: await dr.signMessageWithEcKey(p.priv, `PM_CLAIM_V2|${name}|${p.id}|${p.pub}|7`)
+  });
+  for (const [name, p] of owners) await add(name, p);
+  return {
+    records, add,
+    setDown: (v) => { down = v; },
+    lookup: async (name) => {
+      if (down) throw new Error("offline");
+      return records.get(name) || null;
+    }
+  };
+}
+
+const heartbeat = (p, su, options = {}) => packet(p, "HEARTBEAT", { payload: "MESH_HEARTBEAT", su, ...options });
+
+async function contactsWith(dir, book = createPeerKeyBook(), extra = {}) {
+  const peers = new Map();
+  let now = 1_000_000;
+  const contacts = createContacts({ book, peers, lookup: dir.lookup, canLookup: () => true, now: () => now, ...extra });
+  const receive = async (pkt) => (await contacts.receive(pkt)).confirming;
+  return { contacts, book, peers, receive, wait: (ms) => { now += ms; } };
+}
 
 export const PEER_KEY_TESTS = {
   async nodeIdIsMadeFromTheKey() {
@@ -140,7 +174,7 @@ export const PEER_KEY_TESTS = {
   async strangersAreForgottenBeforeContactsWithAChat() {
     let saved = null;
     const pub = (await person()).pub;
-    const book = createPeerKeyBook({ save: (d) => { saved = d; }, hasChat: (id) => id === "0x0001" });
+    const book = createPeerKeyBook({ save: (d) => { saved = d; }, hasContact: (rec) => rec.nodeId === "0x0001" });
     for (let i = 1; i <= 502; i++) await book.offer(`0x${i.toString(16).padStart(4, "0")}`, pub);
     assert.equal(Object.keys(saved.peers).length, 500);
     assert.ok(book.get("0x0001"), "a contact with a chat stays");
@@ -177,17 +211,6 @@ export const PEER_KEY_TESTS = {
     assert.equal((await admitPacket(await packet(carol, "CALL_RING", { sign: false }), book)).drop, true);
     const stale = await packet(mallory, "CALL_RING", { timestamp: Date.now() - 3600_000 });
     assert.equal((await admitPacket(stale, book)).drop, true);
-  },
-
-  async aPhoneNumberlessContactKeepsItsUsernameAndName() {
-    const alice = await person();
-    const book = await bookWith(alice);
-    const prev = { nodeId: alice.id, username: "alice", callsign: "Alice" };
-    const unsigned = await packet(alice, "HEARTBEAT", { sign: false });
-    const gate = await admitPacket(unsigned, book);
-    assert.equal(describePeer(prev, unsigned, gate, "mallory").username, "alice", "unsigned cannot redirect messages");
-    const signed = await packet(alice, "HEARTBEAT");
-    assert.equal(describePeer(prev, signed, await admitPacket(signed, book), "alice2").username, "alice2");
   },
 
   async aSignedPrekeyMustBeForTheKeyInUse() {
@@ -360,6 +383,272 @@ export const PEER_KEY_TESTS = {
     assert.equal(await checkReplacement(announce, book, me.id), null);
   },
 
+  async aUsernameCountsOnlyWhenItsKeyMatches() {
+    const alice = await person();
+    const mallory = await person();
+    const dir = await directory(["alice", alice], ["mallory", mallory]);
+    const { contacts, receive } = await contactsWith(dir);
+    const hb = await heartbeat(alice, "alice");
+    await receive(hb);
+    assert.equal(contacts.route(alice.id).username, "alice");
+    // The username is not covered by the header signature: a replay can carry any.
+    await receive({ ...hb, su: "mallory" });
+    assert.equal(contacts.route(alice.id).username, "alice", "a replayed heartbeat");
+  },
+
+  async anotherSpellingOfAnIdIsTheSameContact() {
+    const alice = await person();
+    const mallory = await person();
+    const dir = await directory(["alice", alice], ["mallory", mallory]);
+    const { contacts, peers, receive } = await contactsWith(dir);
+    await receive(await heartbeat(alice, "alice"));
+    const hex = alice.id.slice(2);
+    for (const spelling of [`NODE-${hex}`, `PEER-${hex}`, hex.toLowerCase(), `0x${hex.toLowerCase()}`, `0x00${hex}`]) {
+      await receive(await heartbeat({ ...alice, id: spelling }, "mallory", { sign: false, attach: false }));
+      assert.equal(contacts.route(spelling).username, "alice", spelling);
+    }
+    assert.equal(peers.size, 1);
+    assert.equal(contacts.route(`node-${hex}`).key, alice.pub);
+  },
+
+  async clearingThePeerListDoesNotFreeTheUsername() {
+    const alice = await person();
+    const mallory = await person();
+    const dir = await directory(["alice", alice], ["mallory", mallory]);
+    const { contacts, peers, receive } = await contactsWith(dir);
+    await receive(await heartbeat(alice, "alice"));
+    peers.clear();
+    await receive(await heartbeat(alice, "mallory", { sign: false }));
+    assert.equal(contacts.route(alice.id).username, "alice");
+  },
+
+  async aContactWithAKeyButNoUsernameTakesOnlyItsOwn() {
+    const alice = await person();
+    const mallory = await person();
+    const dir = await directory(["alice", alice], ["mallory", mallory]);
+    const { contacts, receive } = await contactsWith(dir, await bookWith(alice));
+    await receive(await heartbeat(alice, "mallory", { sign: false }));
+    assert.equal(contacts.route(alice.id).username, "", "another person's name is not used");
+    // A 2.4.9 phone does not sign its heartbeat: the relay record shows that the name is its own.
+    await receive(await heartbeat(alice, "alice", { sign: false }));
+    assert.equal(contacts.route(alice.id).username, "alice");
+    // A record that is not signed by its key says nothing.
+    dir.records.set("forged", { ...dir.records.get("alice"), username: "forged" });
+    await receive(await heartbeat(alice, "forged", { sign: false }));
+    assert.equal(contacts.route(alice.id).username, "alice");
+    // Only a confirmed name replaces a confirmed one.
+    await dir.add("alice2", alice);
+    await receive(await heartbeat(alice, "alice2", { sign: false }));
+    assert.equal(contacts.route(alice.id).username, "alice2");
+  },
+
+  async aUsernameThatCannotBeCheckedWaits() {
+    const alice = await person();
+    const dir = await directory(["alice", alice]);
+    const store = { data: null };
+    const newBook = () => createPeerKeyBook({ load: () => store.data, save: (d) => { store.data = structuredClone(d); } });
+    const first = await contactsWith(dir, newBook());
+    dir.setDown(true);
+    await first.receive(await heartbeat(alice, "alice"));
+    assert.equal(first.contacts.route(alice.id).username, "", "nothing is sent to an unchecked name");
+    dir.setDown(false);
+    // After a reload, without hearing the contact again.
+    const second = await contactsWith(dir, newBook());
+    await second.contacts.retry();
+    assert.equal(second.contacts.route(alice.id).username, "alice");
+  },
+
+  async aUsernameSavedByAnEarlierBuildIsCheckedAgain() {
+    const alice = await person();
+    const dir = await directory(["alice", alice]);
+    const book = await bookWith(alice);
+    book.describe(alice.id, { username: "alice" });
+    const { contacts } = await contactsWith(dir, book);
+    assert.equal(contacts.route(alice.id).username, "");
+    await contacts.retry();
+    assert.equal(contacts.route(alice.id).username, "alice");
+  },
+
+  async inventedNamesDoNotFloodTheRelay() {
+    const alice = await person();
+    let lookups = 0;
+    const { receive, wait } = await contactsWith({ lookup: async () => { lookups++; return null; } }, await bookWith(alice));
+    for (let i = 0; i < 20; i++) await receive(await heartbeat(alice, `name${i}`, { sign: false }));
+    assert.equal(lookups, 5);
+    wait(61_000);
+    await receive(await heartbeat(alice, "alice", { sign: false }));
+    assert.equal(lookups, 6);
+  },
+
+  async aNewKeyEndsTheOldUsername() {
+    const alice = await person("0x1A2B");
+    const next = await person("0x1A2B");
+    const dir = await directory(["alice", alice]);
+    const { contacts, receive } = await contactsWith(dir);
+    await receive(await heartbeat(alice, "alice"));
+    await receive(await heartbeat(next, "", {}));
+    assert.equal(contacts.route(alice.id).key, next.pub);
+    assert.equal(contacts.route(alice.id).username, "");
+  },
+
+  async theProofGoesAheadOfWaitingMessages() {
+    const me = await person();
+    const plan = await planIdentityMove({ previous: { nodeId: "0x1A2B", privKeyB64: me.priv, pubKeyB64: me.pub } });
+    const sent = [];
+    const announcer = createMoveAnnouncer({
+      getMoves: () => plan.moves, save: () => {}, me: () => ({ nodeId: plan.nodeId, callsign: "me", pubKeyB64: me.pub }),
+      send: async (pkt) => { sent.push(`${pkt.type}>${idHex(pkt.dstNodeId)}`); return "inbox"; }
+    });
+    const waiting = (dst) => ({ isSelf: true, deliveryStatus: "WAITING", ts: Date.now(), outPkt: { type: "E2EE_DM", dstNodeId: dst } });
+    // Two contacts, one of them with no saved key.
+    await flushOutbox([waiting("0x7C7C"), waiting("0x7D7D"), waiting("0x7C7C")], {
+      announce: (dst) => announcer.before(dst),
+      send: async (pkt) => { sent.push(`${pkt.type}>${idHex(pkt.dstNodeId)}`); return "room"; }
+    });
+    assert.deepEqual(sent, [
+      "NODE_REPLACED>7C7C", "E2EE_DM>7C7C", "NODE_REPLACED>7D7D", "E2EE_DM>7D7D", "E2EE_DM>7C7C"
+    ]);
+  },
+
+  async aContactIsToldUntilItHasHeard() {
+    const me = await person();
+    const plan = await planIdentityMove({ previous: { nodeId: "0x1A2B", privKeyB64: me.priv, pubKeyB64: me.pub } });
+    let outcome = "room";
+    let count = 0;
+    let now = 1_000_000;
+    const announcer = createMoveAnnouncer({
+      getMoves: () => plan.moves, save: () => {}, now: () => now,
+      me: () => ({ nodeId: plan.nodeId, callsign: "me", pubKeyB64: me.pub }),
+      send: async () => { count++; return outcome; }
+    });
+    await announcer.before("0x7C7C");
+    await announcer.before("0x7C7C");
+    assert.equal(count, 2, "a room frame is not stored: it is sent again before each message");
+    await announcer.heard("0x7C7C");
+    await announcer.heard("0x7C7C");
+    assert.equal(count, 3, "being heard repeats it at most once a minute");
+    now += 61_000;
+    await announcer.heard("0x7C7C");
+    assert.equal(count, 4);
+    outcome = "inbox";
+    await announcer.before("0x7C7C");
+    await announcer.before("0x7C7C");
+    assert.equal(count, 5, "the inbox keeps it");
+    outcome = "room";
+    await announcer.before("0x7D7D");
+    announcer.answered("0x7D7D");
+    await announcer.before("0x7D7D");
+    assert.equal(count, 6, "a reply shows it arrived");
+    await announcer.before("ALL");
+    assert.equal(count, 6);
+  },
+
+  async thePendingKeyGoesWhenTheRealOneReturns() {
+    const alice = await person("0x1A2B");
+    const other = await person("0x1A2B");
+    const book = createPeerKeyBook();
+    await book.offer(alice.id, alice.pub, { userChoice: true });
+    await book.offer(alice.id, other.pub, { proven: true });
+    assert.equal(book.get(alice.id).pending, other.pub);
+    await book.offer(alice.id, alice.pub);
+    assert.equal(book.get(alice.id).pending, undefined);
+  },
+
+  async twoTabsKeepEachOthersKeysAndMarks() {
+    const [a, b, c] = [await person(), await person(), await person()];
+    const store = { data: null };
+    const open = () => createPeerKeyBook({ load: () => structuredClone(store.data), save: (d) => { store.data = structuredClone(d); } });
+    const one = open();
+    await one.offer(a.id, a.pub);
+    const two = open();
+    await two.offer(b.id, b.pub, { userChoice: true });
+    await one.offer(c.id, c.pub);
+    one.describe(a.id, { callsign: "A" });
+    for (const book of [one, two, open()]) {
+      assert.deepEqual([book.get(a.id)?.key, book.get(b.id)?.verified, book.get(c.id)?.key], [a.pub, true, c.pub]);
+    }
+    two.forget(a.id);
+    await one.offer(c.id, c.pub);
+    assert.equal(open().get(a.id), undefined, "a deleted contact stays deleted");
+    // Two offers at the same moment: the second sees the first.
+    const d = await person("0x1A2B");
+    const e = await person("0x1A2B");
+    const results = await Promise.all([one.offer(d.id, d.pub), two.offer(e.id, e.pub)]);
+    assert.deepEqual(results.map((r) => r.decision), ["ACCEPT", "REJECT"]);
+  },
+
+  async threadsUseOneSpellingOfAnId() {
+    const messages = [
+      { threadId: "dm_NODE-5CD252FB0CE89324", outPkt: { dstNodeId: "node-5cd252fb0ce89324" } },
+      { threadId: "dm_0x5cd252fb0ce89324" }, { threadId: "dm_0x1a2b" }, { threadId: "channel_primary" }
+    ];
+    canonicalThreads(messages);
+    assert.deepEqual(messages.map((m) => m.threadId),
+      ["dm_0x5CD252FB0CE89324", "dm_0x5CD252FB0CE89324", "dm_0x1A2B", "channel_primary"]);
+    assert.equal(messages[0].outPkt.dstNodeId, "0x5CD252FB0CE89324");
+  },
+
+  async thePurgeLooksAtAllOfAContactsMessages() {
+    const rec = { nodeId: "0x5CD252FB0CE89324", key: "K" };
+    assert.equal(hasContact([], rec), false);
+    assert.equal(hasContact([{ threadId: "channel_primary", fromKey: "K" }], rec), true, "a signed channel message");
+    assert.equal(hasContact([{ threadId: "dm_0x5cd252fb0ce89324", system: true }], rec), true);
+    assert.equal(hasContact([{ threadId: "channel_primary" }, { threadId: "dm_0x1A2B" }], rec), false);
+  },
+
+  async everySignatureThisAppMakesVerifies() {
+    const me = await person();
+    // A raw signature that starts like DER (0x30, one in 256) is read as DER, here and on phones up to 2.4.9.
+    for (let i = 0; i < 1500; i++) {
+      const sig = await dr.signMessageWithEcKey(me.priv, `m${i}`);
+      assert.notEqual(dr.b64ToBytes(sig)[0], 0x30);
+    }
+  },
+
+  async aLookupReadsTheRelaysAnswer() {
+    const record = { v: 3, username: "zz", nodeId: "0x1A2B", publicKeyBase64: "K", sig: "S", claimedAt: 5 };
+    assert.deepEqual(publicRecord(record), record);
+    assert.equal(publicRecord({ error: "Not found" }), null);
+  },
+
+  async theUsernameRecordIsNotTouchedOnARelayThatKeepsTheId() {
+    const me = await person();
+    const claim = (id) => `PM_CLAIM_V2|zz|${id}|${me.pub}|5`;
+    const relay = async (storesNodeId) => {
+      const record = { nodeId: "0x1A2B", displayName: "Zz", publicKeyBase64: me.pub, claimedAt: 5,
+        sig: await dr.signMessageWithEcKey(me.priv, claim("0x1A2B")) };
+      const writes = [];
+      const fetchImpl = async (url, init) => {
+        const ok = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+        if (init.method !== "PUT") return ok({ v: 3, username: "zz", ...record });
+        const body = JSON.parse(init.body);
+        // The relay of the next release refuses an empty node ID, today's relay checks the signature over it.
+        if (storesNodeId && !body.nodeId) return ok({ error: "Missing nodeId" }, 400);
+        if (!(await dr.verifyEcSignature(body.publicKeyBase64, claim(body.nodeId), body.sig))) {
+          return ok({ error: "Invalid claim signature" }, 400);
+        }
+        if (storesNodeId) record.nodeId = body.nodeId;
+        record.sig = body.sig;
+        writes.push(body.nodeId);
+        assert.equal(await dr.verifyEcSignature(me.pub, claim(record.nodeId), record.sig), true, "verifies after every write");
+        return ok({ ok: true });
+      };
+      const run = () => refreshAccountRecord({ relayBase: "http://relay.invalid", username: "zz", authToken: "t",
+        nodeId: me.id, privKeyB64: me.priv, pubKeyB64: me.pub, fetchImpl });
+      return { record, writes, run };
+    };
+    const older = await relay(false);
+    assert.equal(await older.run(), "kept");
+    assert.deepEqual(older.writes, []);
+    const next = await relay(true);
+    assert.equal(await next.run(), "updated");
+    assert.deepEqual(next.writes, [me.id]);
+    assert.equal(await next.run(), "current");
+    older.record.sig = await dr.signMessageWithEcKey(me.priv, claim(me.id));
+    assert.equal(await older.run(), "kept");
+    assert.equal(await dr.verifyEcSignature(me.pub, claim("0x1A2B"), older.record.sig), true, "an earlier break is mended");
+  },
+
   async myOwnIdMovesOnceAndKeepsWaitingMessages() {
     const me = await person();
     const previous = { nodeId: "0x1A2B", privKeyB64: me.priv, pubKeyB64: me.pub };
@@ -403,42 +692,6 @@ export const PEER_KEY_TESTS = {
     const sealed = await dr.sealSignalForChannelRoom({ type: "CALL_RING", dstNodeId: short, packetId: "p" }, me.pub);
     assert.equal((await dr.openSealedSignal(sealed, me.id, me.priv))?.type, "CALL_RING");
     assert.equal(await dr.openSealedSignal(sealed, "0x1111222233334444", me.priv), null);
-  },
-
-  async theUsernameRecordStillVerifiesAfterTheMove() {
-    const me = await person();
-    const claim = (id) => `PM_CLAIM_V2|zz|${id}|${me.pub}|5`;
-    const relay = async (storesNodeId, failOn = 0) => {
-      const record = { nodeId: "0x1A2B", displayName: "Zz", publicKeyBase64: me.pub, claimedAt: 5,
-        sig: await dr.signMessageWithEcKey(me.priv, claim("0x1A2B")) };
-      let puts = 0;
-      const fetchImpl = async (url, init) => {
-        if (init.method !== "PUT") return { ok: true, json: async () => ({ found: true, record: { ...record } }) };
-        if (++puts === failOn) throw new Error("closed");
-        const body = JSON.parse(init.body);
-        assert.equal(body.displayName, "Zz");
-        if (storesNodeId) record.nodeId = body.nodeId;
-        record.sig = body.sig;
-        return { ok: true, json: async () => ({}) };
-      };
-      const run = () => refreshAccountRecord({ relayBase: "http://relay.invalid", username: "zz", authToken: "t",
-        nodeId: me.id, privKeyB64: me.priv, pubKeyB64: me.pub, fetchImpl });
-      const verifies = () => dr.verifyEcSignature(me.pub, claim(record.nodeId), record.sig);
-      return { record, run, verifies };
-    };
-    const current = await relay(true);
-    assert.equal(await current.run(), "updated");
-    assert.equal(current.record.nodeId, me.id);
-    assert.equal(await current.run(), "current");
-    assert.equal(await current.verifies(), true);
-    const older = await relay(false);
-    assert.equal(await older.run(), "kept");
-    assert.equal(older.record.nodeId, "0x1A2B");
-    assert.equal(await older.verifies(), true);
-    const interrupted = await relay(false, 2);
-    assert.equal(await interrupted.run(), "failed");
-    assert.equal(await interrupted.run(), "kept", "the next start puts the signature right");
-    assert.equal(await interrupted.verifies(), true);
   },
 
   async keyTextsExistInEnglishAndGreek() {

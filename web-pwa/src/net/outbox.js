@@ -24,3 +24,19 @@ export function selectDueOutbox(messages, now, onlyPeerId = "", normId = (x) => 
     (!onlyPeerId || normId(m.outPkt.dstNodeId) === normId(onlyPeerId))
   );
 }
+
+/**
+ * Sends the due messages again. `announce` runs before each one, so that a contact hears of an earlier ID of mine
+ * before anything else arrives under the new one.
+ */
+export async function flushOutbox(messages, { now = Date.now(), onlyPeerId = "", normId, announce, send }) {
+  const due = selectDueOutbox(messages, now, onlyPeerId, normId);
+  for (const m of due) {
+    m.tries = (m.tries || 1) + 1;
+    m.lastTry = now;
+    await announce(m.outPkt.dstNodeId);
+    const outcome = await send(m.outPkt);
+    if (m.deliveryStatus !== "RECEIVED" && m.deliveryStatus !== "READ") m.deliveryStatus = statusFromOutcome(outcome);
+  }
+  return due.length;
+}

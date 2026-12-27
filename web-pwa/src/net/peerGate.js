@@ -84,16 +84,12 @@ export async function admitPacket(pkt, book, now = Date.now()) {
   return result;
 }
 
-/**
- * The new contact entry after an admitted packet. A username routes messages, so once one is known only a signed
- * packet may change it.
- */
-export function describePeer(prev, pkt, gate, username) {
+/** The new contact entry after an admitted packet. The username is not taken from here: see contacts.js. */
+export function describePeer(prev, pkt, gate) {
   if (!gate.trusted) return prev;
   return {
     ...prev,
     callsign: pkt.srcCallsign || prev.callsign || gate.src,
-    username: prev.username && !gate.signed ? prev.username : username || prev.username || "",
     lat: typeof pkt.lat === "number" ? pkt.lat : prev.lat,
     lon: typeof pkt.lng === "number" ? pkt.lng : prev.lon
   };

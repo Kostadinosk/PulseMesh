@@ -3,7 +3,7 @@
 
 /** Which packets may change or remove stored messages. */
 import { verifyCallHeader } from "../crypto/doubleRatchet.js";
-import { idHex, sameId } from "../crypto/peerKeyPolicy.js";
+import { canonicalId, idHex, sameId } from "../crypto/peerKeyPolicy.js";
 
 const threadIsWith = (threadId, src) => String(threadId).startsWith("dm_") && idHex(threadId.slice(3)) === idHex(src);
 
@@ -53,4 +53,17 @@ export function moveChat(messages, oldId, newId) {
     m.threadId = `dm_${newId}`;
     if (m.outPkt) m.outPkt.dstNodeId = newId;
   }
+}
+
+/** Chats saved under another spelling of an ID go on under the one spelling. */
+export function canonicalThreads(messages) {
+  for (const m of messages) {
+    if (String(m.threadId).startsWith("dm_")) m.threadId = `dm_${canonicalId(m.threadId.slice(3))}`;
+    if (m.outPkt?.dstNodeId && m.threadId !== "channel_primary") m.outPkt.dstNodeId = canonicalId(m.outPkt.dstNodeId);
+  }
+}
+
+/** Whether any stored message has to do with this contact, so that its key should not be dropped. */
+export function hasContact(messages, rec) {
+  return messages.some((m) => threadIsWith(m.threadId, rec.nodeId) || (Boolean(rec.key) && m.fromKey === rec.key));
 }

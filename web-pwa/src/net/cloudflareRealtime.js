@@ -53,6 +53,12 @@ export function generateRecoveryKey() {
   return `PMRK-${parts.join("-")}`;
 }
 
+/** The relay answers GET /v1/users/:username with the record's fields themselves. */
+export function publicRecord(data) {
+  const record = data?.record || data;
+  return record?.username && record.publicKeyBase64 ? record : null;
+}
+
 export async function lookupPublicUser(relayBase, username) {
   const norm = normalizeUsername(username);
   if (norm.length < 3) return null;
@@ -60,8 +66,7 @@ export async function lookupPublicUser(relayBase, username) {
     headers: { Accept: "application/json" }
   });
   if (!res.ok) return null;
-  const data = await res.json();
-  return data && data.found ? data.record : null;
+  return publicRecord(await res.json());
 }
 
 export async function claimUsernameAccount({

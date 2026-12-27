@@ -44,15 +44,17 @@ import { createVoiceHub } from "./voice/voiceHub.js";
 import { createTacticalMapController, exportWaypointsToGpx } from "./map/tacticalMap.js";
 import { compute60DigitSafetyNumber } from "./crypto/safetyNumber.js";
 import { exportEncryptedBackup, importEncryptedBackup } from "./crypto/encryptedBackup.js";
-import { statusFromOutcome, selectDueOutbox } from "./net/outbox.js";
+import { flushOutbox, statusFromOutcome } from "./net/outbox.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
-import { createPeerKeyBook } from "./crypto/peerKeyBook.js";
-import { isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
+import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
+import { canonicalId, idHex, isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
 import { checkReplacement } from "./crypto/nodeReplacement.js";
-import { admitPacket, createSessionResetLimiter, describePeer, takeSignedPreKey } from "./net/peerGate.js";
+import { createSessionResetLimiter, takeSignedPreKey } from "./net/peerGate.js";
+import { createContacts } from "./net/contacts.js";
+import { createMoveAnnouncer } from "./net/moveAnnouncer.js";
 import { openDirectMessage } from "./net/directMessage.js";
-import { applyDelete, applyReceipt, moveChat } from "./net/chatChanges.js";
+import { applyDelete, applyReceipt, canonicalThreads, hasContact, moveChat } from "./net/chatChanges.js";
 import { signPacket } from "./net/signedPacket.js";
 import { nodeReplacedPacket, planIdentityMove, retargetOutbox } from "./net/identityMove.js";
 import { refreshAccountRecord } from "./net/accountRecord.js";
@@ -82,7 +84,7 @@ function randomNodeId() {
 }
 
 function normId(id) {
-  return String(id || "").trim().toUpperCase().replace(/^0X/, "");
+  return idHex(id);
 }
 
 function setupDialogFallbacks() {
@@ -178,48 +180,27 @@ async function boot() {
   }
   state.nodeId = state.nodeId || randomNodeId();
   saveConfig({ nodeId: state.nodeId, moves: state.moves });
+  canonicalThreads(state.messages);
   retargetOutbox(state.messages, state.moves, state.nodeId);
 
   const hasChat = (id) => state.messages.some(
     (m) => !m.system && m.threadId.startsWith("dm_") && normId(m.threadId.slice(3)) === normId(id)
   );
   const keyBook = createPeerKeyBook({
-    load: () => {
-      try {
-        return JSON.parse(localStorage.getItem(PEER_KEYS_STORE_KEY) || "null");
-      } catch {
-        return null;
-      }
-    },
-    save: (data) => {
-      try {
-        localStorage.setItem(PEER_KEYS_STORE_KEY, JSON.stringify(data));
-      } catch {
-        // Storage full or blocked: keys stay in memory for this visit.
-      }
-    },
-    hasChat
+    ...storedJson(localStorage, PEER_KEYS_STORE_KEY),
+    hasContact: (rec) => hasContact(state.messages, rec)
   });
-
-  /** The contact as the app shows it. The key and prekey always come from the key book. */
-  function viewPeer(id, patch = {}) {
-    const prev = state.peers.get(normId(id)) || { nodeId: id };
-    const rec = keyBook.get(id);
-    const next = {
-      ...prev,
-      ...patch,
-      nodeId: prev.nodeId,
-      publicKeyBase64: rec?.key || "",
-      spkId: rec?.spkId || "",
-      spkPub: rec?.spkPub || "",
-      spkSig: rec?.spkSig || ""
-    };
-    state.peers.set(normId(id), next);
-    keyBook.describe(id, { callsign: next.callsign, username: next.username });
-    return next;
-  }
+  const contacts = createContacts({
+    book: keyBook,
+    peers: state.peers,
+    lookup: (name) => lookupPublicUser(DEFAULT_CLOUDFLARE_RELAY, name),
+    // Usernames matter only for sending through the relay, which needs my own account.
+    canLookup: () => Boolean(state.claimedUsername && state.authToken)
+  });
+  /** The contact as the app shows it. Key, prekey and username always come from the saved record. */
+  const viewPeer = contacts.view;
   for (const rec of keyBook.all()) {
-    viewPeer(rec.nodeId, { callsign: rec.callsign || rec.nodeId, username: rec.username || "" });
+    viewPeer(rec.nodeId, { callsign: rec.callsign || canonicalId(rec.nodeId) });
   }
 
   const SPK_ROTATION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -707,27 +688,14 @@ async function boot() {
     return Boolean(dst) && (sameId(dst, state.nodeId) || state.moves.some((m) => sameId(dst, m.from)));
   }
 
-  /** Tells a contact about an earlier ID of mine, once. */
-  async function tellAboutMoves(peer) {
-    const me = { nodeId: state.nodeId, callsign: state.callsign, pubKeyB64: state.pubKeyB64 };
-    const key = normId(peer.nodeId);
-    for (const move of state.moves) {
-      if (move.told.includes(key) || key === normId(move.from)) continue;
-      move.told.push(key);
-      const outcome = await cfRealtime.sendRouted(nodeReplacedPacket(move, me, peer.nodeId));
-      if (outcome === "none") move.told = move.told.filter((k) => k !== key);
-      else saveConfig({ moves: state.moves });
-    }
-  }
-
-  /**
-   * A contact hears of my earlier ID before anything else I write: once a chat exists under my new ID, their app
-   * keeps it apart from the old one.
-   */
-  async function tellBeforeWriting(id) {
-    const peer = state.peers.get(normId(id));
-    if (peer && state.moves.length && keyBook.get(peer.nodeId)) await tellAboutMoves(peer);
-  }
+  // A contact hears of my earlier ID before anything else I write: once a chat exists under my new ID, their app
+  // keeps it apart from the old one.
+  const announcer = createMoveAnnouncer({
+    getMoves: () => state.moves,
+    save: () => saveConfig({ moves: state.moves }),
+    send: (pkt) => cfRealtime.sendRouted(pkt),
+    me: () => ({ nodeId: state.nodeId, callsign: state.callsign, pubKeyB64: state.pubKeyB64 })
+  });
 
   function sendResync(srcId, pkt) {
     const failedId = String(pkt.packetId || pkt.id || "");
@@ -766,6 +734,7 @@ async function boot() {
         srcNodeId: state.nodeId,
         srcCallsign: state.callsign
       };
+      await announcer.before(peer.nodeId);
       sendLocalHostPacket(resendPkt);
       cfRealtime.send(resendPkt);
     }
@@ -780,13 +749,13 @@ async function boot() {
     const before = state.peers.get(normId(move.oldId));
     const hadChat = hasChat(move.oldId);
     const next = state.peers.get(normId(move.newId));
-    const newId = next?.nodeId || move.newId;
+    const newId = canonicalId(move.newId);
     keyBook.move(move.oldId, move.newId, move.timestamp);
     moveChat(state.messages, move.oldId, newId);
     state.peers.delete(normId(move.oldId));
     state.ratchetSessions.delete(normId(move.oldId));
     state.ratchetSessions.delete(normId(move.newId));
-    const peer = viewPeer(newId, { username: next?.username || before?.username || "" });
+    const peer = viewPeer(newId, { callsign: next?.callsign || before?.callsign || newId });
     if (state.activeThreadId.startsWith("dm_") && normId(state.activeThreadId.slice(3)) === normId(move.oldId)) {
       state.activeThreadId = `dm_${newId}`;
       activeThreadTitleEl.textContent = `DM: ${peer.callsign || newId}`;
@@ -799,7 +768,10 @@ async function boot() {
 
   async function handleIncomingWirePacket(pkt, transportHint = "LOCAL WS") {
     if (!pkt || !pkt.type) return;
-    const srcId = pkt.srcNodeId || pkt.srcId || "0x0000";
+    // Signatures cover the source ID as it was written; everything is stored under its one spelling.
+    const rawSrc = String(pkt.srcNodeId || pkt.srcId || "").trim();
+    const signedPkt = { ...pkt, srcNodeId: rawSrc };
+    const srcId = rawSrc && normId(rawSrc) !== "0000" ? canonicalId(rawSrc) : "0x0000";
     if (normId(srcId) === normId(state.nodeId)) return;
     if (state.pubKeyB64 && (pkt.senderPubKey || pkt.pk) === state.pubKeyB64) return;
     const isVoice = VOICE_SIGNAL_TYPES.has(pkt.type);
@@ -808,20 +780,20 @@ async function boot() {
     // What this packet may do to the contact is decided before anything changes.
     let gate = { trusted: false, signed: false, confirmed: false, decision: null, notice: "" };
     if (srcId !== "0x0000") {
-      gate = await admitPacket({ ...pkt, srcNodeId: srcId }, keyBook);
+      const knewThem = state.peers.has(normId(srcId));
+      const received = await contacts.receive(signedPkt);
+      gate = received.gate;
       if (gate.notice === "changed") state.ratchetSessions.delete(normId(srcId));
       // A direct message can still prove a new key by opening with it, so its notice waits for that.
-      if (pkt.type !== "E2EE_DM" && state.peers.has(normId(srcId))) keyNotice(srcId, gate.notice);
+      if (pkt.type !== "E2EE_DM" && knewThem) keyNotice(srcId, gate.notice);
       if (gate.drop) return;
 
-      const prev = state.peers.get(normId(srcId));
-      const username = normalizeInboxUsername(pkt.su || pkt.srcUsername || "");
-      if (gate.trusted) viewPeer(srcId, describePeer(prev || { nodeId: srcId }, pkt, gate, username));
-      else if (prev) viewPeer(srcId);
+      received.confirming.then(() => renderPeersAndThreads());
       renderPeersAndThreads();
       mapCtrl.render();
       if (gate.trusted && (pkt.type === "HEARTBEAT" || pkt.type === "KEY_ANNOUNCE")) {
-        tellBeforeWriting(srcId).finally(() => retryOutbox(srcId));
+        const toTell = keyBook.get(srcId) || hasChat(srcId) ? announcer.heard(srcId) : Promise.resolve();
+        toTell.finally(() => retryOutbox(srcId));
       }
     }
     const refused = gate.decision === "REJECT" || gate.decision === "HOLD_PENDING";
@@ -848,7 +820,7 @@ async function boot() {
 
     if (pkt.type === "KEY_ANNOUNCE") {
       if (srcId !== "0x0000" && isKeyInUse(gate.decision)) {
-        await takeSignedPreKey({ ...pkt, srcNodeId: srcId }, keyBook);
+        await takeSignedPreKey(signedPkt, keyBook);
         viewPeer(srcId);
       }
       return;
@@ -863,18 +835,21 @@ async function boot() {
     }
 
     if (pkt.type === "NODE_REPLACED") {
-      await handleNodeReplaced({ ...pkt, srcNodeId: srcId });
+      await handleNodeReplaced(signedPkt);
       return;
     }
 
     if (pkt.type === "CHAT_ACK" || pkt.type === "CHAT_READ") {
-      if (await applyReceipt(state.messages, pkt, keyBook.get(srcId)?.key || "")) renderMessages();
+      if (await applyReceipt(state.messages, signedPkt, keyBook.get(srcId)?.key || "")) {
+        if (normId(pkt.dstNodeId) === normId(state.nodeId)) announcer.answered(srcId);
+        renderMessages();
+      }
       return;
     }
 
     if (pkt.type === "CHAT_DELETE") {
       const snapshot = state.messages.slice();
-      const kept = new Set(await applyDelete(snapshot, pkt));
+      const kept = new Set(await applyDelete(snapshot, signedPkt));
       const removed = new Set(snapshot.filter((m) => !kept.has(m)));
       if (removed.size) {
         state.messages = state.messages.filter((m) => !removed.has(m));
@@ -888,7 +863,7 @@ async function boot() {
     let fromKey = gate.signed ? keyBook.get(srcId)?.key || "" : "";
     if (pkt.type === "E2EE_DM") {
       if (srcId === "0x0000") return;
-      const opened = await openDirectMessage({ ...pkt, srcNodeId: srcId }, {
+      const opened = await openDirectMessage(signedPkt, {
         book: keyBook,
         sessions: state.ratchetSessions,
         sessionId: normId(srcId),
@@ -907,6 +882,7 @@ async function boot() {
       }
       text = opened.text;
       fromKey = opened.key;
+      if (normId(pkt.dstNodeId) === normId(state.nodeId)) announcer.answered(srcId);
       const peer = viewPeer(srcId, { callsign: state.peers.get(normId(srcId))?.callsign || pkt.srcCallsign || srcId });
       threadId = `dm_${peer.nodeId}`;
       keyNotice(srcId, opened.notice || (gate.notice === "changed" ? "changed" : ""));
@@ -1083,7 +1059,10 @@ async function boot() {
       } else if (msg && msg.type && msg.type !== "PONG" && msg.type !== "REALTIME_READY") {
         handleIncomingWirePacket(msg, "CF DO WS");
       }
-      if (msg && msg.type === "REALTIME_READY") { fetchInbox(); retryOutbox(); }
+      if (msg && msg.type === "REALTIME_READY") {
+        fetchInbox();
+        contacts.retry().finally(() => retryOutbox());
+      }
     }
   });
 
@@ -1148,13 +1127,13 @@ async function boot() {
       const envelope = await encryptChannelPayload(JSON.stringify(out), effectiveChannelSecret(state.passphrase));
       return envelope && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope }) ? "room" : "none";
     }
-    const peer = state.peers.get(normId(dst));
-    if (!peer || !peer.username || !peer.publicKeyBase64) {
+    const { username, key } = contacts.route(dst);
+    if (!username || !key) {
       // No inbox for this peer yet: use the shared channel room. Private call signals only go there sealed to
       // the peer's public key; without that key they are not sent at all (the room key is public).
       let roomPacket = out;
       if (PRIVATE_SIGNAL_TYPES.has(out.type)) {
-        roomPacket = peer?.publicKeyBase64 ? await sealSignalForChannelRoom(out, peer.publicKeyBase64) : null;
+        roomPacket = key ? await sealSignalForChannelRoom(out, key) : null;
         if (!roomPacket) {
           const st = document.getElementById("qrScannerStatus");
           if (st) st.textContent = "No key for this contact yet, so the call was not sent. Wait for them to appear or scan their QR.";
@@ -1164,11 +1143,11 @@ async function boot() {
       const chEnvelope = await encryptChannelPayload(JSON.stringify(roomPacket), effectiveChannelSecret(state.passphrase));
       return chEnvelope && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope: chEnvelope }) ? "room" : "none";
     }
-    out.du = peer.username;
-    const envelope = await encryptInboxEnvelope(JSON.stringify(out), peer.publicKeyBase64, peer.username);
+    out.du = username;
+    const envelope = await encryptInboxEnvelope(JSON.stringify(out), key, username);
     if (!envelope) return "none";
     try {
-      const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(peer.username)}`, {
+      const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(username)}`, {
         method: "POST",
         headers: { "Content-Type": "text/plain; charset=utf-8" },
         body: envelope
@@ -1198,24 +1177,23 @@ async function boot() {
     if (outboxRunning) return;
     outboxRunning = true;
     try {
-      const now = Date.now();
-      const due = selectDueOutbox(state.messages, now, onlyPeerId, normId);
-      for (const m of due) {
-        m.tries = (m.tries || 1) + 1;
-        m.lastTry = now;
-        await tellBeforeWriting(m.outPkt.dstNodeId);
-        const sentLocal = await sendLocalHostPacket(m.outPkt);
-        const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(m.outPkt);
-        if (m.deliveryStatus !== "RECEIVED" && m.deliveryStatus !== "READ") {
-          m.deliveryStatus = statusFromOutcome(outcome);
-        }
-      }
-      if (due.length) renderMessages();
+      const sent = await flushOutbox(state.messages, {
+        onlyPeerId,
+        normId,
+        announce: (dst) => announcer.before(dst),
+        send: async (pkt) => ((await sendLocalHostPacket(pkt)) ? "local" : cfRealtime.sendRouted(pkt))
+      });
+      if (sent) renderMessages();
     } finally {
       outboxRunning = false;
     }
   }
-  setInterval(() => { if (document.visibilityState === "visible") retryOutbox(); }, 60 * 1000);
+  // Usernames that could not be checked yet are tried again here.
+  setInterval(() => {
+    if (document.visibilityState !== "visible") return;
+    contacts.retry().then(() => renderPeersAndThreads());
+    retryOutbox();
+  }, 60 * 1000);
 
   // Shared Hybrid channel room: how phones on the relay find each other. Same room and key as the Android app.
   let cfStatus = "idle";
@@ -1547,7 +1525,7 @@ async function boot() {
       appended.tries = 1;
       appended.lastTry = Date.now();
     }
-    if (wireType === "E2EE_DM") await tellBeforeWriting(dstNodeId);
+    if (wireType === "E2EE_DM") await announcer.before(dstNodeId);
     const sentLocal = await sendLocalHostPacket(outPkt);
     const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(outPkt);
     if (appended && appended.deliveryStatus !== "RECEIVED" && appended.deliveryStatus !== "READ") {
@@ -1573,23 +1551,23 @@ async function boot() {
         }
         const taken = !offer || isKeyInUse(offer.decision);
         const prev = state.peers.get(normId(rec.nodeId));
-        const peer = viewPeer(rec.nodeId, {
-          callsign: prev?.callsign || rec.displayName || `@${rec.username}`,
-          username: taken ? rec.username : prev?.username || ""
-        });
+        const peer = viewPeer(rec.nodeId, { callsign: prev?.callsign || rec.displayName || `@${rec.username}` });
         state.activeThreadId = `dm_${peer.nodeId}`;
         if (!taken) keyNotice(peer.nodeId, offer.decision === "HOLD_PENDING" ? "waiting" : "refused");
-        else if (offer?.before && offer.before !== offer.key) {
-          state.ratchetSessions.delete(normId(peer.nodeId));
-          keyNotice(peer.nodeId, "changed");
+        else {
+          if (offer?.before && offer.before !== offer.key) {
+            state.ratchetSessions.delete(normId(peer.nodeId));
+            keyNotice(peer.nodeId, "changed");
+          }
+          await contacts.note(peer.nodeId, rec.username);
+          viewPeer(peer.nodeId);
         }
         renderPeersAndThreads();
         renderMessages();
         return;
       }
     }
-    const cleanId = raw.startsWith("0x") || raw.startsWith("0X") ? raw : `0x${raw}`;
-    const added = viewPeer(cleanId, { callsign: state.peers.get(normId(cleanId))?.callsign || cleanId });
+    const added = viewPeer(raw, { callsign: state.peers.get(normId(raw))?.callsign || canonicalId(raw) });
     state.activeThreadId = `dm_${added.nodeId}`;
     renderPeersAndThreads();
     renderMessages();
@@ -1670,7 +1648,7 @@ async function boot() {
   const applyParsedQr = async (rawUri) => {
     const parsed = parsePulseMeshQrUri(rawUri);
     if (parsed.kind === "peer") {
-      const id = parsed.nodeId || `0x${(parsed.username || "PEER").slice(0, 6).toUpperCase()}`;
+      const id = canonicalId(parsed.nodeId || (parsed.username || "PEER").slice(0, 6));
       const key = String(parsed.publicKey || "").trim();
       let offer = null;
       if (key && (await isValidPublicKey(key))) {
@@ -1683,13 +1661,17 @@ async function boot() {
         if (parsed.spkId && (await verifySignedPreKey(key, parsed.spkId, parsed.spkPub, parsed.spkSig))) {
           keyBook.describe(id, { spkId: parsed.spkId, spkPub: parsed.spkPub, spkSig: parsed.spkSig });
         }
+        // The name in a code the user scanned is part of their choice.
+        const name = normalizeInboxUsername(parsed.username);
+        if (name) keyBook.describe(id, { username: name, usernameKey: key, claimed: name });
       }
       const peer = viewPeer(id, {
         callsign: parsed.callsign,
-        username: parsed.username,
         pairLinkSecret: parsed.pairLinkSecret || "",
         tlsCertFingerprint: parsed.tlsCertFingerprint || ""
       });
+      // Without a key in the code, its username is checked like any other.
+      contacts.note(id, parsed.username).then(() => { viewPeer(id); renderPeersAndThreads(); });
       if (offer?.before && offer.before !== offer.key) {
         state.ratchetSessions.delete(normId(peer.nodeId));
         keyNotice(peer.nodeId, "changed");
@@ -1957,7 +1939,7 @@ async function boot() {
   document.getElementById("purgePeersBtn").addEventListener("click", () => {
     // Keys of verified contacts and of contacts with a chat are kept.
     for (const rec of keyBook.all()) {
-      if (!rec.verified && !hasChat(rec.nodeId)) keyBook.forget(rec.nodeId);
+      if (!rec.verified && !hasContact(state.messages, rec)) keyBook.forget(rec.nodeId);
     }
     state.peers.clear();
     renderPeersAndThreads();

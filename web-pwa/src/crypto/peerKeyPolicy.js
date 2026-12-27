@@ -12,6 +12,11 @@ export function idHex(id) {
   return clean.length > 4 ? clean.slice(-16) : clean.padStart(4, "0");
 }
 
+/** The one spelling of an ID that contacts, chats and sessions are stored under. */
+export function canonicalId(id) {
+  return `0x${idHex(id)}`;
+}
+
 export function isShortId(id) {
   return idHex(id).length <= 4;
 }
