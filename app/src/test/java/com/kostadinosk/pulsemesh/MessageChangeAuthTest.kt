@@ -677,6 +677,12 @@ class MessageChangeAuthTest : PeerIdentityTestBase() {
         wire.clear()
         vm.flushPendingDtnPacketsToPeer(to.id)
         settle(ms = 4_500)
+        // On a busy machine the handover takes longer, and its end would be heard with what comes after it.
+        var heard = -1
+        while (heard != wire.size) {
+            heard = wire.size
+            settle(ms = 1_500)
+        }
         return wire.toList().filter { it.type != "DTN_BLOOM_SYNC" }
     }
 
