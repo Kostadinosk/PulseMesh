@@ -263,7 +263,10 @@ private fun MeshViewModel.storeChunkedVoiceNote(c: IncomingPacketContext, done: 
         return false
     }
     val mark = if (done.threadId.startsWith("channel_")) "VOICENOTE ${done.sha256.take(8)}" else "E2EE VOICENOTE"
-    val entry = c.entryOfTransfer(done.transferId, text, "[${done.transferId} | ${c.canonicalSrcId}${writerNote(c.identityId)} | $mark]")
+    // With the note, the packet of the same message is known again without being opened: its key is used up.
+    val badge = "[${badgeId(done.transferId)} | ${badgeText(c.canonicalSrcId)}${writerNote(c.identityId)}" +
+        "${packetNote(raw)} | $mark]"
+    val entry = c.entryOfTransfer(done.transferId, text, badge)
     persistentChatManager.savePacket(
         done.threadId,
         entry.copy(

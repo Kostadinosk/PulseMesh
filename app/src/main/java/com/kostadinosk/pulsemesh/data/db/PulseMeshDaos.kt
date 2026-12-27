@@ -75,6 +75,9 @@ interface MessageDao {
     @Query("SELECT id FROM messages WHERE isIncoming = 0 AND expiresAtMs > 0 AND expiresAtMs <= :nowMs")
     fun getOwnExpiredIds(nowMs: Long): List<String>
 
+    @Query("SELECT id FROM messages WHERE threadId = :threadId AND isIncoming = 0")
+    fun getOwnIds(threadId: String): List<String>
+
     /** [pattern] is a LIKE pattern, so it can find more than what is meant. */
     @Query("SELECT id FROM messages WHERE threadId = :threadId AND id LIKE :pattern")
     fun getIdsLike(threadId: String, pattern: String): List<String>

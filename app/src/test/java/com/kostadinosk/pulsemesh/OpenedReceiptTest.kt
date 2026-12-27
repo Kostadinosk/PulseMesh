@@ -16,7 +16,9 @@ import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.util.QrPairingAction
 import com.kostadinosk.pulsemesh.util.QrPairingRouter
+import com.kostadinosk.pulsemesh.viewmodel.MessageChange
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.controllers.ChunkedFileTransferManager
 import com.kostadinosk.pulsemesh.viewmodel.badgeNotes
 import com.kostadinosk.pulsemesh.viewmodel.reactToMessage
 import com.kostadinosk.pulsemesh.viewmodel.isHandedTo
@@ -1097,6 +1099,154 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
 
         assertNull(badgeNotes(old))
         assertNull(badgeNotes(forged))
+    }
+
+    // --- A change that is early, under an ID that another message has -------------------------------
+
+    /** A change of [b] in the group [to], or in the public channel if [to] is "ALL". */
+    private fun signed(
+        vm: MeshViewModel, b: Phone, to: String, op: String, target: String, text: String = "", emoji: String = ""
+    ): WireMeshPacket {
+        val change = MessageChange(
+            op = op, target = target, at = System.currentTimeMillis(), text = text, emoji = emoji, on = op == "react", to = to,
+            by = b.id, pk = b.pk
+        )
+        val body = change.copy(sig = TacticalE2eeManager.signMessageWithEcKey(b.keys.privateKeyBase64, change.signedText()))
+            .encode()
+        val payload = if (to == "ALL") body else TacticalE2eeManager.encryptWithGroupKey(body, keyOf(vm, to))!!
+        return packet(b, "MSG_CHANGE", payload, dst = to, id = "chg_${++seq}")
+            .let { if (to == "ALL") it else it.copy(groupId = to, groupName = "Team") }
+    }
+
+    @Test
+    fun aChangeThatIsEarlyWaitsAlsoIfAnotherMessageHasItsId() {
+        for (isGroup in listOf(true, false)) {
+            for (op in listOf("unsend", "edit", "react")) {
+                if (!isGroup && op == "react") continue
+                // The public channel is one for all rounds.
+                val id = "m_$isGroup$op"
+                val vm = tapped()
+                val a = contact(vm)
+                val b = contact(vm)
+                val gid = if (isGroup) group(vm, a, b) else "ALL"
+                val thread = if (isGroup) "group_$gid" else "channel_primary"
+                fun message(from: Phone, text: String) =
+                    if (isGroup) chat(vm, from, gid, text, id) else packet(from, "CHAT", text, id = id)
+
+                vm.receive(message(a, "of a"))
+                vm.receive(
+                    signed(vm, b, gid, op, id, text = if (op == "edit") "changed" else "", emoji = if (op == "react") "+" else "")
+                )
+                vm.receive(message(b, "of b"))
+
+                val entries = vm.persistentChatManager.getPacketsForThread(thread).filter { it.isIncoming }
+                val of = entries.associateBy { it.id }
+                val what = "group $isGroup, $op: " + entries.map { it.id to it.content }
+                assertEquals(what, "of a", of.getValue(id).content)
+                when (op) {
+                    "unsend" -> assertTrue(what, of.getValue("$id~1").isUnsent)
+                    "edit" -> assertEquals(what, "changed", of.getValue("$id~1").content)
+                    else -> assertTrue(what, of.getValue("$id~1").reactions.isNotEmpty())
+                }
+                assertFalse(what, of.getValue(id).isUnsent)
+            }
+        }
+    }
+
+    @Test
+    fun anEditReachesTheAuthorsMessageThatIsKeptUnderANumber() {
+        val vm = tapped()
+        val a = contact(vm)
+        val b = contact(vm)
+        val gid = group(vm, a, b)
+        vm.receive(chat(vm, a, gid, "of a", "m1"), chat(vm, b, gid, "of b", "m1"))
+
+        vm.receive(signed(vm, b, gid, "edit", "m1", text = "changed"))
+
+        assertEquals(
+            listOf("changed", "of a"),
+            vm.persistentChatManager.getPacketsForThread("group_$gid").filter { it.isIncoming }.map { it.content }.sorted()
+        )
+    }
+
+    // --- Voice notes that arrive in chunks ------------------------------------------------------------
+
+    private val voice = "[[PM_VOICENOTE]]:ADPCM8K:3000:10,20,30:" + Base64.encodeToString(ByteArray(600) { 7 }, Base64.NO_WRAP)
+
+    private fun chunks(id: String, dst: String, body: String) =
+        ChunkedFileTransferManager(ApplicationProvider.getApplicationContext()).startOutboundTransfer(
+            transferId = id, threadId = "x", targetNodeId = dst, fileName = "v.pmvn",
+            mimeType = "audio/pulsemesh-voicenote", rawBytes = body.toByteArray(), chunkSize = 1024
+        )
+
+    private fun unsent(vm: MeshViewModel, thread: String, id: String) = entry(vm, thread, id).isUnsent
+
+    @Test
+    fun aVoiceNoteThatArrivedInChunksCanBeUnsent() {
+        var vm = tapped()
+        val b = contact(vm)
+        val gid = group(vm, b)
+        val dmNote = dm(vm, b, voice, id = "v1")
+        val groupBody = TacticalE2eeManager.encryptWithGroupKey(voice, keyOf(vm, gid))!!
+
+        chunks("v1", myId(vm), dmNote.payload).forEach { vm.receive(it.copy(srcNodeId = b.id)) }
+        chunks("v2", gid, groupBody).forEach { vm.receive(it.copy(srcNodeId = b.id)) }
+        settle()
+
+        // The packet itself, after a restart: it is the same one, and proven.
+        vm = tapped()
+        wire.clear()
+        vm.receive(dmNote)
+        settle()
+        assertTrue(wire.toList().toString(), wire.none { it.type == "KEY_RESYNC" })
+        assertTrue(receipts("v1").toString(), receipts("v1").any { "_p" in it.packetId })
+
+        val change = JSONObject().put("op", "unsend").put("id", "v1").put("at", System.currentTimeMillis())
+        vm.receive(dm(vm, b, "[[PM_CHANGE_V1]]:$change", id = "chg_${++seq}").copy(type = "MSG_CHANGE"))
+        vm.receive(signed(vm, b, gid, "unsend", "v2"))
+
+        assertTrue("direct", unsent(vm, chatWith(vm, b), "v1"))
+        assertTrue("group", unsent(vm, "group_$gid", "v2"))
+    }
+
+    @Test
+    fun aVoiceNoteStoredBeforeCanBeUnsentAndResetsNothing() {
+        val forms = listOf<(String, Phone) -> String>(
+            // 2.4.9
+            { id, b -> "[$id | ${b.id} | VOICENOTE 0123abcd]" },
+            // builds of this branch
+            { id, b -> "[$id | ${b.id} | FROM ${PeerKeyPolicy.idHex(b.id)} | E2EE VOICENOTE]" }
+        )
+        for (form in forms) {
+            var vm = tapped()
+            val b = contact(vm)
+            val gid = group(vm, b)
+            fun old(thread: String, id: String) = vm.persistentChatManager.savePacket(
+                thread,
+                MeshPacket(
+                    id = id, sourceId = b.id, destId = myId(vm), sourceCallsign = "Alpha", type = PacketType.TEXT,
+                    content = voice, hops = 0, rawHexBadge = form(id, b), isIncoming = true
+                )
+            )
+            old(chatWith(vm, b), "v1")
+            old("group_$gid", "v2")
+            vm = tapped()
+            wire.clear()
+
+            // A copy that does not open: the chunks used up its key.
+            val spent = dm(vm, b, voice, id = "v1").let { it.copy(payload = it.payload.dropLast(6) + "AAAAAA") }
+            vm.receive(spent)
+            settle()
+            assertTrue(form("v1", b) + wire.toList(), wire.none { it.type == "KEY_RESYNC" })
+            noProof("v1")
+
+            val change = JSONObject().put("op", "unsend").put("id", "v1").put("at", System.currentTimeMillis())
+            vm.receive(dm(vm, b, "[[PM_CHANGE_V1]]:$change", id = "chg_${++seq}").copy(type = "MSG_CHANGE"))
+            vm.receive(signed(vm, b, gid, "unsend", "v2"))
+
+            assertTrue(form("v1", b), unsent(vm, chatWith(vm, b), "v1"))
+            assertTrue(form("v2", b), unsent(vm, "group_$gid", "v2"))
+        }
     }
 
     // --- Records of sent messages -----------------------------------------------------------------

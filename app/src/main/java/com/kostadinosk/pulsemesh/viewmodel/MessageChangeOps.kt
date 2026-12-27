@@ -130,7 +130,7 @@ private fun MeshViewModel.entriesFrom(c: IncomingPacketContext, thread: String, 
 }
 
 /** An entry of this release whose packet proved nobody: it was not opened. */
-internal fun MeshPacket.isUnprovenCopy() = isIncoming && badgeNotes(this)?.hashes?.isEmpty() == true
+internal fun MeshPacket.isUnprovenCopy() = isIncoming && badgeNotes(this)?.wasOpened == false
 
 /** What the stored copy of [c]'s packet says was opened, if it is this very payload. */
 internal fun MeshViewModel.openedBefore(c: IncomingPacketContext, thread: String): OpenedPayload? {
@@ -171,7 +171,7 @@ internal fun MeshViewModel.storedMessage(c: IncomingPacketContext, thread: Strin
 internal fun MeshViewModel.wasOpenedBefore(c: IncomingPacketContext, thread: String): Boolean {
     // A file that is offered again has a new key: only what was opened counts.
     val id = c.packet.packetId
-    return entriesFrom(c, thread, id).any { badgeNotes(it)?.hashes?.isNotEmpty() == true || it.isFromBefore(id) }
+    return entriesFrom(c, thread, id).any { badgeNotes(it)?.wasOpened == true || it.isFromBefore(id) }
 }
 
 /** The group, if this phone is one of its members. */
@@ -251,10 +251,19 @@ private fun MeshViewModel.applyChange(thread: String, change: MessageChange, aut
     // What did not open is not the message: the change waits for it.
     fun isMessage(entry: MeshPacket) = !(thread.startsWith("dm_") && entry.isUnprovenCopy())
     val family = persistentChatManager.familyOf(thread, change.target)
-    val entry = family.firstOrNull { it.id == change.target }?.takeIf { isMessage(it) }
-    if (entry == null) holdChange(thread, change, author, actor)
-    // An unsend takes every message that the author sent under the ID, also the ones kept as "id~n".
-    val targets = if (change.op == OP_UNSEND) family.filter { isMessage(it) } else listOfNotNull(entry)
+    fun isByAuthor(entry: MeshPacket) = entry.isIncoming && isMessage(entry) &&
+        if (thread.startsWith("dm_")) isSameAuthor(entry.sourceId, author)
+        else PeerKeyPolicy.idHex(writerOf(entry)) == PeerKeyPolicy.idHex(author)
+    val exact = family.firstOrNull { it.id == change.target }
+    // Another's message can have the ID while the author's is still on its way: the change waits for that one too.
+    if (exact == null || !isByAuthor(exact)) holdChange(thread, change, author, actor)
+    val targets = when (change.op) {
+        // An unsend takes every message that the author sent under the ID, also the ones kept as "id~n".
+        OP_UNSEND -> family.filter { isMessage(it) }
+        // The author's own, which can be kept under a number.
+        OP_EDIT -> listOfNotNull(exact?.let { family.firstOrNull { entry -> isByAuthor(entry) } })
+        else -> listOfNotNull(exact?.takeIf { isMessage(it) })
+    }
     if (targets.count { changeEntry(thread, it, change, author, actor) } > 0) {
         refreshConversationsList()
         pulseMeshWebServer.notifyStateChanged()
@@ -284,7 +293,7 @@ internal fun MeshViewModel.changeEntry(
             val isNewer = change.at > entry.editedAtMs &&
                 persistentChatManager.editPacketContent(thread, entry.id, change.text, change.at)
             // Also an older edit says that its text is this message's.
-            dropSentAgain(thread, entry.id, change.text, author) || isNewer
+            dropSentAgain(thread, change.target, entry.id, change.text, author) || isNewer
         }
         OP_UNSEND -> persistentChatManager.unsendPacket(entry.id, thread).also {
             if (it) dropFileOf(thread, entry)
@@ -299,9 +308,11 @@ internal fun MeshViewModel.changeEntry(
  * A message that was edited and sent again is here twice until the edit arrives: what has the edit's text under
  * another number goes. Only what opened counts. True if something went.
  */
-private fun MeshViewModel.dropSentAgain(thread: String, id: String, text: String, author: String): Boolean {
+private fun MeshViewModel.dropSentAgain(
+    thread: String, id: String, kept: String, text: String, author: String
+): Boolean {
     val again = persistentChatManager.familyOf(thread, id).filter {
-        it.id != id && it.isIncoming && !it.isUnsent && it.content == text && !it.isUnprovenCopy() &&
+        it.id != id && it.id != kept && it.isIncoming && !it.isUnsent && it.content == text && !it.isUnprovenCopy() &&
             isSameAuthor(writerOf(it), author)
     }
     again.forEach { persistentChatManager.deleteOne(thread, it.id) }

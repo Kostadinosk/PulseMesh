@@ -507,7 +507,8 @@ class PersistentChatManager(context: Context) {
 
     @Synchronized
     fun deleteThread(threadId: String): Boolean {
-        sent.forget(allEntries(threadId).filter { !it.isIncoming }.map { it.id })
+        // Only the IDs: a long chat is not decrypted to be deleted.
+        sent.forget(messageDao.getOwnIds(threadId))
         return dropThread(threadId)
     }
 

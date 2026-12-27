@@ -87,14 +87,17 @@ internal fun MeshViewModel.holdChange(
     }
     if (change.op != "unsend" && replaced.any { it.change.at >= change.at }) return
     held = held - replaced.toSet()
+    // A reaction to another's message is held too, so reactions make room first and push out nothing else.
+    fun oldest(of: List<HeldChange>) = of.firstOrNull { it.change.op == "react" }
+        ?: of.first().takeIf { change.op != "react" }
     val ofAuthor = held.filter { it.author == who && it.pool == pool }
-    if (ofAuthor.size >= MAX_HELD_PER_AUTHOR) held = held - ofAuthor.first()
+    if (ofAuthor.size >= MAX_HELD_PER_AUTHOR) held = held - (oldest(ofAuthor) ?: return)
     val inPool = held.filter { it.pool == pool }
     if (inPool.size >= MAX_HELD.getValue(pool)) {
         // Room is taken from whoever has the most.
         val counts = inPool.groupingBy { it.author }.eachCount()
         val most = counts.values.max()
-        held = held - inPool.first { counts.getValue(it.author) == most }
+        held = held - (oldest(inPool.filter { counts.getValue(it.author) == most }) ?: return)
     }
     saveHeld(held + new)
 }
