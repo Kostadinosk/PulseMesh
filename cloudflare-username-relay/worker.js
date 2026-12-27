@@ -7,7 +7,8 @@
  * - Public GET /v1/users/:username returns ONLY public identity fields (zero pinVault/recoveryVault/saltHex/authVerifierHash)
  * - Vault retrieval requires POST /v1/users/:username/vault with ECDSA challenge signature OR rate-limited unlock proof (5-fail lockout)
  * - Inbox reads/deletes require authenticated X-PulseMesh-Auth / X-PM-Auth token or ECDSA challenge signature (401 otherwise)
- * - Inbox writes verify recipient existence, 64 KB max envelope, and 500-message FIFO queue quota per recipient
+ * - Inbox writes verify recipient existence and 64 KB max envelope; a full queue (500 per recipient, 100 per sender
+ *   network) refuses new messages and never deletes waiting ones
  * - Realtime WebRTC signaling, voice frames, typing indicators, and inbox wakeups run over authenticated Durable Object WebSockets
  */
 
@@ -15,6 +16,7 @@ const USERNAME_RE = /^[a-z0-9_-]{3,24}$/;
 const MAX_ENVELOPE_BYTES = 65536;
 const MAX_BACKUP_BYTES = 524288;
 const MAX_INBOX_PER_USER = 500;
+const MAX_INBOX_PER_NETWORK = 100;
 const INBOX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_TTL_MS = 60 * 1000;
 const MAX_VAULT_FAILURES = 5;
@@ -145,6 +147,40 @@ async function checkRateLimit(db, bucket, maxHits, windowMs) {
     .bind(bucket)
     .run();
   return true;
+}
+
+// The sender's network: a whole IPv4 address, or the first 64 bits of an IPv6 address.
+function clientNetwork(ip) {
+  const text = String(ip || "").trim().toLowerCase();
+  if (!text.includes(":")) return text;
+  const mappedV4 = text.match(/\d+\.\d+\.\d+\.\d+$/);
+  if (mappedV4) return mappedV4[0];
+  const [head, tail] = text.split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(":") : [];
+    while (groups.length + rest.length < 8) groups.push("0");
+    groups.push(...rest);
+  }
+  return groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(":");
+}
+
+// What the database stores instead of an IP address: HMAC-SHA256 of the sender's network under IP_HASH_SECRET.
+async function networkTag(env, purpose, ip) {
+  const secret = String(env.IP_HASH_SECRET || "");
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret || "no-ip-hash-secret"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`${purpose}|${clientNetwork(ip)}`)));
+  const hex = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+  // Without the secret anyone could recompute a tag. Keep only 16 bits then: limits still work, and one tag fits
+  // tens of thousands of addresses, so it names none of them.
+  return secret ? hex : hex.slice(0, 4);
 }
 
 async function consumeValidChallenge(db, username, nonce) {
@@ -339,6 +375,7 @@ export default {
         await env.DB.prepare("SELECT nonce FROM auth_challenges LIMIT 1").first();
         await env.DB.prepare("SELECT username FROM vault_lockouts LIMIT 1").first();
         await env.DB.prepare("SELECT endpoint FROM push_subscriptions LIMIT 1").first();
+        await env.DB.prepare("SELECT sender_tag FROM inbox LIMIT 1").first();
       } catch (e) {
         schemaOk = false;
         schemaError = String((e && e.message) || e).slice(0, 120);
@@ -350,6 +387,7 @@ export default {
         realtimeWs: Boolean(env.REALTIME_HUB),
         turnConfigured: Boolean(env.CF_CALLS_TURN_TOKEN_ID && env.CF_CALLS_TURN_API_TOKEN),
         schemaOk,
+        ipHashSecretSet: Boolean(env.IP_HASH_SECRET),
         ...(schemaOk ? {} : { schemaError }),
       }, schemaOk ? 200 : 503);
     }
@@ -701,19 +739,25 @@ export default {
     // Inbox endpoints: /v1/inbox/:username
     const inboxMatch = path.match(/^\/v1\/inbox\/([^/]+)$/);
     if (request.method === "POST" && inboxMatch) {
-      const ipAllowed = await checkRateLimit(env.DB, `send:${clientIp}`, 120, 60 * 1000);
-      if (!ipAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
-
       const recipient = normalizeUsername(decodeURIComponent(inboxMatch[1]));
+      const userExists = USERNAME_RE.test(recipient)
+        ? await env.DB.prepare("SELECT username FROM users WHERE username = ?").bind(recipient).first()
+        : null;
+
+      // Posts to names that do not exist have their own limit, so they cannot use up the one for real messages.
+      const sendKind = userExists ? "send" : "send_miss";
+      const ipAllowed = await checkRateLimit(
+        env.DB,
+        `${sendKind}:${await networkTag(env, sendKind, clientIp)}`,
+        userExists ? 120 : 300,
+        60 * 1000
+      );
+      if (!ipAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
       if (!USERNAME_RE.test(recipient)) return jsonResponse({ error: "Invalid recipient" }, 400);
+      if (!userExists) return jsonResponse({ error: "Recipient not found" }, 404);
 
       const recRateAllowed = await checkRateLimit(env.DB, `recv_in:${recipient}`, 300, 60 * 1000);
       if (!recRateAllowed) return jsonResponse({ error: "Recipient rate limit exceeded" }, 429);
-
-      const userExists = await env.DB.prepare("SELECT username FROM users WHERE username = ?")
-        .bind(recipient)
-        .first();
-      if (!userExists) return jsonResponse({ error: "Recipient not found" }, 404);
 
       const contentLenHeader = Number(request.headers.get("Content-Length") || 0);
       if (contentLenHeader > MAX_ENVELOPE_BYTES) {
@@ -732,26 +776,33 @@ export default {
         .bind(now - INBOX_TTL_MS)
         .run();
 
-      const countRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM inbox WHERE recipient = ?")
+      // Waiting messages are never pushed out to make room: a full inbox refuses the new one, and the sender keeps it.
+      const senderTag = await networkTag(env, `inbox:${recipient}`, clientIp);
+      let counts = await env.DB.prepare(
+        "SELECT COUNT(*) AS total, SUM(sender_tag = ?) AS mine FROM inbox WHERE recipient = ?"
+      )
+        .bind(senderTag, recipient)
+        .first()
+        .catch((e) => {
+          // Before the sender_tag migration has run: store the message anyway, with the total limit only.
+          if (!String(e?.message).includes("sender_tag")) throw e;
+          return null;
+        });
+      const hasSenderTag = counts !== null;
+      counts ??= await env.DB.prepare("SELECT COUNT(*) AS total FROM inbox WHERE recipient = ?")
         .bind(recipient)
         .first();
-      const cnt = Number(countRow?.cnt || 0);
-      if (cnt >= MAX_INBOX_PER_USER) {
-        const overflow = cnt - MAX_INBOX_PER_USER + 1;
-        await env.DB.prepare(
-          `DELETE FROM inbox WHERE id IN (
-             SELECT id FROM inbox WHERE recipient = ? ORDER BY id ASC LIMIT ?
-           )`
-        )
-          .bind(recipient, overflow)
-          .run();
+      if (Number(counts.total) >= MAX_INBOX_PER_USER) return jsonResponse({ error: "Inbox full" }, 507);
+      if (Number(counts.mine || 0) >= MAX_INBOX_PER_NETWORK) {
+        return jsonResponse({ error: "Too many waiting messages from this network" }, 429);
       }
 
-      const res = await env.DB.prepare(
-        "INSERT INTO inbox (recipient, envelope, created_at) VALUES (?, ?, ?)"
-      )
-        .bind(recipient, envelope, now)
-        .run();
+      const insert = hasSenderTag
+        ? env.DB.prepare("INSERT INTO inbox (recipient, envelope, created_at, sender_tag) VALUES (?, ?, ?, ?)")
+            .bind(recipient, envelope, now, senderTag)
+        : env.DB.prepare("INSERT INTO inbox (recipient, envelope, created_at) VALUES (?, ?, ?)")
+            .bind(recipient, envelope, now);
+      const res = await insert.run();
       const insertedId = res.meta?.last_row_id || 0;
 
       // Wake any connected Durable Object realtime WebSocket listeners for this user's inbox

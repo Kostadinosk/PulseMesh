@@ -561,6 +561,35 @@ async function testOutboxStoreAndForward() {
   console.log("PASS testOutboxStoreAndForward");
 }
 
+// The relay refuses a direct message with 507 (inbox full) or 429 (limit). It holds nothing then, so the message
+// must stay WAITING. Runs routeRelayPacket exactly as main.js has it, with the page around it stubbed.
+async function testRefusedInboxPostStaysWaiting() {
+  const { statusFromOutcome } = await import("../src/net/outbox.js");
+  const main = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/main.js"), "utf8");
+  const start = main.indexOf("async function routeRelayPacket(pkt)");
+  const end = main.indexOf("cfRealtime.send = (pkt)", start);
+  assert.ok(start > 0 && end > start, "routeRelayPacket not found in main.js");
+  const peer = { username: "bob", publicKeyBase64: "key" };
+  let status = 0;
+  const posted = [];
+  const deps = {
+    state: { claimedUsername: "alice", authToken: "t", nodeId: "0xAAA1", peers: new Map([["0xbbb2", peer]]) },
+    normId: (x) => String(x || "").toLowerCase(),
+    normalizeInboxUsername: (x) => x,
+    PRIVATE_SIGNAL_TYPES: new Set(),
+    encryptInboxEnvelope: async () => "PMU2:sealed",
+    DEFAULT_CLOUDFLARE_RELAY: "https://relay.test",
+    fetch: async (url) => { posted.push(url); return new Response("{}", { status }); }
+  };
+  const route = new Function(...Object.keys(deps), `${main.slice(start, end)}\nreturn routeRelayPacket;`)(...Object.values(deps));
+  for (const [code, expected] of [[507, "WAITING"], [429, "WAITING"], [201, "ON ITS WAY"]]) {
+    status = code;
+    assert.equal(statusFromOutcome(await route({ dstNodeId: "0xBBB2", type: "E2EE_DM", payload: "x" })), expected, `HTTP ${code}`);
+  }
+  assert.equal(posted.length, 3);
+  console.log("PASS testRefusedInboxPostStaysWaiting");
+}
+
 async function testSealedSignalForChannelRoom() {
   const dr = await import("../src/crypto/doubleRatchet.js");
   assert.equal(dr.sealedNodeLabel("0xA1B2C3D4"), "node-a1b2c3d4");
@@ -665,6 +694,7 @@ await testInboxEnvelopeInteropWithAndroid();
 await testSealedSignalForChannelRoom();
 await testCallSignatureInteropWithAndroid();
 await testOutboxStoreAndForward();
+await testRefusedInboxPostStaysWaiting();
 await testVoiceHubAndroidCallFlow();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

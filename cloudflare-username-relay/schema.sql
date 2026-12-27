@@ -21,7 +21,9 @@ CREATE TABLE IF NOT EXISTS inbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     recipient TEXT NOT NULL,
     envelope TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    -- Keyed hash of the sender's network, different for every recipient. Existing databases: see migrations/.
+    sender_tag TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_inbox_recipient_id ON inbox (recipient, id);
