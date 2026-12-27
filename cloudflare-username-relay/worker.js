@@ -903,7 +903,7 @@ export default {
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const existing = await env.DB.prepare(
-        "SELECT public_key_b64, auth_verifier_hash FROM users WHERE username = ?"
+        "SELECT public_key_b64, auth_verifier_hash, claimed_at FROM users WHERE username = ?"
       )
         .bind(username)
         .first();
@@ -920,43 +920,51 @@ export default {
       );
       if (refused) return refused;
 
-      // One transaction, the account first: whatever arrives later finds no account and stores nothing.
+      // One transaction, the account first: whatever arrives later finds no account and stores nothing. Only the account
+      // that was authorized is deleted, and the rest only if the name is free then. A second delete that comes late
+      // therefore leaves a new owner of the name alone.
+      const account = "username = ? AND auth_verifier_hash = ? AND claimed_at = ?";
+      const accountValues = [username, existing.auth_verifier_hash, existing.claimed_at];
       const remove = (sql, ...values) => env.DB.prepare(sql).bind(...values);
+      const removeRest = (table, where, ...values) =>
+        remove(`DELETE FROM ${table} WHERE (${where}) AND NOT EXISTS (SELECT 1 FROM users WHERE username = ?)`,
+          ...values, username);
       const turnRows = `turn:${username}:`;
       const pushRows = `push_sub:${username}:`;
       const statements = [
-        remove("DELETE FROM users WHERE username = ?", username),
-        remove("DELETE FROM inbox WHERE recipient = ?", username),
+        remove(`DELETE FROM users WHERE ${account}`, ...accountValues),
+        removeRest("inbox", "recipient = ?", username),
         // Not LIKE: "_" is a LIKE wildcard and is allowed in usernames.
-        remove("DELETE FROM vault_lockouts WHERE username = ? OR substr(username, 1, ?) = ?",
+        removeRest("vault_lockouts", "username = ? OR substr(username, 1, ?) = ?",
           username, username.length + 1, `${username}|`),
-        remove("DELETE FROM auth_challenges WHERE username = ?", username),
-        remove("DELETE FROM push_subscriptions WHERE username = ?", username),
-        remove(
-          "DELETE FROM rate_limits WHERE bucket IN (?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?",
+        removeRest("auth_challenges", "username = ?", username),
+        removeRest("push_subscriptions", "username = ?", username),
+        removeRest(
+          "rate_limits", "bucket IN (?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?",
           `recv_in:${username}`, `update:${username}`, `ack:${username}`,
           turnRows.length, turnRows, pushRows.length, pushRows
         ),
       ];
       const hash = await deletedNameHash(env, username);
-      let done = false;
+      let results = null;
       if (hash) {
         // Ahead of the deletes, while the account row still says when it was claimed.
         const remember = remove(
           `INSERT INTO deleted_names (name_hash, claimed_at, deleted_at)
-           SELECT ?1, claimed_at, ?2 FROM users WHERE username = ?3
+           SELECT ?, claimed_at, ? FROM users WHERE ${account}
            ON CONFLICT(name_hash) DO UPDATE SET
              claimed_at = MAX(claimed_at, excluded.claimed_at), deleted_at = excluded.deleted_at`,
-          hash, Date.now(), username
+          hash, Date.now(), ...accountValues
         );
         try {
-          await env.DB.batch([remember, ...statements]);
-          done = true;
+          results = (await env.DB.batch([remember, ...statements])).slice(1);
         } catch (e) {
           if (!noDeletedNamesTable(e)) throw e;
         }
       }
-      if (!done) await env.DB.batch(statements);
+      results ??= await env.DB.batch(statements);
+      // Another request deleted this account first. The sockets of the name may belong to a new owner now.
+      if (!results[0].meta?.changes) return jsonResponse({ ok: true, username, alreadyDeleted: true });
       if (env.REALTIME_HUB) {
         try {
           const stub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(`inbox:${username}`));
