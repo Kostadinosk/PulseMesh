@@ -317,6 +317,8 @@ data class MeshUiState(
 
     val backupStatusMessage: String = "",
     val dmSecurityErrorBanner: String = "",
+    /** Why a call was not made or ended, for the calls page. */
+    val callNotice: String = "",
 
     // Active Navigation Tab (1: Chats [default start], 0: Map, 2: Voice, 3: Settings)
     val selectedTabIndex: Int = 1
@@ -597,17 +599,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         context = application,
         scope = viewModelScope,
         audioService = audioService,
-        onSendAudioFrame = { encodedBytes ->
-            val b64Audio = "ADPCM8K:" + android.util.Base64.encodeToString(encodedBytes, android.util.Base64.NO_WRAP)
-            sendVoiceStreamBase64(b64Audio, packetType = "VOICE")
-            _uiState.update {
-                it.copy(
-                    txAudioCount = it.txAudioCount + 1,
-                    pttStatus = "TX VOICE (${encodedBytes.size}B 8kHz IMA-ADPCM)",
-                    voiceHopStep = "TX VOICE #${it.txAudioCount + 1}"
-                )
-            }
-        }
+        onSendAudioFrame = { encodedBytes -> sendCallAudioFrame(encodedBytes) }
     )
 
     val emergencyToolkit = com.kostadinosk.pulsemesh.service.EmergencyToolkitService(
@@ -644,32 +636,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     internal var lastEndedPeerNormId: String? = null
 
-    /**
-     * Sends a Base64-encoded 160ms G.711 mu-law voice frame (`type = "VOICE"`, `640B` raw / `856` Base64 chars)
-     * exclusively over Hotspot UDP (45888) / TCP (45889), primary BLE GATT (`0000CAFF`) when Hotspot is not linked,
-     * and Hybrid `ntfy.sh` ONLY when `isInternetEnabled == true`.
-     */
-    fun sendVoiceStreamBase64(base64Audio: String, packetType: String = "VOICE") {
-        if (base64Audio.isBlank()) return
-        val state = _uiState.value
-        val targetDst = if ((state.duplexCallState.isInCall || tacticalCallService.callState.value.isInCall) && state.activeCallTargetId.isNotBlank()) {
-            state.activeCallTargetId
-        } else {
-            "ALL"
-        }
-        val seq = audioFrameSeqCounter.incrementAndGet() and 0xFFFF
-        val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-            packetId = "vs_${normalizeId(state.localNodeId)}_${seq}_${System.currentTimeMillis() and 0xFFFF}",
-            srcNodeId = state.localNodeId,
-            srcCallsign = state.operatorCallsign,
-            dstNodeId = targetDst,
-            type = packetType,
-            payload = base64Audio,
-            ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-            hops = 0
-        )
-        sendVoiceAudioPacket(pkt)
-    }
+    /** Sends one frame of open sound to everyone near, and to the channel's relay room if internet is on. */
+    fun sendVoiceStreamBase64(base64Audio: String, packetType: String = "VOICE") { sendOpenVoice(base64Audio, packetType) }
 
     fun normalizeId(id: String): String = com.kostadinosk.pulsemesh.mesh.NodeIds.normalize(id)
 
@@ -849,10 +817,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         tacticalCallService.isCapturePermitted = {
             appInForeground && (
-                tacticalCallService.callState.value.isInCall ||
-                    tacticalCallService.callState.value.isRecordingVoicemail ||
-                    _uiState.value.duplexCallState.isInCall ||
-                    _uiState.value.duplexCallState.isRecordingVoicemail
+                tacticalCallService.callState.value.isRecordingVoicemail ||
+                    (tacticalCallService.callState.value.isInCall && mayCaptureCallAudio())
                 )
         }
 
@@ -882,31 +848,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (prefs.autoCheckInIntervalMin > 0) {
             scheduleAutoCheckInLoop(prefs.autoCheckInIntervalMin)
         }
-        tacticalCallService.onUnansweredCallResetToIdle = {
-            ringSignalRepeatJob?.cancel()
-            ringSignalRepeatJob = null
-            acceptSignalRetryJob?.cancel()
-            acceptSignalRetryJob = null
-            callAcceptConfirmedByPeer = false
-            notificationManager.clearCallNotification()
-            offGridBleEngine.updateCallStateBeacon(
-                com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IDLE,
-                "ALL"
-            )
-            _uiState.update {
-                it.copy(
-                    callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
-                    remoteCallerId = "",
-                    remoteCallerName = "",
-                    activeCallTargetId = "ALL",
-                    activeSpeakingBanner = "",
-                    activePrivateCallNode = null,
-                    isPrivateCallActive = false,
-                    incomingPrivateCall = null,
-                    callAckConfirmed = false
-                )
-            }
-        }
+        tacticalCallService.onUnansweredCallResetToIdle = { onCallUnanswered() }
 
         // Listen for Lock-Screen / Notification Shade Call Action Broadcasts (Accept / Decline / End / Mute)
         viewModelScope.launch {
@@ -1043,13 +985,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         audioService.onStreamingPttChunkReady = { b64Audio ->
             val cleanB64 = b64Audio.removePrefix("ULAW:")
             sendVoiceStreamBase64(cleanB64, packetType = "VOICE")
-            _uiState.update {
-                it.copy(
-                    txAudioCount = it.txAudioCount + 1,
-                    pttStatus = "TX VOICE (640B G.711 u-Law)",
-                    voiceHopStep = "TX VOICE #${it.txAudioCount + 1}"
-                )
-            }
+            noteVoiceSent("TX VOICE (640B G.711 u-Law)")
         }
         offGridBleEngine.onGattPeerConnectedForKeyExchange = { _ ->
             announcePublicKey(force = true)
@@ -1063,36 +999,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         autoHotspotNegotiator.onPacketReceivedWithMeta = { rawJson, transport, wifiRssi ->
             handleIncomingRawJson(rawJson, transport, wifiRssi)
         }
-        autoHotspotNegotiator.onAudioFrameReceived = { rawAudioBytes ->
-            val unpackedPa = com.kostadinosk.pulsemesh.service.TacticalAudioService.unpackBinaryAdpcmVoiceFrame(rawAudioBytes)
-            val isCurrentlyInCall = tacticalCallService.callState.value.isInCall || _uiState.value.duplexCallState.isInCall
-            if (unpackedPa != null) {
-                if (unpackedPa.muLawPayload.isNotEmpty() &&
-                    shouldAcceptVoiceFrame(unpackedPa.srcNodeId, unpackedPa.seq)
-                ) {
-                    runCatching {
-                        audioService.playIncomingAdpcmBytes(unpackedPa.muLawPayload, isCallAudio = isCurrentlyInCall, sourceId = unpackedPa.srcNodeId)
-                        if (isCurrentlyInCall) {
-                            tacticalCallService.recordIncomingFramePlayed()
-                        }
-                    }
-                    _uiState.update { it.copy(rxAudioCount = it.rxAudioCount + 1) }
-                }
-            } else {
-                val unpackedPv = com.kostadinosk.pulsemesh.service.TacticalAudioService.unpackBinaryVoiceFrame(rawAudioBytes)
-                val isNewPv = unpackedPv == null || shouldAcceptVoiceFrame(unpackedPv.srcNodeId, unpackedPv.seq)
-                val muLawPayload = unpackedPv?.muLawPayload ?: rawAudioBytes
-                if (isNewPv && muLawPayload.isNotEmpty()) {
-                    runCatching {
-                        audioService.playIncomingMuLawBytes(muLawPayload, isCallAudio = isCurrentlyInCall, sourceId = unpackedPv?.srcNodeId)
-                        if (isCurrentlyInCall) {
-                            tacticalCallService.recordIncomingFramePlayed()
-                        }
-                    }
-                    _uiState.update { it.copy(rxAudioCount = it.rxAudioCount + 1) }
-                }
-            }
-        }
+        autoHotspotNegotiator.onAudioFrameReceived = { rawAudioBytes -> onBinaryVoiceFrame(rawAudioBytes) }
         autoHotspotNegotiator.onHotspotButtonStateChanged = { btnText ->
             _uiState.update { it.copy(hotspotButtonText = btnText) }
         }
@@ -1275,6 +1182,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 val vStats = voiceTransportEngine.stats.value
                 val unified = voiceCallController.buildUnifiedState(
                     duplex = cState,
+                    privacy = callPrivacy(),
                     routeLabel = audioRouteManager.activeRoute.value.label,
                     rttMs = vStats.rttMs,
                     lossPct = vStats.packetLossPct,
@@ -1384,12 +1292,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             voiceTransportEngine.stats.collect { st ->
-                val iceUpper = st.iceState.uppercase()
-                if (iceUpper == "CONNECTED" || iceUpper == "COMPLETED") {
-                    tacticalCallService.markWebRtcConnected(true)
-                } else if (iceUpper == "FAILED" || iceUpper == "DISCONNECTED") {
-                    tacticalCallService.markWebRtcConnected(false)
-                }
                 _uiState.update { cur ->
                     cur.copy(
                         voiceCodecStats = st,
@@ -1401,6 +1303,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                 }
+                onWebRtcState(st.iceState)
             }
         }
 
@@ -2146,6 +2049,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * refreshing NSD / Hotspot / BLE advertising and notifying nearby peers (`NODE_REPLACED`) so peers never see double hosts.
      */
     internal fun transitionLocalNodeIdentity(previousNodeId: String, newNodeId: String, newCallsign: String) {
+        if (callSession != null) endDuplexCall()
         val oldNorm = normalizeId(previousNodeId)
         retiredNodes.clear(newNodeId)
         val hasNewId = oldNorm.isNotBlank() && com.kostadinosk.pulsemesh.service.PeerKeyPolicy.let { it.idHex(previousNodeId) != it.idHex(newNodeId) }
@@ -2518,7 +2422,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startPtt() {
-        if (_uiState.value.isPttPressed) return
+        if (_uiState.value.isPttPressed || isPttRefused()) return
         val selfId = _uiState.value.localNodeId
         val activeChannel = pttChannelController.activeChannelId.value
         val floorGranted = pttChannelController.requestFloor(
@@ -2534,7 +2438,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 isPttPressed = true,
                 callDurationSec = 0,
-                pttStatus = "$activeChannel • LIVE MIC -> E2EE VOICE...",
+                pttStatus = "$activeChannel • LIVE MIC, OPEN TO EVERYONE...",
                 voiceHopStep = "Streaming on $activeChannel..."
             )
         }
@@ -3059,7 +2963,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val normSrc = normalizeId(packet.srcNodeId)
 
         synchronized(relayedPacketIds) {
-            if (packet.packetId.isNotBlank() && !relayedPacketIds.add("vrelay_${packet.packetId}")) {
+            if (packet.packetId.isNotBlank() && !relayedPacketIds.add("vrelay_${com.kostadinosk.pulsemesh.service.packetCopyKey(packet)}")) {
                 return null
             }
         }
@@ -3121,6 +3025,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
+        if (takeSealedFrame(packet)) return
         val c = buildIncomingContext(packet) ?: return
         val notify = when (packet.type) {
             DtnController.TYPE_DTN_BLOOM_SYNC -> handleDtnBloomSync(c)
@@ -3150,7 +3055,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             "CALL_ACCEPT" -> handleCallAccept(c)
             "CALL_ACCEPT_ACK" -> handleCallAcceptAck(c)
             "CALL_DECLINE" -> handleCallDecline(c)
-            "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> handleWebrtcOffer(c)
             "CALL_END" -> handleCallEnd(c)
             "WEBRTC_SIGNAL" -> handleWebrtcSignal(c)
             "PTT_FLOOR" -> handlePttFloor(c)
@@ -3440,10 +3344,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Tapping "Accept":
-     * - Immediately stops incoming vibration, sets `callState = IN_CALL_ACTIVE`, sets 0xCAFE `callStateByte = 0x02`,
-     *   clears any pending BLE voice queue, sends `type = "CALL_ACCEPT"` 3 times (spaced 120ms apart),
-     *   waits `300ms` before starting microphone capture so the `CALL_ACCEPT` signal reaches the caller cleanly,
-     *   and runs a persistent `acceptSignalRetryJob` every 550ms (up to 8s) until `CALL_ACCEPT_ACK` or `VOICE` arrives from the caller!
+     * - Makes the keys of the call, sets `callState = IN_CALL_ACTIVE`, sends `CALL_ACCEPT` 3 times (spaced 120ms apart)
+     *   and again every 550ms (up to 8s) until `CALL_ACCEPT_ACK` or a sound frame that opens arrives from the caller.
      */
     fun acceptDuplexCall() { acceptDuplexCallImpl() }
 
@@ -3457,39 +3359,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val targetName = _uiState.value.incomingPrivateCall?.callsign
             ?: _uiState.value.remoteCallerName.ifBlank { "Peer" }
         recordCallEventInChat(targetId, targetName, "Declined voice call", isOutgoing = false)
-        lastCallEndedMs = System.currentTimeMillis()
-        lastEndedPeerNormId = if (!targetId.equals("ALL", ignoreCase = true)) normalizeId(targetId) else null
-        ringSignalRepeatJob?.cancel()
-        ringSignalRepeatJob = null
-        acceptSignalRetryJob?.cancel()
-        acceptSignalRetryJob = null
-        callAcceptConfirmedByPeer = false
-        offGridBleEngine.updateCallStateBeacon(
-            com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_CALL_ENDED,
-            targetId
-        )
-        notificationManager.clearCallNotification()
-        tacticalCallService.endCall(isUserBusy = true)
-        voiceCallController.clearSession()
-        voiceTransportEngine.stopCall()
-        conferenceAudioMixer.clear()
-        audioRouteManager.clearCallAudioMode()
-        runCatching { com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.markCallEnded() }
-        syncBackgroundRelayService()
-        _uiState.update {
-            it.copy(
-                callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
-                remoteCallerId = "",
-                remoteCallerName = "",
-                activeCallTargetId = "ALL",
-                activeSpeakingBanner = "",
-                incomingPrivateCall = null,
-                activePrivateCallNode = null,
-                isPrivateCallActive = false,
-                callAckConfirmed = false
-            )
-        }
-        sendCallControlBurst(type = "CALL_END", targetNodeId = targetId, payload = "DECLINED", repeatCount = 3, spacingMs = 150L)
+        noteCallEnded(targetId)
+        val end = callSession?.text("END") ?: "DECLINED"
+        resetCall(com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_CALL_ENDED, targetId, isUserBusy = true)
+        sendCallControlBurst(type = "CALL_END", targetNodeId = targetId, payload = end, repeatCount = 3, spacingMs = 150L)
         triggerHaptic(30)
     }
 
@@ -3687,6 +3560,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rotateEncryptionKeys(): Int {
+        // The running call belongs to the old key. Its end is still signed with that key.
+        if (callSession != null) endDuplexCall()
         val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
         val next = prefs.rotateEncryptionKey()
         if (!prefs.nodeId.equals(previousNodeId, ignoreCase = true)) {
@@ -3828,6 +3703,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 internetGatewayBridgeEnabled = next
             )
         }
+        refreshCallPrivacy()
         meshNetworkService.refreshInternetState()
         if (next) {
             reevaluateHybridAutoMode()
@@ -5322,6 +5198,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         telemetryTickJob?.cancel()
         simAnimJob?.cancel()
         acceptSignalRetryJob?.cancel()
+        voiceCallController.clearSession()
         deadManSwitchJob?.cancel()
         runCatching { statusTts?.stop(); statusTts?.shutdown() }
         statusTts = null

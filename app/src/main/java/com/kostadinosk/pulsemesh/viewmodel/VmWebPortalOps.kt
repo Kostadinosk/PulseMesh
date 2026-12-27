@@ -28,86 +28,15 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
         val srcCallsign = submitted.callsign.takeUnless { isBlockedFakeCallsign(it) } ?: "WebNode"
 
         when (submitted.type) {
-            "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> {
-                val targetDst = submitted.dstNodeId.ifBlank { "ALL" }
-                val wire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                    packetId = submitted.packetId,
-                    srcNodeId = srcId,
-                    srcCallsign = srcCallsign,
-                    dstNodeId = targetDst,
-                    type = submitted.type,
-                    payload = submitted.payload,
-                    ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-                    hops = 1,
-                    sourceTransport = "WEB PORTAL",
-                    timestamp = now
-                )
-                sendMeshPacket(wire)
-            }
-            "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END" -> {
-                val targetDst = submitted.dstNodeId.ifBlank { _uiState.value.localNodeId }
-                val wire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                    packetId = submitted.packetId,
-                    srcNodeId = srcId,
-                    srcCallsign = srcCallsign,
-                    dstNodeId = targetDst,
-                    type = submitted.type,
-                    payload = submitted.payload.ifBlank { submitted.type },
-                    ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-                    hops = 1,
-                    sourceTransport = "WEB PORTAL",
-                    timestamp = now
-                )
-                handleIncomingPacket(wire)
-                if (normalizeId(targetDst) != normalizeId(_uiState.value.localNodeId)) {
-                    sendOmniPacket(wire)
-                }
-            }
-            "VOICE_PTT", "VOICE", "CALL_AUDIO" -> {
+            // A guest cannot prove who it is and has no keys, so it has no private calls. Nothing of this is passed on.
+            "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END", "CALL_AUDIO" -> Unit
+            "CALL_RING" -> refuseGuestCall(srcId)
+            "VOICE_PTT", "VOICE" -> {
                 val b64 = submitted.payload.trim()
                 if (b64.isBlank()) return@launch
-                val isCall = submitted.type == "CALL_AUDIO"
-                runCatching {
-                    audioService.playAudioBase64(b64, isCallAudio = isCall)
-                    if (isCall) {
-                        tacticalCallService.recordIncomingFramePlayed()
-                    }
-                }
-                // If Host was ringing out to Web Peer and Web Peer starts sending live CALL_AUDIO,
-                // auto-transition Host cleanly to IN_CALL_ACTIVE matching native BLE/Hotspot call handling.
-                if (isCall) {
-                    val curUi = _uiState.value
-                    if (curUi.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-                        curUi.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
-                    ) {
-                        ringSignalRepeatJob?.cancel()
-                        ringSignalRepeatJob = null
-                        callAcceptConfirmedByPeer = true
-                        tacticalCallService.acceptCall(startMicDelayMs = 0L)
-                        tacticalCallService.markCallAcceptAcked()
-                        val webNode = peersBackingMap[normalizeId(srcId)] ?: MeshNode(
-                            id = srcId,
-                            callsign = srcCallsign,
-                            isSelf = false
-                        )
-                        _uiState.update {
-                            it.copy(
-                                callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
-                                remoteCallerId = webNode.id,
-                                remoteCallerName = webNode.callsign,
-                                isPrivateCallActive = true,
-                                activePrivateCallNode = webNode,
-                                incomingPrivateCall = null,
-                                callAckConfirmed = true
-                            )
-                        }
-                    } else if (!callAcceptConfirmedByPeer && tacticalCallService.callState.value.isInCall) {
-                        callAcceptConfirmedByPeer = true
-                        acceptSignalRetryJob?.cancel()
-                        acceptSignalRetryJob = null
-                        tacticalCallService.markCallAcceptAcked()
-                        _uiState.update { it.copy(callAckConfirmed = true) }
-                    }
+                if (mayPlayOpenVoice("ALL")) {
+                    runCatching { audioService.playAudioBase64(b64, isCallAudio = false) }
+                    _uiState.update { it.copy(rxAudioCount = it.rxAudioCount + 1) }
                 }
                 val vSeq = webVoiceSeqCounter.incrementAndGet()
                 latestWebVoiceFrame = Triple(vSeq, srcId to srcCallsign, b64)
@@ -115,8 +44,9 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     packetId = submitted.packetId,
                     srcNodeId = srcId,
                     srcCallsign = srcCallsign,
-                    dstNodeId = submitted.dstNodeId.ifBlank { "ALL" },
-                    type = if (isCall) "CALL_AUDIO" else "VOICE_PTT",
+                    // The walkie-talkie is for everyone, whatever the page says.
+                    dstNodeId = "ALL",
+                    type = "VOICE_PTT",
                     payload = b64,
                     ttl = 5,
                     hops = 1,

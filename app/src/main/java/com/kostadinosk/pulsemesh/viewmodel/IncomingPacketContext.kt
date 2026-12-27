@@ -120,8 +120,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         if (received.headerSig.isBlank() && SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {
             if (SignedMeshPacketGuard.requiresCallSignature(received.type)) {
                 // An unsigned ring, accept, hang-up or WebRTC signal could be forged by anyone who can reach us.
-                // (A browser on this phone's own hotspot portal is already authenticated by its portal session.)
-                if (enforceCallSignatures && received.sourceTransport != "WEB PORTAL") {
+                if (enforceCallSignatures) {
                     ConnectionDoctor.logEvent(
                         ConnectionDoctor.Transport.CALL,
                         "CALL_SIG_MISSING",
@@ -140,6 +139,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
                 return null
             }
         }
+
+        if (!isCallSignalWorthChecking(received)) return null
 
         // Who this is. From here on keys, sessions and SOS alarms use [who], never the short form in the packet.
         val openedDm = claimSavedContact(received)

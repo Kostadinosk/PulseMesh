@@ -14,68 +14,49 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
-internal fun MeshViewModel.acceptDuplexCallImpl(
-    
-) {
-    val cur = _uiState.value
-    val isRinging = cur.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING ||
-        cur.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING ||
-        cur.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING ||
-        cur.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
-    if (!isRinging) return
+private val IN_CALL = com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
+private val RINGING_OUT = com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
 
-    val caller = cur.incomingPrivateCall ?: cur.duplexCallState.let {
+/** Takes the ringing call. [withoutTap] is the contact whose ring this phone answers by itself, because it was calling them. */
+internal fun MeshViewModel.acceptDuplexCallImpl(withoutTap: MeshNode? = null) {
+    val session = callSession?.takeIf { !it.isCaller } ?: return
+    val cur = _uiState.value
+    val isTakenUpAgain = withoutTap != null && isInCallNow()
+    if (withoutTap == null && cur.callState != com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING &&
+        cur.duplexCallState.signalingState != com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING
+    ) return
+    val caller = withoutTap ?: cur.incomingPrivateCall ?: cur.duplexCallState.let {
         if (it.peerNodeId.isNotBlank()) MeshNode(id = it.peerNodeId, callsign = it.peerCallsign) else null
-    } ?: cur.let {
-        if (it.remoteCallerId.isNotBlank()) MeshNode(id = it.remoteCallerId, callsign = it.remoteCallerName.ifBlank { it.remoteCallerId }) else null
     } ?: return
 
-    val replyTarget = if (cur.activeCallTargetId.equals("ALL", ignoreCase = true) && caller.id == "ALL") {
-        "ALL"
-    } else {
-        caller.id.ifBlank { "ALL" }
+    // The keys come first: without them the microphone stays closed and there is no call.
+    if (session.kind == CallKind.CONTACT && !session.agree(prefs.ecPrivateKey, prefs.ecPublicKey)) {
+        endCallWithNotice(CallTexts.notConnected(cur.appLanguage))
+        return
     }
-
+    if (cur.isPttPressed) stopPtt()
+    val replyTarget = caller.id
     lastCallEndedMs = 0L
     lastEndedPeerNormId = null
     callAcceptConfirmedByPeer = false
     ringSignalRepeatJob?.cancel()
     ringSignalRepeatJob = null
     acceptSignalRetryJob?.cancel()
-    audioService.isCallModeActive = true
-    val initialRoute = audioRouteManager.applyCallStartDefaultRoute()
-    selectAudioRoute(initialRoute)
-    escalateCallLinkToHighSpeedWifi(replyTarget)
     acceptSignalRetryJob = null
+    audioService.isCallModeActive = true
+    if (!isTakenUpAgain) {
+        selectAudioRoute(audioRouteManager.applyCallStartDefaultRoute())
+        escalateCallLinkToHighSpeedWifi(replyTarget)
+    }
     offGridBleEngine.clearPendingBleVoiceQueue()
-
     offGridBleEngine.updateCallStateBeacon(
         com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IN_CALL_ACTIVE,
         replyTarget
     )
 
     // Minimal 60ms delay on BLE (0ms on Wi-Fi) so CALL_ACCEPT signal dispatches and mic starts with minimal latency
-    val micDelay = if (autoHotspotNegotiator.hasHighSpeedLink()) 0L else 60L
-    tacticalCallService.acceptCall(startMicDelayMs = micDelay)
-    val acceptCallId = voiceCallController.currentCallId().ifBlank { "call_${System.currentTimeMillis()}_${replyTarget.takeLast(6)}" }
-    val myPriv = prefs.ecPrivateKey
-    if (!voiceCallController.hasActiveVoiceKey()) {
-        if (replyTarget == "ALL") {
-            val rawPass = _uiState.value.meshPassphrase.ifBlank { _uiState.value.meshChannel }
-            val fallbackGroupKey = android.util.Base64.encodeToString(
-                java.security.MessageDigest.getInstance("SHA-256").digest(rawPass.toByteArray(Charsets.UTF_8)),
-                android.util.Base64.NO_WRAP
-            )
-            val gKey = _uiState.value.meshGroups.firstOrNull()?.groupKeyBase64 ?: fallbackGroupKey
-            voiceCallController.establishGroupVoiceSession(acceptCallId, gKey)
-        } else {
-            val peerPub = contactKeyOf(replyTarget).orEmpty()
-            if (myPriv.isNotBlank() && peerPub.isNotBlank()) {
-                voiceCallController.establishPeerVoiceSession(acceptCallId, myPriv, peerPub)
-            }
-            conferenceAudioMixer.addOrUpdatePeer(replyTarget, caller.callsign)
-        }
-    }
+    tacticalCallService.acceptCall(startMicDelayMs = if (autoHotspotNegotiator.hasHighSpeedLink()) 0L else 60L)
+    if (session.isPrivate) conferenceAudioMixer.addOrUpdatePeer(replyTarget, caller.callsign)
     runCatching {
         com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.markCallActive()
     }
@@ -83,63 +64,45 @@ internal fun MeshViewModel.acceptDuplexCallImpl(
     notificationManager.clearCallNotification()
     _uiState.update {
         it.copy(
-            callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
+            callState = IN_CALL,
             remoteCallerId = caller.id,
             remoteCallerName = caller.callsign,
-            activeCallTargetId = replyTarget,
+            activeCallTargetId = if (session.isPrivate) replyTarget else "ALL",
             incomingPrivateCall = null,
             activePrivateCallNode = caller,
             isPrivateCallActive = true,
             callAckConfirmed = false,
+            callNotice = "",
             selectedTabIndex = 2
         )
     }
+    onCallConnected(session, isTakenUpAgain)
 
     // Send CALL_ACCEPT 3 times (spaced 120ms apart) across Hotspot TCP/UDP + BLE L2CAP/GATT + Hybrid
-    sendCallControlBurst(
-        type = "CALL_ACCEPT",
-        targetNodeId = replyTarget,
-        payload = "ACCEPT",
-        repeatCount = 3,
-        spacingMs = 120L
-    )
+    val accept = session.acceptText()
+    sendCallControlBurst(type = "CALL_ACCEPT", targetNodeId = replyTarget, payload = accept, repeatCount = 3, spacingMs = 120L)
 
-    // Persistent 3-Way Handshake Retry Loop: re-send CALL_ACCEPT every 550ms until CALL_ACCEPT_ACK or VOICE arrives
+    // Again every 550ms until CALL_ACCEPT_ACK or the first frame that opens arrives
     acceptSignalRetryJob = viewModelScope.launch(Dispatchers.IO) {
         var retries = 0
-        while (isActive &&
-            !callAcceptConfirmedByPeer &&
-            retries < 14 &&
-            (_uiState.value.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                _uiState.value.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE)
-        ) {
+        while (isActive && !callAcceptConfirmedByPeer && retries < 14) {
             delay(550L)
-            if (!isActive || callAcceptConfirmedByPeer) break
-            val stillActive = _uiState.value.callState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE ||
-                _uiState.value.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
-            if (!stillActive) break
+            if (!isActive || callAcceptConfirmedByPeer || callSession !== session) break
             retries++
             offGridBleEngine.updateCallStateBeacon(
                 com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_IN_CALL_ACTIVE,
                 replyTarget
             )
-            sendCallControlBurst(
-                type = "CALL_ACCEPT",
-                targetNodeId = replyTarget,
-                payload = "ACCEPT",
-                repeatCount = 1,
-                spacingMs = 90L
-            )
+            sendCallControlBurst(type = "CALL_ACCEPT", targetNodeId = replyTarget, payload = accept, repeatCount = 1, spacingMs = 90L)
         }
     }
     triggerHaptic(50)
 }
 
-internal fun MeshViewModel.startDuplexCallImpl(
-    node: MeshNode
-) {
-    if (node.id != "ALL" && (node.callsign.isBlank() || !node.callsign.any { it.isLetterOrDigit() } || isBlockedFakeCallsign(node.callsign))) return
-    val targetId = if (node.id.isBlank()) "ALL" else node.id
+/** What every outgoing call does first. */
+private fun MeshViewModel.beginOutgoingCall(session: CallSession, targetId: String, name: String, participants: List<String> = emptyList()) {
+    if (_uiState.value.isPttPressed) stopPtt()
+    voiceCallController.begin(session)
     lastCallEndedMs = 0L
     currentCallStartedMs = System.currentTimeMillis()
     lastEndedPeerNormId = null
@@ -148,35 +111,21 @@ internal fun MeshViewModel.startDuplexCallImpl(
     acceptSignalRetryJob = null
     offGridBleEngine.clearPendingBleVoiceQueue()
     audioService.isCallModeActive = true
-    val initialRoute = audioRouteManager.applyCallStartDefaultRoute()
-    selectAudioRoute(initialRoute)
-    tacticalCallService.startOutgoingCall(targetId, node.callsign)
+    selectAudioRoute(audioRouteManager.applyCallStartDefaultRoute())
+    tacticalCallService.startOutgoingCall(targetId, name, participants = participants)
+    _uiState.update { it.copy(callNotice = "") }
+}
+
+internal fun MeshViewModel.startDuplexCallImpl(
+    node: MeshNode
+) {
+    if (node.id != "ALL" && (node.callsign.isBlank() || !node.callsign.any { it.isLetterOrDigit() } || isBlockedFakeCallsign(node.callsign))) return
+    val targetId = if (node.id.isBlank()) "ALL" else node.id
+    if (callSession != null) endDuplexCall()
+    val session = if (targetId == "ALL") CallSession.open() else newContactCall(targetId, node.callsign) ?: return
+    beginOutgoingCall(session, targetId, node.callsign)
     escalateCallLinkToHighSpeedWifi(targetId)
-    val callId = "call_${System.currentTimeMillis()}_${targetId.takeLast(6)}"
-    val myPriv = prefs.ecPrivateKey
-    if (targetId == "ALL") {
-        val rawPass = _uiState.value.meshPassphrase.ifBlank { _uiState.value.meshChannel }
-        val fallbackGroupKey = android.util.Base64.encodeToString(
-            java.security.MessageDigest.getInstance("SHA-256").digest(rawPass.toByteArray(Charsets.UTF_8)),
-            android.util.Base64.NO_WRAP
-        )
-        val groupKey = _uiState.value.meshGroups.firstOrNull()?.groupKeyBase64 ?: fallbackGroupKey
-        voiceCallController.establishGroupVoiceSession(callId, groupKey)
-    } else {
-        val peerPub = contactKeyOf(targetId).orEmpty()
-        if (myPriv.isNotBlank() && peerPub.isNotBlank()) {
-            voiceCallController.establishPeerVoiceSession(callId, myPriv, peerPub)
-        } else {
-            ConnectionDoctor.logEvent(
-                ConnectionDoctor.Transport.CALL,
-                "CALL_KEY_EXCHANGE_REQUESTED",
-                "Call to ${ConnectionDoctor.redactId(targetId)} missing peer key; requesting KEY_ANNOUNCE"
-            )
-            announcePublicKey(force = true)
-            requestPeerPublicKey(targetId)
-        }
-        conferenceAudioMixer.addOrUpdatePeer(targetId, node.callsign)
-    }
+    if (session.isPrivate) conferenceAudioMixer.addOrUpdatePeer(targetId, node.callsign)
     val curCallNetState = _uiState.value
     val hasAnyCallLink = curCallNetState.isInternetEnabled ||
         autoHotspotNegotiator.hasHighSpeedLink() ||
@@ -201,7 +150,7 @@ internal fun MeshViewModel.startDuplexCallImpl(
     runCatching {
         com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.reportOutgoingCall(
             getApplication(),
-            callId,
+            session.callId,
             node.callsign
         )
     }
@@ -211,7 +160,7 @@ internal fun MeshViewModel.startDuplexCallImpl(
     )
     _uiState.update {
         it.copy(
-            callState = com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING,
+            callState = RINGING_OUT,
             remoteCallerId = targetId,
             remoteCallerName = node.callsign,
             activeCallTargetId = targetId,
@@ -221,16 +170,18 @@ internal fun MeshViewModel.startDuplexCallImpl(
             selectedTabIndex = 2
         )
     }
+    refreshCallPrivacy()
 
-    sendCallControlBurst(type = "CALL_RING", targetNodeId = targetId, payload = "RING", repeatCount = 2, spacingMs = 120L)
+    val ring = session.ringText()
+    sendCallControlBurst(type = "CALL_RING", targetNodeId = targetId, payload = ring, repeatCount = 2, spacingMs = 120L)
     ringSignalRepeatJob?.cancel()
     ringSignalRepeatJob = viewModelScope.launch(Dispatchers.IO) {
         var ringRetry = 0
-        while (isActive && _uiState.value.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) {
+        while (isActive && callSession === session && _uiState.value.duplexCallState.signalingState == RINGING_OUT) {
             // Retry quickly at first so a lost first burst (common on Bluetooth) costs under a second, then every 2 s.
             delay(if (ringRetry++ < 2) 600L else 2000L)
-            if (isActive && _uiState.value.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) {
-                sendCallControlBurst(type = "CALL_RING", targetNodeId = targetId, payload = "RING", repeatCount = 1, spacingMs = 120L)
+            if (isActive && callSession === session && _uiState.value.duplexCallState.signalingState == RINGING_OUT) {
+                sendCallControlBurst(type = "CALL_RING", targetNodeId = targetId, payload = ring, repeatCount = 1, spacingMs = 120L)
             }
         }
     }
@@ -246,8 +197,10 @@ internal fun MeshViewModel.sendCallControlBurstImpl(
 ) {
     val state = _uiState.value
     val directPeerUsername = resolveUsernameForNodeId(targetNodeId)
+    // Read now: the end of a call has to carry the key that the call began with, even if this phone gets a new one.
+    val privateKey = prefs.ecPrivateKey
+    val publicKey = prefs.ecPublicKey
     offGridBleEngine.clearPendingBleVoiceQueue()
-    pulseMeshWebServer.notifyCallSignal(type, state.localNodeId, state.operatorCallsign, targetNodeId, payload)
     viewModelScope.launch(Dispatchers.IO) {
         repeat(repeatCount) { idx ->
             val rawPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
@@ -259,14 +212,14 @@ internal fun MeshViewModel.sendCallControlBurstImpl(
                 payload = payload,
                 ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
                 hops = 0,
-                senderPubKey = prefs.ecPublicKey,
+                senderPubKey = publicKey,
                 srcUsername = state.claimedUsername,
                 dstUsername = directPeerUsername
             )
-            val pkt = if (prefs.ecPrivateKey.isNotBlank() &&
+            val pkt = if (privateKey.isNotBlank() &&
                 com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(rawPkt.type)
             ) {
-                com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(rawPkt, prefs.ecPrivateKey)
+                com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.signPacketHeader(rawPkt, privateKey)
             } else {
                 rawPkt
             }
@@ -342,30 +295,18 @@ internal fun MeshViewModel.startSelectiveGroupCallImpl(
     val label = uniqueTargets.take(3).joinToString(", ") { it.callsign } +
         if (uniqueTargets.size > 3) " +${uniqueTargets.size - 3}" else ""
     val participantNames = uniqueTargets.map { it.callsign }
-    val groupCallId = "gcall_${System.currentTimeMillis()}"
 
-    lastCallEndedMs = 0L
-    currentCallStartedMs = System.currentTimeMillis()
-    lastEndedPeerNormId = null
-    callAcceptConfirmedByPeer = false
-    val initialRoute = audioRouteManager.applyCallStartDefaultRoute()
-    selectAudioRoute(initialRoute)
-    tacticalCallService.startOutgoingCall("ALL", "Group Call ($label)", participants = participantNames)
+    // An open call: these people do not share a key, so everyone near can listen, and the screens say so.
+    if (callSession != null) endDuplexCall()
+    val session = CallSession.open()
+    beginOutgoingCall(session, "ALL", "Group Call ($label)", participantNames)
     escalateCallLinkToHighSpeedWifi(uniqueTargets.first().id)
     conferenceAudioMixer.clear()
     uniqueTargets.forEach { conferenceAudioMixer.addOrUpdatePeer(it.id, it.callsign) }
 
-    val rawPass = _uiState.value.meshPassphrase.ifBlank { _uiState.value.meshChannel }
-    val fallbackGroupKey = android.util.Base64.encodeToString(
-        java.security.MessageDigest.getInstance("SHA-256").digest(rawPass.toByteArray(Charsets.UTF_8)),
-        android.util.Base64.NO_WRAP
-    )
-    val gKey = _uiState.value.meshGroups.firstOrNull()?.groupKeyBase64 ?: fallbackGroupKey
-    voiceCallController.establishGroupVoiceSession(groupCallId, gKey)
-
     _uiState.update {
         it.copy(
-            callState = com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING,
+            callState = RINGING_OUT,
             remoteCallerId = "ALL",
             remoteCallerName = "Group Call ($label)",
             activeCallTargetId = "ALL",
@@ -375,9 +316,10 @@ internal fun MeshViewModel.startSelectiveGroupCallImpl(
             selectedTabIndex = 2
         )
     }
+    refreshCallPrivacy()
 
     val invitePayload = org.json.JSONObject().apply {
-        put("callId", groupCallId)
+        put("callId", session.callId)
         put("participants", org.json.JSONArray(participantNames))
     }.toString()
     uniqueTargets.forEach { target ->
@@ -391,9 +333,9 @@ internal fun MeshViewModel.startSelectiveGroupCallImpl(
     }
     ringSignalRepeatJob?.cancel()
     ringSignalRepeatJob = viewModelScope.launch(Dispatchers.IO) {
-        while (isActive && _uiState.value.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) {
+        while (isActive && callSession === session && _uiState.value.duplexCallState.signalingState == RINGING_OUT) {
             delay(2200L)
-            if (isActive && _uiState.value.duplexCallState.signalingState == com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING) {
+            if (isActive && callSession === session && _uiState.value.duplexCallState.signalingState == RINGING_OUT) {
                 uniqueTargets.forEach { target ->
                     sendCallControlBurst(
                         type = "GROUP_CALL_INVITE",
@@ -409,9 +351,7 @@ internal fun MeshViewModel.startSelectiveGroupCallImpl(
     triggerHaptic(60)
 }
 
-internal fun MeshViewModel.endDuplexCallImpl(
-    
-) {
+internal fun MeshViewModel.endDuplexCallImpl() {
     val prevCallState = tacticalCallService.callState.value
     val targetId = _uiState.value.activePrivateCallNode?.id
         ?: _uiState.value.activeCallTargetId.ifBlank {
@@ -429,45 +369,10 @@ internal fun MeshViewModel.endDuplexCallImpl(
     } else if (prevCallState.isRinging) {
         recordCallEventInChat(targetId, targetName, "Cancelled voice call", isOutgoing = true)
     }
-    lastCallEndedMs = System.currentTimeMillis()
-    lastEndedPeerNormId = if (!targetId.equals("ALL", ignoreCase = true)) normalizeId(targetId) else null
-    ringSignalRepeatJob?.cancel()
-    ringSignalRepeatJob = null
-    acceptSignalRetryJob?.cancel()
-    acceptSignalRetryJob = null
-    callAcceptConfirmedByPeer = false
-    notificationManager.clearCallNotification()
-    offGridBleEngine.updateCallStateBeacon(
-        com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_CALL_ENDED,
-        targetId
-    )
-
-    val vmResult = if (tacticalCallService.callState.value.isRecordingVoicemail) {
-        tacticalCallService.finishVoicemailAndEndCall()
-    } else {
-        tacticalCallService.endCall(isUserBusy = false)
-        null
-    }
-    voiceCallController.clearSession()
-    voiceTransportEngine.stopCall()
-    conferenceAudioMixer.clear()
-    audioRouteManager.clearCallAudioMode()
-    runCatching { com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.markCallEnded() }
-    syncBackgroundRelayService()
-
-    _uiState.update {
-        it.copy(
-            callState = com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
-            remoteCallerId = "",
-            remoteCallerName = "",
-            activeCallTargetId = "ALL",
-            activeSpeakingBanner = "",
-            activePrivateCallNode = null,
-            isPrivateCallActive = false,
-            incomingPrivateCall = null,
-            callAckConfirmed = false
-        )
-    }
+    noteCallEnded(targetId)
+    val endText = callSession?.text("END") ?: "ENDED"
+    val vmResult = if (tacticalCallService.callState.value.isRecordingVoicemail) tacticalCallService.finishVoicemailAndEndCall() else null
+    resetCall(com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.CALL_STATE_BYTE_CALL_ENDED, targetId)
 
     if (vmResult != null) {
         val (vmPeerId, vmPeerName, vmPayload) = vmResult
@@ -485,7 +390,7 @@ internal fun MeshViewModel.endDuplexCallImpl(
             it.copy(pttStatus = "VOICEMAIL SENT TO $vmPeerName")
         }
     } else {
-        sendCallControlBurst(type = "CALL_END", targetNodeId = targetId, payload = "ENDED", repeatCount = 6, spacingMs = 300L)
+        sendCallControlBurst(type = "CALL_END", targetNodeId = targetId, payload = endText, repeatCount = 6, spacingMs = 300L)
     }
     triggerHaptic(40)
 }

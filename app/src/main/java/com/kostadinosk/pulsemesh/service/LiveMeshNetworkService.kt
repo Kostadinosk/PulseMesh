@@ -566,6 +566,7 @@ class LiveMeshNetworkService(
      */
     fun broadcastPacket(packet: WireMeshPacket) {
         if (!isInternetEnabled()) return
+        SendProbe.note(SendProbe.Link.ROOM, packet)
         seenPacketIds.put(packetCopyKey(packet))
         scope.launch(Dispatchers.IO) {
             if (!isInternetEnabled()) return@launch
@@ -612,6 +613,7 @@ class LiveMeshNetworkService(
      */
     fun broadcastAudioPacket(packet: WireMeshPacket) {
         if (!isInternetEnabled()) return
+        SendProbe.note(SendProbe.Link.ROOM, packet)
         seenPacketIds.put(packetCopyKey(packet))
         scope.launch(Dispatchers.IO) {
             if (!isInternetEnabled()) return@launch
@@ -1243,6 +1245,7 @@ class LiveMeshNetworkService(
         allowDirectSend: Boolean = false
     ) {
         if (!allowDirectSend && !isInternetEnabled()) return
+        SendProbe.note(SendProbe.Link.INBOX, packet)
         val normRecipient = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(recipientUsername)
         if (normRecipient.length < 3) return
         seenPacketIds.put(packetCopyKey(packet))

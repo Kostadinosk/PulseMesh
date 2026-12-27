@@ -57,17 +57,4 @@ object PacketFreshness {
         val sentAtLocalMs = nowMs - ageMs
         return sentAtLocalMs < currentCallStartedMs - toleranceMs
     }
-
-    /**
-     * Whether a voice frame may switch an outgoing ringing call to "in call" (fallback for a lost
-     * CALL_ACCEPT). Only a fresh frame addressed to us alone, from the person we are calling. A
-     * walkie-talkie broadcast (to everyone) never answers a call.
-     */
-    fun mayVoiceFrameAnswerCall(
-        isBroadcast: Boolean,
-        addressedToUs: Boolean,
-        fromCalledPeer: Boolean,
-        packetTimestampMs: Long,
-        nowMs: Long
-    ): Boolean = !isBroadcast && addressedToUs && fromCalledPeer && isFresh("VOICE", packetTimestampMs, nowMs)
 }

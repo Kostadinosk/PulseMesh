@@ -28,6 +28,8 @@ object SignedMeshPacketGuard {
         "SOS_CLEAR",
         "GPS_BEACON",
         "CALL_RING",
+        "CALL_INVITE",
+        "GROUP_CALL_INVITE",
         "CALL_ACCEPT",
         "CALL_ACCEPT_ACK",
         "CALL_DECLINE",
@@ -43,7 +45,7 @@ object SignedMeshPacketGuard {
     /** Call signals that must carry a valid signature from the caller's identity key: unsigned ones are dropped. */
     val SIGNATURE_REQUIRED_CALL_TYPES: Set<String> = setOf(
         "CALL_RING", "CALL_RINGING", "CALL_ACCEPT", "CALL_ACCEPT_ACK", "CALL_DECLINE", "CALL_END", "CALL_BUSY",
-        "WEBRTC_SIGNAL"
+        "CALL_INVITE", "GROUP_CALL_INVITE", "WEBRTC_SIGNAL"
     )
 
     fun requiresCallSignature(type: String): Boolean =

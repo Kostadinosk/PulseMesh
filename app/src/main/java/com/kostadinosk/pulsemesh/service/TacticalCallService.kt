@@ -249,7 +249,13 @@ class TacticalCallService(
         }
     }
 
+    /** Sound of one call never goes out in the next. */
+    private fun dropWaitingFrames() {
+        while (voiceTxChannel.tryReceive().isSuccess) Unit
+    }
+
     fun startOutgoingCall(peerId: String, peerCallsign: String, participants: List<String> = emptyList()) {
+        dropWaitingFrames()
         stopAllRinging()
         voicemailCaptureJob?.cancel()
         voicemailCaptureJob = null
@@ -503,7 +509,7 @@ class TacticalCallService(
             isPushToOverrideActive = false,
             isWebRtcEngineActive = webRtcOwnsAudio,
             transportType = when {
-                webRtcOwnsAudio -> "WebRTC Opus HD (ICE / E2EE)"
+                webRtcOwnsAudio -> "WebRTC Opus HD"
                 isHighSpeedLinkActive() -> "IMA-ADPCM 8kHz HD 80ms (324B / Binary UDP 45888)"
                 else -> "IMA-ADPCM 8kHz HD 120ms (484B / BLE L2CAP+0xCAFF)"
             },
@@ -556,22 +562,15 @@ class TacticalCallService(
                     it.copy(
                         callPhase = WhatsAppCallPhase.CONNECTED,
                         isWebRtcEngineActive = true,
-                        transportType = "WebRTC Opus HD (ICE / E2EE)"
+                        transportType = "WebRTC Opus HD"
                     )
                 }
             } else {
                 _callState.update {
                     it.copy(
                         isWebRtcEngineActive = false,
-                        transportType = if (isHighSpeedLinkActive()) {
-                            "IMA-ADPCM 8kHz HD 80ms (UDP)"
-                        } else {
-                            "IMA-ADPCM 8kHz HD 120ms (BLE Mesh)"
-                        }
+                        callPhase = WhatsAppCallPhase.CONNECTING
                     )
-                }
-                if (isCapturePermitted() && micCaptureJob?.isActive != true) {
-                    startAudioCapture()
                 }
             }
         }
@@ -649,6 +648,7 @@ class TacticalCallService(
         audioService?.setSpeakerRouting(true)
         _callState.value = DuplexCallState()
         stopAudioCapture()
+        dropWaitingFrames()
         timerJob?.cancel()
         timerJob = null
     }

@@ -216,12 +216,14 @@ fun LockScreenCallCoverOverlay(
 
                 if (peerId.isNotBlank()) {
                     Text(
-                        text = "NODE $peerId • E2EE VOICE",
+                        text = "NODE $peerId",
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp
                     )
                 }
+
+                CallPrivacyLabel(state.unifiedCallState.privacy, state.appLanguage)
 
                 if (!isIncoming && !isRingingOut) {
                     val ackReady = state.callAckConfirmed ||

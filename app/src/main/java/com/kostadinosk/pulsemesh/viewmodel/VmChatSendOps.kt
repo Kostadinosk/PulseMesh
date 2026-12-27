@@ -925,7 +925,15 @@ internal fun MeshViewModel.sendVoiceAudioPacketImpl(
     packet: com.kostadinosk.pulsemesh.service.WireMeshPacket,
     skipWebPortalNotify: Boolean
 ) {
+    // Sealed sound of a call between two others goes on as it is.
+    if (com.kostadinosk.pulsemesh.crypto.CallCrypto.isSealedFrame(packet)) {
+        sendSealedPacket(packet)
+        return
+    }
     val state = _uiState.value
+    val isForAll = isToEveryone(packet.dstNodeId)
+    // This phone never sends open sound to one person. Two phones with 2.4.9 may still talk through it.
+    if (!isForAll && normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId)) return
     val unifiedJson = org.json.JSONObject().apply {
         put("id", packet.packetId)
         put("type", packet.type)
@@ -938,7 +946,7 @@ internal fun MeshViewModel.sendVoiceAudioPacketImpl(
     }.toString()
 
     // 1. Local Hotspot UDP (45888): send zero-bloat raw binary "PA" frame for ADPCM8K payloads
-    if (!skipWebPortalNotify && pulseMeshWebServer.isRunning() && packet.payload.isNotBlank()) {
+    if (isForAll && !skipWebPortalNotify && pulseMeshWebServer.isRunning() && packet.payload.isNotBlank()) {
         val vSeq = webVoiceSeqCounter.incrementAndGet()
         latestWebVoiceFrame = Triple(vSeq, packet.srcNodeId to packet.srcCallsign, packet.payload)
         pulseMeshWebServer.notifyVoiceFrame(
@@ -969,18 +977,9 @@ internal fun MeshViewModel.sendVoiceAudioPacketImpl(
         autoHotspotNegotiator.sendVoiceUdpPacket(unifiedJson)
     }
 
-    // 2. Hybrid Internet Relay (ntfy.sh + direct @username inbox) ONLY when Internet Enabled
+    // 2. The channel's relay room, only when internet is on. Not the inbox: it stores, and is not for live sound.
     if (state.isInternetEnabled) {
         meshNetworkService.broadcastAudioPacket(packet)
-        if (!packet.dstNodeId.equals("ALL", ignoreCase = true) &&
-            !packet.dstNodeId.equals("BROADCAST", ignoreCase = true) &&
-            packet.dstNodeId.isNotBlank()
-        ) {
-            val peerUser = resolveUsernameForNodeId(packet.dstNodeId)
-            if (peerUser.isNotBlank()) {
-                meshNetworkService.sendDirectPacketToUsername(peerUser, packet, allowDirectSend = true)
-            }
-        }
     }
 
     // 3. Primary BLE L2CAP / GATT (0000CAFF) 1-slot latest-frame voice channel if Hotspot isn't actively delivering

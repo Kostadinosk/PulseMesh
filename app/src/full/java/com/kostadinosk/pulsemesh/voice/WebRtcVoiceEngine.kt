@@ -183,7 +183,7 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
         if (!nativeReady || pcf == null) {
             _stats.value = _stats.value.copy(
                 mode = VoiceEngineMode.ADPCM_FALLBACK,
-                codecName = "IMA-ADPCM 8k E2EE",
+                codecName = "IMA-ADPCM 8k",
                 bitrateBps = 32_000,
                 iceState = "OFFGRID_UDP",
                 dtxActive = false,

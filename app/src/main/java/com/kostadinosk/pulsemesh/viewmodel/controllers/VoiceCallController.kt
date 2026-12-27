@@ -3,71 +3,75 @@
 
 package com.kostadinosk.pulsemesh.viewmodel.controllers
 
-import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.CallPrivacy
 import com.kostadinosk.pulsemesh.model.ConferencePeerStatus
 import com.kostadinosk.pulsemesh.model.UnifiedCallState
 import com.kostadinosk.pulsemesh.service.DuplexCallState
-import javax.crypto.SecretKey
+import com.kostadinosk.pulsemesh.service.MeshFloodController
+import kotlinx.coroutines.Job
 
-/**
- * Coordinates unified [UnifiedCallState], active SRTP-style E2EE voice session keys,
- * and per-peer conference state across MeshViewModel and the Voice Engine.
- */
+/** Holds the running call and its keys, and builds the state that the call screens show. */
 class VoiceCallController {
-
-    @Volatile
-    private var activeVoiceKey: SecretKey? = null
-
-    @Volatile
-    private var activeCallId: String = ""
-
-    @Volatile
-    private var outboundSeq: Int = 0
-
-    fun establishPeerVoiceSession(
-        callId: String,
-        myPrivateKeyBase64: String,
-        peerPublicKeyBase64: String
-    ): Boolean {
-        val key = TacticalE2eeManager.deriveVoiceSessionKey(callId, myPrivateKeyBase64, peerPublicKeyBase64)
-        activeVoiceKey = key
-        activeCallId = callId
-        outboundSeq = 0
-        return key != null
+    companion object {
+        private const val MAX_FINISHED = 32
+        private const val MAX_LIMITED = 256
     }
 
-    fun establishGroupVoiceSession(callId: String, groupKeyBase64: String): Boolean {
-        val key = TacticalE2eeManager.deriveGroupVoiceSessionKey(callId, groupKeyBase64)
-        activeVoiceKey = key
-        activeCallId = callId
-        outboundSeq = 0
-        return key != null
+    @Volatile
+    var session: CallSession? = null
+        private set
+
+    private val finished = LinkedHashSet<String>()
+    private val doneAtMs = object : LinkedHashMap<String, Long>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > MAX_LIMITED
     }
 
+    /** Checks that the call can be heard, or that WebRTC connects. */
+    var checkJob: Job? = null
+
+    /** Signature checks for call signals from people whose key is not known: all of them share this. */
+    val strangers = MeshFloodController(maxPacketsPerWindow = 60, windowMs = 10_000L)
+
+    /** Starts [next] and forgets the keys of the call before it. */
+    @Synchronized
+    fun begin(next: CallSession) {
+        clearSession()
+        session = next
+    }
+
+    @Synchronized
     fun clearSession() {
-        activeVoiceKey = null
-        activeCallId = ""
-        outboundSeq = 0
+        checkJob?.cancel()
+        checkJob = null
+        session?.let {
+            it.wipe()
+            finished.add(it.callId)
+            if (finished.size > MAX_FINISHED) finished.remove(finished.first())
+        }
+        session = null
     }
 
-    fun hasActiveVoiceKey(): Boolean = activeVoiceKey != null
+    /** True for a call that is over: a ring for it is an old one sent again. */
+    @Synchronized
+    fun isFinished(callId: String): Boolean = callId in finished
 
-    fun currentCallId(): String = activeCallId
+    fun isPrivateCall(): Boolean = session?.isPrivate == true
 
-    fun protectOutboundFrame(srcNodeId: String, plainAudio: ByteArray): Pair<Int, ByteArray> {
-        val key = activeVoiceKey ?: return (outboundSeq++ to plainAudio)
-        val seq = outboundSeq++
-        val encrypted = TacticalE2eeManager.encryptVoiceFrame(key, activeCallId, srcNodeId, seq, plainAudio)
-        return seq to encrypted
-    }
+    fun currentCallId(): String = session?.callId.orEmpty()
 
-    fun unprotectInboundFrame(srcNodeId: String, seq: Int, packetBytes: ByteArray): ByteArray? {
-        val key = activeVoiceKey ?: return packetBytes
-        return TacticalE2eeManager.decryptVoiceFrame(key, activeCallId, srcNodeId, seq, packetBytes)
+    /** True at most once per [everyMs] for the same [what]. */
+    @Synchronized
+    fun mayDo(what: String, everyMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = doneAtMs[what]
+        if (last != null && nowMs - last in 0 until everyMs) return false
+        doneAtMs.remove(what)
+        doneAtMs[what] = nowMs
+        return true
     }
 
     fun buildUnifiedState(
         duplex: DuplexCallState,
+        privacy: CallPrivacy = CallPrivacy.NONE,
         routeLabel: String = if (duplex.isSpeakerphoneOn) "Speaker" else "Earpiece",
         rttMs: Int = 0,
         lossPct: Float = 0f,
@@ -77,13 +81,13 @@ class VoiceCallController {
         conferencePeers: List<ConferencePeerStatus> = emptyList()
     ): UnifiedCallState = UnifiedCallState.fromDuplex(
         duplex = duplex,
-        callId = activeCallId,
+        callId = currentCallId(),
+        privacy = privacy,
         routeLabel = routeLabel,
         rttMs = rttMs,
         lossPct = lossPct,
         jitterMs = jitterMs,
         codecOverride = codecOverride,
-        e2eeVerified = activeVoiceKey != null,
         waveform = waveform,
         conferencePeers = conferencePeers
     )

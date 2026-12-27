@@ -9,10 +9,11 @@ import java.security.MessageDigest
 /*
  * How a copy of a packet that was seen already is known. A sender chooses the packet ID, and anyone who heard it can
  * send something else under it. For messages the ID alone therefore does not count: the content has to be the same,
- * so that a packet that did not open never uses up the ID of one that does.
+ * so that a packet that did not open never uses up the ID of one that does. The same goes for the sound of a call,
+ * whose IDs count up and can be guessed.
  */
 
-private val MESSAGE_TYPES = setOf("CHAT", "E2EE_DM", "GROUP_CHAT", "GROUP_INVITE", "GROUP_JOIN", "MSG_CHANGE")
+private val MESSAGE_TYPES = setOf("CHAT", "E2EE_DM", "GROUP_CHAT", "GROUP_INVITE", "GROUP_JOIN", "MSG_CHANGE", "CALL_AUDIO")
 
 /*
  * For an SOS and its clear, everything the signature check reads counts, the signature too. A copy that was forged,

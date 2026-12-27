@@ -1736,9 +1736,6 @@ class AutoHotspotNegotiator(
                                         handleIncomingJsonLine(trimmed, senderIp, "HOTSPOT WIFI", viaUdp = true)
                                     }
                                 }
-                            } else if (isLanSenderTrusted(senderIp)) {
-                                lastPeerUdpRxMs = System.currentTimeMillis()
-                                onAudioFrameReceived?.invoke(data)
                             }
                         }
                     }
@@ -2718,6 +2715,7 @@ class AutoHotspotNegotiator(
     }
 
     fun sendPacket(jsonString: String) {
+        SendProbe.note(SendProbe.Link.WIFI, jsonString)
         scope.launch(Dispatchers.IO) {
             val payloadBytes = (jsonString.trim() + "\n").toByteArray(Charsets.UTF_8)
 
@@ -2784,6 +2782,7 @@ class AutoHotspotNegotiator(
      * and mirrors onto open TCP sockets if bidirectional UDP RX hasn't been seen recently so voice never stops after ~138 frames!
      */
     fun sendVoiceUdpPacket(jsonString: String) {
+        SendProbe.note(SendProbe.Link.WIFI, jsonString)
         scope.launch(Dispatchers.IO) {
             val payloadBytes = (jsonString.trim() + "\n").toByteArray(Charsets.UTF_8)
             val udp = udpSocket
@@ -2829,6 +2828,8 @@ class AutoHotspotNegotiator(
      */
     fun sendBinaryVoiceUdpPacket(binaryFrame: ByteArray, jsonTcpFallback: String? = null) {
         if (binaryFrame.isEmpty()) return
+        SendProbe.note(SendProbe.Link.WIFI, binaryFrame)
+        jsonTcpFallback?.let { SendProbe.note(SendProbe.Link.WIFI, it) }
         scope.launch(Dispatchers.IO) {
             val udp = udpSocket
             if (udp != null && !udp.isClosed) {
