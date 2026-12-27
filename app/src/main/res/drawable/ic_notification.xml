@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher mark for the status bar: one color, little padding. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+    <group
+        android:translateX="-14"
+        android:translateY="-14">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M25,54H39L46,38L55,71L63,45L68,54H83"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="7"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M25,54m-6.5,0a6.5,6.5 0,1 1,13,0a6.5,6.5 0,1 1,-13,0" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M83,54m-6.5,0a6.5,6.5 0,1 1,13,0a6.5,6.5 0,1 1,-13,0" />
+    </group>
+</vector>
