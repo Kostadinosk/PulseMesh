@@ -2,6 +2,21 @@
 
 All notable changes to PulseMesh are documented in this file.
 
+## [2.5.0] - Unreleased
+
+### Security
+- **Calls with a contact are encrypted.** Until now the sound of a call between two phones was sent in the clear although the call page said "End-to-end encrypted". Now every call gets its own keys, each piece of sound is sealed with them, and only the two phones in the call can play it. Without keys there is no call: nothing is sent in the clear instead.
+- **Only the contact can answer or end your call.** Accept, decline, busy, hang-up and the WebRTC set-up count only with the contact's signature and for this call. A sound packet no longer answers a call.
+- **The app says who can listen.** Group calls and the walkie-talkie are not encrypted, and the screens now say that anyone nearby, or online with the channel's key, can listen.
+- Sound of a call no longer goes to the relay inbox, which stores it, nor to guests of the hotspot page.
+
+### Changed
+- **Both phones need 2.5.0 for a private call.** A call from or to an older version is not connected, and the chat says why. Group calls and the walkie-talkie still work with older versions.
+- A call that cannot carry sound ends after a few seconds with a message, instead of staying connected in silence.
+- Guests of the hotspot page can use the walkie-talkie, but cannot make private calls.
+- If the security key of a contact changed, check it in the chat before you call.
+- The walkie-talkie cannot be used during a call.
+
 ## [2.4.9] - 2026-12-15
 
 ### Added

@@ -43,7 +43,7 @@
 ## What's new in 2.4.x
 
 - **Calls connect again over Wi-Fi:** a phone's ID now always matches its key, so other phones no longer drop its call accept (2.4.0).
-- **Hybrid phones find each other:** they join a shared live room on the relay, and every phone uses one app-wide channel key. That key is public, so it does not keep the shared channel private; direct chats, groups and calls keep their own end-to-end keys (2.4.1 and 2.4.2).
+- **Hybrid phones find each other:** they join a shared live room on the relay, and every phone uses one app-wide channel key. That key is public, so it does not keep the shared channel private; direct chats, groups and calls with one contact have their own end-to-end keys; group calls and the walkie-talkie are not encrypted (2.4.1 and 2.4.2).
 - **Hybrid says what is wrong:** the top bar shows "Hybrid: set @username" when no username is registered, and Connection Doctor shows the channel room status (2.4.6).
 - **Hybrid keeps its connection and goes off-grid by itself** when there is no internet, and resumes when it returns (2.3.7, 2.3.8).
 
