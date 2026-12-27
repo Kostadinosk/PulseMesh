@@ -50,3 +50,30 @@ test("an account update stores the node ID, so the public record still verifies"
   assert.equal((await update({ sig: await newKeys.sign(claim), saltHex: "ffeeddccbbaa99887766554433221100" })).status, 200);
   assert.equal(salt(), "ffeeddccbbaa99887766554433221100");
 });
+
+// The web app sends raw r||s signatures. About 1 in 256 starts with 0x30, the first byte of a DER signature.
+test("a raw signature that starts with 0x30 is accepted on claim and on update", async () => {
+  const env = createEnv();
+  const keys = await createP256Identity();
+  const signStartingWith30 = async (message) => {
+    let sig;
+    do sig = await keys.sign(message);
+    while (Buffer.from(sig, "base64")[0] !== 0x30);
+    assert.equal(Buffer.from(sig, "base64").length, 64);
+    return sig;
+  };
+  const claimedAt = Date.now();
+  const claim = `PM_CLAIM_V2|webby|0x1A2B3C4D|${keys.publicKeyBase64}|${claimedAt}`;
+  const body = {
+    username: "webby", nodeId: "0x1A2B3C4D", publicKeyBase64: keys.publicKeyBase64, saltHex: "00",
+    pinVault: "PV3:v", recoveryVault: "PV3:r", authVerifierHash: "h", claimedAt, sig: await signStartingWith30(claim),
+  };
+  assert.equal((await call(env, "POST", "/v1/users/claim", { body })).status, 201);
+
+  // Signed with the old key only (no token), as the key change path does it.
+  const update = await call(env, "PUT", "/v1/users/webby", {
+    headers: { "X-PM-Signature": await signStartingWith30(claim) },
+    body: { nodeId: "0x1A2B3C4D", publicKeyBase64: keys.publicKeyBase64, sig: await signStartingWith30(claim) },
+  });
+  assert.equal(update.status, 200);
+});

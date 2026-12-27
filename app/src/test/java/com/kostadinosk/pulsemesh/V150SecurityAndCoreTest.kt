@@ -274,7 +274,7 @@ class V150SecurityAndCoreTest {
                 privateKeyBase64 = keys.privateKeyBase64,
                 publicKeyBase64 = keys.publicKeyBase64,
                 nodeId = "0x" + "F".repeat(24),
-                displayName = "\u03A9".repeat(64), // the longest name the relay accepts, two bytes a letter
+                displayName = "\u03A9".repeat(64), // a long name, two bytes a letter
                 authToken = TacticalE2eeManager.generateAuthToken(),
                 recoveryKey = recoveryKey,
                 encryptionKeyEpoch = Int.MAX_VALUE

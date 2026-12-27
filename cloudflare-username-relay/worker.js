@@ -11,7 +11,7 @@
  * - Inbox writes verify recipient existence and 64 KB max envelope; a full queue (500 per recipient, 100 per sender
  *   network) refuses new messages and never deletes waiting ones
  * - Account fields are size limited; the database never holds an IP address, only keyed hashes of the sender's network
- * - A daily cron removes old rate limit, challenge, lockout and inbox rows
+ * - A daily cron removes old rate limit, challenge, lockout and inbox rows, and push rows with no account
  * - Realtime WebRTC signaling, voice frames, typing indicators, and inbox wakeups run over authenticated Durable Object WebSockets
  */
 
@@ -27,11 +27,14 @@ const BASE_LOCKOUT_MS = 15 * 60 * 1000;
 const RATE_ROW_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_VAULT_CHARS = 16384;
 const MAX_FIELD_CHARS = 512;
-// The most characters each account field may have, under every name a client sends it.
+// The whole JSON of a claim or update. A real one is a few KB.
+const MAX_ACCOUNT_BODY_BYTES = 65536;
+const OLD_PIN_LOCKOUT_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+// The most characters each account field may have, under every name a client sends it. displayName is not here: it
+// is cut to 48, because 2.4.9 does not limit the callsign.
 const FIELD_LIMITS = {
   pinVault: MAX_VAULT_CHARS,
   recoveryVault: MAX_VAULT_CHARS,
-  displayName: 64,
   publicKeyBase64: MAX_FIELD_CHARS,
   publicKeyB64: MAX_FIELD_CHARS,
   sig: MAX_FIELD_CHARS,
@@ -70,6 +73,19 @@ function oversizedField(body) {
   return Object.keys(FIELD_LIMITS).find((name) => String(body?.[name] || "").length > FIELD_LIMITS[name]);
 }
 
+// The JSON of a claim or update, as { body }, or the error to answer with.
+async function readAccountBody(request) {
+  const tooLarge = () => ({ error: jsonResponse({ error: "Request body is too large" }, 413) });
+  if (Number(request.headers.get("Content-Length") || 0) > MAX_ACCOUNT_BODY_BYTES) return tooLarge();
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length > MAX_ACCOUNT_BODY_BYTES) return tooLarge();
+  try {
+    return { body: JSON.parse(text) };
+  } catch {
+    return { error: jsonResponse({ error: "Invalid JSON" }, 400) };
+  }
+}
+
 function b64ToBytes(b64) {
   const clean = String(b64 || "").replace(/\s+/g, "");
   const bin = atob(clean);
@@ -90,7 +106,7 @@ function constantTimeEqual(a, b) {
 }
 
 function derToP1363(der) {
-  if (der.length === 64 && der[0] !== 0x30) return der;
+  if (der.length === 64) return der; // raw r||s (web app), whatever its first byte
   if (der.length < 8 || der[0] !== 0x30) return null;
   let offset = 2;
   if (der[1] & 0x80) offset += der[1] & 0x7f;
@@ -429,12 +445,8 @@ export default {
       const allowed = await checkRateLimit(env.DB, `claim:${await networkTag(env, "claim", clientIp)}`, 30, 60 * 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        return jsonResponse({ error: "Invalid JSON" }, 400);
-      }
+      const { body, error } = await readAccountBody(request);
+      if (error) return error;
 
       const tooBig = oversizedField(body);
       if (tooBig) return jsonResponse({ error: `${tooBig} is too large` }, 413);
@@ -682,12 +694,8 @@ export default {
         .first();
       if (!existing) return jsonResponse({ error: "Not found" }, 404);
 
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        return jsonResponse({ error: "Invalid JSON" }, 400);
-      }
+      const { body, error } = await readAccountBody(request);
+      if (error) return error;
 
       const authRes = await verifyUserRequestAuth(request, env, username, existing);
       const newNodeId = String(body.nodeId || "").trim();
@@ -1242,12 +1250,19 @@ export default {
   // Daily cron (see wrangler.toml).
   async scheduled(event, env) {
     const now = Date.now();
-    const purge = (sql, before) => env.DB.prepare(sql).bind(before).run();
+    const purge = (sql, ...before) => env.DB.prepare(sql).bind(...before).run();
     await purge("DELETE FROM rate_limits WHERE window_start < ?", now - RATE_ROW_TTL_MS);
     await purge("DELETE FROM auth_challenges WHERE expires_at < ?", now);
-    // Finished lockouts, and every finished or unlocked count of one network. The single count of an old short-PIN
-    // account that is not locked yet stays, so its limit does not start over each day.
-    await purge("DELETE FROM vault_lockouts WHERE locked_until < ? AND (locked_until > 0 OR instr(username, '|') > 0)", now);
+    // One network's count (a key with "|") goes once it is not locked. The single count of an old short-PIN account
+    // stays until 30 days after its lockout ended, so that its backoff does not start again every day.
+    await purge(
+      "DELETE FROM vault_lockouts WHERE (instr(username, '|') > 0 AND locked_until < ?)" +
+        " OR (locked_until > 0 AND locked_until < ?)",
+      now,
+      now - OLD_PIN_LOCKOUT_KEEP_MS
+    );
     await purge("DELETE FROM inbox WHERE created_at < ?", now - INBOX_TTL_MS);
+    // Left behind by accounts deleted before deletion removed them.
+    await env.DB.prepare("DELETE FROM push_subscriptions WHERE username NOT IN (SELECT username FROM users)").run();
   },
 };

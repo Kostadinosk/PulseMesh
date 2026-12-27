@@ -66,14 +66,9 @@ export async function createP256Identity() {
     privateKey: kp.privateKey,
     publicKeyBase64: Buffer.from(await crypto.subtle.exportKey("spki", kp.publicKey)).toString("base64"),
     async sign(msg) {
-      // Raw signature, as the web app sends it. The Worker misreads one that starts with 0x30 as DER and
-      // rejects it, so sign again in that case to keep the tests stable.
-      let sig;
-      do {
-        sig = Buffer.from(await crypto.subtle.sign(
-          { name: "ECDSA", hash: "SHA-256" }, kp.privateKey, new TextEncoder().encode(msg)));
-      } while (sig[0] === 0x30);
-      return sig.toString("base64");
+      // Raw 64-byte signature, as the web app sends it.
+      const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, kp.privateKey, new TextEncoder().encode(msg));
+      return Buffer.from(sig).toString("base64");
     },
   };
 }

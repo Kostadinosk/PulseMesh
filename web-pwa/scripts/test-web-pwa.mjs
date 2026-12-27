@@ -590,7 +590,7 @@ async function testRefusedInboxPostStaysWaiting() {
   console.log("PASS testRefusedInboxPostStaysWaiting");
 }
 
-// The relay refuses an account vault over 16,384 characters and a display name over 64 (worker.js).
+// The relay refuses an account vault over 16,384 characters and another field over 512 (worker.js).
 async function testAccountClaimFitsRelayLimits() {
   const { claimUsernameAccount } = await import("../src/net/cloudflareRealtime.js");
   const dr = await import("../src/crypto/doubleRatchet.js");

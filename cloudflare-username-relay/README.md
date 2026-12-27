@@ -10,8 +10,8 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
 - **Encrypted Full-Device Migration**: Chats, contacts, trusted peer public keys, mesh groups, and app settings are GZIP-compressed and AES-256-GCM encrypted client-side (`PMB1:`) so logging in on a new phone with your PIN **or** Recovery Key moves all of your data seamlessly.
 - **End-to-End Encrypted Async Inbox (`PMU2`)**: Distant messages use Ephemeral-Static ECDH + AES-256-GCM and stay queued for up to 30 days until your phone acknowledges delivery (`ACK`). A full inbox (500 waiting messages, or 100 from one network) refuses new ones; it never deletes waiting ones.
 - **No Stored IP Addresses**: Rate limits, lockouts and waiting messages keep only an HMAC of the sender's network (an IPv4 address or an IPv6 /64) under `IP_HASH_SECRET`.
-- **Deletion and Cleanup**: Deleting an account removes every row that names it. A daily cron removes rate limit rows older than a day, expired challenges, finished lockouts and messages older than 30 days.
-- **Limits**: 16,384 characters for each account vault, 64 for the display name, 512 for other account fields; 30 account updates an hour.
+- **Deletion and Cleanup**: Deleting an account removes every row that names it. A daily cron removes rate limit rows older than a day, expired challenges, finished lockouts (30 days after the end for an old short-PIN vault), messages older than 30 days and push rows with no account.
+- **Limits**: 16,384 characters for each account vault, 512 for other account fields, 64 KB for a whole claim or update; the display name is cut to 48; 30 account updates an hour.
 - **Free Tier Limits**: 100,000 requests/day & 5 GB D1 storage at `$0/month`.
 
 ## 3-Step Free Deployment

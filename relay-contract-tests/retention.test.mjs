@@ -17,7 +17,7 @@ async function updateBody(account, fields = {}) {
 }
 
 const LIMITS = {
-  pinVault: 16384, recoveryVault: 16384, displayName: 64, publicKeyBase64: 512, publicKeyB64: 512,
+  pinVault: 16384, recoveryVault: 16384, publicKeyBase64: 512, publicKeyB64: 512,
   sig: 512, signatureB64: 512, saltHex: 512, nodeId: 512, authVerifierHash: 512, unlockVerifierHash: 512,
 };
 
@@ -41,8 +41,32 @@ test("claim and update refuse oversized fields with 413", async () => {
 
   // Exactly at the limit is still fine.
   const full = "PV3:" + "x".repeat(16384 - 4);
-  await makeAccount(env, "edge", { pinVault: full, recoveryVault: full, displayName: "n".repeat(64) });
-  assert.equal((await update({ pinVault: full, displayName: "n".repeat(64) })).status, 200);
+  await makeAccount(env, "edge", { pinVault: full, recoveryVault: full });
+  assert.equal((await update({ pinVault: full })).status, 200);
+});
+
+test("a long display name is cut to 48, not refused: 2.4.9 does not limit the callsign", async () => {
+  const env = createEnv();
+  const name = "n".repeat(2000);
+  const alice = await makeAccount(env, "alice", { displayName: name });
+  const stored = () => env.DB.raw.prepare("SELECT display_name FROM users").get().display_name;
+  assert.equal(stored(), "n".repeat(48));
+  const body = await updateBody(alice, { displayName: "m".repeat(2000) });
+  assert.equal((await call(env, "PUT", "/v1/users/alice", { headers: auth(alice), body })).status, 200);
+  assert.equal(stored(), "m".repeat(48));
+});
+
+test("a claim or update larger than 64 KB as a whole is refused with 413", async () => {
+  const env = createEnv();
+  const alice = await makeAccount(env, "alice");
+  const huge = "n".repeat(65536);
+  assert.equal((await call(env, "POST", "/v1/users/claim", { body: { username: "big", displayName: huge } })).status, 413);
+  // Bytes count, not characters, and fields nobody reads count too.
+  assert.equal((await call(env, "POST", "/v1/users/claim", { body: { extra: "\u03a9".repeat(40000) } })).status, 413);
+  const body = await updateBody(alice, { displayName: huge });
+  assert.equal((await call(env, "PUT", "/v1/users/alice", { headers: auth(alice), body })).status, 413);
+  assert.equal((await call(env, "POST", "/v1/users/claim", { body: "not json" })).status, 400);
+  assert.equal(rows(env, "users")[0].display_name, "alice");
 });
 
 test("an account can update 30 times an hour; strangers cannot use up that budget", async () => {
@@ -122,11 +146,15 @@ test("the daily cleanup removes old rows and keeps fresh ones", async () => {
   challenge("expired", now - 1000);
   challenge("fresh", now + 60_000);
   const lockout = (key, until) => insert("INSERT INTO vault_lockouts VALUES (?, 4, ?)", key, until);
-  lockout("finished", now - 1000);
+  // Keys with "|" are one network's count on a PV3 account.
   lockout("finished|tag", now - 1000);
   lockout("counting|tag", 0);
-  lockout("oldpin", 0); // the one count of an old short-PIN account: no IP in it, and it must not reset daily
-  lockout("running", now + 60_000);
+  lockout("running|tag", now + 60_000);
+  // Keys without it are an old short-PIN account: its backoff must not start again every day.
+  lockout("oldpin_counting", 0);
+  lockout("oldpin_running", now + 60_000);
+  lockout("oldpin_ended", now - 30 * day + 60_000);
+  lockout("oldpin_long_ended", now - 30 * day - 1000);
   const message = (envelope, at) => insert("INSERT INTO inbox (recipient, envelope, created_at) VALUES ('a', ?, ?)", envelope, at);
   message("old", now - 30 * day - 1000);
   message("fresh", now - 30 * day + 60_000);
@@ -135,6 +163,17 @@ test("the daily cleanup removes old rows and keeps fresh ones", async () => {
 
   assert.deepEqual(rows(env, "rate_limits").map((r) => r.bucket), ["fresh"]);
   assert.deepEqual(rows(env, "auth_challenges").map((r) => r.nonce), ["fresh"]);
-  assert.deepEqual(rows(env, "vault_lockouts").map((r) => r.username).sort(), ["oldpin", "running"]);
+  assert.deepEqual(rows(env, "vault_lockouts").map((r) => r.username).sort(), ["oldpin_counting", "oldpin_ended", "oldpin_running", "running|tag"]);
   assert.deepEqual(rows(env, "inbox").map((r) => r.envelope), ["fresh"]);
+});
+
+test("the daily cleanup removes push rows of accounts that no longer exist", async () => {
+  const env = createEnv();
+  await makeAccount(env, "alice");
+  for (const [user, n] of [["alice", 1], ["alice", 2], ["gone", 3]]) {
+    env.DB.raw.prepare("INSERT INTO push_subscriptions (username, endpoint, p256dh, auth, created_at, updated_at) VALUES (?, ?, 'k', 'a', 0, 0)")
+      .run(user, `https://push.test/${n}`);
+  }
+  await worker.scheduled({}, env);
+  assert.deepEqual(rows(env, "push_subscriptions").map((r) => r.endpoint), ["https://push.test/1", "https://push.test/2"]);
 });
