@@ -3,14 +3,8 @@
 
 import { getLanguage, setLanguage, t } from "./i18n.js";
 import {
-  DR_PREFIX_V3,
-  DR_PREFIX,
-  DM_PREFIX_ECDH,
   buildKeyAnnouncePayload,
   decryptChannelPayload,
-  decryptDmEcdh,
-  doubleRatchetDecrypt,
-  doubleRatchetDecryptV3,
   doubleRatchetEncrypt,
   ecdhSharedBits,
   encryptChannelPayload,
@@ -18,10 +12,7 @@ import {
   generatePairLinkSecretBase64,
   generateSignedPreKey,
   initDoubleRatchetInitiator,
-  initDoubleRatchetResponder,
   initDoubleRatchetV3Initiator,
-  parseKeyAnnouncePayload,
-  tryHealResponderAndDecrypt,
   verifySignedPreKey,
   effectiveChannelSecret,
   deriveHashedNtfyTopic,
@@ -31,8 +22,7 @@ import {
   SEALED_SIGNAL_TYPE,
   sealSignalForChannelRoom,
   openSealedSignal,
-  signCallHeader,
-  verifyCallHeader,
+  verifyEcSignature,
   normalizeInboxUsername
 } from "./crypto/doubleRatchet.js";
 import {
@@ -57,8 +47,18 @@ import { exportEncryptedBackup, importEncryptedBackup } from "./crypto/encrypted
 import { statusFromOutcome, selectDueOutbox } from "./net/outbox.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
+import { createPeerKeyBook } from "./crypto/peerKeyBook.js";
+import { isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
+import { checkReplacement } from "./crypto/nodeReplacement.js";
+import { admitPacket, createSessionResetLimiter, describePeer, takeSignedPreKey } from "./net/peerGate.js";
+import { openDirectMessage } from "./net/directMessage.js";
+import { applyDelete, applyReceipt, moveChat } from "./net/chatChanges.js";
+import { signPacket } from "./net/signedPacket.js";
+import { nodeReplacedPacket, planIdentityMove, retargetOutbox } from "./net/identityMove.js";
+import { refreshAccountRecord } from "./net/accountRecord.js";
 
 const STORAGE_KEY = "pulsemesh_web_v155_state";
+const PEER_KEYS_STORE_KEY = "pm_peer_keys_v1";
 
 function loadConfig() {
   try {
@@ -131,7 +131,8 @@ async function boot() {
     }
   }
   const state = {
-    nodeId: saved.nodeId || randomNodeId(),
+    nodeId: saved.nodeId || "",
+    moves: Array.isArray(saved.moves) ? saved.moves : [],
     callsign: saved.callsign || (isIosDevice() ? "iPhone-Node" : "Web-Node"),
     passphrase: saved.passphrase && saved.passphrase.toLowerCase() !== "pulsemesh-tactical" ? saved.passphrase : "",
     claimedUsername: saved.claimedUsername || "",
@@ -160,11 +161,65 @@ async function boot() {
     state.pubKeyB64 = kp.pubKeyB64;
     state.fingerprint = kp.fingerprint;
     saveConfig({
-      nodeId: state.nodeId,
       privKeyB64: state.privKeyB64,
       pubKeyB64: state.pubKeyB64,
       fingerprint: state.fingerprint
     });
+  }
+
+  // My ID is made from my key, as on Android. An older ID moves once: the new ID and the proof are saved together.
+  if (globalThis.crypto?.subtle && state.pubKeyB64) {
+    const plan = await planIdentityMove({
+      previous: { nodeId: state.nodeId, privKeyB64: state.privKeyB64, pubKeyB64: state.pubKeyB64 },
+      moves: state.moves
+    });
+    state.nodeId = plan.nodeId;
+    state.moves = plan.moves;
+  }
+  state.nodeId = state.nodeId || randomNodeId();
+  saveConfig({ nodeId: state.nodeId, moves: state.moves });
+  retargetOutbox(state.messages, state.moves, state.nodeId);
+
+  const hasChat = (id) => state.messages.some(
+    (m) => !m.system && m.threadId.startsWith("dm_") && normId(m.threadId.slice(3)) === normId(id)
+  );
+  const keyBook = createPeerKeyBook({
+    load: () => {
+      try {
+        return JSON.parse(localStorage.getItem(PEER_KEYS_STORE_KEY) || "null");
+      } catch {
+        return null;
+      }
+    },
+    save: (data) => {
+      try {
+        localStorage.setItem(PEER_KEYS_STORE_KEY, JSON.stringify(data));
+      } catch {
+        // Storage full or blocked: keys stay in memory for this visit.
+      }
+    },
+    hasChat
+  });
+
+  /** The contact as the app shows it. The key and prekey always come from the key book. */
+  function viewPeer(id, patch = {}) {
+    const prev = state.peers.get(normId(id)) || { nodeId: id };
+    const rec = keyBook.get(id);
+    const next = {
+      ...prev,
+      ...patch,
+      nodeId: prev.nodeId,
+      publicKeyBase64: rec?.key || "",
+      spkId: rec?.spkId || "",
+      spkPub: rec?.spkPub || "",
+      spkSig: rec?.spkSig || ""
+    };
+    state.peers.set(normId(id), next);
+    keyBook.describe(id, { callsign: next.callsign, username: next.username });
+    return next;
+  }
+  for (const rec of keyBook.all()) {
+    viewPeer(rec.nodeId, { callsign: rec.callsign || rec.nodeId, username: rec.username || "" });
   }
 
   const SPK_ROTATION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -358,6 +413,7 @@ async function boot() {
           const peerKey = normId(threadId.slice(3));
           state.peers.delete(peerKey);
           state.ratchetSessions.delete(peerKey);
+          keyBook.forget(threadId.slice(3));
           state.activeThreadId = "channel_primary";
           activeThreadTitleEl.textContent = "#Primary Tactical Mesh";
         }
@@ -375,7 +431,7 @@ async function boot() {
     if (!state.activeThreadId.startsWith("dm_")) return;
     const peerId = state.activeThreadId.slice(3);
     for (const m of state.messages) {
-      if (m.threadId === state.activeThreadId && !m.isSelf && m.packetId && !m.readAckSent) {
+      if (m.threadId === state.activeThreadId && !m.isSelf && !m.system && m.packetId && !m.readAckSent) {
         m.readAckSent = true;
         const readPkt = {
           dstNodeId: peerId,
@@ -497,7 +553,8 @@ async function boot() {
             ? "Remove this message just on your device, or unsend it for everyone?"
             : "Remove this message from your device?",
           localLabel: "Delete for me",
-          showUnsend: Boolean(m.isSelf && m.packetId),
+          // Others only take an unsend in a private chat, where the signature shows who wrote the message.
+          showUnsend: Boolean(m.isSelf && m.packetId && m.threadId.startsWith("dm_")),
           onConfirm: (choice) => {
             state.messages = state.messages.filter((x) => x !== m);
             if (choice === "unsend_all" && m.packetId) {
@@ -535,9 +592,13 @@ async function boot() {
     text,
     transport = "MESH",
     isSelf = false,
-    deliveryStatus = isSelf ? "SENT" : ""
+    deliveryStatus = isSelf ? "SENT" : "",
+    fromKey = "",
+    system = false
   }) {
     const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
+    if (fromKey) msg.fromKey = fromKey;
+    if (system) msg.system = true;
     state.messages.push(msg);
     if (state.messages.length > 400) state.messages.shift();
     renderMessages();
@@ -615,41 +676,157 @@ async function boot() {
     "CALL_DECLINE", "CALL_BUSY", "WEBRTC_SIGNAL"
   ]);
 
+  const maySessionReset = createSessionResetLimiter();
+  const mayAskResync = createSessionResetLimiter(1200);
+  const saidNotices = new Set();
+  const NOTICE_TEXT = { changed: "keyChanged", waiting: "keyWaiting", refused: "keyRefused" };
+
+  function systemLine(peerId, textKey, transport = "SECURITY") {
+    const peer = state.peers.get(normId(peerId));
+    const name = peer?.callsign || peerId;
+    appendMessage({
+      threadId: `dm_${peer?.nodeId || peerId}`,
+      sender: "Security",
+      text: t(textKey).replace("{name}", () => name),
+      transport,
+      system: true
+    });
+  }
+
+  /** Says in the contact's chat, once, what happened to a key. */
+  function keyNotice(peerId, notice) {
+    if (!notice) return;
+    const once = `${normId(peerId)}:${notice}:${notice === "changed" ? keyBook.get(peerId)?.key : ""}`;
+    if (saidNotices.has(once)) return;
+    saidNotices.add(once);
+    systemLine(peerId, NOTICE_TEXT[notice]);
+  }
+
+  /** True if a packet's destination is this browser, under its ID or one it had before. */
+  function isForMe(dst) {
+    return Boolean(dst) && (sameId(dst, state.nodeId) || state.moves.some((m) => sameId(dst, m.from)));
+  }
+
+  /** Tells a contact about an earlier ID of mine, once. */
+  async function tellAboutMoves(peer) {
+    const me = { nodeId: state.nodeId, callsign: state.callsign, pubKeyB64: state.pubKeyB64 };
+    const key = normId(peer.nodeId);
+    for (const move of state.moves) {
+      if (move.told.includes(key) || key === normId(move.from)) continue;
+      move.told.push(key);
+      const outcome = await cfRealtime.sendRouted(nodeReplacedPacket(move, me, peer.nodeId));
+      if (outcome === "none") move.told = move.told.filter((k) => k !== key);
+      else saveConfig({ moves: state.moves });
+    }
+  }
+
+  /**
+   * A contact hears of my earlier ID before anything else I write: once a chat exists under my new ID, their app
+   * keeps it apart from the old one.
+   */
+  async function tellBeforeWriting(id) {
+    const peer = state.peers.get(normId(id));
+    if (peer && state.moves.length && keyBook.get(peer.nodeId)) await tellAboutMoves(peer);
+  }
+
+  function sendResync(srcId, pkt) {
+    const failedId = String(pkt.packetId || pkt.id || "");
+    if (!mayAskResync(`${normId(srcId)}:${failedId}`)) return;
+    const resync = {
+      dstNodeId: srcId,
+      type: "KEY_RESYNC",
+      payload: failedId,
+      senderPubKey: state.pubKeyB64,
+      srcNodeId: state.nodeId,
+      srcCallsign: state.callsign
+    };
+    sendLocalHostPacket(resync);
+    cfRealtime.send(resync);
+  }
+
+  /** Sends my last unconfirmed messages again in a new session, encrypted to the contact's known key. */
+  async function resendAfterResync(srcId, failedId) {
+    const peer = state.peers.get(normId(srcId));
+    if (!peer?.publicKeyBase64 || !state.privKeyB64) return;
+    const targets = state.messages.filter(
+      (m) => m.isSelf && m.threadId === `dm_${peer.nodeId}` &&
+        (failedId ? m.packetId === failedId : m.deliveryStatus !== "RECEIVED" && m.deliveryStatus !== "READ")
+    );
+    for (const orig of targets.slice(-3)) {
+      const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
+      const freshSess = await initDoubleRatchetInitiator(normId(srcId), root, peer.publicKeyBase64);
+      const enc = await doubleRatchetEncrypt(freshSess, orig.text);
+      state.ratchetSessions.set(normId(srcId), enc.session);
+      const resendPkt = {
+        packetId: orig.packetId,
+        dstNodeId: peer.nodeId,
+        type: "E2EE_DM",
+        payload: enc.payload,
+        senderPubKey: state.pubKeyB64,
+        srcNodeId: state.nodeId,
+        srcCallsign: state.callsign
+      };
+      sendLocalHostPacket(resendPkt);
+      cfRealtime.send(resendPkt);
+    }
+  }
+
+  /** NODE_REPLACED: the contact had another ID. Only a proof by the old key moves the chat. */
+  async function handleNodeReplaced(pkt) {
+    const move = await checkReplacement(pkt, keyBook, state.nodeId);
+    if (!move) return;
+    // A new ID that already has a life of its own stays apart, so that nobody can push a chat into it.
+    if (hasChat(move.newId) || keyBook.get(move.newId)?.verified) return;
+    const before = state.peers.get(normId(move.oldId));
+    const hadChat = hasChat(move.oldId);
+    const next = state.peers.get(normId(move.newId));
+    const newId = next?.nodeId || move.newId;
+    keyBook.move(move.oldId, move.newId, move.timestamp);
+    moveChat(state.messages, move.oldId, newId);
+    state.peers.delete(normId(move.oldId));
+    state.ratchetSessions.delete(normId(move.oldId));
+    state.ratchetSessions.delete(normId(move.newId));
+    const peer = viewPeer(newId, { username: next?.username || before?.username || "" });
+    if (state.activeThreadId.startsWith("dm_") && normId(state.activeThreadId.slice(3)) === normId(move.oldId)) {
+      state.activeThreadId = `dm_${newId}`;
+      activeThreadTitleEl.textContent = `DM: ${peer.callsign || newId}`;
+    }
+    if (hadChat) systemLine(newId, move.sameKey ? "chatMoved" : "chatMovedNewKey", "KEY MOVED");
+    renderPeersAndThreads();
+    renderMessages();
+    mapCtrl.render();
+  }
+
   async function handleIncomingWirePacket(pkt, transportHint = "LOCAL WS") {
     if (!pkt || !pkt.type) return;
     const srcId = pkt.srcNodeId || pkt.srcId || "0x0000";
     if (normId(srcId) === normId(state.nodeId)) return;
+    if (state.pubKeyB64 && (pkt.senderPubKey || pkt.pk) === state.pubKeyB64) return;
+    const isVoice = VOICE_SIGNAL_TYPES.has(pkt.type);
+    if (isVoice && srcId === "0x0000") return;
 
-    if (VOICE_SIGNAL_TYPES.has(pkt.type)) {
-      // Only act on call signals signed by the caller's key. The key we already hold wins; a new peer's own key is
-      // accepted only if the signature checks out. Unsigned or forged signals are dropped before they touch any state.
-      const known = state.peers.get(normId(srcId))?.publicKeyBase64 || "";
-      const attached = pkt.publicKeyBase64 || pkt.senderPubKey || pkt.pk || "";
-      const ok = await verifyCallHeader(known || attached, pkt);
-      if (!ok) return;
-    }
+    // What this packet may do to the contact is decided before anything changes.
+    let gate = { trusted: false, signed: false, confirmed: false, decision: null, notice: "" };
+    if (srcId !== "0x0000") {
+      gate = await admitPacket({ ...pkt, srcNodeId: srcId }, keyBook);
+      if (gate.notice === "changed") state.ratchetSessions.delete(normId(srcId));
+      // A direct message can still prove a new key by opening with it, so its notice waits for that.
+      if (pkt.type !== "E2EE_DM" && state.peers.has(normId(srcId))) keyNotice(srcId, gate.notice);
+      if (gate.drop) return;
 
-    if (srcId && srcId !== "0x0000") {
-      const prev = state.peers.get(normId(srcId)) || { nodeId: srcId };
-      const incomingPub = pkt.publicKeyBase64 || pkt.senderPubKey || pkt.pk || "";
-      if (incomingPub && prev.publicKeyBase64 && incomingPub !== prev.publicKeyBase64) {
-        state.ratchetSessions.delete(normId(srcId));
-      }
-      state.peers.set(normId(srcId), {
-        ...prev,
-        nodeId: srcId,
-        callsign: pkt.srcCallsign || prev.callsign || srcId,
-        username: normalizeInboxUsername(pkt.su || pkt.srcUsername || prev.username || ""),
-        publicKeyBase64: incomingPub || prev.publicKeyBase64 || "",
-        lat: typeof pkt.lat === "number" ? pkt.lat : prev.lat,
-        lon: typeof pkt.lng === "number" ? pkt.lng : prev.lon
-      });
+      const prev = state.peers.get(normId(srcId));
+      const username = normalizeInboxUsername(pkt.su || pkt.srcUsername || "");
+      if (gate.trusted) viewPeer(srcId, describePeer(prev || { nodeId: srcId }, pkt, gate, username));
+      else if (prev) viewPeer(srcId);
       renderPeersAndThreads();
       mapCtrl.render();
-      if (pkt.type === "HEARTBEAT" || pkt.type === "KEY_ANNOUNCE") retryOutbox(srcId);
+      if (gate.trusted && (pkt.type === "HEARTBEAT" || pkt.type === "KEY_ANNOUNCE")) {
+        tellBeforeWriting(srcId).finally(() => retryOutbox(srcId));
+      }
     }
+    const refused = gate.decision === "REJECT" || gate.decision === "HOLD_PENDING";
 
-    if (VOICE_SIGNAL_TYPES.has(pkt.type)) {
+    if (isVoice) {
       voiceHub.handleIncomingSignal(srcId, pkt.type, pkt.payload || "");
       return;
     }
@@ -670,211 +847,79 @@ async function boot() {
     }
 
     if (pkt.type === "KEY_ANNOUNCE") {
-      const parsedAnn = parseKeyAnnouncePayload(pkt.payload || "", pkt.senderPubKey || pkt.pk || "");
-      const annKey = parsedAnn?.identityPublicKeyBase64 || "";
-      if (annKey && srcId !== "0x0000") {
-        const curPeer = state.peers.get(normId(srcId)) || { nodeId: srcId };
-        if (curPeer.publicKeyBase64 && curPeer.publicKeyBase64 !== annKey) {
-          state.ratchetSessions.delete(normId(srcId));
-        }
-        const nextPeer = { ...curPeer, publicKeyBase64: annKey };
-        if (parsedAnn?.spkId && parsedAnn?.spkPublicKeyBase64 && parsedAnn?.spkSignatureBase64) {
-          const validSpk = await verifySignedPreKey(
-            annKey,
-            parsedAnn.spkId,
-            parsedAnn.spkPublicKeyBase64,
-            parsedAnn.spkSignatureBase64
-          );
-          if (validSpk || !nextPeer.spkId) {
-            nextPeer.spkId = parsedAnn.spkId;
-            nextPeer.spkPub = parsedAnn.spkPublicKeyBase64;
-            nextPeer.spkSig = parsedAnn.spkSignatureBase64;
-          }
-        }
-        state.peers.set(normId(srcId), nextPeer);
+      if (srcId !== "0x0000" && isKeyInUse(gate.decision)) {
+        await takeSignedPreKey({ ...pkt, srcNodeId: srcId }, keyBook);
+        viewPeer(srcId);
       }
       return;
     }
 
     if (pkt.type === "KEY_RESYNC") {
-      const peerKey = String(pkt.senderPubKey || pkt.pk || "").trim();
-      if (peerKey && srcId !== "0x0000") {
-        const curPeer = state.peers.get(normId(srcId)) || { nodeId: srcId };
-        state.peers.set(normId(srcId), { ...curPeer, publicKeyBase64: peerKey });
-      }
+      // Someone with another key cannot read what is encrypted for the contact, and must not end its session.
+      if (refused || srcId === "0x0000" || !maySessionReset(normId(srcId))) return;
       state.ratchetSessions.delete(normId(srcId));
-      const failedId = String(pkt.payload || "").trim();
-      const peerNow = state.peers.get(normId(srcId));
-      if (peerNow?.publicKeyBase64 && state.privKeyB64) {
-        const targetMsgs = state.messages.filter(
-          (m) => !m.incoming && m.threadId === `dm_${srcId}` && (failedId ? m.packetId === failedId : m.deliveryStatus !== "RECEIVED")
-        );
-        for (const orig of targetMsgs.slice(-3)) {
-          const root = await ecdhSharedBits(state.privKeyB64, peerNow.publicKeyBase64);
-          const freshSess = await initDoubleRatchetInitiator(normId(srcId), root, peerNow.publicKeyBase64);
-          const enc = await doubleRatchetEncrypt(freshSess, orig.text);
-          state.ratchetSessions.set(normId(srcId), enc.session);
-          const resendPkt = {
-            id: orig.packetId,
-            packetId: orig.packetId,
-            dstNodeId: srcId,
-            type: "E2EE_DM",
-            payload: enc.payload,
-            senderPubKey: state.pubKeyB64,
-            srcNodeId: state.nodeId,
-            srcCallsign: state.callsign
-          };
-          sendLocalHostPacket(resendPkt);
-          cfRealtime.send(resendPkt);
-        }
-      }
+      await resendAfterResync(srcId, String(pkt.payload || "").trim());
       return;
     }
 
     if (pkt.type === "NODE_REPLACED") {
-      const oldId = normId(String(pkt.payload || "").trim());
-      if (oldId && oldId !== normId(state.nodeId) && oldId !== normId(srcId)) {
-        state.peers.delete(oldId);
-        renderPeersAndThreads();
-        mapCtrl.render();
-      }
+      await handleNodeReplaced({ ...pkt, srcNodeId: srcId });
       return;
     }
 
-    if (pkt.type === "CHAT_ACK") {
-      const targetId = String(pkt.payload || "").trim();
-      let changed = false;
-      for (const m of state.messages) {
-        if (m.packetId === targetId && m.deliveryStatus !== "READ") {
-          m.deliveryStatus = "RECEIVED";
-          changed = true;
-        }
-      }
-      if (changed) renderMessages();
-      return;
-    }
-
-    if (pkt.type === "CHAT_READ") {
-      const targetId = String(pkt.payload || "").trim();
-      let changed = false;
-      for (const m of state.messages) {
-        if (m.packetId === targetId) {
-          m.deliveryStatus = "READ";
-          changed = true;
-        }
-      }
-      if (changed) renderMessages();
+    if (pkt.type === "CHAT_ACK" || pkt.type === "CHAT_READ") {
+      if (await applyReceipt(state.messages, pkt, keyBook.get(srcId)?.key || "")) renderMessages();
       return;
     }
 
     if (pkt.type === "CHAT_DELETE") {
-      const targetId = String(pkt.payload || "").trim();
-      const before = state.messages.length;
-      state.messages = state.messages.filter((m) => m.packetId !== targetId);
-      if (state.messages.length !== before) renderMessages();
+      const snapshot = state.messages.slice();
+      const kept = new Set(await applyDelete(snapshot, pkt));
+      const removed = new Set(snapshot.filter((m) => !kept.has(m)));
+      if (removed.size) {
+        state.messages = state.messages.filter((m) => !removed.has(m));
+        renderMessages();
+      }
       return;
     }
 
     let text = String(pkt.payload || "");
     let threadId = "channel_primary";
+    let fromKey = gate.signed ? keyBook.get(srcId)?.key || "" : "";
     if (pkt.type === "E2EE_DM") {
-      threadId = `dm_${srcId}`;
-      const peer = state.peers.get(normId(srcId));
-      const peerPub = pkt.senderPubKey || pkt.pk || peer?.publicKeyBase64 || "";
-      const acceptedPeerKeys = [peerPub, peer?.publicKeyBase64].filter(Boolean);
-      if (text.startsWith(DR_PREFIX_V3) && state.privKeyB64) {
-        const existingSess = state.ratchetSessions.get(normId(srcId));
-        const decV3 = await doubleRatchetDecryptV3({
-          peerId: normId(srcId),
-          existingSession: existingSess,
-          payload: text,
-          localIdentityPrivB64: state.privKeyB64,
-          acceptedPeerIdentityPubs: acceptedPeerKeys,
-          resolveLocalSignedPreKey: resolveLocalSpkById
-        });
-        if (decV3) {
-          state.ratchetSessions.set(normId(srcId), decV3.session);
-          text = decV3.plaintext;
-        } else {
-          state.ratchetSessions.delete(normId(srcId));
-          if (pkt.id || pkt.packetId) {
-            state.seenPacketIds?.delete?.(pkt.id || pkt.packetId);
-          }
-          const resync = {
-            dstNodeId: srcId,
-            type: "KEY_RESYNC",
-            payload: String(pkt.packetId || pkt.id || ""),
-            senderPubKey: state.pubKeyB64,
-            srcNodeId: state.nodeId,
-            srcCallsign: state.callsign
-          };
-          sendLocalHostPacket(resync);
-          cfRealtime.send(resync);
-          return;
-        }
-      } else if (text.startsWith(DR_PREFIX) && peerPub && state.privKeyB64) {
-        let sess = state.ratchetSessions.get(normId(srcId));
-        if (!sess) {
-          const root = await ecdhSharedBits(state.privKeyB64, peerPub);
-          sess = await initDoubleRatchetResponder(normId(srcId), root, state.privKeyB64, state.pubKeyB64);
-        }
-        let dec = await doubleRatchetDecrypt(sess, text);
-        if (!dec) {
-          // Authenticated responder self-healing on dual-initiator glare or peer reinstall
-          dec = await tryHealResponderAndDecrypt(
-            normId(srcId),
-            text,
-            state.privKeyB64,
-            state.pubKeyB64,
-            peerPub
-          );
-        }
-        if (dec) {
-          state.ratchetSessions.set(normId(srcId), dec.session);
-          text = dec.plaintext;
-        } else {
-          state.ratchetSessions.delete(normId(srcId));
-          if (pkt.id || pkt.packetId) {
-            state.seenPacketIds.delete(pkt.id || pkt.packetId);
-          }
-          const resync = {
-            dstNodeId: srcId,
-            type: "KEY_RESYNC",
-            payload: String(pkt.packetId || pkt.id || ""),
-            senderPubKey: state.pubKeyB64,
-            srcNodeId: state.nodeId,
-            srcCallsign: state.callsign
-          };
-          sendLocalHostPacket(resync);
-          cfRealtime.send(resync);
-          return;
-        }
-      } else if (text.startsWith(DM_PREFIX_ECDH)) {
-        text = await decryptDmEcdh(text, state.privKeyB64, peerPub);
-        if (text.startsWith("[Key Exchange Pending") || text.startsWith("[Encrypted / Key Verification")) {
-          if (pkt.id || pkt.packetId) state.seenPacketIds.delete(pkt.id || pkt.packetId);
-          const resync = {
-            dstNodeId: srcId,
-            type: "KEY_RESYNC",
-            payload: String(pkt.packetId || pkt.id || ""),
-            senderPubKey: state.pubKeyB64,
-            srcNodeId: state.nodeId,
-            srcCallsign: state.callsign
-          };
-          sendLocalHostPacket(resync);
-          cfRealtime.send(resync);
-          return;
-        }
-        transportHint = `${transportHint} • legacy, no forward secrecy`;
-      } else {
+      if (srcId === "0x0000") return;
+      const opened = await openDirectMessage({ ...pkt, srcNodeId: srcId }, {
+        book: keyBook,
+        sessions: state.ratchetSessions,
+        sessionId: normId(srcId),
+        myPrivB64: state.privKeyB64,
+        myPubB64: state.pubKeyB64,
+        resolveSpk: resolveLocalSpkById
+      });
+      if (opened.ignore) return;
+      if (opened.failed) {
+        keyNotice(srcId, gate.notice);
+        // A different key of a verified contact waits for the user. Nothing is answered until then.
+        if (keyBook.get(srcId)?.pending) return;
+        if (!refused && maySessionReset(normId(srcId))) state.ratchetSessions.delete(normId(srcId));
+        sendResync(srcId, pkt);
         return;
       }
+      text = opened.text;
+      fromKey = opened.key;
+      const peer = viewPeer(srcId, { callsign: state.peers.get(normId(srcId))?.callsign || pkt.srcCallsign || srcId });
+      threadId = `dm_${peer.nodeId}`;
+      keyNotice(srcId, opened.notice || (gate.notice === "changed" ? "changed" : ""));
+      renderPeersAndThreads();
+      if (opened.legacy) transportHint = `${transportHint} \u2022 legacy, no forward secrecy`;
     } else if (text.startsWith("PM3:") || text.startsWith("PM2:")) {
       const dec = await decryptChannelPayload(text, state.passphrase);
       text = dec || "[Channel Decryption Failed]";
     }
 
     if (pkt.type === "CHAT" || pkt.type === "E2EE_DM" || pkt.type === "SOS") {
+      // An SOS is always shown. If it is not signed by the key known for its ID, it says so.
+      if (pkt.type === "SOS" && !gate.confirmed) text = `${text} ${t("sosUnconfirmed")}`;
       const inPktId = pkt.packetId || `rx_${Date.now()}`;
       appendMessage({
         packetId: inPktId,
@@ -882,7 +927,8 @@ async function boot() {
         sender: pkt.srcCallsign || srcId,
         text,
         transport: transportHint,
-        isSelf: false
+        isSelf: false,
+        fromKey
       });
       if (pkt.type === "E2EE_DM" && pkt.packetId) {
         const ackPkt = { dstNodeId: srcId, type: "CHAT_ACK", payload: pkt.packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
@@ -1085,29 +1131,22 @@ async function boot() {
   const cfSendRaw = cfRealtime.send.bind(cfRealtime);
   async function routeRelayPacket(pkt) {
     if (!pkt || !state.claimedUsername || !state.authToken) return "none";
-    const out = {
+    // Every packet is signed over its source ID, so a relay cannot pass it on under another one.
+    const out = await signPacket(state.privKeyB64, {
       ...pkt,
-      packetId: pkt.packetId || `pwa_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
       srcNodeId: pkt.srcNodeId || state.nodeId,
       srcCallsign: pkt.srcCallsign || state.callsign,
       su: normalizeInboxUsername(state.claimedUsername),
-      pk: pkt.pk || state.pubKeyB64 || "",
+      pk: state.pubKeyB64 || "",
       ttl: pkt.ttl ?? 7,
-      hops: pkt.hops ?? 0,
-      timestamp: pkt.timestamp || Date.now()
-    };
-    if (PRIVATE_SIGNAL_TYPES.has(out.type) && state.privKeyB64) {
-      // Sign the immutable header so a phone can tell a real ring or hang-up from a forged one.
-      out.payload = typeof out.payload === "string" ? out.payload : JSON.stringify(out.payload ?? "");
-      out.sig = await signCallHeader(state.privKeyB64, out);
-    }
+      hops: pkt.hops ?? 0
+    });
     const dst = String(out.dstNodeId || "ALL");
     const isBroadcast = /^(ALL|BROADCAST)$/i.test(dst);
     if (isBroadcast) {
       if (PRIVATE_SIGNAL_TYPES.has(out.type)) return "none"; // private call signals are never broadcast into the shared room
       const envelope = await encryptChannelPayload(JSON.stringify(out), effectiveChannelSecret(state.passphrase));
-      if (envelope) cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope });
-      return envelope ? "room" : "none";
+      return envelope && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope }) ? "room" : "none";
     }
     const peer = state.peers.get(normId(dst));
     if (!peer || !peer.username || !peer.publicKeyBase64) {
@@ -1123,8 +1162,7 @@ async function boot() {
         }
       }
       const chEnvelope = await encryptChannelPayload(JSON.stringify(roomPacket), effectiveChannelSecret(state.passphrase));
-      if (chEnvelope) cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope: chEnvelope });
-      return chEnvelope ? "room" : "none";
+      return chEnvelope && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope: chEnvelope }) ? "room" : "none";
     }
     out.du = peer.username;
     const envelope = await encryptInboxEnvelope(JSON.stringify(out), peer.publicKeyBase64, peer.username);
@@ -1165,6 +1203,7 @@ async function boot() {
       for (const m of due) {
         m.tries = (m.tries || 1) + 1;
         m.lastTry = now;
+        await tellBeforeWriting(m.outPkt.dstNodeId);
         const sentLocal = await sendLocalHostPacket(m.outPkt);
         const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(m.outPkt);
         if (m.deliveryStatus !== "RECEIVED" && m.deliveryStatus !== "READ") {
@@ -1186,7 +1225,7 @@ async function boot() {
     transportPill.textContent = `CF REALTIME: ${String(cfStatus).toUpperCase()} \u00b7 CHANNEL: ${String(channelStatus).toUpperCase()}`;
   }
 
-  const CHANNEL_PRESENCE_TYPES = new Set(["HEARTBEAT", "GPS_BEACON", "KEY_ANNOUNCE"]);
+  const CHANNEL_PRESENCE_TYPES = new Set(["HEARTBEAT", "GPS_BEACON", "KEY_ANNOUNCE", "NODE_REPLACED"]);
   const cfChannel = createCloudflareRealtimeClient({
     relayBase: DEFAULT_CLOUDFLARE_RELAY,
     getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken }),
@@ -1202,13 +1241,17 @@ async function boot() {
       try { inner = JSON.parse(plain); } catch { return; }
       if ((inner.type || inner.t) === SEALED_SIGNAL_TYPE) {
         // A call signal sealed to us: open it with our key. Anything else private in this room is dropped.
-        inner = await openSealedSignal(inner, state.nodeId, state.privKeyB64);
-        if (!inner) return;
+        let opened = null;
+        for (const id of [state.nodeId, ...state.moves.map((m) => m.from)]) {
+          opened = opened || (await openSealedSignal(inner, id, state.privKeyB64));
+        }
+        if (!opened) return;
+        inner = opened;
       } else if (PRIVATE_SIGNAL_TYPES.has(inner.type || inner.t)) {
         return;
       }
       const type = inner.type || inner.t || "HEARTBEAT";
-      const toMe = normId(inner.dstNodeId || inner.dstId || inner.dst || "") === normId(state.nodeId);
+      const toMe = isForMe(inner.dstNodeId || inner.dstId || inner.dst || "");
       if (!CHANNEL_PRESENCE_TYPES.has(type) && !(toMe && type !== "VOICE" && type !== "VOICE_STREAM" && type !== "CALL_AUDIO")) return;
       const pkt = {
         ...inner,
@@ -1232,9 +1275,17 @@ async function boot() {
     if (topic) cfChannel.connect(`ch_${topic}`);
   }
 
+  const broadcastMoves = new Set();
+  async function sendToRoom(pkt) {
+    const signed = await signPacket(state.privKeyB64, pkt);
+    const envelope = await encryptChannelPayload(JSON.stringify(signed), effectiveChannelSecret(state.passphrase));
+    return Boolean(envelope) && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope });
+  }
+
   async function sendChannelPresence() {
     if (!state.nodeId || !state.claimedUsername) return;
-    const inner = {
+    const su = normalizeInboxUsername(state.claimedUsername);
+    await sendToRoom({
       packetId: `ping_${Date.now()}_${state.nodeId}`,
       srcNodeId: state.nodeId,
       srcCallsign: state.callsign,
@@ -1244,11 +1295,27 @@ async function boot() {
       ttl: 7,
       hops: 0,
       pk: state.pubKeyB64 || "",
-      su: normalizeInboxUsername(state.claimedUsername),
-      timestamp: Date.now()
-    };
-    const envelope = await encryptChannelPayload(JSON.stringify(inner), effectiveChannelSecret(state.passphrase));
-    if (envelope) cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope });
+      su
+    });
+    // An earlier ID of mine is announced to the room once per visit. Each contact also gets its own copy.
+    const me = { nodeId: state.nodeId, callsign: state.callsign, pubKeyB64: state.pubKeyB64 };
+    for (const move of state.moves) {
+      if (broadcastMoves.has(move.from)) continue;
+      if (await sendToRoom({ ...nodeReplacedPacket(move, me), ttl: 7, hops: 0, su })) broadcastMoves.add(move.from);
+    }
+  }
+
+  /** Keeps the @username record pointing at my current ID. */
+  async function refreshRelayRecord() {
+    if (!state.claimedUsername || !state.authToken || !state.moves.length) return;
+    await refreshAccountRecord({
+      relayBase: DEFAULT_CLOUDFLARE_RELAY,
+      username: normalizeUsername(state.claimedUsername),
+      authToken: state.authToken,
+      nodeId: state.nodeId,
+      privKeyB64: state.privKeyB64,
+      pubKeyB64: state.pubKeyB64
+    });
   }
   setInterval(() => {
     if (document.visibilityState === "visible") {
@@ -1480,6 +1547,7 @@ async function boot() {
       appended.tries = 1;
       appended.lastTry = Date.now();
     }
+    if (wireType === "E2EE_DM") await tellBeforeWriting(dstNodeId);
     const sentLocal = await sendLocalHostPacket(outPkt);
     const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(outPkt);
     if (appended && appended.deliveryStatus !== "RECEIVED" && appended.deliveryStatus !== "READ") {
@@ -1497,21 +1565,32 @@ async function boot() {
     if (raw.startsWith("@") || !raw.toLowerCase().startsWith("0x")) {
       const rec = await lookupPublicUser(DEFAULT_CLOUDFLARE_RELAY, raw);
       if (rec && rec.nodeId) {
-        state.peers.set(normId(rec.nodeId), {
-          nodeId: rec.nodeId,
-          callsign: rec.displayName || `@${rec.username}`,
-          username: rec.username,
-          publicKeyBase64: rec.publicKeyBase64 || ""
+        const key = String(rec.publicKeyBase64 || "").trim();
+        let offer = null;
+        if (key && (await isValidPublicKey(key))) {
+          const claim = `PM_CLAIM_V2|${rec.username}|${rec.nodeId}|${key}|${rec.claimedAt}`;
+          offer = await keyBook.offer(rec.nodeId, key, { proven: await verifyEcSignature(key, claim, rec.sig || "") });
+        }
+        const taken = !offer || isKeyInUse(offer.decision);
+        const prev = state.peers.get(normId(rec.nodeId));
+        const peer = viewPeer(rec.nodeId, {
+          callsign: prev?.callsign || rec.displayName || `@${rec.username}`,
+          username: taken ? rec.username : prev?.username || ""
         });
-        state.activeThreadId = `dm_${rec.nodeId}`;
+        state.activeThreadId = `dm_${peer.nodeId}`;
+        if (!taken) keyNotice(peer.nodeId, offer.decision === "HOLD_PENDING" ? "waiting" : "refused");
+        else if (offer?.before && offer.before !== offer.key) {
+          state.ratchetSessions.delete(normId(peer.nodeId));
+          keyNotice(peer.nodeId, "changed");
+        }
         renderPeersAndThreads();
         renderMessages();
         return;
       }
     }
     const cleanId = raw.startsWith("0x") || raw.startsWith("0X") ? raw : `0x${raw}`;
-    state.peers.set(normId(cleanId), { nodeId: cleanId, callsign: cleanId });
-    state.activeThreadId = `dm_${cleanId}`;
+    const added = viewPeer(cleanId, { callsign: state.peers.get(normId(cleanId))?.callsign || cleanId });
+    state.activeThreadId = `dm_${added.nodeId}`;
     renderPeersAndThreads();
     renderMessages();
   });
@@ -1588,25 +1667,37 @@ async function boot() {
   const qrVideo = document.getElementById("qrCameraVideo");
   const qrStatus = document.getElementById("qrScannerStatus");
   const qrManualInput = document.getElementById("qrManualUriInput");
-  const applyParsedQr = (rawUri) => {
+  const applyParsedQr = async (rawUri) => {
     const parsed = parsePulseMeshQrUri(rawUri);
     if (parsed.kind === "peer") {
       const id = parsed.nodeId || `0x${(parsed.username || "PEER").slice(0, 6).toUpperCase()}`;
-      state.peers.set(normId(id), {
-        nodeId: id,
+      const key = String(parsed.publicKey || "").trim();
+      let offer = null;
+      if (key && (await isValidPublicKey(key))) {
+        // Scanning someone's code is the user's own choice of their key.
+        offer = await keyBook.offer(id, key, { userChoice: true });
+        if (offer.decision === "REJECT") {
+          qrStatus.textContent = t("keyRefused").replace("{name}", () => parsed.callsign);
+          return;
+        }
+        if (parsed.spkId && (await verifySignedPreKey(key, parsed.spkId, parsed.spkPub, parsed.spkSig))) {
+          keyBook.describe(id, { spkId: parsed.spkId, spkPub: parsed.spkPub, spkSig: parsed.spkSig });
+        }
+      }
+      const peer = viewPeer(id, {
         callsign: parsed.callsign,
         username: parsed.username,
-        publicKeyBase64: parsed.publicKey || "",
-        spkId: parsed.spkId || "",
-        spkPub: parsed.spkPub || "",
-        spkSig: parsed.spkSig || "",
         pairLinkSecret: parsed.pairLinkSecret || "",
         tlsCertFingerprint: parsed.tlsCertFingerprint || ""
       });
-      state.activeThreadId = `dm_${id}`;
+      if (offer?.before && offer.before !== offer.key) {
+        state.ratchetSessions.delete(normId(peer.nodeId));
+        keyNotice(peer.nodeId, "changed");
+      }
+      state.activeThreadId = `dm_${peer.nodeId}`;
       renderPeersAndThreads();
       renderMessages();
-      qrStatus.textContent = `Connected to ${parsed.callsign} (${id})`;
+      qrStatus.textContent = `Connected to ${parsed.callsign} (${peer.nodeId})`;
       qrDialog?.close();
     } else if (parsed.kind === "verify") {
       qrStatus.textContent = `Safety Number QR scanned for ${parsed.peer} (${parsed.safetyNumber.slice(0, 10)}...)`;
@@ -1811,7 +1902,6 @@ async function boot() {
       const raw = await file.text();
       const restored = await importEncryptedBackup(raw, pass);
       state.callsign = restored.operatorCallsign;
-      state.nodeId = restored.nodeId || state.nodeId;
       state.claimedUsername = restored.claimedUsername;
       const restoredPub = restored.ecPublicKey || restored.x25519PublicKey;
       const restoredPriv = restored.ecPrivateKey || restored.x25519PrivateKey;
@@ -1820,7 +1910,17 @@ async function boot() {
         state.privKeyB64 = restoredPriv;
         await ensureActiveSignedPreKey(true);
       }
+      // The ID follows from the restored key. An older one in the backup moves to it.
+      const identity = { privKeyB64: state.privKeyB64, pubKeyB64: state.pubKeyB64 };
+      const plan = await planIdentityMove({
+        previous: { nodeId: restored.nodeId, ...identity },
+        next: identity,
+        moves: state.moves
+      });
+      state.nodeId = plan.nodeId;
+      state.moves = plan.moves;
       saveConfig({
+        moves: state.moves,
         callsign: state.callsign,
         nodeId: state.nodeId,
         claimedUsername: state.claimedUsername,
@@ -1855,6 +1955,10 @@ async function boot() {
   });
 
   document.getElementById("purgePeersBtn").addEventListener("click", () => {
+    // Keys of verified contacts and of contacts with a chat are kept.
+    for (const rec of keyBook.all()) {
+      if (!rec.verified && !hasChat(rec.nodeId)) keyBook.forget(rec.nodeId);
+    }
     state.peers.clear();
     renderPeersAndThreads();
     mapCtrl.render();
@@ -1976,30 +2080,31 @@ async function boot() {
     accountStatusBox.textContent = accountRecoverMode ? `Logging in as @${uname}...` : `Signing up @${uname}...`;
     try {
       if (accountRecoverMode) {
-        const previousNodeId = state.nodeId;
+        const previous = { nodeId: state.nodeId, privKeyB64: state.privKeyB64, pubKeyB64: state.pubKeyB64 };
         const { username, vault } = await recoverUsernameAccount({ username: uname, secret });
         if (vault.priv !== state.privKeyB64 || vault.pub !== state.pubKeyB64) {
           state.ratchetSessions.clear();
         }
         state.claimedUsername = username;
-        state.nodeId = vault.nid;
+        // Contacts of this browser, and of the account's older ID, get a proof signed by the key they know.
+        const account = { privKeyB64: vault.priv, pubKeyB64: vault.pub };
+        let plan = await planIdentityMove({ previous, next: account, moves: state.moves });
+        plan = await planIdentityMove({ previous: { nodeId: vault.nid, ...account }, next: account, moves: plan.moves });
+        state.nodeId = plan.nodeId;
+        state.moves = plan.moves;
         state.callsign = vault.dn || `@${username}`;
         state.authToken = vault.tok || "";
         state.privKeyB64 = vault.priv;
         state.pubKeyB64 = vault.pub;
         const freshSpk = await ensureActiveSignedPreKey(true);
-        if (previousNodeId && normId(previousNodeId) !== normId(state.nodeId)) {
-          state.peers.delete(normId(previousNodeId));
-          const replacePkt = { dstNodeId: "ALL", type: "NODE_REPLACED", payload: previousNodeId, srcNodeId: state.nodeId, srcCallsign: state.callsign, senderPubKey: state.pubKeyB64 };
-          sendLocalHostPacket(replacePkt);
-          cfRealtime.send(replacePkt);
-        }
+        state.peers.delete(normId(previous.nodeId));
         const keyAnnPkt = { dstNodeId: "BROADCAST", type: "KEY_ANNOUNCE", payload: buildKeyAnnouncePayload(state.pubKeyB64, freshSpk), senderPubKey: state.pubKeyB64, srcNodeId: state.nodeId, srcCallsign: state.callsign };
         sendLocalHostPacket(keyAnnPkt);
         cfRealtime.send(keyAnnPkt);
         saveConfig({
           claimedUsername: state.claimedUsername,
           nodeId: state.nodeId,
+          moves: state.moves,
           callsign: state.callsign,
           authToken: state.authToken,
           privKeyB64: state.privKeyB64,
@@ -2022,6 +2127,7 @@ async function boot() {
         accountStatusBox.textContent = `Signed up @${res.username}! Save Recovery Key: ${res.recoveryKey}`;
       }
       refreshHeaderIdentity();
+      refreshRelayRecord();
       cfRealtime.connect();
       startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
     } catch (err) {
@@ -2058,6 +2164,7 @@ async function boot() {
   renderMessages();
   await probeAndroidHotspotHost();
   if (state.claimedUsername && state.authToken) {
+    refreshRelayRecord();
     cfRealtime.connect();
     startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
     const savedCfg = loadConfig();

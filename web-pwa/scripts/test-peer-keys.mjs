@@ -1,0 +1,439 @@
+// Copyright (c) 2026 Konstantinos Kourtis
+// SPDX-License-Identifier: GPL-3.0-only
+
+/** A contact's key must match its ID: the rules of the Android app (PeerKeyPolicy.kt) in the web app. */
+import assert from "node:assert/strict";
+
+import * as dr from "../src/crypto/doubleRatchet.js";
+import { certifies, decide, deriveNodeId, idHex, sameId } from "../src/crypto/peerKeyPolicy.js";
+import { createPeerKeyBook } from "../src/crypto/peerKeyBook.js";
+import { checkReplacement, createReplacementProof } from "../src/crypto/nodeReplacement.js";
+import { admitPacket, createSessionResetLimiter, describePeer, takeSignedPreKey } from "../src/net/peerGate.js";
+import { openDirectMessage } from "../src/net/directMessage.js";
+import { applyDelete, applyReceipt, moveChat } from "../src/net/chatChanges.js";
+import { signPacket } from "../src/net/signedPacket.js";
+import { nodeReplacedPacket, planIdentityMove, retargetOutbox } from "../src/net/identityMove.js";
+import { refreshAccountRecord } from "../src/net/accountRecord.js";
+import { TRANSLATIONS } from "../src/i18n.js";
+
+async function person(nodeId) {
+  const kp = await dr.generateIdentityKeyPair();
+  return { priv: kp.privKeyB64, pub: kp.pubKeyB64, id: nodeId || (await deriveNodeId(kp.pubKeyB64)) };
+}
+
+/** A packet as [p] sends it: signed unless `sign` is false, with its key attached unless `attach` is false. */
+async function packet(p, type, { payload = "", sign = true, attach = true, ...rest } = {}) {
+  const pkt = { srcNodeId: p.id, srcCallsign: "c", dstNodeId: "ALL", type, payload, ...(attach ? { pk: p.pub } : {}), ...rest };
+  return signPacket(sign ? p.priv : "", pkt);
+}
+
+const bookWith = async (...contacts) => {
+  const book = createPeerKeyBook();
+  for (const c of contacts) await book.offer(c.id, c.pub);
+  return book;
+};
+
+export const PEER_KEY_TESTS = {
+  async nodeIdIsMadeFromTheKey() {
+    // The same vector is checked against derive64BitNodeId in WebPeerKeyInteropTest.kt.
+    const pub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q==";
+    assert.equal(await deriveNodeId(pub), "0x5CD252FB0CE89324");
+    assert.equal(await certifies("0x5cd252fb0ce89324", pub), true);
+    assert.equal(await certifies("0x9324", pub), false, "four characters certify nothing");
+    assert.equal(idHex("node-ab"), "00AB");
+    assert.equal(sameId("0x9324", "0x5CD252FB0CE89324"), true);
+    assert.equal(sameId("0x1111222293249324", "0x5CD252FB0CE89324"), false);
+  },
+
+  async tableOfDecisions() {
+    const me = await person();
+    const other = await person();
+    const short = "0x1A2B";
+    assert.equal(await decide(me.id, me.pub, me.pub), "KEEP");
+    assert.equal(await decide(me.id, me.pub, other.pub, { proven: true }), "REJECT", "a certified key is never replaced");
+    assert.equal(await decide(me.id, other.pub, me.pub), "ACCEPT", "the certified key replaces one that is not");
+    assert.equal(await decide(me.id, "", me.pub), "ACCEPT");
+    assert.equal(await decide(short, "", other.pub), "ACCEPT");
+    assert.equal(await decide(short, me.pub, other.pub, { verified: true, proven: true }), "HOLD_PENDING");
+    assert.equal(await decide(short, me.pub, other.pub, { proven: true }), "ACCEPT_CHANGED");
+    assert.equal(await decide(short, me.pub, other.pub), "REJECT");
+  },
+
+  async anAttachedKeyProvesNothing() {
+    const alice = await person();
+    const mallory = await person();
+    const book = await bookWith(alice);
+    for (const sign of [false, true]) {
+      const gate = await admitPacket(
+        await packet({ ...mallory, id: alice.id }, "HEARTBEAT", { sign, payload: "PING" }), book);
+      assert.equal(gate.drop, true, "another key for a certified ID is dropped");
+      assert.equal(book.get(alice.id).key, alice.pub);
+    }
+    const carol = await person("0x1A2B");
+    const short = await bookWith(carol);
+    const gate = await admitPacket(await packet({ ...mallory, id: carol.id }, "HEARTBEAT", { sign: false }), short);
+    assert.equal(gate.trusted, false);
+    assert.equal(gate.notice, "refused");
+    assert.equal(short.get(carol.id).key, carol.pub);
+  },
+
+  async aChangedKeyNeedsAFreshSignature() {
+    const carol = await person("0x1A2B");
+    const next = await person(carol.id);
+    const book = await bookWith(carol);
+    const old = await packet(next, "HEARTBEAT", { timestamp: Date.now() - 3600_000 });
+    assert.equal((await admitPacket(old, book)).decision, "REJECT", "an old packet must not bring a key");
+    const moved = { ...(await packet(next, "HEARTBEAT")), srcNodeId: "0x9999" };
+    assert.notEqual((await admitPacket(moved, await bookWith({ id: "0x9999", pub: carol.pub }))).decision, "ACCEPT_CHANGED");
+    const gate = await admitPacket(await packet(next, "HEARTBEAT"), book);
+    assert.equal(gate.decision, "ACCEPT_CHANGED");
+    assert.equal(gate.notice, "changed");
+    assert.equal(book.get(carol.id).key, next.pub);
+  },
+
+  async aVerifiedContactKeepsItsKeyUntilTheUserDecides() {
+    const carol = await person("0x1A2B");
+    const next = await person(carol.id);
+    const book = createPeerKeyBook();
+    assert.equal((await book.offer(carol.id, carol.pub, { userChoice: true })).decision, "ACCEPT");
+    const gate = await admitPacket(await packet(next, "HEARTBEAT"), book);
+    assert.equal(gate.decision, "HOLD_PENDING");
+    assert.equal(gate.notice, "waiting");
+    assert.equal((await admitPacket(await packet(next, "HEARTBEAT"), book)).notice, "", "said once");
+    assert.equal(book.get(carol.id).key, carol.pub);
+    assert.equal(book.get(carol.id).pending, next.pub);
+    // Their QR code is the user's own choice.
+    assert.equal((await book.offer(carol.id, next.pub, { userChoice: true })).decision, "ACCEPT_CHANGED");
+    assert.equal(book.get(carol.id).pending, undefined);
+    const alice = await person();
+    const certified = await bookWith(alice);
+    assert.equal((await certified.offer(alice.id, carol.pub, { userChoice: true })).decision, "REJECT",
+      "not even the user replaces a key that matches the ID");
+  },
+
+  async aShortIdNeverTouchesAContactWithAFullId() {
+    const alice = await person();
+    const mallory = await person("0x" + idHex(alice.id).slice(-4));
+    const book = await bookWith(alice);
+    await admitPacket(await packet(mallory, "HEARTBEAT"), book);
+    assert.equal(book.get(alice.id).key, alice.pub);
+    assert.equal(book.get(mallory.id).key, mallory.pub);
+    const messages = [{ packetId: "m1", threadId: `dm_${alice.id}`, isSelf: false, fromKey: alice.pub }];
+    assert.equal((await applyDelete(messages, await packet(mallory, "CHAT_DELETE", { payload: "m1" }))).length, 1);
+  },
+
+  async contactsAreRememberedAndOffersWaitForEachOther() {
+    let saved = null;
+    const store = { load: () => saved && JSON.parse(saved), save: (d) => { saved = JSON.stringify(d); } };
+    const alice = await person("0x1A2B");
+    const mallory = await person(alice.id);
+    const book = createPeerKeyBook(store);
+    const [first, second] = await Promise.all([book.offer(alice.id, alice.pub), book.offer(alice.id, mallory.pub)]);
+    assert.equal(first.decision, "ACCEPT");
+    assert.equal(second.decision, "REJECT", "the second packet must see the first key");
+    book.describe(alice.id, { username: "alice" });
+    const reloaded = createPeerKeyBook(store);
+    assert.equal(reloaded.get(alice.id).key, alice.pub);
+    assert.equal(reloaded.get(alice.id).username, "alice");
+  },
+
+  async strangersAreForgottenBeforeContactsWithAChat() {
+    let saved = null;
+    const pub = (await person()).pub;
+    const book = createPeerKeyBook({ save: (d) => { saved = d; }, hasChat: (id) => id === "0x0001" });
+    for (let i = 1; i <= 502; i++) await book.offer(`0x${i.toString(16).padStart(4, "0")}`, pub);
+    assert.equal(Object.keys(saved.peers).length, 500);
+    assert.ok(book.get("0x0001"), "a contact with a chat stays");
+    assert.equal(book.get("0x0002"), undefined);
+  },
+
+  async anSosAlwaysShowsButNamesNobodyWithoutProof() {
+    const alice = await person();
+    const mallory = await person();
+    const book = await bookWith(alice);
+    const unsigned = await admitPacket(await packet(alice, "SOS", { sign: false, attach: false, payload: "help" }), book);
+    assert.deepEqual([unsigned.drop, unsigned.confirmed, unsigned.trusted], [false, false, false]);
+    const forged = await admitPacket(await packet({ ...mallory, id: alice.id }, "SOS", { payload: "help" }), book);
+    assert.deepEqual([forged.drop, forged.confirmed, forged.trusted], [false, false, false]);
+    assert.equal(book.get(alice.id).key, alice.pub);
+    const real = await admitPacket(await packet(alice, "SOS", { payload: "help" }), book);
+    assert.deepEqual([real.drop, real.confirmed, real.trusted], [false, true, true]);
+    // A first SOS from a stranger is confirmed by the signature that matches the ID.
+    const bob = await person();
+    assert.equal((await admitPacket(await packet(bob, "SOS"), book)).confirmed, true);
+    // It never changes a key that is not certified.
+    const carol = await person("0x1A2B");
+    const short = await bookWith(carol);
+    const other = await person(carol.id);
+    assert.equal((await admitPacket(await packet(other, "SOS"), short)).confirmed, false);
+    assert.equal(short.get(carol.id).key, carol.pub);
+  },
+
+  async callSignalsNeedAValidSignature() {
+    const carol = await person("0x1A2B");
+    const mallory = await person(carol.id);
+    const book = await bookWith(carol);
+    assert.equal((await admitPacket(await packet(carol, "CALL_RING"), book)).drop, false);
+    assert.equal((await admitPacket(await packet(carol, "CALL_RING", { sign: false }), book)).drop, true);
+    const stale = await packet(mallory, "CALL_RING", { timestamp: Date.now() - 3600_000 });
+    assert.equal((await admitPacket(stale, book)).drop, true);
+  },
+
+  async aPhoneNumberlessContactKeepsItsUsernameAndName() {
+    const alice = await person();
+    const book = await bookWith(alice);
+    const prev = { nodeId: alice.id, username: "alice", callsign: "Alice" };
+    const unsigned = await packet(alice, "HEARTBEAT", { sign: false });
+    const gate = await admitPacket(unsigned, book);
+    assert.equal(describePeer(prev, unsigned, gate, "mallory").username, "alice", "unsigned cannot redirect messages");
+    const signed = await packet(alice, "HEARTBEAT");
+    assert.equal(describePeer(prev, signed, await admitPacket(signed, book), "alice2").username, "alice2");
+  },
+
+  async aSignedPrekeyMustBeForTheKeyInUse() {
+    const carol = await person("0x1A2B");
+    const mallory = await person(carol.id);
+    const book = await bookWith(carol);
+    const bad = await dr.generateSignedPreKey(mallory.priv);
+    await takeSignedPreKey(await packet(carol, "KEY_ANNOUNCE", { payload: dr.buildKeyAnnouncePayload(carol.pub, bad) }), book);
+    assert.equal(book.get(carol.id).spkId, undefined);
+    await takeSignedPreKey(await packet(mallory, "KEY_ANNOUNCE", { payload: dr.buildKeyAnnouncePayload(mallory.pub, bad) }), book);
+    assert.equal(book.get(carol.id).spkId, undefined);
+    const good = await dr.generateSignedPreKey(carol.priv);
+    await takeSignedPreKey(await packet(carol, "KEY_ANNOUNCE", { payload: dr.buildKeyAnnouncePayload(carol.pub, good) }), book);
+    assert.equal(book.get(carol.id).spkId, good.spkId);
+  },
+
+  async repeatedKeyResyncCannotKeepBreakingAChat() {
+    const may = createSessionResetLimiter();
+    assert.equal(may("A", 1000), true);
+    assert.equal(may("A", 30_000), false);
+    assert.equal(may("B", 30_000), true);
+    assert.equal(may("A", 61_001), true);
+    // An unsigned KEY_RESYNC with another key replaces nothing.
+    const carol = await person("0x1A2B");
+    const mallory = await person(carol.id);
+    const book = await bookWith(carol);
+    await admitPacket(await packet(mallory, "KEY_RESYNC", { sign: false }), book);
+    assert.equal(book.get(carol.id).key, carol.pub);
+  },
+
+  async directMessagesOpenWithTheContactsKeyOnly() {
+    const me = await person();
+    const carol = await person("0x1A2B");
+    const mallory = await person(carol.id);
+    const spk = await dr.generateSignedPreKey(me.priv);
+    const resolveSpk = (id) => (id === spk.spkId ? spk : null);
+    const message = async (from, text) => {
+      const sess = await dr.initDoubleRatchetV3Initiator("me", from.priv, from.pub, me.pub, spk.spkId, spk.publicKeyBase64, spk.signatureBase64);
+      return (await dr.doubleRatchetEncrypt(sess, text)).payload;
+    };
+    const open = async (book, from, text, sessions = new Map()) => openDirectMessage(
+      await packet(from, "E2EE_DM", { sign: false, payload: await message(from, text) }),
+      { book, sessions, sessionId: "1A2B", myPrivB64: me.priv, myPubB64: me.pub, resolveSpk });
+
+    const book = await bookWith(carol);
+    assert.equal((await open(book, carol, "hello")).text, "hello");
+    // Unverified, not certified: a message that opens with a new key proves it, and the user is told.
+    const changed = await open(book, mallory, "new key");
+    assert.deepEqual([changed.text, changed.notice, changed.key], ["new key", "changed", mallory.pub]);
+
+    const verified = createPeerKeyBook();
+    await verified.offer(carol.id, carol.pub, { userChoice: true });
+    assert.equal((await open(verified, mallory, "evil")).failed, true);
+    assert.equal(verified.get(carol.id).key, carol.pub);
+
+    const alice = await person();
+    const certified = await bookWith(alice);
+    assert.equal((await open(certified, { ...mallory, id: alice.id }, "evil")).failed, true);
+    assert.equal(certified.get(alice.id).key, alice.pub);
+    assert.equal((await open(createPeerKeyBook(), alice, "first contact")).text, "first contact");
+
+    // Packets built the 2.4.9 way (PMDR2, no signature).
+    const old = await dr.initDoubleRatchetInitiator("me", await dr.ecdhSharedBits(carol.priv, me.pub), me.pub);
+    const pmdr2 = (await dr.doubleRatchetEncrypt(old, "from 2.4.9")).payload;
+    const opened = await openDirectMessage(await packet(carol, "E2EE_DM", { sign: false, payload: pmdr2 }),
+      { book: await bookWith(carol), sessions: new Map(), sessionId: "1A2B", myPrivB64: me.priv, myPubB64: me.pub, resolveSpk });
+    assert.equal(opened.text, "from 2.4.9");
+  },
+
+  async onlyTheSenderDeletesAMessage() {
+    const alice = await person();
+    const mallory = await person();
+    const messages = () => [
+      { packetId: "m1", threadId: `dm_${alice.id}`, isSelf: false, fromKey: alice.pub },
+      { packetId: "m2", threadId: `dm_${alice.id}`, isSelf: true },
+      { packetId: "c1", threadId: "channel_primary", isSelf: false }
+    ];
+    const left = async (pkt) => (await applyDelete(messages(), pkt)).map((m) => m.packetId);
+    const all = ["m1", "m2", "c1"];
+    assert.deepEqual(await left(await packet(mallory, "CHAT_DELETE", { payload: "m1" })), all);
+    assert.deepEqual(await left(await packet({ ...mallory, id: alice.id }, "CHAT_DELETE", { payload: "m1" })), all);
+    assert.deepEqual(await left(await packet(alice, "CHAT_DELETE", { payload: "m1", sign: false })), all);
+    assert.deepEqual(await left(await packet(alice, "CHAT_DELETE", { payload: "m2" })), all, "not my own message");
+    assert.deepEqual(await left(await packet(alice, "CHAT_DELETE", { payload: "c1" })), all, "no channel message");
+    const moved = { ...(await packet(alice, "CHAT_DELETE", { payload: "m1" })), srcNodeId: mallory.id };
+    assert.deepEqual(await left(moved), all);
+    assert.deepEqual(await left(await packet(alice, "CHAT_DELETE", { payload: "m1" })), ["m2", "c1"]);
+  },
+
+  async onlyTheRecipientConfirmsAMessage() {
+    const alice = await person();
+    const mallory = await person();
+    const messages = [{ packetId: "m2", threadId: `dm_${alice.id}`, isSelf: true, deliveryStatus: "SENT" }];
+    assert.equal(await applyReceipt(messages, await packet(mallory, "CHAT_ACK", { payload: "m2" }), mallory.pub), false);
+    assert.equal(await applyReceipt(messages, await packet({ ...mallory, id: alice.id }, "CHAT_ACK", { payload: "m2" }), alice.pub),
+      false, "a wrong signature");
+    assert.equal(messages[0].deliveryStatus, "SENT");
+    assert.equal(await applyReceipt(messages, await packet(alice, "CHAT_ACK", { payload: "m2", sign: false }), alice.pub), true,
+      "2.4.9 and phones do not sign receipts");
+    assert.equal(messages[0].deliveryStatus, "RECEIVED");
+    assert.equal(await applyReceipt(messages, await packet(alice, "CHAT_READ", { payload: "m2" }), alice.pub), true);
+    assert.equal(messages[0].deliveryStatus, "READ");
+  },
+
+  async replacingAnIdNeedsBothKeys() {
+    const me = await person();
+    const old = await person();
+    const next = await person();
+    const mallory = await person();
+    const book = await bookWith(old, next, mallory);
+    const announce = async (from, payload, ekeys) => packet(from, "NODE_REPLACED", { payload, ekeys });
+    const proof = await createReplacementProof(old.id, next.id, old.pub, old.priv);
+    assert.equal(await checkReplacement(await announce(next, old.id, ""), book, me.id), null, "no proof");
+    assert.equal(await checkReplacement(
+      await announce(mallory, old.id, await createReplacementProof(old.id, mallory.id, mallory.pub, mallory.priv)), book, me.id), null);
+    assert.equal(await checkReplacement(await announce(mallory, old.id, proof), book, me.id), null, "proof for another new ID");
+    assert.equal(await checkReplacement(await packet(next, "NODE_REPLACED", { payload: old.id, ekeys: proof, sign: false }), book, me.id), null);
+    const ok = await checkReplacement(await announce(next, old.id, proof), book, me.id);
+    assert.deepEqual([ok.oldId, ok.newId, ok.sameKey], [old.id, next.id, false]);
+    book.move(ok.oldId, ok.newId, ok.timestamp);
+    assert.equal(book.get(old.id), undefined);
+    await book.offer(old.id, old.pub);
+    assert.equal(await checkReplacement(await announce(next, old.id, proof), book, me.id), null, "sent again");
+  },
+
+  async aShortWebIdMovesWithTheKeyWeHold() {
+    const me = await person();
+    const carol = await person("0x1A2B");
+    const newId = await deriveNodeId(carol.pub);
+    const moved = { ...carol, id: newId };
+    const proof = await createReplacementProof(carol.id, newId, carol.pub, carol.priv);
+    const announce = await packet(moved, "NODE_REPLACED", { payload: carol.id, ekeys: proof });
+    assert.equal(await checkReplacement(announce, await bookWith(moved), me.id), null, "nothing known about the old ID");
+    const book = createPeerKeyBook();
+    await book.offer(carol.id, carol.pub, { userChoice: true });
+    await book.offer(newId, carol.pub);
+    const ok = await checkReplacement(announce, book, me.id);
+    assert.deepEqual([ok.newId, ok.sameKey], [newId, true]);
+    book.move(ok.oldId, ok.newId, ok.timestamp);
+    assert.equal(book.get(newId).verified, true);
+    const messages = [{ threadId: `dm_${carol.id}`, outPkt: { dstNodeId: carol.id } }, { threadId: "channel_primary" }];
+    moveChat(messages, carol.id, newId);
+    assert.equal(messages[0].threadId, `dm_${newId}`);
+    assert.equal(messages[0].outPkt.dstNodeId, newId);
+  },
+
+  async myOwnIdMovesOnceAndKeepsWaitingMessages() {
+    const me = await person();
+    const previous = { nodeId: "0x1A2B", privKeyB64: me.priv, pubKeyB64: me.pub };
+    const fresh = await planIdentityMove({ previous: { ...previous, nodeId: "" } });
+    assert.deepEqual([fresh.nodeId, fresh.moves.length], [me.id, 0]);
+    const plan = await planIdentityMove({ previous });
+    assert.equal(plan.nodeId, me.id);
+    assert.equal(plan.moves.length, 1);
+    // Closed right after saving: the next start changes nothing more.
+    const again = await planIdentityMove({ previous: { ...previous, nodeId: plan.nodeId }, moves: plan.moves });
+    assert.deepEqual(again, plan);
+    const messages = [{ outPkt: { srcNodeId: "0x1A2B" } }, { outPkt: { srcNodeId: me.id } }, {}];
+    retargetOutbox(messages, again.moves, again.nodeId);
+    assert.equal(messages[0].outPkt.srcNodeId, me.id);
+    // A contact that holds my key accepts the announcement.
+    const self = { nodeId: me.id, callsign: "me", pubKeyB64: me.pub };
+    const pkt = await signPacket(me.priv, nodeReplacedPacket(again.moves[0], self));
+    const book = await bookWith({ id: "0x1A2B", pub: me.pub }, { id: me.id, pub: me.pub });
+    assert.ok(await checkReplacement(pkt, book, "0xFFFF000011112222"));
+    // A login that changes the key proves it with the old one.
+    const account = await person();
+    const login = await planIdentityMove({
+      previous: { ...previous, nodeId: me.id }, next: { privKeyB64: account.priv, pubKeyB64: account.pub }, moves: again.moves
+    });
+    assert.equal(login.nodeId, account.id);
+    assert.equal(JSON.parse(login.moves.at(-1).proof).opk, me.pub);
+  },
+
+  async theSignatureCoversTheSourceId() {
+    const alice = await person();
+    for (const type of ["CHAT", "E2EE_DM", "HEARTBEAT", "SOS"]) {
+      const pkt = await packet(alice, type, { payload: "x" });
+      assert.equal(await dr.verifyCallHeader(alice.pub, pkt), true);
+      assert.equal(await dr.verifyCallHeader(alice.pub, { ...pkt, srcNodeId: "0x1234123412341234" }), false);
+    }
+  },
+
+  async aSignalSealedToTheShortFormOfMyIdOpens() {
+    const me = await person();
+    const short = "0x" + idHex(me.id).slice(-4);
+    const sealed = await dr.sealSignalForChannelRoom({ type: "CALL_RING", dstNodeId: short, packetId: "p" }, me.pub);
+    assert.equal((await dr.openSealedSignal(sealed, me.id, me.priv))?.type, "CALL_RING");
+    assert.equal(await dr.openSealedSignal(sealed, "0x1111222233334444", me.priv), null);
+  },
+
+  async theUsernameRecordStillVerifiesAfterTheMove() {
+    const me = await person();
+    const claim = (id) => `PM_CLAIM_V2|zz|${id}|${me.pub}|5`;
+    const relay = async (storesNodeId, failOn = 0) => {
+      const record = { nodeId: "0x1A2B", displayName: "Zz", publicKeyBase64: me.pub, claimedAt: 5,
+        sig: await dr.signMessageWithEcKey(me.priv, claim("0x1A2B")) };
+      let puts = 0;
+      const fetchImpl = async (url, init) => {
+        if (init.method !== "PUT") return { ok: true, json: async () => ({ found: true, record: { ...record } }) };
+        if (++puts === failOn) throw new Error("closed");
+        const body = JSON.parse(init.body);
+        assert.equal(body.displayName, "Zz");
+        if (storesNodeId) record.nodeId = body.nodeId;
+        record.sig = body.sig;
+        return { ok: true, json: async () => ({}) };
+      };
+      const run = () => refreshAccountRecord({ relayBase: "http://relay.invalid", username: "zz", authToken: "t",
+        nodeId: me.id, privKeyB64: me.priv, pubKeyB64: me.pub, fetchImpl });
+      const verifies = () => dr.verifyEcSignature(me.pub, claim(record.nodeId), record.sig);
+      return { record, run, verifies };
+    };
+    const current = await relay(true);
+    assert.equal(await current.run(), "updated");
+    assert.equal(current.record.nodeId, me.id);
+    assert.equal(await current.run(), "current");
+    assert.equal(await current.verifies(), true);
+    const older = await relay(false);
+    assert.equal(await older.run(), "kept");
+    assert.equal(older.record.nodeId, "0x1A2B");
+    assert.equal(await older.verifies(), true);
+    const interrupted = await relay(false, 2);
+    assert.equal(await interrupted.run(), "failed");
+    assert.equal(await interrupted.run(), "kept", "the next start puts the signature right");
+    assert.equal(await interrupted.verifies(), true);
+  },
+
+  async keyTextsExistInEnglishAndGreek() {
+    for (const key of ["keyChanged", "keyWaiting", "keyRefused", "chatMoved", "chatMovedNewKey", "sosUnconfirmed"]) {
+      assert.ok(TRANSLATIONS.en[key], `en ${key}`);
+      assert.ok(TRANSLATIONS.el[key] && TRANSLATIONS.el[key] !== TRANSLATIONS.en[key], `el ${key}`);
+    }
+  }
+};
+
+/** Runs every test, prints each failure, and fails at the end. */
+export async function testPeerKeyRules() {
+  const failed = [];
+  for (const [name, run] of Object.entries(PEER_KEY_TESTS)) {
+    try {
+      await run();
+    } catch (err) {
+      failed.push(name);
+      console.log(`FAIL ${name}: ${String(err?.message || err).split("\n").slice(0, 3).join(" ")}`);
+    }
+  }
+  assert.deepEqual(failed, [], "peer key rules");
+  console.log(`PASS testPeerKeyRules (${Object.keys(PEER_KEY_TESTS).length})`);
+}

@@ -3,6 +3,12 @@
 
 export const TRANSLATIONS = {
   en: {
+    keyChanged: "The security key of {name} changed. If you did not expect this, check it with them in person.",
+    keyWaiting: "A different security key arrived for {name}. It was not used, and messages still go to the old key. If they really changed it, scan their QR code.",
+    keyRefused: "A packet with a different security key arrived for {name}. It was not used.",
+    chatMoved: "{name} has a new ID. The old one confirmed it, so this chat goes on here.",
+    chatMovedNewKey: "{name} has a new security key. The old key confirmed it, so this chat goes on here.",
+    sosUnconfirmed: "(identity not confirmed)",
     appName: "PulseMesh",
     subtitleOffGrid: "v2.4.9 Web & iPhone PWA • Self-Healing Double Ratchet • WebRTC Opus",
     tabMap: "Map",
@@ -75,6 +81,12 @@ export const TRANSLATIONS = {
     settingsWizardBtn: "Open Quick Setup"
   },
   el: {
+    keyChanged: "Το κλειδί ασφαλείας του {name} άλλαξε. Αν δεν το περιμένατε, επιβεβαιώστε το από κοντά.",
+    keyWaiting: "Ήρθε διαφορετικό κλειδί ασφαλείας για {name}. Δεν χρησιμοποιήθηκε και τα μηνύματα πηγαίνουν ακόμη στο παλιό. Αν το άλλαξε πράγματι, σαρώστε τον κωδικό QR του.",
+    keyRefused: "Ήρθε πακέτο με διαφορετικό κλειδί ασφαλείας για {name}. Δεν χρησιμοποιήθηκε.",
+    chatMoved: "Ο χρήστης {name} έχει νέο αναγνωριστικό. Το παλιό το επιβεβαίωσε, οπότε η συνομιλία συνεχίζεται εδώ.",
+    chatMovedNewKey: "Ο χρήστης {name} έχει νέο κλειδί ασφαλείας. Το παλιό κλειδί το επιβεβαίωσε, οπότε η συνομιλία συνεχίζεται εδώ.",
+    sosUnconfirmed: "(η ταυτότητα δεν επιβεβαιώθηκε)",
     appName: "PulseMesh",
     subtitleOffGrid: "v2.4.9 Web & iPhone PWA • Double Ratchet • WebRTC Opus",
     tabMap: "Χάρτης",

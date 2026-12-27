@@ -652,8 +652,11 @@ export async function sealSignalForChannelRoom(inner, recipientPubB64) {
 /** The inner packet of a sealed signal addressed to us, or null. */
 export async function openSealedSignal(sealed, myNodeId, myPrivB64) {
   const dst = sealed?.dstNodeId || sealed?.dstId || "";
-  if (sealedNodeLabel(dst) !== sealedNodeLabel(myNodeId)) return null;
-  const plain = await decryptInboxEnvelope(sealed.payload || sealed.p || "", myPrivB64, sealedNodeLabel(myNodeId));
+  // A phone may address us by the four character form of our ID, and then seals under that label.
+  const mine = sealedNodeLabel(myNodeId);
+  const label = sealedNodeLabel(dst);
+  if (label !== mine && !(label.length === 9 && mine.endsWith(label.slice(5)))) return null;
+  const plain = await decryptInboxEnvelope(sealed.payload || sealed.p || "", myPrivB64, label);
   if (!plain || !plain.startsWith("{")) return null;
   try { return JSON.parse(plain); } catch { return null; }
 }

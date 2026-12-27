@@ -63,6 +63,7 @@ import {
 } from "../src/crypto/encryptedBackup.js";
 import { parsePulseMeshQrUri } from "../src/qr/qrScanner.js";
 import { readTileConfig } from "../src/map/tacticalMap.js";
+import { testPeerKeyRules } from "./test-peer-keys.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -730,5 +731,6 @@ await testOutboxStoreAndForward();
 await testRefusedInboxPostStaysWaiting();
 await testAccountClaimFitsRelayLimits();
 await testVoiceHubAndroidCallFlow();
+await testPeerKeyRules();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");
