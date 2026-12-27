@@ -309,21 +309,29 @@ Unsending a file stops its chunks and retries, removes its queued copies (includ
 
 ### 9.3 Receipts
 
+A receipt says that the message was opened. A private or group message that did not open with the key of the contact or group is confirmed to nobody, not even without proof, and a public channel packet is never confirmed with proof. In a private chat only the guests of the web portal, who write in the clear, get a receipt for such a message, without proof.
+
 The payload of `CHAT_ACK` and `CHAT_READ` stays the message ID. The packet ID ends in `_p` and the first 16 bytes, in hex, of `HMAC-SHA256(secret, "PM_RCPT_V1|" || type || "|" || message ID || "|" || acker's node ID in upper case hex without 0x)`. `secret` is the P-256 ECDH secret of the two identity keys, or the group key. A receipt for a private or group message counts only from who it was sent to, whatever transport brought it. Once a contact has sent a valid proof in a private chat, a receipt of theirs without one is ignored there. A group proof shows membership only and changes nothing about which receipts are accepted later.
 
 A receipt without a valid proof shows a message as delivered at most. It never marks it as read. It ends the quick retries, as before, but the message is still sent again after a key change while its copy is queued. Only a private message can be marked as read. Receipts for `chg_` IDs are ignored.
 
-The queued courier copy is removed by a proven receipt, and by any accepted receipt if it is a public channel message or a group invite. Any other copy that was confirmed without proof is kept for 1 hour at most, only the newest 3 per destination, behind everything else in the queue.
+The queued courier copy of a private message is removed by a proven receipt, and that of a public channel message by any accepted receipt. A copy that was confirmed without proof is kept for 1 hour at most, only the newest 3 per destination, behind everything else in the queue.
 
-The queue is handed over, both on connect and in answer to `DTN_BLOOM_SYNC`, in this order: SOS and group invites; up to 12 of this phone's newest queued edits and unsends, each directly behind its message if that is still queued; other messages; copies confirmed without proof. Which message a queued change is about is stored on the sending phone only and is not sent.
+**Group messages and group states.** A queued `GROUP_CHAT`, `GROUP_INVITE` or `MSG_CHANGE` of a group waits for the members who were in the group when it was written (for an invitation: those it wraps the key for) and are still in. A member who was removed and added again counts as one who came later. A `GROUP_CHAT` or `GROUP_INVITE` is removed when every member it waits for has confirmed it with proof, or it expires. A receipt without proof from a member does not end the waiting; once nothing but such receipts is missing, the copy is treated like any copy that was confirmed without proof. From a contact who has proved a receipt in a private chat it is ignored. Changes are not confirmed and wait until they expire. A newer state of a group takes the place of the queued one for each member it is for. Who is still waited for is stored with the queued copy on the sending phone only, and is not sent.
+
+A queued group packet is not handed to a phone that has confirmed it, was removed, or was added later. Other phones may get it and carry it. Under a key that is no longer live it is handed to nobody: a message or change is encrypted again with the key in use, under the same ID, or waits until there is one, and an old state waits for the newer one that takes its place. A waiting message is also encrypted again when the group gets a new key and nobody came in since it was written. A phone that is given a new live key sends the newest of these messages (at most 5, of the last 10 minutes) at once.
+
+The queue is handed over, both on connect and in answer to `DTN_BLOOM_SYNC`, in this order: SOS and group invites; up to 12 of this phone's newest queued edits and unsends for each chat, each directly behind its message if that is still queued; other messages; copies confirmed without proof. Which message a queued change is about is stored on the sending phone only and is not sent.
 
 ### 9.4 Copies That Arrive Again
 
-Packet IDs seen are only remembered while the app runs. A received message is therefore also noted with its author's ID and a hash of its packet. A packet that matches a stored message of the same author is not opened, counted or announced again; only the `CHAT_ACK` is sent. A message that opens and has the text of the stored one, or whose stored one was edited or unsent, is handled the same way. A packet that does not open but whose ID belongs to a message the same contact proved before is confirmed without resetting the session or asking for a re-send. Another message under an ID that is taken is stored as `id~1`.
+Packet IDs seen are only remembered while the app runs. For message and group packets the ID alone does not count: the same ID with other content (type, sender, destination, group, payload, attached key or wrapped keys) is another packet, also for the radios and for relaying. A packet that does not open therefore never uses up the ID of a message.
+
+A received message is also noted with its author's ID and, if it opened, a hash of its packet. A packet that matches a stored message of the same author is not opened, counted or announced again; only the `CHAT_ACK` is sent, with proof if the stored one had opened. A message that opens and has the text of the stored one, or whose stored one was edited or unsent, is handled the same way. In a private chat a message that opens under the ID of a stored one that had opened is that message, sent again after its sender edited it: the newer text replaces the older one and the entry is marked as edited. A packet that does not open but whose ID is that of a message the same contact proved before is confirmed without resetting the session or asking for a re-send. An entry that was stored without opening gives up its ID to a message that opens, and changes are never applied to it. Otherwise another message under an ID that is taken is stored as `id~1`.
 
 ### 9.5 Older Versions
 
-Phones up to 2.4.9 ignore `MSG_CHANGE` and do not forward it, so they keep the old text. Their `MSG_EDIT` and `MSG_UNSEND` are ignored. Their receipts carry no proof, so their messages show as delivered and never as read, the courier copy of a private or group message stays for up to 1 hour, and anyone who can send packets under their node ID can forge that delivery mark.
+Phones up to 2.4.9 ignore `MSG_CHANGE` and do not forward it, so they keep the old text. Their `MSG_EDIT` and `MSG_UNSEND` are ignored. Their receipts carry no proof, so their messages show as delivered and never as read, the courier copy of a private message stays for up to 1 hour (that of a group message as long as other members have not confirmed it, then for up to 1 hour), and anyone who can send packets under their node ID can forge that delivery mark.
 
 ---
 
@@ -377,7 +385,9 @@ Who gave a number to an entry and who made a key are also sent. No tag proves wh
 
 The answers go to the same member at most once in 10 minutes for the same state. A phone remembers at most 500 answers, and apart from those at most 500 to people who ask to join (10.6), so that strangers cannot use up the places of members. An answer without a live key travels as a `GROUP_JOIN` with `payload` = `state`.
 
-If the key in use stops being live, also when that happens some time before the next key comes, a phone sends its own text messages of the last 10 minutes that nobody confirmed (at most 5) again with the next key and the same packet ID.
+What a phone has queued for a group goes out under a live key only (9.3). The chat shows a group message as delivered once one member has confirmed it, and the message goes on waiting for the others.
+
+A member added by `@name` must be a contact the user chose, under the key that the claim of that name has. Otherwise nobody is added and the user is told.
 
 A member whose key the phone does not know is named on its screen and gets the state when the key arrives. One whose key is known but proves nothing is named too, with the advice to write to them or verify them, and gets it then.
 
@@ -433,6 +443,8 @@ Each addition, removal, leave, new ID or new key that another phone made leaves 
 
 The line about someone who comes in says whose message brought them in. If the sender of the state had not heard of a removal that this phone knows, the line says that and who is out.
 
+A line that says that a member who is listed by four characters changed the group, without this phone taking the change, is written only if the packet opens with that sender's key or has a good tag of theirs. A packet that does not is not remembered for that line.
+
 If someone who is not in the group on this phone proves who they are and sends a state or invitation for it, nothing is taken, and the chat says once who it is and what to do: add them, and leave an entry with another ID of theirs as it is. Another phone can have linked the two IDs, and then a removal of the old one puts the new one out as well. For people who are no contacts the user chose, there are at most 3 such lines for each group in a day.
 
 ### 10.9 2.4.9
@@ -446,4 +458,6 @@ An invitation without `pm3` and without a marked key comes from 2.4.9. For a gro
 * Someone added only by a member who was being removed at that moment, or who left before anyone else heard of it, is not taken by the others: that cannot be told from a removed member who brings someone in. They must be added again. Their own phone and those that refuse them say so (10.8).
 * Someone who was removed can still bring in a second identity through a member who has not heard of the removal, and that identity gets the key. This is not prevented: the same person could have been brought in just before the removal, and a rule about who told whom would split honest groups. The chat says whose message brought them in, and that the sender had not heard of the removal (10.8). It does not say who added them, because nobody can check that. Any member can remove them.
 * A member who is listed by the ID of their name, and whose key cannot be linked to it (10.1), has to be added again by the ID of their key.
+* A group proof shows that a member made the receipt, not which one: any member can confirm in another's name, and that member is then no longer handed the message.
+* Who is in a group reads what is sent under its key. A message that waits for someone and is encrypted again after a removal can be overheard by a member who came in after it was written; it is not handed to them. A member who missed an addition can miss the key of a message written just after it, if another addition follows before they are back.
 * A phone that has heard nothing of a removal goes on using the last key until it hears one packet of a member who has.

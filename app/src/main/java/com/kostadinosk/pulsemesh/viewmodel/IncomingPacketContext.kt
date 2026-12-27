@@ -25,6 +25,7 @@ import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.DtnCourierEngine
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
+import com.kostadinosk.pulsemesh.service.packetCopyKey
 import com.kostadinosk.pulsemesh.util.PersistentChatManager
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import com.kostadinosk.pulsemesh.service.TacticalAudioService
@@ -191,34 +192,29 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
 
         // Global 4000-ID deduplication across all radios to prevent multi-hop infinite loops
         var isRepeat = false
+        val copyKey = packetCopyKey(packet)
         if (packet.type != "HEARTBEAT" && packet.type != "GPS_BEACON") {
-            isRepeat = !recordPacketIdIfNew(packet.packetId)
+            isRepeat = !recordPacketIdIfNew(copyKey)
             // An invitation that was not taken is looked at again, but not passed on again.
             // So is a group message that could not be read: the key may have come meanwhile.
             val isLookedAtAgain = (packet.type == "GROUP_INVITE" && packet.packetId in peerIdentity.refusedInvites) ||
                 (packet.type == "GROUP_CHAT" && peerIdentity.droppedGroupPackets[packet.groupId.ifBlank { packet.dstNodeId }.trim()]
                     ?.contains(packet.packetId) == true)
             if (isRepeat && !isLookedAtAgain) {
-                // Even when a retried CHAT / E2EE_DM / GROUP_CHAT arrives again, still return a rate-limited CHAT_ACK
-                // if we already received it so the sender doesn't get stuck on "NO ACK / RETRY"!
-                if (packet.packetId.isNotBlank() &&
-                    (packet.type == "CHAT" || packet.type == "E2EE_DM" || packet.type == "GROUP_CHAT")
-                ) {
+                // A message that was confirmed is confirmed again, so that its sender does not go on sending it. One
+                // that was not, because it did not open, is not.
+                val isProven = peerIdentity.confirmedCopies[copyKey]
+                if (isProven != null) {
                     val isBroadcastMsg = packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST" || packet.dstNodeId == "ENC_TACNET"
                     val isDmForMe = normalizeId(packet.dstNodeId) == normSelf
-                    val grpId = packet.groupId.ifBlank { packet.dstNodeId }.trim()
-                    val isGroupMember = packet.type == "GROUP_CHAT" && grpId.isNotBlank() &&
-                        (_uiState.value.meshGroups.any { it.groupId == grpId && it.memberIds.any { m -> normalizeId(m) == normSelf } })
-                    if (isBroadcastMsg || isDmForMe || isGroupMember) {
+                    val grpId = if (packet.type.startsWith("GROUP_")) packet.groupId.ifBlank { packet.dstNodeId }.trim() else ""
+                    if (isBroadcastMsg || isDmForMe || (grpId.isNotBlank() && myGroup(grpId) != null)) {
                         val nowAck = System.currentTimeMillis()
                         val lastSent = lastDuplicateAckSentMs[packet.packetId] ?: 0L
                         if (nowAck - lastSent >= 800L) {
                             lastDuplicateAckSentMs[packet.packetId] = nowAck
                             val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                                packetId = receiptPacketId(
-                                    "CHAT_ACK", packet.packetId, packet.srcNodeId,
-                                    if (packet.type == "GROUP_CHAT") grpId else ""
-                                ),
+                                packetId = receiptPacketId("CHAT_ACK", packet.packetId, packet.srcNodeId, grpId, isProven),
                                 srcNodeId = state.localNodeId,
                                 srcCallsign = state.operatorCallsign,
                                 dstNodeId = packet.srcNodeId,
@@ -249,7 +245,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
                 delay(com.kostadinosk.pulsemesh.mesh.RelayDelayPolicy.delayMs(packet.type, packet.rssiDbm, Random.nextDouble()))
                 if (com.kostadinosk.pulsemesh.mesh.RelayDelayPolicy.shouldSkipRepeat(
                         packet.type, packet.dstNodeId, packet.hops,
-                        com.kostadinosk.pulsemesh.service.RelayHeardTracker.heardHops(packet.packetId)
+                        com.kostadinosk.pulsemesh.service.RelayHeardTracker.heardHops(copyKey)
                     )
                 ) {
                     ConnectionDoctor.record("MESH", "RELAY_SKIPPED_ALREADY_REPEATED", "Heard another relay of ${packet.type}")

@@ -53,8 +53,6 @@ private const val MAX_ANSWERS = 500
 private const val MAX_STRANGER_LINES = 3
 private const val STRANGER_LINES_MS = 24 * 60 * 60_000L
 private const val ANSWER_INTERVAL_MS = 10 * 60_000L
-private const val RESEND_AGE_MS = 10 * 60_000L
-private const val MAX_RESENT = 5
 private const val CODE_VALID_MS = 60 * 60_000L
 private const val CODE_ANSWER_MS = 24 * CODE_VALID_MS
 private const val NOTICE_BADGE = "[GROUP NOTICE]"
@@ -64,6 +62,9 @@ private fun hexOf(id: String) = PeerKeyPolicy.idHex(id)
 
 private fun sha256Hex(bytes: ByteArray) =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+private const val RESEND_AGE_MS = 10 * 60_000L
+private const val MAX_RESENT = 5
 
 /**
  * The ID this phone has in its groups: the one that its key proves. Between signing up and the next start it uses
@@ -162,7 +163,7 @@ internal fun MeshViewModel.stateOf(group: MeshGroup): GroupState {
 }
 
 /** The ID in [state] of the member that is shown as [entry]. */
-private fun MeshViewModel.memberId(state: GroupState, entry: String): String? {
+internal fun MeshViewModel.memberId(state: GroupState, entry: String): String? {
     val hex = hexOf(entry)
     val full = hexOf(fullIdOf(entry))
     val self = selfHex()
@@ -226,6 +227,8 @@ private fun MeshViewModel.storeState(
     if (changed == group) return group
     // Whoever goes out can have a code that was shown while they were in.
     if (before.inIds.any { !next.isIn(it) }) endGroupCode(group.groupId)
+    // What waits under a key that has ended is not sent with it any more.
+    resendUnderNewKey(changed)
     if (sender != null) tellChanges(changed, before, next, sender, incoming)
     refreshConversationsList()
     scheduleAccountBackupSync()
@@ -238,16 +241,17 @@ private fun MeshViewModel.storeState(
 }
 
 /**
- * Messages that the user wrote while this phone had no key for the group. If the last key does not count any more,
- * also the newest ones that nobody has confirmed: they were sent with it.
+ * Messages that the user wrote while this phone had no key for the group. If the last key does not count any more, also
+ * the newest ones that nobody has confirmed and whose copy is no longer queued: what is queued is sent from there.
  */
 private fun MeshViewModel.sendWaitingGroupMessages(groupId: String, wasReplaced: Boolean = false) {
     val oldest = System.currentTimeMillis() - RESEND_AGE_MS
     val own = persistentChatManager.findPackets("group_$groupId") { !it.isIncoming && !it.isDelivered && !it.isUnsent }
-    val unread = own.filter {
-        wasReplaced && it.timestamp >= oldest && "| GROUP AES-256-GCM]" in it.rawHexBadge && !it.content.startsWith("[[PM_FILE]]:")
+    val lost = own.filter {
+        wasReplaced && it.timestamp >= oldest && "| GROUP AES-256-GCM]" in it.rawHexBadge &&
+            !it.content.startsWith("[[PM_FILE]]:") && dtnCourierEngine.queued(it.id) == null
     }
-    (own.filter { it.waitsForKey() } + unread.sortedByDescending { it.timestamp }.take(MAX_RESENT))
+    (own.filter { it.waitsForKey() } + lost.sortedByDescending { it.timestamp }.take(MAX_RESENT))
         .distinctBy { it.id }.forEach { retrySendChatPacket(it, forceReencryptDm = true) }
 }
 
@@ -455,7 +459,7 @@ private fun MeshViewModel.mayTell(group: MeshGroup, c: IncomingPacketContext, is
     if (state.isIn(sender)) return true
     if (state.isOut(sender)) {
         sayOut(group, sender)
-    } else if (sender.length == 16 && sender.takeLast(4) in state.openShorts && provenKeys(c).isNotEmpty()) {
+    } else if (sender.length == 16 && sender.takeLast(4) in state.openShorts && provenKeys(c).isNotEmpty() && isTheirs()) {
         val id = "gask_${group.groupId}_${sender.takeLast(4)}"
         if (persistentChatManager.getPacket("group_${group.groupId}", id) == null) {
             addGroupLine(
@@ -826,9 +830,33 @@ internal fun MeshViewModel.changeGroup(groupId: String, change: (GroupState) -> 
 /** The user adds the member that they named by ID or @name. */
 internal fun MeshViewModel.addMemberToGroup(groupId: String, input: String) {
     val named = input.trim()
-    val nodeId = if (named.startsWith("@")) prefs.getUsernameClaim(named.drop(1))?.nodeId else named
-    val hex = groupIdOf(nodeId.orEmpty())
+    val hex = if (named.startsWith("@")) idOfName(named) else groupIdOf(named)
+    if (hex == null || !MEMBER_HEX.matches(hex)) {
+        val group = myGroup(groupId) ?: return
+        addGroupLine(
+            group, "gadd_${groupId}_${System.currentTimeMillis()}",
+            tr(
+                "$named was not added: this phone cannot tell who that is. Write to them or verify them first, or add " +
+                    "them by their node ID.",
+                "Δεν προστέθηκε το $named: αυτό το τηλέφωνο δεν ξέρει ποιος είναι. Γράψτε του ή επαληθεύστε τον πρώτα, " +
+                    "ή προσθέστε τον με το node ID του."
+            )
+        )
+        return
+    }
     changeGroup(groupId) { state -> if (!MEMBER_HEX.matches(hex)) null else state.added(hex, selfHex())?.takeIf { it.isIn(hex) } }
+}
+
+/**
+ * The ID of the contact the user chose who has the name [named]. Anyone can claim a name, so it counts only if the
+ * claim has the key that this phone has for that contact.
+ */
+private fun MeshViewModel.idOfName(named: String): String? {
+    val claim = prefs.getUsernameClaim(named.removePrefix("@")) ?: return null
+    val hex = groupIdOf(claim.nodeId)
+    val ids = listOf("0x$hex", claim.nodeId)
+    val isTheirs = ids.any { contactKeyOf(it) == claim.publicKeyBase64.trim() } && ids.any { isChosenContact(it) }
+    return hex.takeIf { isTheirs }
 }
 
 internal fun MeshViewModel.removeMemberFromGroup(groupId: String, shown: String) {
@@ -1169,6 +1197,8 @@ internal fun MeshViewModel.forgetGroup(groupId: String) {
     val remaining = groups.filterNot { it.groupId == groupId }
     prefs.saveMeshGroups(remaining)
     prefs.removeGroupAesKey(groupId)
+    dtnCourierEngine.removeGroup(groupId)
+    _uiState.update { it.copy(pendingDtnCount = dtnController.activeCount()) }
     endGroupCode(groupId)
     _uiState.update { it.copy(meshGroups = remaining) }
     keepRequests { it.group.groupId != groupId }

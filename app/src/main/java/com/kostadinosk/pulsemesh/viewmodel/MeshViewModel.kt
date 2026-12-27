@@ -2421,8 +2421,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Room-backed Epidemic DTN Store-and-Forward Courier Outbox (5,000 bundles / 20 MB / 72h TTL).
      */
-    fun enqueueDtnPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket, about: String = "") {
-        val count = dtnController.enqueue(packet, about)
+    fun enqueueDtnPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket, about: String = "", waiting: Waiting? = null) {
+        val count = dtnController.enqueue(packet, about, waiting ?: audienceOf(packet))
         _uiState.update { it.copy(pendingDtnCount = count) }
     }
 
@@ -2438,7 +2438,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         if (normPeer.isBlank() || normPeer == normalizeId(_uiState.value.localNodeId)) return
         if (!dtnFlushedPeers.add(normPeer)) return
 
-        val eligible = dtnController.activeBundles().filter { pkt ->
+        val eligible = queuedFor(peerNodeId).filter { pkt ->
             pkt.dstNodeId == "ALL" ||
                 pkt.dstNodeId == "BROADCAST" ||
                 pkt.dstNodeId == "ENC_TACNET" ||
@@ -2455,7 +2455,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             val bloomPkt = dtnController.buildBloomSyncPacket(st.localNodeId, st.operatorCallsign, peerNodeId)
             sendOmniPacket(bloomPkt)
             for (pkt in eligible.take(24)) {
-                sendOmniPacket(pkt)
+                if (isHandedTo(pkt, peerNodeId)) sendOmniPacket(pkt)
                 delay(120L)
             }
         }
@@ -3020,10 +3020,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal fun forgetSeenPacketId(packetId: String) {
         if (packetId.isBlank()) return
         synchronized(seenIncomingPacketIds) {
-            seenIncomingPacketIds.remove(packetId)
+            seenIncomingPacketIds.removeAll { it == packetId || it.startsWith("$packetId|") }
         }
         synchronized(relayedPacketIds) {
-            relayedPacketIds.remove(packetId)
+            relayedPacketIds.removeAll { it == packetId || it.startsWith("$packetId|") }
         }
     }
 

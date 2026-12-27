@@ -2605,8 +2605,9 @@ class OffGridBleMeshEngine(
                 type == "VOICE_STREAM" ||
                 type == "VOICE_PTT"
             if (type != "HEARTBEAT" && type != "GPS_BEACON" && !isCallControl) {
-                if (!seenPacketIds.markIfNew(packetId)) {
-                    RelayHeardTracker.note(packetId, root.optInt("hops", 0))
+                val copyKey = packetCopyKey(root, packetId, type, srcNodeId)
+                if (!seenPacketIds.markIfNew(copyKey)) {
+                    RelayHeardTracker.note(copyKey, root.optInt("hops", 0))
                     return
                 }
             }

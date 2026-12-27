@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.viewmodel.controllers
 
+import com.kostadinosk.pulsemesh.model.Waiting
 import com.kostadinosk.pulsemesh.service.DtnCourierEngine
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 
@@ -18,12 +19,12 @@ class DtnController(
     }
 
     /** [about]: the message that an edit or unsend of this phone is about. */
-    fun enqueue(packet: WireMeshPacket, about: String = ""): Int {
+    fun enqueue(packet: WireMeshPacket, about: String = "", waiting: Waiting? = null): Int {
         if (packet.type == "CHAT" || packet.type == "E2EE_DM" ||
             packet.type == "GROUP_CHAT" || packet.type == "GROUP_INVITE" || packet.type == "SOS" ||
             packet.type == "MSG_CHANGE" || packet.type == "GROUP_JOIN"
         ) {
-            dtnEngine.enqueueBundle(packet, about = about)
+            dtnEngine.enqueueBundle(packet, about = about, waiting = waiting)
         }
         return dtnEngine.getActiveCount()
     }
@@ -57,8 +58,8 @@ class DtnController(
         hops = 0
     )
 
-    fun onRemoteBloomSyncReceived(remoteBloomBase64: String): List<WireMeshPacket> {
-        return dtnEngine.computeMissingBundlesForPeer(remoteBloomBase64)
+    fun onRemoteBloomSyncReceived(remoteBloomBase64: String, isFor: (WireMeshPacket) -> Boolean): List<WireMeshPacket> {
+        return dtnEngine.computeMissingBundlesForPeer(remoteBloomBase64, isFor = isFor)
     }
 
     fun onCustodyAckReceived(packetId: String): Int {

@@ -259,6 +259,20 @@ class PersistentChatManager(context: Context) {
         return packet
     }
 
+    /** Gives the entry [packetId] of [threadId] another ID if [test] is true for it. */
+    @Synchronized
+    fun moveAside(threadId: String, packetId: String, test: (MeshPacket) -> Boolean) {
+        val here = getPacket(threadId, packetId)?.takeIf(test) ?: return
+        val row = messageDao.getOneInThread(threadId, packetId) ?: return
+        val freeId = generateSequence(1) { it + 1 }.map { "$packetId~$it" }
+            .first { messageDao.getOneInThread(threadId, it) == null }
+        messageDao.upsert(row.copy(id = freeId))
+        memoryCache[threadId]?.let { list ->
+            val at = list.indexOfFirst { it.id == packetId }
+            if (at >= 0) list[at] = here.copy(id = freeId)
+        }
+    }
+
     /**
      * Changes a message in [threadId], or in every chat that has it. It can be in memory or only in the database.
      * [change] returns null if there is nothing to change.

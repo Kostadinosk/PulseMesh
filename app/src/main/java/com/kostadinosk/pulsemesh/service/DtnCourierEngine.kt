@@ -9,6 +9,7 @@ import com.kostadinosk.pulsemesh.crypto.KeystoreMasterKeyManager
 import com.kostadinosk.pulsemesh.data.db.DatabaseFactory
 import com.kostadinosk.pulsemesh.data.db.DtnBundleEntity
 import com.kostadinosk.pulsemesh.data.db.DtnDao
+import com.kostadinosk.pulsemesh.model.Waiting
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -226,6 +227,9 @@ class DtnCourierEngine(context: Context) {
         /** In the stored copy only: the message that an edit or unsend of this phone is about. */
         private const val ABOUT = "about"
 
+        /** In the stored copy only: whom a group packet of this phone still waits for. */
+        private const val WAIT = "wait"
+
         fun priorityFor(packet: WireMeshPacket): Int {
             return when (packet.type.uppercase()) {
                 "SOS" -> 4
@@ -244,22 +248,20 @@ class DtnCourierEngine(context: Context) {
         priority: Int = priorityFor(packet),
         maxBytes: Long = DEFAULT_MAX_BYTES,
         maxCount: Int = DEFAULT_MAX_BUNDLES,
-        about: String = ""
+        about: String = "",
+        waiting: Waiting? = null
     ) {
         if (packet.packetId.isBlank() || packet.payload.isBlank()) return
-        val wireJsonPlain = serializeWirePacket(packet).let {
-            if (about.isBlank()) it else JSONObject(it).put(ABOUT, about).toString()
-        }
-        val storedWire = if (DatabaseFactory.requiresFieldEncryption()) {
-            KeystoreMasterKeyManager.wrapString(appContext, wireJsonPlain)
-        } else {
-            wireJsonPlain
-        }
+        val existing = dtnDao.getById(packet.packetId)
+        // What is known about who has confirmed it stays when it is queued again.
+        val known = existing?.let { decrypt(it) }?.waiting
+        val wireJsonPlain = storedJson(packet, about, known ?: waiting)
+        val storedWire = seal(wireJsonPlain)
         val now = System.currentTimeMillis()
         var expiresAt = if (ttlMs > 0L) now + ttlMs else 0L
         var rank = priority
         // Sending it again does not make an unproven receipt forgotten.
-        dtnDao.getById(packet.packetId)?.takeIf { it.priority == UNPROVEN_PRIORITY }?.let {
+        existing?.takeIf { it.priority == UNPROVEN_PRIORITY || known != null }?.let {
             rank = it.priority
             expiresAt = it.expiresAtMs
         }
@@ -276,8 +278,73 @@ class DtnCourierEngine(context: Context) {
             custodyAcked = false,
             sizeBytes = wireJsonPlain.toByteArray(Charsets.UTF_8).size
         )
+        // Of the states of a group only the newest one for each member is kept.
+        if (packet.type == "GROUP_INVITE" && waiting != null) replaceOlderStates(packet, waiting)
         dtnDao.upsert(entity)
         pruneExpiredAndEnforceCap(maxBytes = maxBytes, maxCount = maxCount, nowMs = now)
+    }
+
+    private fun replaceOlderStates(packet: WireMeshPacket, waiting: Waiting) {
+        for ((other, older) in waitingBundles()) {
+            if (other.type != "GROUP_INVITE" || other.groupId != packet.groupId || other.packetId == packet.packetId) continue
+            val left = older.without(waiting.all)
+            if (left != older) setWaiting(other.packetId, left)
+        }
+    }
+
+    private fun storedJson(packet: WireMeshPacket, about: String, waiting: Waiting?): String {
+        val plain = serializeWirePacket(packet)
+        if (about.isBlank() && waiting == null) return plain
+        val json = JSONObject(plain)
+        if (about.isNotBlank()) json.put(ABOUT, about)
+        if (waiting != null) json.put(WAIT, waiting.toJson())
+        return json.toString()
+    }
+
+    private fun seal(json: String): String =
+        if (DatabaseFactory.requiresFieldEncryption()) KeystoreMasterKeyManager.wrapString(appContext, json) else json
+
+    private fun rewrite(entity: DtnBundleEntity, packet: WireMeshPacket, about: String, waiting: Waiting?) {
+        val json = storedJson(packet, about, waiting)
+        dtnDao.upsert(entity.copy(wireJson = seal(json), sizeBytes = json.toByteArray(Charsets.UTF_8).size))
+    }
+
+    /** The queued copy with this ID, and whom it waits for if it is a group packet of this phone. */
+    @Synchronized
+    fun queued(packetId: String): Pair<WireMeshPacket, Waiting?>? =
+        dtnDao.getById(packetId)?.let { decrypt(it) }?.let { it.packet to it.waiting }
+
+    /** All queued packets that wait for members of a group. */
+    @Synchronized
+    fun waitingBundles(nowMs: Long = System.currentTimeMillis()): List<Pair<WireMeshPacket, Waiting>> =
+        dtnDao.getActiveBundlesPrioritized(nowMs).mapNotNull { decrypt(it) }
+            .mapNotNull { bundle -> bundle.waiting?.let { bundle.packet to it } }
+
+    /** A copy that waits for nobody goes. One for which only unproven receipts are missing is kept like any such copy. */
+    @Synchronized
+    fun setWaiting(packetId: String, waiting: Waiting, nowMs: Long = System.currentTimeMillis()) {
+        val bundle = dtnDao.getById(packetId)?.let { decrypt(it) } ?: return
+        if (waiting.isDone) {
+            handleCustodyAck(packetId)
+            return
+        }
+        rewrite(bundle.entity, bundle.packet, bundle.about, waiting)
+        if (waiting.isOnlyUnproven) dtnDao.getById(packetId)?.let { demote(it, nowMs) }
+    }
+
+    /** The same message under another key: it waits as long, and for the same members. */
+    @Synchronized
+    fun replaceQueued(packet: WireMeshPacket) {
+        val bundle = dtnDao.getById(packet.packetId)?.let { decrypt(it) } ?: return
+        rewrite(bundle.entity, packet, bundle.about, bundle.waiting)
+    }
+
+    /** Nothing of a group that was deleted is handed over. */
+    @Synchronized
+    fun removeGroup(groupId: String, nowMs: Long = System.currentTimeMillis()) {
+        dtnDao.getActiveBundlesPrioritized(nowMs).mapNotNull { decrypt(it) }
+            .filter { it.packet.groupId == groupId }
+            .forEach { dtnDao.deleteById(it.entity.packetId) }
     }
 
     /** In the order in which they are handed over. */
@@ -287,7 +354,7 @@ class DtnCourierEngine(context: Context) {
         return inSendingOrder(dtnDao.getActiveBundlesPrioritized(nowMs).mapNotNull { decrypt(it) }).map { it.packet }
     }
 
-    private class Bundle(val entity: DtnBundleEntity, val packet: WireMeshPacket, val about: String)
+    private class Bundle(val entity: DtnBundleEntity, val packet: WireMeshPacket, val about: String, val waiting: Waiting?)
 
     /**
      * SOS and group invites first. Then the edits and unsends of this phone, each behind the message it is about if
@@ -296,7 +363,10 @@ class DtnCourierEngine(context: Context) {
      */
     private fun inSendingOrder(bundles: List<Bundle>): List<Bundle> {
         val urgent = bundles.filter { it.entity.priority >= INVITE_PRIORITY }
-        val changes = bundles.filter { it.about.isNotBlank() }.takeLast(MAX_CHANGES_AHEAD).flatMap { change ->
+        // Each chat has its own places, so that many changes of one do not hold back those of another.
+        val ahead = bundles.filter { it.about.isNotBlank() }.groupBy { it.packet.dstNodeId.uppercase() }
+            .values.flatMapTo(HashSet()) { it.takeLast(MAX_CHANGES_AHEAD) }
+        val changes = bundles.filter { it in ahead }.flatMap { change ->
             bundles.filter { it.about.isBlank() && it.entity.packetId.substringBefore("~r") == change.about } + change
         }
         return (urgent + changes + bundles).distinctBy { it.entity.packetId }
@@ -329,7 +399,8 @@ class DtnCourierEngine(context: Context) {
         remoteBloomBase64: String,
         maxBytes: Int = 32_768,
         maxCount: Int = 24,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        isFor: (WireMeshPacket) -> Boolean = { true }
     ): List<WireMeshPacket> {
         val remoteFilter = DtnBloomFilter.fromBase64(remoteBloomBase64) ?: DtnBloomFilter()
         dtnDao.pruneExpiredOrAcked(nowMs)
@@ -337,6 +408,7 @@ class DtnCourierEngine(context: Context) {
             dtnDao.getActiveBundlesPrioritized(nowMs)
                 .filterNot { remoteFilter.mightContain(it.packetId) }
                 .mapNotNull { decrypt(it) }
+                .filter { isFor(it.packet) }
         )
         val out = mutableListOf<WireMeshPacket>()
         var accumulatedBytes = 0
@@ -361,8 +433,8 @@ class DtnCourierEngine(context: Context) {
     }
 
     /**
-     * A receipt for [packetId] arrived. One that proves who sent it ends the copy. So does any for a public message or
-     * a group invite, which nobody can prove. Otherwise anyone can have written it: the copy stays for a short time,
+     * A receipt for [packetId] arrived. One that proves who sent it ends the copy. So does any for a public message,
+     * which nobody can prove. A group packet that waits for its members is not ended by one receipt. Otherwise anyone can have written it: the copy stays for a short time,
      * behind everything else, and only a few for each contact.
      */
     @Synchronized
@@ -370,10 +442,15 @@ class DtnCourierEngine(context: Context) {
         val entity = dtnDao.getById(packetId) ?: return
         // Nobody confirms a call for help, so no receipt without proof touches it.
         if (!isProven && entity.packetType.uppercase().startsWith("SOS")) return
-        if (isProven || entity.packetType == "GROUP_INVITE" || entity.dstId.uppercase() in PUBLIC_DESTINATIONS) {
+        if (decrypt(entity)?.waiting != null) return
+        if (isProven || entity.dstId.uppercase() in PUBLIC_DESTINATIONS) {
             handleCustodyAck(packetId)
             return
         }
+        demote(entity, nowMs)
+    }
+
+    private fun demote(entity: DtnBundleEntity, nowMs: Long) {
         if (entity.priority == UNPROVEN_PRIORITY) return
         val until = nowMs + UNPROVEN_TTL_MS
         dtnDao.upsert(
@@ -433,7 +510,8 @@ class DtnCourierEngine(context: Context) {
             entity.wireJson
         }
         val packet = deserializeWirePacket(rawJson) ?: return null
-        return Bundle(entity, packet, runCatching { JSONObject(rawJson).optString(ABOUT) }.getOrDefault(""))
+        val json = runCatching { JSONObject(rawJson) }.getOrNull()
+        return Bundle(entity, packet, json?.optString(ABOUT).orEmpty(), Waiting.fromJson(json?.optJSONObject(WAIT)))
     }
 
     private fun serializeWirePacket(pkt: WireMeshPacket): String = JSONObject().apply {

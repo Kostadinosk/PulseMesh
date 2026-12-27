@@ -16,6 +16,7 @@ import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
+import com.kostadinosk.pulsemesh.service.FileCrypto
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult
@@ -150,6 +151,32 @@ private fun MeshViewModel.entriesFrom(c: IncomingPacketContext, thread: String, 
         .filter { it.isIncoming && isSameAuthor(writerOf(it), c.identityId) }
 }
 
+/** An entry of this release whose packet proved nobody: it was not opened. */
+internal fun MeshPacket.isUnprovenCopy() = isIncoming && WRITER_NOTE.containsMatchIn(rawHexBadge) && " | PAY " !in rawHexBadge
+
+/** True if the stored copy of [c]'s packet was opened: that is noted with its packet. */
+internal fun MeshViewModel.isOpenedCopy(c: IncomingPacketContext, thread: String): Boolean {
+    val note = packetNote(c.packet.payload)
+    return entriesFrom(c, thread, c.packet.packetId).any { note in it.rawHexBadge }
+}
+
+/**
+ * True if the opened direct message [text] is one that is here, sent again: the same sender under the same ID. A newer
+ * one than the entry has the text that its sender edited it to.
+ */
+internal fun MeshViewModel.takeResentText(c: IncomingPacketContext, thread: String, text: String): Boolean {
+    val id = c.packet.packetId
+    val entry = entriesFrom(c, thread, id).firstOrNull { it.id == id && " | PAY " in it.rawHexBadge } ?: return false
+    if (FileCrypto.readOffer(text) != null || entry.content.startsWith("[[PM_FILE]]:")) return false
+    val isNewer = !entry.isUnsent && entry.editedAtMs == 0L && entry.content != text && c.packet.timestamp > entry.timestamp
+    // Marked as edited just after it was written, so that the edit itself and any later one still apply.
+    if (isNewer && persistentChatManager.editPacketContent(thread, id, text, entry.timestamp + 1)) {
+        refreshConversationsList()
+        pulseMeshWebServer.notifyStateChanged()
+    }
+    return true
+}
+
 /** An entry that an earlier release stored: it has no note of its packet. */
 private fun MeshPacket.isFromBefore(packetId: String) =
     !WRITER_NOTE.containsMatchIn(rawHexBadge) && rawHexBadge.startsWith("[$packetId | ")
@@ -177,7 +204,8 @@ internal fun MeshViewModel.isStoredMessage(c: IncomingPacketContext, thread: Str
  * proved it then. It is confirmed again, and nothing is reset or asked for.
  */
 internal fun MeshViewModel.wasOpenedBefore(c: IncomingPacketContext, thread: String): Boolean {
-    val id = c.packet.packetId.substringBeforeLast(RETRY_MARK)
+    // A file that is offered again has a new key: only what was opened counts.
+    val id = c.packet.packetId
     return entriesFrom(c, thread, id).any {
         " | PAY " in it.rawHexBadge || " | E2EE " in it.rawHexBadge || it.isFromBefore(id)
     }
@@ -257,7 +285,9 @@ private fun MeshViewModel.applySignedChange(c: IncomingPacketContext, to: String
 
 /** [author] is proven to have made [change]. It is applied to a message of [thread] only, now or when it arrives. */
 private fun MeshViewModel.applyChange(thread: String, change: MessageChange, author: String, actor: String) {
+    // What did not open is not the message: the change waits for it.
     val entry = persistentChatManager.getPacket(thread, change.target)
+        ?.takeUnless { thread.startsWith("dm_") && it.isUnprovenCopy() }
     if (entry == null) {
         holdChange(thread, change, author, actor)
     } else if (changeEntry(thread, entry, change, author, actor)) {
@@ -559,10 +589,13 @@ private fun receiptProof(secret: ByteArray, type: String, ackedId: String, acker
  * The packet ID of a CHAT_ACK or CHAT_READ to [toId]. It ends in a proof that only the two ends (or, for a group,
  * its members) can make. The payload stays the message ID, which 2.4.9 reads.
  */
-internal fun MeshViewModel.receiptPacketId(type: String, ackedId: String, toId: String, groupId: String = ""): String {
+internal fun MeshViewModel.receiptPacketId(
+    type: String, ackedId: String, toId: String, groupId: String = "", isProven: Boolean = true
+): String {
     val me = _uiState.value.localNodeId
     val prefix = if (type == "CHAT_READ") "read" else "ack"
     val plain = "${prefix}_${ackedId}_${me}_${System.currentTimeMillis() and 0xFFFF}"
+    if (!isProven) return plain
     val secret = if (groupId.isNotBlank()) secretsOfGroup(groupId).firstOrNull() else contactKeyOf(fullIdOf(toId))?.let { secretWith(it) }
     return if (secret == null) plain else "${plain}_p${receiptProof(secret, type, ackedId, me)}"
 }
@@ -576,19 +609,27 @@ internal fun MeshViewModel.receiptProofOf(c: IncomingPacketContext, ackedId: Str
     if (ackedId.startsWith("chg_")) return null
     val entryId = ackedId.substringBefore(RETRY_MARK)
     val threads = persistentChatManager.threadsWithOwnMessage(entryId)
-    if (threads.isEmpty()) return false
+    // A group state is no message of a chat, but its members confirm it too.
+    val state = if (threads.isEmpty()) dtnCourierEngine.queued(entryId)?.first?.takeIf { it.type == "GROUP_INVITE" } else null
+    if (threads.isEmpty() && state == null) return false
     // A message that waits for its key has not left, so nobody can have it.
     val own = threads.filter { persistentChatManager.getPacket(it, entryId)?.waitsForKey() != true }
     val proof = RECEIPT_PROOF.find(c.packet.packetId)?.groupValues?.get(1)
     // A contact that has sent a proof once is not believed without one. 2.4.9 never sends one. A group's key is
     // known to every member, so its proof says nothing about what one of them runs.
-    fun check(secrets: List<ByteArray>, contact: String?): Boolean? {
-        if (proof == null) return false.takeIf { contact == null || !prefs.provesReceipts(contact) }
+    fun check(secrets: List<ByteArray>, contact: String?, sender: String? = contact): Boolean? {
+        if (proof == null) return false.takeIf { sender == null || !prefs.provesReceipts(sender) }
         val expected = secrets.map { receiptProof(it, c.packet.type, ackedId, c.packet.srcNodeId) }
         if (expected.none { MessageDigest.isEqual(it.toByteArray(), proof.toByteArray()) }) return null
         contact?.let { prefs.setProvesReceipts(it) }
         return true
     }
+    fun inGroup(groupId: String): Boolean? {
+        val group = myGroup(groupId)
+        if (group == null || !isMember(group, c.identityId)) return null
+        return check(secretsOfGroup(groupId), null, sender = contactKeyOf(c.identityId))
+    }
+    if (state != null) return inGroup(state.groupId)
     val verdicts = own.mapNotNull { thread ->
         when {
             thread.startsWith("dm_") -> {
@@ -597,11 +638,7 @@ internal fun MeshViewModel.receiptProofOf(c: IncomingPacketContext, ackedId: Str
                 val key = contactKeyOf(peer)
                 check(listOfNotNull(key?.let { secretWith(it) }), key ?: peer)
             }
-            thread.startsWith("group_") -> {
-                val groupId = thread.removePrefix("group_")
-                val group = myGroup(groupId)
-                if (group == null || !isMember(group, c.identityId)) null else check(secretsOfGroup(groupId), null)
-            }
+            thread.startsWith("group_") -> inGroup(thread.removePrefix("group_"))
             else -> false
         }
     }

@@ -566,7 +566,7 @@ class LiveMeshNetworkService(
      */
     fun broadcastPacket(packet: WireMeshPacket) {
         if (!isInternetEnabled()) return
-        seenPacketIds.put(packet.packetId)
+        seenPacketIds.put(packetCopyKey(packet))
         scope.launch(Dispatchers.IO) {
             if (!isInternetEnabled()) return@launch
             try {
@@ -612,7 +612,7 @@ class LiveMeshNetworkService(
      */
     fun broadcastAudioPacket(packet: WireMeshPacket) {
         if (!isInternetEnabled()) return
-        seenPacketIds.put(packet.packetId)
+        seenPacketIds.put(packetCopyKey(packet))
         scope.launch(Dispatchers.IO) {
             if (!isInternetEnabled()) return@launch
             try {
@@ -771,8 +771,9 @@ class LiveMeshNetworkService(
                 type != "HEARTBEAT" &&
                 type != "GPS_BEACON"
             ) {
-                if (!seenPacketIds.markIfNew(packetId)) {
-                    RelayHeardTracker.note(packetId, inner.optInt("hops", 0))
+                val copyKey = packetCopyKey(inner, packetId, type, srcNodeId)
+                if (!seenPacketIds.markIfNew(copyKey)) {
+                    RelayHeardTracker.note(copyKey, inner.optInt("hops", 0))
                     return
                 }
             }
@@ -1244,7 +1245,7 @@ class LiveMeshNetworkService(
         if (!allowDirectSend && !isInternetEnabled()) return
         val normRecipient = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.normalizeUsername(recipientUsername)
         if (normRecipient.length < 3) return
-        seenPacketIds.put(packet.packetId)
+        seenPacketIds.put(packetCopyKey(packet))
         scope.launch(Dispatchers.IO) {
             if (!allowDirectSend && !isInternetEnabled()) return@launch
             try {
@@ -1426,7 +1427,8 @@ class LiveMeshNetworkService(
                 .ifBlank { inner.optString("src") }
             if (packetId.isBlank() || srcNodeId.isBlank()) return
             if (PeerKeyPolicy.isOwnPacket(srcNodeId, localNodeId(), inner.optString("type").ifBlank { inner.optString("t") })) return
-            if (!seenPacketIds.markIfNew(packetId)) { RelayHeardTracker.note(packetId, inner.optInt("hops", 0)); return }
+            val copyKey = packetCopyKey(inner, packetId, inner.optString("type").ifBlank { inner.optString("t", "E2EE_DM") }, srcNodeId)
+            if (!seenPacketIds.markIfNew(copyKey)) { RelayHeardTracker.note(copyKey, inner.optInt("hops", 0)); return }
 
             val srcCallsign = inner.optString("srcName")
                 .ifBlank { inner.optString("srcCallsign") }

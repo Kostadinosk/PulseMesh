@@ -19,11 +19,11 @@ import kotlinx.coroutines.launch
 /** Handles `DtnController.TYPE_DTN_BLOOM_SYNC`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleDtnBloomSync(c: IncomingPacketContext): Boolean {
     with(c) {
-        val missing = dtnController.onRemoteBloomSyncReceived(packet.payload)
+        val missing = missingFor(packet.srcNodeId, packet.payload)
         if (missing.isNotEmpty()) {
             viewModelScope.launch(Dispatchers.IO) {
                 for (bundle in missing) {
-                    sendOmniPacket(bundle)
+                    if (isHandedTo(bundle, packet.srcNodeId)) sendOmniPacket(bundle)
                     delay(80L)
                 }
             }

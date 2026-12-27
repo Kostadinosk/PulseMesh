@@ -11,6 +11,7 @@ import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.FileCrypto
 import com.kostadinosk.pulsemesh.service.FileOffer
+import com.kostadinosk.pulsemesh.service.packetCopyKey
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import com.kostadinosk.pulsemesh.service.TacticalAudioService
 import com.kostadinosk.pulsemesh.util.AppStrings
@@ -320,6 +321,8 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         for (waitMs in retryDelays) {
             delay(waitMs)
             if (pendingChatAcks[pktId] == true) break
+            // The key can have ended meanwhile. The queue sends it under the next one.
+            if (isGroupChat && !isUnderLiveKey(wirePacket)) break
             val cur = _uiState.value
             val hasActiveRoute = cur.activePeerCount > 0 || cur.isInternetEnabled || autoHotspotNegotiator.hasHighSpeedLink() || hasValidatedOsInternet()
             if (!hasActiveRoute) break
@@ -488,8 +491,10 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
             dstUsername = recipientClaim?.username ?: ""
         )
         pendingChatAcks[wireId] = false
+        // Who has confirmed the message goes with it.
+        val waiting = dtnCourierEngine.queued(packet.id)?.second
         dtnController.onCustodyAckReceived(packet.id)
-        enqueueDtnPacket(wirePkt)
+        enqueueDtnPacket(wirePkt, waiting = waiting)
         sendOmniPacket(wirePkt)
         file?.let { sendFileChunks(threadId, targetDest, it, packet.id) }
         val canDirectInboxOnline = state.isInternetEnabled || hasValidatedOsInternet()
@@ -502,7 +507,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         }
         viewModelScope.launch(Dispatchers.IO) {
             delay(750L)
-            if (pendingChatAcks[wireId] != true) {
+            if (pendingChatAcks[wireId] != true && (!isGroupChat || isUnderLiveKey(wirePkt))) {
                 sendOmniPacket(wirePkt)
                 if (isDm && recipientClaim != null && (_uiState.value.isInternetEnabled || hasValidatedOsInternet())) {
                     meshNetworkService.sendDirectPacketToUsername(
@@ -1010,7 +1015,7 @@ internal fun MeshViewModel.buildRelayedPacketIfEligibleImpl(
     }
 
     synchronized(relayedPacketIds) {
-        if (packet.packetId.isNotBlank() && !relayedPacketIds.add(packet.packetId)) {
+        if (packet.packetId.isNotBlank() && !relayedPacketIds.add(packetCopyKey(packet))) {
             return null
         }
         while (relayedPacketIds.size > 2000) {

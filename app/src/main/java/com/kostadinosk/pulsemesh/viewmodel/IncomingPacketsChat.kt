@@ -11,9 +11,12 @@ import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
+import com.kostadinosk.pulsemesh.service.packetCopyKey
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+
+private const val MAX_CONFIRMED_COPIES = 4000
 
 /**
  * The chat in which [c]'s sender is typing, or null. The packet is not authenticated, so it never chooses a direct
@@ -65,6 +68,7 @@ private fun MeshViewModel.markAsDelivered(c: IncomingPacketContext, ackedId: Str
             val ackTier = packetPrimaryTierMap.remove(ackedId) ?: mapTransportToTier(packet.sourceTransport)
             linkCostRouter.recordAckSuccess(packet.srcNodeId, ackTier)
             refreshRouterTelemetry()
+            takeGroupReceipt(c, ackedId, isProven)
             val remainingDtn = dtnController.onReceipt(ackedId, isProven)
             val updated = persistentChatManager.markPacketDelivered(ackedId, effectiveCallsign)
             // Immediately update in-memory UI packets so the checkmark flips to RECEIVED without delay
@@ -159,7 +163,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
         val known = myGroup(grpId)
         // An old message that arrives again changes nothing, not even the group. Its sender hears that it is here.
         if (known != null && isStoredPacket(c, groupThreadId)) {
-            sendChatAck(c, grpId)
+            sendChatAck(c, grpId, isProven = isOpenedCopy(c, groupThreadId))
             return true
         }
         // Only an invitation can make or change a group (see GroupOps). A group message never does.
@@ -171,7 +175,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             if (wasHere) {
                 // What changed is in the chat already. Its text is for 2.4.9.
                 _uiState.update { it.copy(nodes = updatedNodes, activePeerCount = peerCount) }
-                sendChatAck(c, grpId)
+                sendChatAck(c, grpId, isProven = true)
                 return true
             }
             taken
@@ -207,7 +211,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             )
         }
 
-        sendChatAck(c, grpId)
+        sendChatAck(c, grpId, isProven = true)
 
         if (isStoredMessage(c, groupThreadId, decryptedText)) return true
         val groupMsgPkt = MeshPacket(
@@ -280,7 +284,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
 
             // Before it is opened: a ratchet cannot open a message twice.
             if (isStoredPacket(c, threadId)) {
-                sendChatAck(c)
+                confirmDirect(c, threadId, isOpened = isOpenedCopy(c, threadId))
                 return true
             }
 
@@ -373,7 +377,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             // or a desynced ratchet chain, DO NOT send CHAT_ACK and DO NOT render a broken placeholder;
             // instead reset our ratchet session, announce our current public key, and request automatic KEY_RESYNC.
             if (isDmDecryptionErrorPlaceholder(displayContent) && wasOpenedBefore(c, threadId)) {
-                sendChatAck(c)
+                sendChatAck(c, isProven = true)
                 return true
             }
             if (packet.type == "E2EE_DM" && isDmDecryptionErrorPlaceholder(displayContent)) {
@@ -412,16 +416,24 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                 return false
             }
 
-            // Send back a lightweight CHAT_ACK only after clean decryption/receipt
-            sendChatAck(c)
+            // In a direct chat only a message that opened proves who sent its packet, and only that is confirmed
+            // with proof.
+            val isOpened = threadId.startsWith("dm_") && isDmCiphertext(packet.payload) &&
+                !isDmDecryptionErrorPlaceholder(displayContent)
+            confirmDirect(c, threadId, isOpened)
+
+            // The sender edited it and sent it again: the same entry.
+            if (isOpened && takeResentText(c, threadId, displayContent)) return true
 
             // A copy of a message that is here shows nothing again.
             if (isStoredMessage(c, threadId, displayContent)) return true
 
             val legacySuffix = if (isLegacyNoForwardSecrecy) " | LEGACY_NO_FS" else ""
-            // In a direct chat only a message that opened proves who sent its packet.
-            val isProvenPacket = !threadId.startsWith("dm_") ||
-                (isDmCiphertext(packet.payload) && !isDmDecryptionErrorPlaceholder(displayContent))
+            val isProvenPacket = !threadId.startsWith("dm_") || isOpened
+            // What did not open and has the same ID makes room.
+            if (isOpened) {
+                persistentChatManager.moveAside(threadId, packet.packetId.substringBeforeLast(RETRY_MARK)) { it.isUnprovenCopy() }
+            }
             val notes = writerNote(identityId) + if (isProvenPacket) packetNote(packet.payload) else ""
             val chatPkt = MeshPacket(
                 id = idForNewMessage(threadId, packet.packetId),
@@ -483,7 +495,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                     messagePreview = preview,
                     transport = resolvedTransport
                 )
-            } else if (threadId.startsWith("dm_") && packet.packetId.isNotBlank()) {
+            } else if (isOpened && packet.packetId.isNotBlank()) {
                 // Thread is actively open on screen: immediately dispatch CHAT_READ receipt over mesh & internet relay
                 val readTargetUser = packet.srcUsername.ifBlank {
                     prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty()
@@ -513,15 +525,29 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
     return true
 }
 
-/** Tells the sender that their message is here, whether it just arrived or arrived again. */
-private fun MeshViewModel.sendChatAck(c: IncomingPacketContext, groupId: String = "") {
+/**
+ * In a direct chat a message that did not open is confirmed to nobody: anyone who heard its ID can send one. Only the
+ * guests of the web portal write in the clear. The public channels are confirmed as before, never with proof.
+ */
+private fun MeshViewModel.confirmDirect(c: IncomingPacketContext, thread: String, isOpened: Boolean) {
+    if (thread.startsWith("dm_") && !isOpened && c.packet.sourceTransport != "WEB PORTAL") return
+    sendChatAck(c, isProven = isOpened)
+}
+
+/**
+ * Tells the sender that their message is here, whether it just arrived or arrived again. [isProven]: its payload was
+ * opened with the key of the contact or group.
+ */
+private fun MeshViewModel.sendChatAck(c: IncomingPacketContext, groupId: String = "", isProven: Boolean) {
     with(c) {
         if (packet.packetId.isBlank()) return
+        if (peerIdentity.confirmedCopies.size >= MAX_CONFIRMED_COPIES) peerIdentity.confirmedCopies.clear()
+        peerIdentity.confirmedCopies[packetCopyKey(packet)] = isProven
         val ackTargetUsername = packet.srcUsername.ifBlank {
             if (groupId.isBlank()) prefs.findUsernameClaimByNodeId(identityId)?.username.orEmpty() else ""
         }
         val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-            packetId = receiptPacketId("CHAT_ACK", packet.packetId, identityId, groupId),
+            packetId = receiptPacketId("CHAT_ACK", packet.packetId, identityId, groupId, isProven),
             srcNodeId = state.localNodeId,
             srcCallsign = state.operatorCallsign,
             dstNodeId = packet.srcNodeId,
