@@ -1,0 +1,103 @@
+{
+  "callId": "00112233445566778899aabbccddeeff",
+  "caller": {
+    "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgN3/cpmCbsWDIe/r5w+CaJG/DEqX/RognXZWhzWmFuiChRANCAAS1/IkVLlUp3nCt2T203JPoIzvu7dc2wpcBahS47wahnPGzinjjQ3gzrB6tfhE6oX8cKyxFH0id0kkBgw4g8Kre",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtfyJFS5VKd5wrdk9tNyT6CM77u3XNsKXAWoUuO8GoZzxs4p440N4M6werX4ROqF/HCssRR9IndJJAYMOIPCq3g==",
+    "nodeId": "0x205998A6859D08A1",
+    "callPrivateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgMvulUmg1KJxWW8R0uFqBdF8qUO7FYl9RHonagGSEEumhRANCAAQnu42FV8EY6YAdGiBR43Kia0XvyLXxQqwPOXpLn08soWmahxp2oExSwUW6P4ERWEzPpBOvpxRDVhrRgMrHw8bY",
+    "callPublicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ7uNhVfBGOmAHRogUeNyomtF78i18UKsDzl6S59PLKFpmocadqBMUsFFuj+BEVhMz6QTr6cUQ1Ya0YDKx8PG2A=="
+  },
+  "callee": {
+    "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgfYLvUYdehTaa/7cn7duzmKJIBtPpxAbD7ycEWlOio3ShRANCAARdAjtVnPFS56B6u7oTAelYXP3Rb/i9vJF+xp+GZeJWUBRZX1BVhvc7hEU6wyuQg6yMyzZGF5rxeFwh5H7wVQnW",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXQI7VZzxUuegeru6EwHpWFz90W/4vbyRfsafhmXiVlAUWV9QVYb3O4RFOsMrkIOsjMs2Rhea8XhcIeR+8FUJ1g==",
+    "nodeId": "0xB80FA220A2961625",
+    "callPrivateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgS0OhqI+090o4ABNTGOa2sADpDYHt1vj7DsMsI0+xaIuhRANCAAShx60/VE9ZH1z5PQ8W+egyaPEluyY+ZqPLgr28BGKnqeUW53Yyc/NX0FaWL9Sda0mdu1sY9GecR1qsfPeZvj5c",
+    "callPublicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEocetP1RPWR9c+T0PFvnoMmjxJbsmPmajy4K9vARip6nlFud2MnPzV9BWli/UnWtJnbtbGPRnnEdarHz3mb4+XA=="
+  },
+  "PMC1": {
+    "ring": "RING|PMC1|00112233445566778899aabbccddeeff|B80FA220A2961625|MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ7uNhVfBGOmAHRogUeNyomtF78i18UKsDzl6S59PLKFpmocadqBMUsFFuj+BEVhMz6QTr6cUQ1Ya0YDKx8PG2A==",
+    "accept": "ACCEPT|PMC1|00112233445566778899aabbccddeeff|205998A6859D08A1|MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEocetP1RPWR9c+T0PFvnoMmjxJbsmPmajy4K9vARip6nlFud2MnPzV9BWli/UnWtJnbtbGPRnnEdarHz3mb4+XA==",
+    "ack": "ACK|PMC1|00112233445566778899aabbccddeeff|C1352B9C8AA25725",
+    "salt": "60faed05ebbd357c869f9b89672993b6a9c8b1558382de6b20e86d0e21086dc2",
+    "callerToCallee": "7bc0746e97d2371206ffac56229ea6376662cab0709acbd7d0623fd74b819da6",
+    "calleeToCaller": "d13ab68826eaab5f235ee28b29948c8969fae0b933f06ffeb82073c4e8ed1a32",
+    "audio": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "frame0FromCaller": "EQAAAACLD5QUPV0/M1sV02WlD95FKp6/in8tKflqdzvGrzIuK+2KMoxkiTrNTSVFlDG2h1g=",
+    "frame1FromCallee": "EQAAAAGbq09JRyn2zUyo1bIdvk51WqHFVL1T94M4camQrgVE3wz7AX7eyujWT5qwSCeVcV0=",
+    "emptyFrame2FromCaller": "EAAAAAJJdJ/BlGWLTn1wA0VPOt+p"
+  },
+  "PMW1": {
+    "phoneRing": {
+      "id": "c_1",
+      "type": "CALL_RING",
+      "srcId": "0x205998A6859D08A1",
+      "dstId": "0xB80FA220A2961625",
+      "ts": 1700000000000,
+      "payload": "RING|PMC1|00112233445566778899aabbccddeeff|B80FA220A2961625|MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ7uNhVfBGOmAHRogUeNyomtF78i18UKsDzl6S59PLKFpmocadqBMUsFFuj+BEVhMz6QTr6cUQ1Ya0YDKx8PG2A==",
+      "sig": "VmRKRbcaw1xisAW3wWFLECiOUjm9Iso/wxp14nReG0LvwgeJa8dZ5bRsLg/Hp/awmhoCXveB8zbgtEiaZBYEEA=="
+    },
+    "webAccept": {
+      "id": "c_2",
+      "type": "CALL_ACCEPT",
+      "srcId": "0xB80FA220A2961625",
+      "dstId": "0x205998A6859D08A1",
+      "ts": 1700000001000,
+      "payload": "ACCEPT|PMW1|00112233445566778899aabbccddeeff|205998A6859D08A1",
+      "sig": "hS38lma+awPsnimLZjjsKiwFP6QrmwzoiTSzv1yuCUwC112bWDWmuGC7WjVOvJoLU6rdCVXOoYDbBStc9MjVMA=="
+    },
+    "phoneAck": {
+      "id": "c_3",
+      "type": "CALL_ACCEPT_ACK",
+      "srcId": "0x205998A6859D08A1",
+      "dstId": "0xB80FA220A2961625",
+      "ts": 1700000001100,
+      "payload": "ACK|PMW1|00112233445566778899aabbccddeeff",
+      "sig": "Jig0EosqjPfyuzTXzqVKCBDFP8Bu3PORuqGkgDk99Snk2QvVQMRi3NCN9HtAJcl0HgZb5ky/7dowPTiFKz8F9A=="
+    },
+    "webOffer": {
+      "id": "c_4",
+      "type": "WEBRTC_SIGNAL",
+      "srcId": "0xB80FA220A2961625",
+      "dstId": "0x205998A6859D08A1",
+      "ts": 1700000001200,
+      "payload": "{\"kind\":\"offer\",\"callId\":\"00112233445566778899aabbccddeeff\",\"sdp\":\"v=0\"}",
+      "sig": "ZxLRoq7XiQJC8Dlw1O2VzyQ6P6U4iGhFZRzCwR2xNJK0hIF3W3aXl9wrAx+b7KwzEBi9avI7sAMZuWAxl4ZePg=="
+    },
+    "webRing": {
+      "id": "c_5",
+      "type": "CALL_RING",
+      "srcId": "0xB80FA220A2961625",
+      "dstId": "0x205998A6859D08A1",
+      "ts": 1700000000000,
+      "payload": "RING|PMW1|00112233445566778899aabbccddeeff|205998A6859D08A1",
+      "sig": "614lCQQQ4/VYmCLn7KodyuPNHMrXX5ZT6wOuZxrn0GyAf0lMmTWky+7sVbsC+5+fkteBHCIis090tkmsdm4gtw=="
+    },
+    "phoneAccept": {
+      "id": "c_6",
+      "type": "CALL_ACCEPT",
+      "srcId": "0x205998A6859D08A1",
+      "dstId": "0xB80FA220A2961625",
+      "ts": 1700000001000,
+      "payload": "ACCEPT|PMW1|00112233445566778899aabbccddeeff|B80FA220A2961625",
+      "sig": "ehOa6t7wj5QO1qNaxNlfwqCMcxGBW5+yQWyUIqRIRrIfMJI8GsN7x4HJZUY3vkZAuDztOMkbq6vWidTl5ikJFQ=="
+    },
+    "end": {
+      "id": "c_7",
+      "type": "CALL_END",
+      "srcId": "0x205998A6859D08A1",
+      "dstId": "0xB80FA220A2961625",
+      "ts": 1700000009000,
+      "payload": "END|PMW1|00112233445566778899aabbccddeeff",
+      "sig": "z7XtmRXeY0gCHnEF1o8GpCBeevFmf2AG8eUkkM7yWPkFAngmjcObF+3wHXW6tOdqdlfzY/AcZSUqgdS1rlWPAA=="
+    },
+    "refused": [
+      "RING",
+      "ACCEPT",
+      "RING|PMW1|00112233445566778899aabbccddeeff",
+      "RING|PMW1|00112233445566778899aabbccddeeff|205998A6859D08A1|x",
+      "RING|PMW1|00112233445566778899aabbccddeef|205998A6859D08A1",
+      "RING|PMW2|00112233445566778899aabbccddeeff|205998A6859D08A1",
+      "ACCEPT|PMW1|00112233445566778899AABBCCDDEEFF|205998A6859D08A1"
+    ]
+  }
+}
