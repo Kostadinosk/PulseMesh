@@ -11,6 +11,7 @@
  * - Updates need the account token or a one-time challenge signature; nothing in the public record authorizes anything
  * - Inbox writes verify recipient existence and 64 KB max envelope; a full queue (2,000 per recipient, 400 per sender
  *   network) refuses new messages and never deletes waiting ones
+ * - One network may claim 50 new accounts in 24 hours
  * - One network may store 240 MB of messages in 24 hours
  * - Every limit, lock and one-time challenge is one atomic statement, so parallel requests cannot pass it
  * - Account fields are size limited; the database never holds an IP address, only keyed hashes of the sender's network
@@ -31,6 +32,9 @@ const MAX_STORED_BYTES_PER_NETWORK = 240_000_000;
 const BYTE_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
 // How long the hash of a deleted name is kept, so that its old public record cannot claim it again.
 const DELETED_NAME_TTL_MS = 400 * 24 * 60 * 60 * 1000;
+// New accounts one network may claim in any 24 hour window.
+const MAX_NEW_ACCOUNTS_PER_NETWORK = 50;
+const NEW_ACCOUNT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const INBOX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_TTL_MS = 60 * 1000;
 const MAX_VAULT_FAILURES = 5;
@@ -204,6 +208,9 @@ function randomHex(byteCount = 32) {
   crypto.getRandomValues(arr);
   return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+// A write that was authorized against an account stops if that account is gone, even if the name is claimed again.
+const SAME_ACCOUNT = "EXISTS (SELECT 1 FROM users WHERE username = ? AND auth_verifier_hash = ?)";
 
 // Counts one hit (or `amount` bytes) and says whether it is within the limit. One statement, so parallel requests
 // cannot pass it.
@@ -593,9 +600,16 @@ export default {
         schemaOk = false;
         schemaError = String((e && e.message) || e).slice(0, 120);
       }
+      // The relay works without this table, but deleted names are not remembered then: ok:false, not an error.
+      let deletedNamesOk = true;
+      try {
+        await env.DB.prepare("SELECT name_hash FROM deleted_names LIMIT 1").first();
+      } catch {
+        deletedNamesOk = false;
+      }
       return jsonResponse({
         // Without the secret the relay still works, but it is not set up as it should be.
-        ok: schemaOk && Boolean(env.IP_HASH_SECRET),
+        ok: schemaOk && deletedNamesOk && Boolean(env.IP_HASH_SECRET),
         service: "pulsemesh-e2ee-relay",
         version: 3,
         realtimeWs: Boolean(env.REALTIME_HUB),
@@ -645,20 +659,30 @@ export default {
       }
 
       const now = Date.now();
-      const claimed = await insertUser(env, [
-        username,
-        nodeId,
-        displayName,
-        publicKeyB64,
-        saltHex,
-        pinVault,
-        recoveryVault,
-        authVerifierHash,
-        unlockVerifierHash,
-        signatureB64,
-        claimedAt,
-        now,
-      ]);
+      // Counted before the insert, so that claims sent at once cannot pass the cap; given back if no account was made.
+      const newAccounts = `new_accounts:${await networkTag(env, "new_accounts", clientIp)}`;
+      if (!(await checkRateLimit(env.DB, newAccounts, MAX_NEW_ACCOUNTS_PER_NETWORK, NEW_ACCOUNT_WINDOW_MS))) {
+        return jsonResponse({ error: "Too many new accounts from this network today" }, 429);
+      }
+      let claimed = false;
+      try {
+        claimed = await insertUser(env, [
+          username,
+          nodeId,
+          displayName,
+          publicKeyB64,
+          saltHex,
+          pinVault,
+          recoveryVault,
+          authVerifierHash,
+          unlockVerifierHash,
+          signatureB64,
+          claimedAt,
+          now,
+        ]);
+      } finally {
+        if (!claimed) await refundRateLimit(env.DB, newAccounts);
+      }
       if (!claimed) {
         return jsonResponse({ error: "Username already claimed", code: "ALREADY_CLAIMED" }, 409);
       }
@@ -1121,11 +1145,13 @@ export default {
       const upToIdParam = url.searchParams.get("upToId");
       if (upToIdParam !== null) {
         const upToId = Number(upToIdParam || 0);
-        await env.DB.prepare("DELETE FROM inbox WHERE recipient = ? AND id <= ?")
-          .bind(recipient, upToId)
+        await env.DB.prepare(`DELETE FROM inbox WHERE recipient = ? AND id <= ? AND ${SAME_ACCOUNT}`)
+          .bind(recipient, upToId, recipient, userRow.auth_verifier_hash)
           .run();
       } else {
-        await env.DB.prepare("DELETE FROM inbox WHERE recipient = ?").bind(recipient).run();
+        await env.DB.prepare(`DELETE FROM inbox WHERE recipient = ? AND ${SAME_ACCOUNT}`)
+          .bind(recipient, recipient, userRow.auth_verifier_hash)
+          .run();
       }
       return jsonResponse({ ok: true, deleted: true });
     }
@@ -1158,8 +1184,8 @@ export default {
       const ackAllowed = await checkRateLimit(env.DB, `ack:${recipient}`, 120, 60 * 1000);
       if (!ackAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
-      await env.DB.prepare("DELETE FROM inbox WHERE recipient = ? AND id <= ?")
-        .bind(recipient, upToId)
+      await env.DB.prepare(`DELETE FROM inbox WHERE recipient = ? AND id <= ? AND ${SAME_ACCOUNT}`)
+        .bind(recipient, upToId, recipient, user.auth_verifier_hash)
         .run();
 
       return jsonResponse({ ok: true, ackedUpTo: upToId });
@@ -1196,7 +1222,7 @@ export default {
         const { body, error } = await readJsonBody(request, MAX_BACKUP_BODY_BYTES);
         if (error) return error;
         const blob = String(body.backupBlob || "").trim();
-        if ((!blob.startsWith("PMB1:") && !blob.startsWith("PMB2:")) || blob.length > MAX_BACKUP_BYTES) {
+        if ((!blob.startsWith("PMB1:") && !blob.startsWith("PMB2:")) || new TextEncoder().encode(blob).length > MAX_BACKUP_BYTES) {
           return jsonResponse({ error: "Invalid or oversized encrypted backup" }, 400);
         }
         const now = Date.now();

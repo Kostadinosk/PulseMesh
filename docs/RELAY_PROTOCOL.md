@@ -93,6 +93,10 @@ Atomic first-come-first-serve username registration.
   - `409 Conflict`: `{"error": "Username already claimed", "code": "ALREADY_CLAIMED"}`
   - `400 Bad Request` on invalid fields or invalid signature.
 
+**Claim cap**: one sender network (an IPv4 address or an IPv6 /64) can create at most `50` accounts in any `24 h` window. A claim refused for any other reason (`400`, `409`, `413`) does not count. Over the cap the answer is `429`.
+
+**Deleted names**: when an account is deleted, a relay with `IP_HASH_SECRET` set keeps only a keyed hash of the name and the account's `claimedAt`, for `400` days. A claim for that name whose `claimedAt` is not newer gets the same `409` as a taken name, so the old public record cannot take the name again. A new sign-up has a newer `claimedAt` and succeeds.
+
 ### 4.3 `POST /v1/users/:username/challenge`
 Issues a single-use 60-second authentication nonce.
 - **Auth**: None.
@@ -160,6 +164,8 @@ Deposits an opaque encrypted message envelope into the recipient's mailbox.
   - Per-recipient cap: `500` queued envelopes (FIFO eviction of oldest rows when full).
 - **Realtime Wakeup**: Triggers an `INBOX_WAKEUP` event on the recipient's `inbox:<username>` WebSocket room and dispatches registered UnifiedPush / Web Push wakeups (containing no message plaintext).
 - **Response `201 Created`**: `{"ok": true, "id": 42}`
+
+**Storage budget**: one sender network can store at most `240,000,000` bytes of envelopes in any `24 h` window, across all recipients. Over the budget the post gets `429` and nothing is stored, so the sender keeps the message. A post that is refused for any reason does not count.
 
 ### 4.9 `GET /v1/inbox/:username?after=<cursorId>`
 Fetches queued encrypted envelopes after `after` (default `0`), ascending by `id`, max `100` rows per request.

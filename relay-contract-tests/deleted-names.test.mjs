@@ -88,12 +88,14 @@ test("the daily cleanup forgets deleted names after 400 days", async () => {
   assert.deepEqual(rows(env, "deleted_names").map((r) => r.name_hash), ["fresh"]);
 });
 
-test("the migration creates the table", async () => {
+test("the migrations create the table", async () => {
   const env = createEnv();
   env.DB.raw.exec("DROP TABLE deleted_names");
   const { readFileSync } = await import("node:fs");
   env.DB.raw.exec("DROP INDEX idx_inbox_recipient_sender; ALTER TABLE inbox DROP COLUMN sender_tag");
-  env.DB.raw.exec(readFileSync(new URL("../cloudflare-username-relay/migrations/2026-12-inbox-sender-tag.sql", import.meta.url), "utf8"));
+  for (const file of ["2026-12-inbox-sender-tag.sql", "2026-12-deleted-names.sql"]) {
+    env.DB.raw.exec(readFileSync(new URL(`../cloudflare-username-relay/migrations/${file}`, import.meta.url), "utf8"));
+  }
   await deleted(env);
   assert.equal(rows(env, "deleted_names").length, 1);
 });
