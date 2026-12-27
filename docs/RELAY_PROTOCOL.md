@@ -20,12 +20,15 @@
 - **Encoding**: JSON UTF-8 (`Content-Type: application/json; charset=utf-8`), `Cache-Control: no-store` on all dynamic responses.
 - **Timestamps**: Unix epoch milliseconds (`int64`).
 - **Username Normalization & Scoping**:
-  - Local username part MUST match `^[a-z0-9_-]{3,24}$` after trimming, stripping any leading `@`, lowercasing, and filtering disallowed characters.
+  - Local username part MUST match `^[a-z0-9_-]{3,24}$` after trimming, stripping any leading `@`, lowercasing, filtering disallowed characters and cutting to 24. `POST /v1/inbox/:username` does not cut: a longer name is refused.
   - **Relay-Scoped Names (`v2.1.8+`)**: Clients address users as `name@relay-host` (for example `alice@relay.example.org`), eliminating any single global username registry. On the wire, a relay host serves its local `name` partition on `/v1/users/:username` and `/v1/inbox/:username`. Legacy bare `@name` identifiers stored by pre-`v2.1.8` clients are migrated locally to `name@<configured-relay-host>`.
 - **ECDSA P-256 Signatures**:
   - Public keys are NIST `P-256` (`secp256r1`) X.509 `SubjectPublicKeyInfo` (SPKI) DER, standard Base64.
   - Signatures are `ECDSA` with `SHA-256` over UTF-8 canonical transcripts, Base64-encoded.
   - Compliant servers MUST accept **both** ASN.1 DER `(r, s)` signatures (Android JCA) and 64-byte IEEE P1363 `r || s` signatures (WebCrypto).
+- **Errors**: `{"error": "..."}` with CORS headers. A JSON body that does not parse, is not an object, or has a non-string `authToken`, `nonce`, `sig`, `unlockProof` or `legacyUnlockProof` gets `400` (the vault and TURN routes treat a body that does not parse as `{}`). Bodies are limited before parsing (`413`): `65,536` bytes for claim and update, `16,384` for vault, ack, push and TURN, `1,049,600` for backup. A name with broken percent encoding gets `400`. An unknown route gets `404`.
+- **Networks**: "per network" means an IPv4 address or an IPv6 /64. The relay stores only a keyed hash of it (HMAC-SHA256 under `IP_HASH_SECRET`; without the secret only 16 bits of it).
+- **Rate limits**: fixed windows that start at the first counted request; over a limit the answer is `429`. Every limit, lock and one-time challenge is updated in one atomic statement.
 
 ---
 
@@ -34,26 +37,29 @@
 Authenticated endpoints accept either a bearer auth token or a single-use ECDSA challenge signature:
 
 ### 3.1 Auth Token (`token` mode)
-- Supplied via header `X-PulseMesh-Auth` or `X-PM-Auth`, JSON field `authToken`, or WebSocket query parameter `token`.
+- Supplied via header `X-PulseMesh-Auth` or `X-PM-Auth`. The vault, ack, TURN and push routes also read the JSON field `authToken`; the WebSocket also reads the query parameter `token`.
 - Server computes `lowercase_hex(SHA-256("PM_AUTH_V2:" + authToken))` and compares in constant time against the stored `auth_verifier_hash`.
 
 ### 3.2 Single-Use ECDSA Challenge (`ecdsa_challenge` mode)
 - Client first calls `POST /v1/users/:username/challenge` to obtain a 32-byte random hex `nonce` valid for `60,000 ms`.
-- Client supplies `X-PM-Nonce` (or JSON `nonce` / WS query `nonce`) and `X-PM-Signature` (or JSON `sig` / WS query `sig`).
-- Server verifies `ECDSA_P256_SHA256(public_key_b64, "PM_AUTH_CHALLENGE|" + username + "|" + nonce, sig)` and atomically consumes the non-expired nonce (deleting it so it cannot be replayed).
+- Client supplies `X-PM-Nonce` and `X-PM-Signature` (JSON `nonce` / `sig` on the vault, ack, TURN and push routes; query `nonce` / `sig` on the WebSocket).
+- Server verifies `ECDSA_P256_SHA256(public_key_b64, "PM_AUTH_CHALLENGE|" + username + "|" + nonce, sig)` and atomically consumes the non-expired nonce, so it works once.
+
+**Failed writes**: on `PUT` and `DELETE /v1/users/:username`, `DELETE /v1/inbox/:username` and `POST .../ack`, each network may fail `30` signature checks (or requests with no credentials) in `15 min`, then gets `429`. A correct token is never counted or refused.
+
+The signature in the public record (section 4.5) authorizes nothing.
 
 ### 3.3 Vault Unlock Proof (`POST /v1/users/:username/vault` only)
 - Supplied via header `X-PulseMesh-Unlock-Proof` or JSON `unlockProof` (derived client-side via `600,000`-iteration `PBKDF2-HMAC-SHA256`), plus optional `legacyUnlockProof` (`100,000`-iteration legacy proof for pre-`v2.1.6` account recovery).
 - Server computes `lowercase_hex(SHA-256("PM_VAULT_PROOF_V3:" + proof))` and compares in constant time against `unlock_verifier_hash`.
 - Also accepts `ECDSA_P256_SHA256(public_key_b64, "PM_VAULT_CHALLENGE|" + username + "|" + nonce, sig)` with a consumed challenge nonce.
-- Protected by per-username failure tracking: after `5` failed attempts, the server locks vault retrieval for `15 min * 2^min(4, failures - 5)` (up to 4 hours) and returns `HTTP 423 Locked` with `retryAfterMs`.
-
----
+- **Lockout**: every try without a valid token or signature is counted before its proof is checked; a success clears the count. The fifth failed try locks for `15 min`, and each try after a lock doubles it (`15 min * 2^min(4, failures - 5)`, up to 4 hours). While locked: `423` with `retryAfterMs`. The token and key signatures are not blocked by a lock.
+- **Who shares a count**: for a `PV3:` vault each network has its own, so a stranger cannot lock the owner out. For an older vault (which may sit behind a short PIN) there is one count per username.
 
 ## 4. HTTP and WebSocket Endpoint Reference (`/v1`)
 
 ### 4.1 `GET /v1/health` (alias `GET /health`)
-Returns relay liveness and optional capabilities.
+Returns relay liveness, schema state and optional capabilities.
 - **Auth**: None.
 - **Response `200 OK`**:
   ```json
@@ -63,14 +69,18 @@ Returns relay liveness and optional capabilities.
     "version": 3,
     "realtimeWs": true,
     "turnConfigured": true,
-    "unifiedPushSupported": true
+    "schemaOk": true,
+    "ipHashSecretSet": true
   }
   ```
+- `ok` is `false` (still `200`) when `IP_HASH_SECRET` is not set or the `deleted_names` table is missing; the relay works without either.
+- **`503`** with `schemaOk: false` and `schemaError` when a required table or column is missing.
 
 ### 4.2 `POST /v1/users/claim`
 Atomic first-come-first-serve username registration.
 - **Auth**: Self-signed ECDSA claim proof.
-- **Rate Limit**: `30` requests / `60 min` per client IP (`429` when exceeded).
+- **Rate Limit**: `30` requests / `60 min` per network (`429` when exceeded), and the claim cap below.
+- **Field limits** (`413`): `16,384` characters for each vault, `512` for other fields. `displayName` is cut to 48 instead. Names that start with `ch_pm3_` (channel rooms) are refused with `400`. `unlockVerifierHash`, `displayName` and `claimedAt` are optional.
 - **Request Body**:
   ```json
   {
@@ -91,7 +101,8 @@ Atomic first-come-first-serve username registration.
 - **Responses**:
   - `201 Created`: `{"ok": true, "username": "alice", "claimedAt": 1764500000000}`
   - `409 Conflict`: `{"error": "Username already claimed", "code": "ALREADY_CLAIMED"}`
-  - `400 Bad Request` on invalid fields or invalid signature.
+  - `400 Bad Request` on invalid or missing fields or an invalid signature.
+  - `413` and `429` as above.
 
 **Claim cap**: one sender network (an IPv4 address or an IPv6 /64) can create at most `50` accounts in any `24 h` window. A claim refused for any other reason (`400`, `409`, `413`) does not count. Over the cap the answer is `429`.
 
@@ -100,15 +111,15 @@ Atomic first-come-first-serve username registration.
 ### 4.3 `POST /v1/users/:username/challenge`
 Issues a single-use 60-second authentication nonce.
 - **Auth**: None.
-- **Rate Limit**: `60` requests / `1 min` per client IP.
+- **Rate Limit**: `60` requests / `1 min` per network.
 - **Responses**:
   - `200 OK`: `{"ok": true, "username": "alice", "nonce": "<64-hex>", "expiresAt": 1764500060000}`
-  - `404 Not Found` if username does not exist.
+  - `404 Not Found` if username does not exist; `400`, `429`.
 
 ### 4.4 `POST /v1/users/:username/vault`
 Retrieves the user's encrypted identity vault under rate-limiting and exponential lockout.
 - **Auth**: Auth token, `PM_AUTH_CHALLENGE` signature, `PM_VAULT_CHALLENGE` signature, or `unlockProof` (`legacyUnlockProof`).
-- **Rate Limit**: `30` requests / `15 min` per client IP, plus `5`-failure exponential lockout per username (`HTTP 423`).
+- **Rate Limit**: `30` requests / `15 min` per network, plus the lockout of section 3.3.
 - **Responses**:
   - `200 OK` (clears lockout counter):
     ```json
@@ -123,11 +134,12 @@ Retrieves the user's encrypted identity vault under rate-limiting and exponentia
     ```
   - `401 Unauthorized`: `{"error": "Unauthorized vault unlock", "remainingAttempts": 4}`
   - `423 Locked`: `{"error": "Vault temporarily locked due to failed unlock attempts", "retryAfterMs": 900000}`
+  - `400`, `404`, `413`, `429`.
 
 ### 4.5 `GET /v1/users/:username`
 Public identity directory lookup.
 - **Auth**: None.
-- **Rate Limit**: `180` requests / `1 min` per client IP.
+- **Rate Limit**: `180` requests / `1 min` per network. `400`, `404`, `429` on failure.
 - **Security Requirement**: MUST return **ONLY** public identity fields. MUST NEVER return `pinVault`, `recoveryVault`, `saltHex`, `authVerifierHash`, `unlockVerifierHash`, or `backupBlob`.
 - **Response `200 OK`**:
   ```json
@@ -144,33 +156,41 @@ Public identity directory lookup.
 
 ### 4.6 `PUT /v1/users/:username`
 Authenticated account update (display name, rotated identity key, or `v2.1.8` `PV3:` 12-character passphrase upgrade).
-- **Auth**: Auth token, `ecdsa_challenge`, OR `X-PM-Signature` signed by the existing `public_key_b64` over `PM_CLAIM_V2|<username>|<newNodeId>|<newPubKey>|<existing.claimedAt>`.
-- **Verification**: Body `sig` MUST also verify under `newPubKey` over the same `PM_CLAIM_V2` transcript. Optional `pinVault`, `recoveryVault`, and `unlockVerifierHash` update non-empty fields atomically.
-- **Response `200 OK`**: `{"ok": true, "username": "alice"}` (or `403` / `400` / `404`).
+- **Auth**: Auth token or `ecdsa_challenge` (headers). Nothing else: a signature over an account record does not authorize.
+- **Body**: `nodeId`, `publicKeyBase64` and `sig` are required. `sig` MUST verify under the new `publicKeyBase64` over `PM_CLAIM_V2|<username>|<nodeId>|<publicKeyBase64>|<stored claimedAt>`. `displayName` is replaced (default `@username`). `saltHex`, `pinVault`, `recoveryVault` and `unlockVerifierHash` replace the stored value only when not empty. `claimedAt` and the auth token hash do not change.
+- **Rate Limit**: `30` updates / `60 min` per account, and the failed writes limit of section 3.2. Field limits as for a claim.
+- **Responses**: `200 OK`: `{"ok": true, "username": "alice"}`; `400` (missing `nodeId`, invalid claim signature), `403` unauthorized, `404`, `413`, `429`.
 
 ### 4.7 `DELETE /v1/users/:username`
 Permanent account deletion.
 - **Auth**: Auth token, `ecdsa_challenge`, OR `X-PM-Signature` over `"DELETE|" + username` verified against stored `public_key_b64`.
-- **Behavior**: Deletes user record, all queued inbox envelopes, vault lockout state, challenges, and push subscriptions.
-- **Response `200 OK`**: `{"ok": true, "username": "alice", "deleted": true}` (or `alreadyDeleted: true`).
+- **Behavior**: In one transaction removes the user record (with its vaults and backup), queued inbox envelopes, vault lockout state, challenges, push subscriptions and the rate limit rows that name the account. Only the account that was authorized is removed: a late second delete does not touch a new owner of the name. Sockets in the `inbox:<username>` room are closed with code `1008` ("Account deleted"); sockets in channel rooms stay open. A hash of the name is kept (section 4.2, deleted names).
+- **Response `200 OK`**: `{"ok": true, "username": "alice", "deleted": true}`, or `{"ok": true, "username": "alice", "alreadyDeleted": true}`.
+- **Errors**: `400`, `403` unauthorized, `429`.
+- **Daily cleanup**: a cron removes rate limit rows older than a day, expired challenges, finished lockouts (30 days after the end for an old vault), envelopes older than 30 days, envelopes and push subscriptions with no account, and deleted name hashes older than 400 days.
 
 ### 4.8 `POST /v1/inbox/:username`
 Deposits an opaque encrypted message envelope into the recipient's mailbox.
 - **Auth**: None (open blind dropbox for existing registered recipients).
-- **Rate Limits**: `120` requests / `1 min` per sender IP AND `300` requests / `1 min` per recipient.
+- **Rate Limits**: `120` requests / `1 min` per sender network; `300` / `1 min` per network for names that do not exist (counted apart); `300` stored envelopes / `1 min` per recipient.
 - **Quotas & Retention**:
-  - Max envelope body: `65,536` bytes (`413 Payload Too Large` if exceeded).
+  - Max envelope body: `65,536` bytes (`413` if exceeded).
   - TTL: `30 days` (`2,592,000,000 ms`); expired rows are pruned.
-  - Per-recipient cap: `500` queued envelopes (FIFO eviction of oldest rows when full).
-- **Realtime Wakeup**: Triggers an `INBOX_WAKEUP` event on the recipient's `inbox:<username>` WebSocket room and dispatches registered UnifiedPush / Web Push wakeups (containing no message plaintext).
-- **Response `201 Created`**: `{"ok": true, "id": 42}`
+  - At most `2,000` waiting envelopes per recipient, and `400` of them from one sender network.
+  - A full inbox **refuses** the new envelope. Waiting envelopes are never evicted; the sender keeps the message and tries again later.
+- **Realtime Wakeup**: Sends an `INBOX_WAKEUP` frame to the recipient's `inbox:<username>` WebSocket room.
+- **Responses**:
+  - `201 Created`: `{"ok": true, "id": 42}`
+  - `400` invalid name or empty body, `404` no such recipient, `413`.
+  - `507 Insufficient Storage`: the recipient has `2,000` waiting.
+  - `429`: a rate limit, `400` waiting from this network, the storage budget below, or parallel posts took the last place.
 
 **Storage budget**: one sender network can store at most `240,000,000` bytes of envelopes in any `24 h` window, across all recipients. Over the budget the post gets `429` and nothing is stored, so the sender keeps the message. A post that is refused for any reason does not count.
 
 ### 4.9 `GET /v1/inbox/:username?after=<cursorId>`
 Fetches queued encrypted envelopes after `after` (default `0`), ascending by `id`, max `100` rows per request.
 - **Auth**: Required (`token` or `ecdsa_challenge`; `401` otherwise).
-- **Rate Limit**: `180` requests / `1 min` per client IP.
+- **Rate Limit**: `180` requests / `1 min` per network (`429`).
 - **Response `200 OK`**:
   ```json
   {
@@ -182,23 +202,29 @@ Fetches queued encrypted envelopes after `after` (default `0`), ascending by `id
   ```
 
 ### 4.10 `DELETE /v1/inbox/:username[?upToId=<id>]` and `POST /v1/inbox/:username/ack`
-Deletes acknowledged envelopes for the authenticated recipient.
-- **Auth**: `token` or `ecdsa_challenge` (`POST .../ack` also accepts legacy `ECDSA(pubKey, "ACK|" + recipient + "|" + upToId, sig)`).
+Deletes acknowledged envelopes for the authenticated recipient. `DELETE` without `upToId` removes all of them. Nothing is removed if the authorized account is gone by the time of the write.
+- **Auth**: `token` or `ecdsa_challenge` (`POST .../ack` also accepts legacy `ECDSA(pubKey, "ACK|" + recipient + "|" + upToId, sig)`, which the Android app sends along with its token).
+- **Ack body**: `{"upToId": 42}`, plus `sig` or `authToken` if used.
+- **Rate Limit**: the failed writes limit of section 3.2; ack also `120` / `1 min` per recipient.
 - **Responses**:
   - `DELETE`: `{"ok": true, "deleted": true}`
   - `POST .../ack`: `{"ok": true, "ackedUpTo": 42}`
+  - `400`, `401`, `413`, `429`.
 
 ### 4.11 `GET /v1/users/:username/backup` and `PUT /v1/users/:username/backup`
-Authenticated encrypted account backup blob (`PMB1:`, `PMB2:`, or `PMBK2:` prefix; max `524,288` bytes).
-- **Auth**: Required (`token` or `ecdsa_challenge`; `401` otherwise).
+Authenticated encrypted account backup blob (`PMB1:` or `PMB2:` prefix; at most `524,288` bytes of UTF-8).
+- **Auth**: Required (`token` or `ecdsa_challenge`, headers; `401` otherwise).
+- **Body (`PUT`)**: `{"backupBlob": "PMB1:..."}`
 - **Responses**:
-  - `GET 200 OK`: `{"ok": true, "username": "alice", "backupBlob": "PMB2:...", "updatedAt": 1764500000000}`
+  - `GET 200 OK`: `{"ok": true, "username": "alice", "backupBlob": "PMB1:...", "updatedAt": 1764500000000}` (empty string and `0` when there is none)
   - `PUT 200 OK`: `{"ok": true, "username": "alice", "updatedAt": 1764500500000}`
+  - `400` (wrong prefix or too large), `401`, `404`, `413`.
 
 ### 4.12 `GET /v1/realtime/ws`
 Authenticated WebSocket room for instant inbox wakeups, WebRTC signaling, and encrypted voice/DTN frames.
-- **Auth**: Required (`username` + `token` or `nonce` + `sig` via headers or query params).
-- **Query Params**: `username`, `room` (default `inbox:<username>`, sanitized to `[a-zA-Z0-9_:-]{1,64}`).
+- **Auth**: Required: `username` (query or `X-PM-Username`) with a token or a challenge signature, via headers or query params.
+- **Query Params**: `username`, `room` (default `inbox:<username>`, sanitized to `[a-zA-Z0-9_:-]{1,64}`). Only the caller's own inbox or a channel room (`ch_` followed by 1 to 61 of `[A-Za-z0-9_-]`) is allowed.
+- **Errors**: `400`, `401`, `403` (room not allowed), `426` (not a WebSocket upgrade), `503` (no hub bound).
 - **Server Welcome Frame**:
   `{"type": "REALTIME_READY", "username": "alice", "peersOnline": 1, "timestamp": 1764500000000}`
 - **Client Frames**:
@@ -209,37 +235,30 @@ Authenticated WebSocket room for instant inbox wakeups, WebRTC signaling, and en
   `{"type": "INBOX_WAKEUP", "id": 42, "recipient": "alice", "createdAt": 1764500123456}`
 
 ### 4.13 `POST /v1/turn/credentials`
-Mints short-lived ICE/TURN credentials for WebRTC calls.
-- **Auth**: Required (`token` or `ecdsa_challenge`).
-- **Rate Limit**: `30` requests / `60 min` per `(username, clientIp)`.
-- **Self-Hosted Standard (coturn REST HMAC, RFC draft-uberti-behave-turn-rest)**:
-  - Server constructs `turnUsername = "<unixExpirySeconds>:<username>"` (default TTL `14400` s) and `credential = Base64(HMAC-SHA1(COTURN_STATIC_SECRET, turnUsername))`, returning configured `turn:` / `turns:` URIs plus configurable `stun:` URIs.
-  - Cloudflare adapter may optionally mint Cloudflare Calls credentials; if no TURN secret is configured, returns the operator's configurable STUN list (`provider: "stun-fallback"`).
+Returns ICE servers for WebRTC calls.
+- **Auth**: Required (`token` or `ecdsa_challenge`). `username` comes from the query, `X-PM-Username` or the body.
+- **Rate Limit**: `30` requests / `60 min` per account and network. A name that does not exist gets `401` and is not counted.
+- With `CF_CALLS_TURN_TOKEN_ID` and `CF_CALLS_TURN_API_TOKEN` set, the relay mints Cloudflare Calls credentials (TTL `14400` s, `provider: "cloudflare-turn"`). Without them, or if that call fails, it returns public STUN servers.
 - **Response `200 OK`**:
   ```json
   {
     "ok": true,
-    "provider": "coturn-hmac",
-    "iceServers": [
-      {
-        "urls": ["turn:turn.example.org:3478?transport=udp", "turns:turn.example.org:5349?transport=tcp"],
-        "username": "1764514400:alice",
-        "credential": "<Base64 HMAC-SHA1>"
-      }
-    ]
+    "provider": "stun-fallback",
+    "iceServers": [{ "urls": ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }]
   }
   ```
+- **Errors**: `400`, `401`, `413`, `429`.
 
 ### 4.14 `GET /v1/push/vapid-public-key` and `POST` / `DELETE /v1/push/subscribe`
-Manages push wakeup endpoints (maximum 5 FIFO endpoints per username; `30` subscribes/hr per user+IP).
-- **Android (`v2.1.8+`)**: Uses **UnifiedPush** (any self-hosted distributor such as ntfy or NextPush, zero FCM). A UnifiedPush subscription supplies `mode: "unifiedpush"` and an HTTPS distributor `endpoint` (no `p256dh`/`auth` required for plain wakeup pings, or optional RFC 8291 encryption keys).
-- **iOS 16.4+ / Desktop PWA**: Uses standard VAPID Web Push (`endpoint`, `keys.p256dh`, `keys.auth`). Note that browser Web Push still traverses Apple (APNs) or Google/Mozilla push gateways to deliver the wakeup signal; payloads carry zero message plaintext.
-
----
+Stores Web Push subscriptions. This Worker stores them only: it does not send push messages.
+- `GET /v1/push/vapid-public-key` (no auth): `{"ok": true, "enabled": true, "vapidPublicKey": "<key>"}` (`enabled: false` and an empty key when none is configured).
+- **Auth** for subscribe: `token` or `ecdsa_challenge` (`401`).
+- `POST`: `endpoint` (`https`, at most 2048 characters), `keys.p256dh` and `keys.auth` are all required (`400`), at the top level or under `subscription`. At most 5 per account; the oldest are dropped. `30` / `60 min` per account and network (`429`). Response `{"ok": true, "subscribed": true}`.
+- `DELETE`: removes the given `endpoint`, or all of the account's subscriptions without one. Response `{"ok": true, "unsubscribed": true}`.
 
 ## 5. Blind Relay Property & Operator-Visible Metadata
 
-A relay operator has full access to the host OS, database, and TLS termination. Even a compromised operator **cannot** read `PMDR3:` DM plaintexts, `PM3:` channel plaintexts, `PV3:` identity vaults, or `PMBK2:` backups.
+A relay operator has full access to the host OS, database, and TLS termination. Even a compromised operator **cannot** read `PMDR3:` DM plaintexts, `PM3:` channel plaintexts, `PV3:` identity vaults, or `PMB1:` account backups.
 
 | Data Category | Visible to Relay Operator? | Stored at Rest? | Notes |
 | :--- | :---: | :---: | :--- |
@@ -247,11 +266,12 @@ A relay operator has full access to the host OS, database, and TLS termination. 
 | Shared channel messages, live voice, call audio | **No** | **No** | Encrypted on the client before upload, with the team channel key or to the recipient's account key. Anyone who has the channel key can read what is sent to the channel. |
 | Files and photos in direct and group chats (2.5.0+) | **No** | **No** | Only the offer reaches the relay, inside an encrypted message. Chunks are not sent over the relay. See `PROTOCOL.md` section 8. |
 | Identity private key, vault passphrase | **No** | **No** | Vaults are `PV3:` ciphertext; server only sees hashed verifiers. |
-| Client IP address | **Yes** | Rate-limit buckets only (short window) | Used for per-IP rate limiting; avoid persistent IP access logs. |
+| Client IP address | **Yes** (in transit) | **No**: only a keyed hash of the network | Rate limit and lockout rows (removed by the daily cleanup) and a per recipient sender tag on each waiting envelope; avoid persistent IP access logs. |
+| Deleted usernames | Only when deleting | Keyed hash, 400 days | Stops the old public record from claiming the name again. |
 | Registered usernames & public keys (`publicKeyBase64`, `nodeId`, `displayName`) | **Yes** | Yes (`users` table) | Needed for public directory lookup and signature verification. |
-| Recipient mailbox ID, envelope byte size, arrival timestamp | **Yes** | Yes (`inbox` table, deleted on ACK or 30d TTL) | Required for store-and-forward queuing and quotas. |
+| Recipient mailbox ID, envelope byte size, arrival timestamp | **Yes** | Yes (`inbox` table, deleted on ACK, account deletion or 30d TTL) | Required for store-and-forward queuing and quotas. |
 | WebSocket room names, connection times, active peer counts | **Yes** | In-memory only | Reveals who is online and approximate call/chat timing. |
-| Push subscription endpoint URLs | **Yes** | Yes (`push_subscriptions` table) | Reveals which UnifiedPush distributor or browser push service is used. |
+| Push subscription endpoint URLs | **Yes** | Yes (`push_subscriptions` table) | Reveals which browser push service is used. |
 
 ---
 
