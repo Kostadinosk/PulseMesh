@@ -8,13 +8,13 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
 - **Permanent Atomic First-Come-First-Serve `@username` Locks** via SQLite `UNIQUE` constraint (never expires after 12 hours).
 - **Zero-Knowledge Security**: Your 4–6 digit PIN, Recovery Key (`PMRK-...`), and EC P-256 private key **never leave your phone unencrypted**. Only PBKDF2-HMAC-SHA256 + AES-256-GCM encrypted account vaults and ECDSA-signed public identities are stored.
 - **Encrypted Full-Device Migration**: Chats, contacts, trusted peer public keys, mesh groups, and app settings are GZIP-compressed and AES-256-GCM encrypted client-side (`PMB1:`) so logging in on a new phone with your PIN **or** Recovery Key moves all of your data seamlessly.
-- **End-to-End Encrypted Async Inbox (`PMU2`)**: Distant messages use Ephemeral-Static ECDH + AES-256-GCM and stay queued for up to 30 days until your phone acknowledges delivery (`ACK`). A full inbox (500 waiting messages, or 100 from one network) refuses new ones; it never deletes waiting ones.
+- **End-to-End Encrypted Async Inbox (`PMU2`)**: Distant messages use Ephemeral-Static ECDH + AES-256-GCM and stay queued for up to 30 days until your phone acknowledges delivery (`ACK`). A full inbox (2,000 waiting messages, or 400 from one network) refuses new ones; it never deletes waiting ones.
 - **No Stored IP Addresses**: Rate limits, lockouts and waiting messages keep only an HMAC of the sender's network (an IPv4 address or an IPv6 /64) under `IP_HASH_SECRET`.
 - **Deletion and Cleanup**: Deleting an account removes every row that names it. A daily cron removes rate limit rows older than a day, expired challenges, finished lockouts (30 days after the end for an old short-PIN vault), messages older than 30 days and push rows with no account.
-- **Limits**: 16,384 characters for each account vault, 512 for other account fields, 64 KB for a whole claim or update; the display name is cut to 48; 30 account updates an hour.
+- **Limits**: 16,384 characters for each account vault, 512 for other account fields, 64 KB for a whole claim or update; the display name is cut to 48; 30 account updates an hour, 30 failed tries to update, delete or acknowledge in 15 minutes per network.
 - **Free Tier Limits**: 100,000 requests/day & 5 GB D1 storage at `$0/month`.
 
-## 3-Step Free Deployment
+## Free Deployment
 1. Install / run Wrangler and log in to a free Cloudflare account:
    ```bash
    npx wrangler login
@@ -46,4 +46,4 @@ In this order:
 3. Set `IP_HASH_SECRET` as above, if it is not set yet.
 4. `npx wrangler deploy`, then check `/v1/health` as above.
 
-The old Worker keeps working after the migration. Without the migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the secret it keeps only a 16-bit tag, which cannot name an address.
+The old Worker keeps working after the migration. Without the migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the secret it keeps only a 16-bit tag, which cannot name an address, and `/v1/health` says `"ok":false`.

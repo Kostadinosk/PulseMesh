@@ -10,23 +10,43 @@ import worker from "../cloudflare-username-relay/worker.js";
 
 const SCHEMA = readFileSync(new URL("../cloudflare-username-relay/schema.sql", import.meta.url), "utf8");
 
-export function createD1() {
+/** delayMs makes every statement take that long, so that parallel requests interleave as they can on D1. */
+export function createD1({ delayMs = 0 } = {}) {
   const raw = new DatabaseSync(":memory:");
   raw.exec(SCHEMA);
-  const statement = (sql, params) => ({
-    bind: (...args) => statement(sql, args),
-    async first() {
-      return raw.prepare(sql).get(...params) ?? null;
-    },
-    async all() {
-      return { results: raw.prepare(sql).all(...params) };
-    },
-    async run() {
+  const pause = () => (delayMs ? new Promise((resolve) => setTimeout(resolve, delayMs)) : undefined);
+  const delayed = async (work) => {
+    await pause();
+    const result = work();
+    await pause();
+    return result;
+  };
+  const statement = (sql, params) => {
+    const runNow = () => {
       const r = raw.prepare(sql).run(...params);
       return { success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
-    },
+    };
+    return {
+      runNow,
+      bind: (...args) => statement(sql, args),
+      first: () => delayed(() => raw.prepare(sql).get(...params) ?? null),
+      all: () => delayed(() => ({ results: raw.prepare(sql).all(...params) })),
+      run: () => delayed(runNow),
+    };
+  };
+  // Like D1: the statements of a batch are one transaction.
+  const batch = (statements) => delayed(() => {
+    raw.exec("BEGIN");
+    try {
+      const results = statements.map((s) => s.runNow());
+      raw.exec("COMMIT");
+      return results;
+    } catch (e) {
+      raw.exec("ROLLBACK");
+      throw e;
+    }
   });
-  return { raw, prepare: (sql) => statement(sql, []) };
+  return { raw, batch, prepare: (sql) => statement(sql, []) };
 }
 
 export function createEnv(overrides = {}) {
@@ -54,7 +74,7 @@ export async function call(env, method, route, { headers = {}, body, ip } = {}) 
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch {}
-  return { status: res.status, json, text };
+  return { status: res.status, json, text, headers: res.headers };
 }
 
 const sha256Hex = async (s) =>

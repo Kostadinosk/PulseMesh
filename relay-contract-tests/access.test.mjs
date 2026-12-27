@@ -70,9 +70,9 @@ test("a raw signature that starts with 0x30 is accepted on claim and on update",
   };
   assert.equal((await call(env, "POST", "/v1/users/claim", { body })).status, 201);
 
-  // Signed with the old key only (no token), as the key change path does it.
+  const { nonce } = (await call(env, "POST", "/v1/users/webby/challenge")).json;
   const update = await call(env, "PUT", "/v1/users/webby", {
-    headers: { "X-PM-Signature": await signStartingWith30(claim) },
+    headers: { "X-PM-Nonce": nonce, "X-PM-Signature": await signStartingWith30(`PM_AUTH_CHALLENGE|webby|${nonce}`) },
     body: { nodeId: "0x1A2B3C4D", publicKeyBase64: keys.publicKeyBase64, sig: await signStartingWith30(claim) },
   });
   assert.equal(update.status, 200);

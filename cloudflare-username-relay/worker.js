@@ -8,8 +8,10 @@
  * - Vault retrieval requires POST /v1/users/:username/vault with the account token, an ECDSA challenge signature, OR a
  *   rate-limited unlock proof (5-fail lockout, counted per network for PV3 vaults)
  * - Inbox reads/deletes require authenticated X-PulseMesh-Auth / X-PM-Auth token or ECDSA challenge signature (401 otherwise)
- * - Inbox writes verify recipient existence and 64 KB max envelope; a full queue (500 per recipient, 100 per sender
+ * - Updates need the account token or a one-time challenge signature; nothing in the public record authorizes anything
+ * - Inbox writes verify recipient existence and 64 KB max envelope; a full queue (2,000 per recipient, 400 per sender
  *   network) refuses new messages and never deletes waiting ones
+ * - Every limit, lock and one-time challenge is one atomic statement, so parallel requests cannot pass it
  * - Account fields are size limited; the database never holds an IP address, only keyed hashes of the sender's network
  * - A daily cron removes old rate limit, challenge, lockout and inbox rows, and push rows with no account
  * - Realtime WebRTC signaling, voice frames, typing indicators, and inbox wakeups run over authenticated Durable Object WebSockets
@@ -18,8 +20,9 @@
 const USERNAME_RE = /^[a-z0-9_-]{3,24}$/;
 const MAX_ENVELOPE_BYTES = 65536;
 const MAX_BACKUP_BYTES = 524288;
-const MAX_INBOX_PER_USER = 500;
-const MAX_INBOX_PER_NETWORK = 100;
+const MAX_INBOX_PER_USER = 2000;
+// 2.4.9 posts each message up to 4 times while the recipient is offline.
+const MAX_INBOX_PER_NETWORK = 400;
 const INBOX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_TTL_MS = 60 * 1000;
 const MAX_VAULT_FAILURES = 5;
@@ -29,6 +32,15 @@ const MAX_VAULT_CHARS = 16384;
 const MAX_FIELD_CHARS = 512;
 // The whole JSON of a claim or update. A real one is a few KB.
 const MAX_ACCOUNT_BODY_BYTES = 65536;
+// Unlock, ack, push and TURN bodies.
+const MAX_SMALL_BODY_BYTES = 16384;
+// Room for the backup plus JSON escaping: Android writes "/" as "\/".
+const MAX_BACKUP_BODY_BYTES = 2 * MAX_BACKUP_BYTES + 1024;
+// JSON fields that are used as text.
+const TEXT_FIELDS = ["authToken", "nonce", "sig", "unlockProof", "legacyUnlockProof"];
+// Failed tries to update, delete or ack from one network.
+const MAX_AUTH_FAILURES = 30;
+const AUTH_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 const OLD_PIN_LOCKOUT_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 // The most characters each account field may have, under every name a client sends it. displayName is not here: it
 // is cut to 48, because 2.4.9 does not limit the callsign.
@@ -60,30 +72,49 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
   });
 }
 
-function normalizeUsername(raw) {
+function cleanUsername(raw) {
   return String(raw || "")
     .trim()
     .replace(/^@/, "")
     .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "")
-    .slice(0, 24);
+    .replace(/[^a-z0-9_-]/g, "");
+}
+
+function normalizeUsername(raw) {
+  return cleanUsername(raw).slice(0, 24);
+}
+
+// A name from the path; "" (an invalid name) when its percent encoding is broken.
+function pathName(raw) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return "";
+  }
 }
 
 function oversizedField(body) {
   return Object.keys(FIELD_LIMITS).find((name) => String(body?.[name] || "").length > FIELD_LIMITS[name]);
 }
 
-// The JSON of a claim or update, as { body }, or the error to answer with.
-async function readAccountBody(request) {
-  const tooLarge = () => ({ error: jsonResponse({ error: "Request body is too large" }, 413) });
-  if (Number(request.headers.get("Content-Length") || 0) > MAX_ACCOUNT_BODY_BYTES) return tooLarge();
+// The request's JSON object as { body }, or the error to answer with. The size is checked before parsing. With
+// lenient, a body that is empty or not JSON counts as {}, as the unlock and TURN routes always did.
+async function readJsonBody(request, maxBytes, { lenient = false } = {}) {
+  const fail = (status, message) => ({ error: jsonResponse({ error: message }, status) });
+  if (Number(request.headers.get("Content-Length") || 0) > maxBytes) return fail(413, "Request body is too large");
   const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_ACCOUNT_BODY_BYTES) return tooLarge();
+  if (new TextEncoder().encode(text).length > maxBytes) return fail(413, "Request body is too large");
+  let body;
   try {
-    return { body: JSON.parse(text) };
+    body = JSON.parse(text);
   } catch {
-    return { error: jsonResponse({ error: "Invalid JSON" }, 400) };
+    return lenient ? { body: {} } : fail(400, "Invalid JSON");
   }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return fail(400, "Expected a JSON object");
+  if (TEXT_FIELDS.some((name) => body[name] != null && typeof body[name] !== "string")) {
+    return fail(400, "Invalid field type");
+  }
+  return { body };
 }
 
 function b64ToBytes(b64) {
@@ -166,27 +197,25 @@ function randomHex(byteCount = 32) {
   return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Counts one hit and says whether it is within the limit. One statement, so parallel requests cannot pass it.
 async function checkRateLimit(db, bucket, maxHits, windowMs) {
-  const now = Date.now();
   const row = await db
-    .prepare("SELECT hits, window_start FROM rate_limits WHERE bucket = ?")
-    .bind(bucket)
+    .prepare(
+      `INSERT INTO rate_limits (bucket, hits, window_start) VALUES (?1, 1, ?2)
+       ON CONFLICT(bucket) DO UPDATE SET
+         hits = CASE WHEN ?2 - window_start > ?3 THEN 1 ELSE hits + 1 END,
+         window_start = CASE WHEN ?2 - window_start > ?3 THEN ?2 ELSE window_start END
+       WHERE ?2 - window_start > ?3 OR hits < ?4
+       RETURNING hits`
+    )
+    .bind(bucket, Date.now(), windowMs, maxHits)
     .first();
-  if (!row || now - row.window_start > windowMs) {
-    await db
-      .prepare(
-        "INSERT INTO rate_limits (bucket, hits, window_start) VALUES (?, 1, ?) ON CONFLICT(bucket) DO UPDATE SET hits = 1, window_start = excluded.window_start"
-      )
-      .bind(bucket, now)
-      .run();
-    return true;
-  }
-  if (row.hits >= maxHits) return false;
-  await db
-    .prepare("UPDATE rate_limits SET hits = hits + 1 WHERE bucket = ?")
-    .bind(bucket)
-    .run();
-  return true;
+  return Boolean(row);
+}
+
+// Gives back a hit that turned out not to count.
+async function refundRateLimit(db, bucket) {
+  await db.prepare("UPDATE rate_limits SET hits = hits - 1 WHERE bucket = ? AND hits > 0").bind(bucket).run();
 }
 
 // The sender's network: a whole IPv4 address, or the first 64 bits of an IPv6 address.
@@ -231,32 +260,50 @@ async function lockoutKey(env, row, username, ip) {
   return `${username}|${await networkTag(env, "lockout", ip)}`;
 }
 
+// Counts an unlock try before its proof is looked at, in one statement, so guesses sent at once cannot pass the lock.
+// Null when the key is locked. The fifth try locks for 15 minutes, each one after a lock for twice as long (up to 16x).
+async function countUnlockTry(db, key, username) {
+  const now = Date.now();
+  return db
+    .prepare(
+      `INSERT INTO vault_lockouts (username, failed_attempts, locked_until)
+       SELECT ?1, 1, 0 WHERE EXISTS (SELECT 1 FROM users WHERE username = ?2)
+       ON CONFLICT(username) DO UPDATE SET
+         failed_attempts = failed_attempts + 1,
+         locked_until = CASE WHEN failed_attempts + 1 >= ?3
+           THEN ?4 + ?5 * (1 << MIN(4, failed_attempts + 1 - ?3)) ELSE 0 END
+       WHERE locked_until <= ?4
+       RETURNING failed_attempts`
+    )
+    .bind(key, username, MAX_VAULT_FAILURES, now, BASE_LOCKOUT_MS)
+    .first();
+}
+
+// Uses up a challenge. Of several requests with the same nonce, only one gets true.
 async function consumeValidChallenge(db, username, nonce) {
   if (!nonce || nonce.length < 16) return false;
   const now = Date.now();
   await db.prepare("DELETE FROM auth_challenges WHERE expires_at < ?").bind(now).run();
   const row = await db
-    .prepare("SELECT nonce, username, expires_at FROM auth_challenges WHERE nonce = ? AND username = ?")
-    .bind(nonce, username)
+    .prepare("DELETE FROM auth_challenges WHERE nonce = ? AND username = ? AND expires_at >= ? RETURNING nonce")
+    .bind(nonce, username, now)
     .first();
-  if (!row || row.expires_at < now) return false;
-  await db.prepare("DELETE FROM auth_challenges WHERE nonce = ?").bind(nonce).run();
-  return true;
+  return Boolean(row);
 }
 
-async function verifyUserRequestAuth(request, env, username, userRow, bodyObj = null) {
+async function hasAccountToken(request, userRow, bodyObj = null) {
   const authToken = (
     request.headers.get("X-PulseMesh-Auth") ||
     request.headers.get("X-PM-Auth") ||
     (bodyObj && bodyObj.authToken) ||
     ""
   ).trim();
-  if (authToken && userRow.auth_verifier_hash) {
-    const tokenHash = await sha256LowerHex(`PM_AUTH_V2:${authToken}`);
-    if (constantTimeEqual(tokenHash, userRow.auth_verifier_hash)) {
-      return { ok: true, mode: "token" };
-    }
-  }
+  if (!authToken || !userRow.auth_verifier_hash) return false;
+  return constantTimeEqual(await sha256LowerHex(`PM_AUTH_V2:${authToken}`), userRow.auth_verifier_hash);
+}
+
+async function verifyUserRequestAuth(request, env, username, userRow, bodyObj = null) {
+  if (await hasAccountToken(request, userRow, bodyObj)) return { ok: true, mode: "token" };
 
   const nonce = (
     request.headers.get("X-PM-Nonce") ||
@@ -282,6 +329,56 @@ async function verifyUserRequestAuth(request, env, username, userRow, bodyObj = 
   return { ok: false, mode: "none" };
 }
 
+// For update, delete and ack. Null when allowed, else the response. The token costs one hash and is never refused, so
+// a stranger behind the same address cannot shut the owner out. Signature checks cost more: each network may fail only
+// so many of them.
+async function refuseWrite(env, request, clientIp, userRow, bodyObj, checkSignature, denied) {
+  if (await hasAccountToken(request, userRow, bodyObj)) return null;
+  const bucket = `auth_fail:${await networkTag(env, "auth_fail", clientIp)}`;
+  if (!(await checkRateLimit(env.DB, bucket, MAX_AUTH_FAILURES, AUTH_FAILURE_WINDOW_MS))) {
+    return jsonResponse({ error: "Rate limit exceeded" }, 429);
+  }
+  if (!(await checkSignature())) return denied;
+  await refundRateLimit(env.DB, bucket);
+  return null;
+}
+
+// How full an inbox is, in total and from one network. tagged is false before the sender_tag migration has run; the
+// total limit alone applies then.
+async function inboxCounts(db, recipient, senderTag) {
+  try {
+    const row = await db
+      .prepare("SELECT COUNT(*) AS total, SUM(sender_tag = ?) AS mine FROM inbox WHERE recipient = ?")
+      .bind(senderTag, recipient)
+      .first();
+    return { total: Number(row.total), mine: Number(row.mine || 0), tagged: true };
+  } catch (e) {
+    if (!String(e?.message).includes("sender_tag")) throw e;
+    const row = await db.prepare("SELECT COUNT(*) AS total FROM inbox WHERE recipient = ?").bind(recipient).first();
+    return { total: Number(row.total), mine: 0, tagged: false };
+  }
+}
+
+function inboxRefusal({ total, mine }) {
+  if (total >= MAX_INBOX_PER_USER) return jsonResponse({ error: "Inbox full" }, 507);
+  if (mine >= MAX_INBOX_PER_NETWORK) {
+    return jsonResponse({ error: "Too many waiting messages from this network" }, 429);
+  }
+  return null;
+}
+
+// Stores a waiting message only if the account exists and both limits still have room, all in one statement, so
+// parallel posts cannot overfill and nothing lands in the inbox of an account that is being deleted.
+function insertIfRoom(db, recipient, envelope, createdAt, senderTag, tagged) {
+  const insert = `INSERT INTO inbox (recipient, envelope, created_at${tagged ? ", sender_tag" : ""})
+     SELECT ?1, ?2, ?3${tagged ? ", ?4" : ""}
+     WHERE EXISTS (SELECT 1 FROM users WHERE username = ?1)
+       AND (SELECT COUNT(*) FROM inbox WHERE recipient = ?1) < ${MAX_INBOX_PER_USER}` +
+    (tagged ? ` AND (SELECT COUNT(*) FROM inbox WHERE recipient = ?1 AND sender_tag = ?4) < ${MAX_INBOX_PER_NETWORK}` : "");
+  const values = tagged ? [recipient, envelope, createdAt, senderTag] : [recipient, envelope, createdAt];
+  return db.prepare(insert).bind(...values).run();
+}
+
 export class PulseMeshRealtimeHub {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -304,6 +401,18 @@ export class PulseMeshRealtimeHub {
       } catch {
         return jsonResponse({ error: "Notify failed" }, 500);
       }
+    }
+
+    // The account was deleted. Only the Worker can reach this: clients are forwarded with the /v1/realtime/ws path.
+    if (request.method === "POST" && url.pathname === "/close") {
+      for (const ws of this.ctx.getWebSockets()) {
+        try {
+          ws.close(1008, "Account deleted");
+        } catch {
+          // Already closed
+        }
+      }
+      return jsonResponse({ ok: true });
     }
 
     const upgrade = request.headers.get("Upgrade") || "";
@@ -429,7 +538,8 @@ export default {
         schemaError = String((e && e.message) || e).slice(0, 120);
       }
       return jsonResponse({
-        ok: schemaOk,
+        // Without the secret the relay still works, but it is not set up as it should be.
+        ok: schemaOk && Boolean(env.IP_HASH_SECRET),
         service: "pulsemesh-e2ee-relay",
         version: 3,
         realtimeWs: Boolean(env.REALTIME_HUB),
@@ -445,14 +555,15 @@ export default {
       const allowed = await checkRateLimit(env.DB, `claim:${await networkTag(env, "claim", clientIp)}`, 30, 60 * 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
-      const { body, error } = await readAccountBody(request);
+      const { body, error } = await readJsonBody(request, MAX_ACCOUNT_BODY_BYTES);
       if (error) return error;
 
       const tooBig = oversizedField(body);
       if (tooBig) return jsonResponse({ error: `${tooBig} is too large` }, 413);
 
       const username = normalizeUsername(body.username);
-      if (!USERNAME_RE.test(username)) {
+      // ch_pm3_ names are channel rooms, not people.
+      if (!USERNAME_RE.test(username) || username.startsWith("ch_pm3_")) {
         return jsonResponse({ error: "Invalid username" }, 400);
       }
 
@@ -515,7 +626,7 @@ export default {
       const allowed = await checkRateLimit(env.DB, `challenge:${await networkTag(env, "challenge", clientIp)}`, 60, 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
-      const username = normalizeUsername(decodeURIComponent(challengeMatch[1]));
+      const username = normalizeUsername(pathName(challengeMatch[1]));
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const existing = await env.DB.prepare("SELECT username FROM users WHERE username = ?")
@@ -528,7 +639,8 @@ export default {
       const nonce = randomHex(32);
       await env.DB.prepare("DELETE FROM auth_challenges WHERE expires_at < ?").bind(now).run();
       await env.DB.prepare(
-        "INSERT INTO auth_challenges (nonce, username, created_at, expires_at) VALUES (?, ?, ?, ?)"
+        `INSERT INTO auth_challenges (nonce, username, created_at, expires_at)
+         SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM users WHERE username = ?2)`
       )
         .bind(nonce, username, now, expiresAt)
         .run();
@@ -542,7 +654,7 @@ export default {
       const ipAllowed = await checkRateLimit(env.DB, `vault:${await networkTag(env, "vault", clientIp)}`, 30, 15 * 60 * 1000);
       if (!ipAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
-      const username = normalizeUsername(decodeURIComponent(vaultMatch[1]));
+      const username = normalizeUsername(pathName(vaultMatch[1]));
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const row = await env.DB.prepare(
@@ -554,12 +666,8 @@ export default {
         .first();
       if (!row) return jsonResponse({ error: "Not found" }, 404);
 
-      let body = {};
-      try {
-        body = await request.json();
-      } catch {
-        body = {};
-      }
+      const { body, error } = await readJsonBody(request, MAX_SMALL_BODY_BYTES, { lenient: true });
+      if (error) return error;
 
       let authorized = false;
 
@@ -581,22 +689,24 @@ export default {
         }
       }
 
-      // Failed unlock proofs never stand in the way of the token or a key signature checked above.
-      const now = Date.now();
+      // Failed unlock proofs never stand in the way of the token or a key signature checked above. Every other try
+      // is counted before its proof is looked at; a right proof starts the count again.
       const failKey = await lockoutKey(env, row, username, clientIp);
-      const lockout = await env.DB.prepare(
-        "SELECT failed_attempts, locked_until FROM vault_lockouts WHERE username = ?"
-      )
-        .bind(failKey)
-        .first();
-      if (!authorized && lockout && lockout.locked_until > now) {
-        return jsonResponse(
-          {
-            error: "Vault temporarily locked due to failed unlock attempts",
-            retryAfterMs: lockout.locked_until - now,
-          },
-          423
-        );
+      let attempt = null;
+      if (!authorized) {
+        attempt = await countUnlockTry(env.DB, failKey, username);
+        if (!attempt) {
+          const lockout = await env.DB.prepare("SELECT locked_until FROM vault_lockouts WHERE username = ?")
+            .bind(failKey)
+            .first();
+          return jsonResponse(
+            {
+              error: "Vault temporarily locked due to failed unlock attempts",
+              retryAfterMs: Math.max(0, Number(lockout?.locked_until || 0) - Date.now()),
+            },
+            423
+          );
+        }
       }
 
       // 3. Server-verified unlock proof (600,000-iteration PBKDF2-HMAC-SHA256, with legacy 100k recovery fallback)
@@ -618,30 +728,16 @@ export default {
       }
 
       if (!authorized) {
-        const prevFailures = lockout ? Number(lockout.failed_attempts || 0) : 0;
-        const nextFailures = prevFailures + 1;
-        const lockedUntil =
-          nextFailures >= MAX_VAULT_FAILURES
-            ? now + BASE_LOCKOUT_MS * Math.pow(2, Math.min(4, nextFailures - MAX_VAULT_FAILURES))
-            : 0;
-        await env.DB.prepare(
-          `INSERT INTO vault_lockouts (username, failed_attempts, locked_until) VALUES (?, ?, ?)
-           ON CONFLICT(username) DO UPDATE SET failed_attempts = excluded.failed_attempts, locked_until = excluded.locked_until`
-        )
-          .bind(failKey, nextFailures, lockedUntil)
-          .run();
         return jsonResponse(
           {
             error: "Unauthorized vault unlock",
-            remainingAttempts: Math.max(0, MAX_VAULT_FAILURES - nextFailures),
+            remainingAttempts: Math.max(0, MAX_VAULT_FAILURES - Number(attempt.failed_attempts)),
           },
           401
         );
       }
 
-      if (lockout) {
-        await env.DB.prepare("DELETE FROM vault_lockouts WHERE username = ?").bind(failKey).run();
-      }
+      await env.DB.prepare("DELETE FROM vault_lockouts WHERE username = ?").bind(failKey).run();
 
       return jsonResponse({
         ok: true,
@@ -659,7 +755,7 @@ export default {
       const allowed = await checkRateLimit(env.DB, `lookup:${await networkTag(env, "lookup", clientIp)}`, 180, 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
-      const username = normalizeUsername(decodeURIComponent(userMatch[1]));
+      const username = normalizeUsername(pathName(userMatch[1]));
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const row = await env.DB.prepare(
@@ -684,7 +780,7 @@ export default {
 
     // PUT /v1/users/:username — Authenticated update (displayName / rotated EC key / vaults)
     if (request.method === "PUT" && userMatch) {
-      const username = normalizeUsername(decodeURIComponent(userMatch[1]));
+      const username = normalizeUsername(pathName(userMatch[1]));
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const existing = await env.DB.prepare(
@@ -694,39 +790,36 @@ export default {
         .first();
       if (!existing) return jsonResponse({ error: "Not found" }, 404);
 
-      const { body, error } = await readAccountBody(request);
+      const { body, error } = await readJsonBody(request, MAX_ACCOUNT_BODY_BYTES);
       if (error) return error;
 
-      const authRes = await verifyUserRequestAuth(request, env, username, existing);
+      // Only the token or a one-time challenge signature. The signature in the public record proves nothing about
+      // who is asking.
+      const refused = await refuseWrite(
+        env, request, clientIp, existing, null,
+        async () => (await verifyUserRequestAuth(request, env, username, existing)).ok,
+        jsonResponse({ error: "Unauthorized update" }, 403)
+      );
+      if (refused) return refused;
+
       const newNodeId = String(body.nodeId || "").trim();
       const newDisplay = String(body.displayName || `@${username}`).trim().slice(0, 48);
       const newPubKey = String(body.publicKeyBase64 || body.publicKeyB64 || "").trim();
       const newSig = String(body.sig || body.signatureB64 || "").trim();
       const newSaltHex = String(body.saltHex || "").trim();
-      const oldSig = request.headers.get("X-PM-Signature") || "";
-
-      const oldKeySigned =
-        oldSig &&
-        (await verifyEcP256Signature(
-          existing.public_key_b64,
-          `PM_CLAIM_V2|${username}|${newNodeId}|${newPubKey}|${existing.claimed_at}`,
-          oldSig
-        ));
-
-      if (!authRes.ok && !oldKeySigned) {
-        return jsonResponse({ error: "Unauthorized update" }, 403);
-      }
       const updateAllowed = await checkRateLimit(env.DB, `update:${username}`, 30, 60 * 60 * 1000);
       if (!updateAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
       const tooBig = oversizedField(body);
       if (tooBig) return jsonResponse({ error: `${tooBig} is too large` }, 413);
+      if (!newNodeId) return jsonResponse({ error: "Missing nodeId" }, 400);
 
       const canonical = `PM_CLAIM_V2|${username}|${newNodeId}|${newPubKey}|${existing.claimed_at}`;
       if (!(await verifyEcP256Signature(newPubKey, canonical, newSig))) {
         return jsonResponse({ error: "Invalid claim signature" }, 400);
       }
 
-      await env.DB.prepare(
+      // The token hash is different for every claim: a name deleted and claimed again in the meantime is not touched.
+      const updated = await env.DB.prepare(
         `UPDATE users SET
            node_id = ?,
            salt_hex = COALESCE(NULLIF(?, ''), salt_hex),
@@ -737,7 +830,7 @@ export default {
            unlock_verifier_hash = COALESCE(NULLIF(?, ''), unlock_verifier_hash),
            signature_b64 = ?,
            updated_at = ?
-         WHERE username = ?`
+         WHERE username = ? AND auth_verifier_hash = ?`
       )
         .bind(
           newNodeId,
@@ -749,16 +842,18 @@ export default {
           String(body.unlockVerifierHash || ""),
           newSig,
           Date.now(),
-          username
+          username,
+          existing.auth_verifier_hash
         )
         .run();
+      if (!updated.meta?.changes) return jsonResponse({ error: "Not found" }, 404);
 
       return jsonResponse({ ok: true, username });
     }
 
     // DELETE /v1/users/:username — Authenticated permanent deletion
     if (request.method === "DELETE" && userMatch) {
-      const username = normalizeUsername(decodeURIComponent(userMatch[1]));
+      const username = normalizeUsername(pathName(userMatch[1]));
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const existing = await env.DB.prepare(
@@ -768,41 +863,51 @@ export default {
         .first();
       if (!existing) return jsonResponse({ ok: true, username, alreadyDeleted: true });
 
-      const authRes = await verifyUserRequestAuth(request, env, username, existing);
-      const sig = request.headers.get("X-PM-Signature") || "";
-      const sigValid =
-        sig &&
-        (await verifyEcP256Signature(existing.public_key_b64, `DELETE|${username}`, sig));
+      const refused = await refuseWrite(
+        env, request, clientIp, existing, null,
+        async () => {
+          if ((await verifyUserRequestAuth(request, env, username, existing)).ok) return true;
+          const sig = request.headers.get("X-PM-Signature") || "";
+          return Boolean(sig) && verifyEcP256Signature(existing.public_key_b64, `DELETE|${username}`, sig);
+        },
+        jsonResponse({ error: "Unauthorized deletion" }, 403)
+      );
+      if (refused) return refused;
 
-      if (!authRes.ok && !sigValid) {
-        return jsonResponse({ error: "Unauthorized deletion" }, 403);
-      }
-
-      await env.DB.prepare("DELETE FROM inbox WHERE recipient = ?").bind(username).run();
-      // Not LIKE: "_" is a LIKE wildcard and is allowed in usernames.
-      await env.DB.prepare("DELETE FROM vault_lockouts WHERE username = ? OR substr(username, 1, ?) = ?")
-        .bind(username, username.length + 1, `${username}|`)
-        .run();
-      await env.DB.prepare("DELETE FROM auth_challenges WHERE username = ?").bind(username).run();
-      await env.DB.prepare("DELETE FROM push_subscriptions WHERE username = ?").bind(username).run();
+      // One transaction, the account first: whatever arrives later finds no account and stores nothing.
+      const remove = (sql, ...values) => env.DB.prepare(sql).bind(...values);
       const turnRows = `turn:${username}:`;
       const pushRows = `push_sub:${username}:`;
-      await env.DB.prepare(
-        "DELETE FROM rate_limits WHERE bucket IN (?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?"
-      )
-        .bind(
+      await env.DB.batch([
+        remove("DELETE FROM users WHERE username = ?", username),
+        remove("DELETE FROM inbox WHERE recipient = ?", username),
+        // Not LIKE: "_" is a LIKE wildcard and is allowed in usernames.
+        remove("DELETE FROM vault_lockouts WHERE username = ? OR substr(username, 1, ?) = ?",
+          username, username.length + 1, `${username}|`),
+        remove("DELETE FROM auth_challenges WHERE username = ?", username),
+        remove("DELETE FROM push_subscriptions WHERE username = ?", username),
+        remove(
+          "DELETE FROM rate_limits WHERE bucket IN (?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?",
           `recv_in:${username}`, `update:${username}`, `ack:${username}`,
           turnRows.length, turnRows, pushRows.length, pushRows
-        )
-        .run();
-      await env.DB.prepare("DELETE FROM users WHERE username = ?").bind(username).run();
+        ),
+      ]);
+      if (env.REALTIME_HUB) {
+        try {
+          const stub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(`inbox:${username}`));
+          await stub.fetch(new Request("https://realtime.internal/close", { method: "POST" }));
+        } catch {
+          // The account is gone either way; an open socket only waits for wakeups that will not come.
+        }
+      }
       return jsonResponse({ ok: true, username, deleted: true });
     }
 
     // Inbox endpoints: /v1/inbox/:username
     const inboxMatch = path.match(/^\/v1\/inbox\/([^/]+)$/);
     if (request.method === "POST" && inboxMatch) {
-      const recipient = normalizeUsername(decodeURIComponent(inboxMatch[1]));
+      // Not cut to 24: a longer name (a channel room, say) must not reach the account that has its first letters.
+      const recipient = cleanUsername(pathName(inboxMatch[1]));
       const userExists = USERNAME_RE.test(recipient)
         ? await env.DB.prepare("SELECT username FROM users WHERE username = ?").bind(recipient).first()
         : null;
@@ -818,9 +923,6 @@ export default {
       if (!ipAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
       if (!USERNAME_RE.test(recipient)) return jsonResponse({ error: "Invalid recipient" }, 400);
       if (!userExists) return jsonResponse({ error: "Recipient not found" }, 404);
-
-      const recRateAllowed = await checkRateLimit(env.DB, `recv_in:${recipient}`, 300, 60 * 1000);
-      if (!recRateAllowed) return jsonResponse({ error: "Recipient rate limit exceeded" }, 429);
 
       const contentLenHeader = Number(request.headers.get("Content-Length") || 0);
       if (contentLenHeader > MAX_ENVELOPE_BYTES) {
@@ -840,32 +942,22 @@ export default {
         .run();
 
       // Waiting messages are never pushed out to make room: a full inbox refuses the new one, and the sender keeps it.
+      // Refused posts do not count against the recipient's budget, so that one sender cannot use it up for the others.
       const senderTag = await networkTag(env, `inbox:${recipient}`, clientIp);
-      let counts = await env.DB.prepare(
-        "SELECT COUNT(*) AS total, SUM(sender_tag = ?) AS mine FROM inbox WHERE recipient = ?"
-      )
-        .bind(senderTag, recipient)
-        .first()
-        .catch((e) => {
-          // Before the sender_tag migration has run: store the message anyway, with the total limit only.
-          if (!String(e?.message).includes("sender_tag")) throw e;
-          return null;
-        });
-      const hasSenderTag = counts !== null;
-      counts ??= await env.DB.prepare("SELECT COUNT(*) AS total FROM inbox WHERE recipient = ?")
-        .bind(recipient)
-        .first();
-      if (Number(counts.total) >= MAX_INBOX_PER_USER) return jsonResponse({ error: "Inbox full" }, 507);
-      if (Number(counts.mine || 0) >= MAX_INBOX_PER_NETWORK) {
-        return jsonResponse({ error: "Too many waiting messages from this network" }, 429);
+      const counts = await inboxCounts(env.DB, recipient, senderTag);
+      const full = inboxRefusal(counts);
+      if (full) return full;
+      const budget = `recv_in:${recipient}`;
+      if (!(await checkRateLimit(env.DB, budget, 300, 60 * 1000))) {
+        return jsonResponse({ error: "Recipient rate limit exceeded" }, 429);
       }
-
-      const insert = hasSenderTag
-        ? env.DB.prepare("INSERT INTO inbox (recipient, envelope, created_at, sender_tag) VALUES (?, ?, ?, ?)")
-            .bind(recipient, envelope, now, senderTag)
-        : env.DB.prepare("INSERT INTO inbox (recipient, envelope, created_at) VALUES (?, ?, ?)")
-            .bind(recipient, envelope, now);
-      const res = await insert.run();
+      const res = await insertIfRoom(env.DB, recipient, envelope, now, senderTag, counts.tagged);
+      if (!res.meta?.changes) {
+        // Parallel posts filled the last places, or the account was just deleted.
+        await refundRateLimit(env.DB, budget);
+        return inboxRefusal(await inboxCounts(env.DB, recipient, senderTag)) ??
+          jsonResponse({ error: "Recipient not found" }, 404);
+      }
       const insertedId = res.meta?.last_row_id || 0;
 
       // Wake any connected Durable Object realtime WebSocket listeners for this user's inbox
@@ -896,7 +988,7 @@ export default {
       const allowed = await checkRateLimit(env.DB, `inbox_get:${await networkTag(env, "inbox_get", clientIp)}`, 180, 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
-      const recipient = normalizeUsername(decodeURIComponent(inboxMatch[1]));
+      const recipient = normalizeUsername(pathName(inboxMatch[1]));
       if (!USERNAME_RE.test(recipient)) return jsonResponse({ error: "Invalid recipient" }, 400);
 
       const userRow = await env.DB.prepare(
@@ -924,7 +1016,7 @@ export default {
 
     // DELETE /v1/inbox/:username — Authenticated cleanup
     if (request.method === "DELETE" && inboxMatch) {
-      const recipient = normalizeUsername(decodeURIComponent(inboxMatch[1]));
+      const recipient = normalizeUsername(pathName(inboxMatch[1]));
       if (!USERNAME_RE.test(recipient)) return jsonResponse({ error: "Invalid recipient" }, 400);
 
       const userRow = await env.DB.prepare(
@@ -934,8 +1026,12 @@ export default {
         .first();
       if (!userRow) return jsonResponse({ error: "Unauthorized" }, 401);
 
-      const authRes = await verifyUserRequestAuth(request, env, recipient, userRow);
-      if (!authRes.ok) return jsonResponse({ error: "Unauthorized inbox delete" }, 401);
+      const refused = await refuseWrite(
+        env, request, clientIp, userRow, null,
+        async () => (await verifyUserRequestAuth(request, env, recipient, userRow)).ok,
+        jsonResponse({ error: "Unauthorized inbox delete" }, 401)
+      );
+      if (refused) return refused;
 
       const upToIdParam = url.searchParams.get("upToId");
       if (upToIdParam !== null) {
@@ -952,16 +1048,12 @@ export default {
     // POST /v1/inbox/:username/ack — Authenticated delete up to cursor
     const ackMatch = path.match(/^\/v1\/inbox\/([^/]+)\/ack$/);
     if (request.method === "POST" && ackMatch) {
-      const recipient = normalizeUsername(decodeURIComponent(ackMatch[1]));
+      const recipient = normalizeUsername(pathName(ackMatch[1]));
       if (!USERNAME_RE.test(recipient)) return jsonResponse({ error: "Invalid recipient" }, 400);
 
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        return jsonResponse({ error: "Invalid JSON" }, 400);
-      }
-      const upToId = Number(body.upToId || 0);
+      const { body, error } = await readJsonBody(request, MAX_SMALL_BODY_BYTES);
+      if (error) return error;
+      const upToId = Number(body.upToId || 0) || 0;
       const sig = String(body.sig || "");
       const user = await env.DB.prepare(
         "SELECT public_key_b64, auth_verifier_hash FROM users WHERE username = ?"
@@ -970,13 +1062,14 @@ export default {
         .first();
       if (!user) return jsonResponse({ error: "Unauthorized ACK" }, 401);
 
-      const authRes = await verifyUserRequestAuth(request, env, recipient, user, body);
-      const legacyAckSigOk =
-        sig && (await verifyEcP256Signature(user.public_key_b64, `ACK|${recipient}|${upToId}`, sig));
-
-      if (!authRes.ok && !legacyAckSigOk) {
-        return jsonResponse({ error: "Unauthorized ACK" }, 401);
-      }
+      const refused = await refuseWrite(
+        env, request, clientIp, user, body,
+        async () =>
+          (await verifyUserRequestAuth(request, env, recipient, user, body)).ok ||
+          (Boolean(sig) && verifyEcP256Signature(user.public_key_b64, `ACK|${recipient}|${upToId}`, sig)),
+        jsonResponse({ error: "Unauthorized ACK" }, 401)
+      );
+      if (refused) return refused;
       const ackAllowed = await checkRateLimit(env.DB, `ack:${recipient}`, 120, 60 * 1000);
       if (!ackAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
@@ -990,7 +1083,7 @@ export default {
     // PUT & GET /v1/users/:username/backup — Authenticated E2EE backup
     const backupMatch = path.match(/^\/v1\/users\/([^/]+)\/backup$/);
     if (backupMatch) {
-      const username = normalizeUsername(decodeURIComponent(backupMatch[1]));
+      const username = normalizeUsername(pathName(backupMatch[1]));
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const existing = await env.DB.prepare(
@@ -1015,22 +1108,19 @@ export default {
       }
 
       if (request.method === "PUT") {
-        let body;
-        try {
-          body = await request.json();
-        } catch {
-          return jsonResponse({ error: "Invalid JSON" }, 400);
-        }
+        const { body, error } = await readJsonBody(request, MAX_BACKUP_BODY_BYTES);
+        if (error) return error;
         const blob = String(body.backupBlob || "").trim();
         if ((!blob.startsWith("PMB1:") && !blob.startsWith("PMB2:")) || blob.length > MAX_BACKUP_BYTES) {
           return jsonResponse({ error: "Invalid or oversized encrypted backup" }, 400);
         }
         const now = Date.now();
-        await env.DB.prepare(
-          "UPDATE users SET backup_blob = ?, backup_updated_at = ?, updated_at = ? WHERE username = ?"
+        const saved = await env.DB.prepare(
+          "UPDATE users SET backup_blob = ?, backup_updated_at = ?, updated_at = ? WHERE username = ? AND auth_verifier_hash = ?"
         )
-          .bind(blob, now, now, username)
+          .bind(blob, now, now, username, existing.auth_verifier_hash)
           .run();
+        if (!saved.meta?.changes) return jsonResponse({ error: "Not found" }, 404);
         return jsonResponse({ ok: true, username, updatedAt: now });
       }
     }
@@ -1083,19 +1173,12 @@ export default {
       const username = normalizeUsername(
         url.searchParams.get("username") || request.headers.get("X-PM-Username") || ""
       );
-      let body = {};
-      try {
-        body = await request.json();
-      } catch {
-        body = {};
-      }
+      const { body, error } = await readJsonBody(request, MAX_SMALL_BODY_BYTES, { lenient: true });
+      if (error) return error;
       const targetUser = username || normalizeUsername(body.username || "");
       if (!USERNAME_RE.test(targetUser)) {
         return jsonResponse({ error: "Missing username" }, 400);
       }
-
-      const allowed = await checkRateLimit(env.DB, `turn:${targetUser}:${await networkTag(env, "turn", clientIp)}`, 30, 60 * 60 * 1000);
-      if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const userRow = await env.DB.prepare(
         "SELECT public_key_b64, auth_verifier_hash FROM users WHERE username = ?"
@@ -1103,6 +1186,9 @@ export default {
         .bind(targetUser)
         .first();
       if (!userRow) return jsonResponse({ error: "Unauthorized" }, 401);
+
+      const allowed = await checkRateLimit(env.DB, `turn:${targetUser}:${await networkTag(env, "turn", clientIp)}`, 30, 60 * 60 * 1000);
+      if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const authRes = await verifyUserRequestAuth(request, env, targetUser, userRow, body);
       if (!authRes.ok) return jsonResponse({ error: "Unauthorized TURN request" }, 401);
@@ -1159,12 +1245,8 @@ export default {
 
     // POST & DELETE /v1/push/subscribe — Authenticated Web Push subscription management
     if (path === "/v1/push/subscribe" && (request.method === "POST" || request.method === "DELETE")) {
-      let body = {};
-      try {
-        body = await request.json();
-      } catch {
-        return jsonResponse({ error: "Invalid JSON" }, 400);
-      }
+      const { body, error } = await readJsonBody(request, MAX_SMALL_BODY_BYTES);
+      if (error) return error;
 
       const username = normalizeUsername(
         url.searchParams.get("username") || request.headers.get("X-PM-Username") || body.username || ""
@@ -1212,34 +1294,26 @@ export default {
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const now = Date.now();
-      await env.DB.prepare(
+      const saved = await env.DB.prepare(
         `INSERT INTO push_subscriptions (username, endpoint, p256dh, auth, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?5 WHERE EXISTS (SELECT 1 FROM users WHERE username = ?1)
          ON CONFLICT(endpoint) DO UPDATE SET
            username = excluded.username,
            p256dh = excluded.p256dh,
            auth = excluded.auth,
            updated_at = excluded.updated_at`
       )
-        .bind(username, endpoint, p256dh, auth, now, now)
+        .bind(username, endpoint, p256dh, auth, now)
         .run();
+      if (!saved.meta?.changes) return jsonResponse({ error: "Unauthorized" }, 401);
 
-      // FIFO cap at 5 push subscriptions per username
-      const cntRow = await env.DB.prepare(
-        "SELECT COUNT(*) AS cnt FROM push_subscriptions WHERE username = ?"
+      // Keep the 5 newest per username. One statement, so parallel subscribes cannot remove more than the extra ones.
+      await env.DB.prepare(
+        `DELETE FROM push_subscriptions WHERE username = ?1 AND id NOT IN (
+           SELECT id FROM push_subscriptions WHERE username = ?1 ORDER BY updated_at DESC, id DESC LIMIT 5)`
       )
         .bind(username)
-        .first();
-      const cnt = Number(cntRow?.cnt || 0);
-      if (cnt > 5) {
-        await env.DB.prepare(
-          `DELETE FROM push_subscriptions WHERE id IN (
-             SELECT id FROM push_subscriptions WHERE username = ? ORDER BY updated_at ASC LIMIT ?
-           )`
-        )
-          .bind(username, cnt - 5)
-          .run();
-      }
+        .run();
 
       return jsonResponse({ ok: true, subscribed: true });
     }
@@ -1250,19 +1324,31 @@ export default {
   // Daily cron (see wrangler.toml).
   async scheduled(event, env) {
     const now = Date.now();
-    const purge = (sql, ...before) => env.DB.prepare(sql).bind(...before).run();
-    await purge("DELETE FROM rate_limits WHERE window_start < ?", now - RATE_ROW_TTL_MS);
-    await purge("DELETE FROM auth_challenges WHERE expires_at < ?", now);
-    // One network's count (a key with "|") goes once it is not locked. The single count of an old short-PIN account
-    // stays until 30 days after its lockout ended, so that its backoff does not start again every day.
-    await purge(
-      "DELETE FROM vault_lockouts WHERE (instr(username, '|') > 0 AND locked_until < ?)" +
-        " OR (locked_until > 0 AND locked_until < ?)",
-      now,
-      now - OLD_PIN_LOCKOUT_KEEP_MS
-    );
-    await purge("DELETE FROM inbox WHERE created_at < ?", now - INBOX_TTL_MS);
-    // Left behind by accounts deleted before deletion removed them.
-    await env.DB.prepare("DELETE FROM push_subscriptions WHERE username NOT IN (SELECT username FROM users)").run();
+    const purges = [
+      ["DELETE FROM rate_limits WHERE window_start < ?", now - RATE_ROW_TTL_MS],
+      ["DELETE FROM auth_challenges WHERE expires_at < ?", now],
+      // One network's count (a key with "|") goes once it is not locked. The single count of an old short-PIN account
+      // stays until 30 days after its lockout ended, so that its backoff does not start again every day.
+      [
+        "DELETE FROM vault_lockouts WHERE (instr(username, '|') > 0 AND locked_until < ?)" +
+          " OR (locked_until > 0 AND locked_until < ?)",
+        now,
+        now - OLD_PIN_LOCKOUT_KEEP_MS,
+      ],
+      ["DELETE FROM inbox WHERE created_at < ?", now - INBOX_TTL_MS],
+      // Left behind by accounts deleted before deletion removed them.
+      ["DELETE FROM inbox WHERE recipient NOT IN (SELECT username FROM users)"],
+      ["DELETE FROM push_subscriptions WHERE username NOT IN (SELECT username FROM users)"],
+    ];
+    // Each on its own: one that fails does not stop the rest, and the run is still reported as failed.
+    const failures = [];
+    for (const [sql, ...values] of purges) {
+      try {
+        await env.DB.prepare(sql).bind(...values).run();
+      } catch (e) {
+        failures.push(`${sql.split(" WHERE")[0]}: ${e?.message || e}`);
+      }
+    }
+    if (failures.length) throw new Error(`Cleanup failed: ${failures.join("; ")}`);
   },
 };

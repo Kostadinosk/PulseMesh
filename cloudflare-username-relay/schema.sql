@@ -62,6 +62,10 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_username ON push_subscriptions (username);
 
+-- Lets the per network limit be counted without reading the envelopes. On a database made before sender_tag existed
+-- this line fails: run the files in migrations/ first.
+CREATE INDEX IF NOT EXISTS idx_inbox_recipient_sender ON inbox (recipient, sender_tag);
+
 -- Upgrading a registry created before unlock_verifier_hash existed (CREATE TABLE IF NOT EXISTS does not add
 -- columns, and registration fails with a 500 without it). Run once, then run this file:
 --   ALTER TABLE users ADD COLUMN unlock_verifier_hash TEXT NOT NULL DEFAULT '';
