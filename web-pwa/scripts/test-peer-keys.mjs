@@ -334,6 +334,32 @@ export const PEER_KEY_TESTS = {
     assert.equal(messages[0].outPkt.dstNodeId, newId);
   },
 
+  async aShortWebIdMovesOnlyWithTheSameKey() {
+    const me = await person();
+    const carol = await person("0x1A2B");
+    const other = await person();
+    const moved = { ...other, id: await deriveNodeId(other.pub) };
+    const proof = await createReplacementProof(carol.id, moved.id, carol.pub, carol.priv);
+    const announce = await packet(moved, "NODE_REPLACED", { payload: carol.id, ekeys: proof });
+    const book = createPeerKeyBook();
+    await book.offer(carol.id, carol.pub, { userChoice: true });
+    await book.offer(moved.id, moved.pub);
+    assert.equal(await checkReplacement(announce, book, me.id), null);
+  },
+
+  async aShortWebIdStaysIfAnotherContactEndsTheSame() {
+    const me = await person();
+    const carol = await person("0x1A2B");
+    const moved = { ...carol, id: await deriveNodeId(carol.pub) };
+    const proof = await createReplacementProof(carol.id, moved.id, carol.pub, carol.priv);
+    const announce = await packet(moved, "NODE_REPLACED", { payload: carol.id, ekeys: proof });
+    const book = createPeerKeyBook();
+    await book.offer(carol.id, carol.pub, { userChoice: true });
+    await book.offer(moved.id, carol.pub);
+    await book.offer("0x11112222AAAA1A2B", (await person()).pub);
+    assert.equal(await checkReplacement(announce, book, me.id), null);
+  },
+
   async myOwnIdMovesOnceAndKeepsWaitingMessages() {
     const me = await person();
     const previous = { nodeId: "0x1A2B", privKeyB64: me.priv, pubKeyB64: me.pub };

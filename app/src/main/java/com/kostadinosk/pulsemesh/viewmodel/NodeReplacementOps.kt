@@ -64,11 +64,12 @@ internal fun MeshViewModel.moveContactToNewId(c: IncomingPacketContext) {
     val newId = c.identityId
     val newKey = c.packet.senderPubKey.trim()
     val proof = NodeReplacementProof.fromJson(c.packet.encryptedKeysJson)
-    if (proof == null || !isSignedByNewId(c.packet, newId, newKey) || !isReplacementProven(proof, oldId, newId)) {
+    if (proof == null || !isSignedByNewId(c.packet, newId, newKey) || !isReplacementProven(proof, oldId, newId, newKey)) {
         ConnectionDoctor.record("MESH", "NODE_REPLACED_UNPROVEN", "Kept ${ConnectionDoctor.redactId(oldId)}: not signed by both IDs")
         return
     }
-    replaceGroupMember(oldId, newId)
+    // Anyone can send from four characters, so a group entry under them does not say that it was this contact.
+    if (!PeerKeyPolicy.isShort(oldId)) replaceGroupMember(oldId, newId)
     if (hasOwnHistory(newId)) {
         ConnectionDoctor.record("MESH", "NODE_REPLACED_NOT_EMPTY", "Kept ${ConnectionDoctor.redactId(oldId)}: the new ID is a contact already")
         return
@@ -124,11 +125,21 @@ private fun MeshViewModel.hasOwnHistory(id: String): Boolean =
     prefs.isPeerExplicitlyVerified(id) || prefs.getPeerLinkSecret(id) != null ||
         persistentChatManager.getLastPacket("dm_" + prefs.peerIds.uiIdOf(id)) != null
 
-private fun MeshViewModel.isReplacementProven(proof: NodeReplacementProof, oldId: String, newId: String): Boolean {
-    if (PeerKeyPolicy.isShort(oldId) || PeerKeyPolicy.isShort(newId) || oldId == newId) return false
+private fun MeshViewModel.isReplacementProven(
+    proof: NodeReplacementProof,
+    oldId: String,
+    newId: String,
+    newKey: String
+): Boolean {
+    if (PeerKeyPolicy.isShort(newId) || oldId == newId) return false
     if (PeerKeyPolicy.isOwnPacket(oldId, _uiState.value.localNodeId, "NODE_REPLACED")) return false
-    val known = prefs.getPeerPublicKey(oldId)
-    val isOwnersKey = if (known != null) known == proof.oldPublicKey else PeerKeyPolicy.certifies(oldId, proof.oldPublicKey)
+    val isOwnersKey = if (PeerKeyPolicy.isShort(oldId)) {
+        // A web app up to 2.4.9. It is followed only if it keeps the key that this phone has for it.
+        newKey == proof.oldPublicKey && prefs.peerIds.keyOfShortOnly(oldId, newId) == proof.oldPublicKey
+    } else {
+        val known = prefs.getPeerPublicKey(oldId)
+        if (known != null) known == proof.oldPublicKey else PeerKeyPolicy.certifies(oldId, proof.oldPublicKey)
+    }
     return isOwnersKey &&
         proof.timestamp > prefs.lastReplacementAt(oldId) &&
         proof.timestamp <= System.currentTimeMillis() + MAX_CLOCK_AHEAD_MS &&

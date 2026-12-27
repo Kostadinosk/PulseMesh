@@ -375,7 +375,7 @@ Every packet about a group carries the whole state as its sender knows it, never
 **Members.** One entry per person, keyed by the first ID they had in the group, with two parts that are merged separately:
 
 * a number: odd while they are in, even when they are out. Adding, removing and adding again each raise it by 1. The larger number wins. At most 1,000,000.
-* the ID they use now and how many times it changed. The larger count wins, then the greater ID. An accepted identity replacement (`NODE_REPLACED`) raises only this count, also for someone who is out, so a new ID never undoes a removal and a member who missed the replacement cannot undo it.
+* the ID they use now and how many times it changed. The larger count wins, then the greater ID. An accepted identity replacement (`NODE_REPLACED`) raises only this count, also for someone who is out, so a new ID never undoes a removal and a member who missed the replacement cannot undo it. A move from a four character ID (a web app up to 2.4.9) changes no group entry.
 
 Entries of people who are out are kept as long as the group. Both the first ID and the ID in use of an entry that is out are out, also if another entry has the same ID. Adding someone raises every entry that has their ID as either of the two. If another ID would come back in by that, its entry is raised too, to out. At most 250 entries.
 
