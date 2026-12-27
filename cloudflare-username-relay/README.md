@@ -12,6 +12,7 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
 - **No Stored IP Addresses**: Rate limits, lockouts and waiting messages keep only an HMAC of the sender's network (an IPv4 address or an IPv6 /64) under `IP_HASH_SECRET`.
 - **Deletion and Cleanup**: Deleting an account removes every row that names it. A daily cron removes rate limit rows older than a day, expired challenges, finished lockouts (30 days after the end for an old short-PIN vault), messages older than 30 days and push rows with no account.
 - **Limits**: 16,384 characters for each account vault, 512 for other account fields, 64 KB for a whole claim or update; the display name is cut to 48; 30 account updates an hour, 30 failed tries to update, delete or acknowledge in 15 minutes per network, 240 MB of stored messages per network in 24 hours.
+- **Deleted names**: with `IP_HASH_SECRET` set, deleting an account keeps only a keyed hash of the name for 400 days, so that the old public record cannot claim it again; a new sign-up can.
 - **Free Tier Limits**: 100,000 requests/day & 5 GB D1 storage at `$0/month`.
 
 ## Free Deployment

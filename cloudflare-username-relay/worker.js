@@ -14,6 +14,7 @@
  * - One network may store 240 MB of messages in 24 hours
  * - Every limit, lock and one-time challenge is one atomic statement, so parallel requests cannot pass it
  * - Account fields are size limited; the database never holds an IP address, only keyed hashes of the sender's network
+ * - A deleted name leaves a keyed hash, so that the old public record cannot claim it again
  * - A daily cron removes old rate limit, challenge, lockout and inbox rows, and push rows with no account
  * - Realtime WebRTC signaling, voice frames, typing indicators, and inbox wakeups run over authenticated Durable Object WebSockets
  */
@@ -28,6 +29,8 @@ const MAX_INBOX_PER_NETWORK = 400;
 // at the 2x a window boundary allows it stays below the 500 MB of a free D1 database.
 const MAX_STORED_BYTES_PER_NETWORK = 240_000_000;
 const BYTE_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
+// How long the hash of a deleted name is kept, so that its old public record cannot claim it again.
+const DELETED_NAME_TTL_MS = 400 * 24 * 60 * 60 * 1000;
 const INBOX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_TTL_MS = 60 * 1000;
 const MAX_VAULT_FAILURES = 5;
@@ -241,21 +244,68 @@ function clientNetwork(ip) {
 }
 
 // What the database stores instead of an IP address: HMAC-SHA256 of the sender's network under IP_HASH_SECRET.
-async function networkTag(env, purpose, ip) {
-  const secret = String(env.IP_HASH_SECRET || "");
+async function hmacHex(secret, message) {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(secret || "no-ip-hash-secret"),
+    encoder.encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
   );
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`${purpose}|${clientNetwork(ip)}`)));
-  const hex = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
+  return Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function networkTag(env, purpose, ip) {
+  const secret = String(env.IP_HASH_SECRET || "");
+  const hex = await hmacHex(secret || "no-ip-hash-secret", `${purpose}|${clientNetwork(ip)}`);
   // Without the secret anyone could recompute a tag. Keep only 16 bits then: limits still work, and one tag fits
   // tens of thousands of addresses, so it names none of them.
   return secret ? hex : hex.slice(0, 4);
+}
+
+// What is kept of a deleted name. Null without the secret: anyone could test names against an unkeyed hash.
+async function deletedNameHash(env, username) {
+  const secret = String(env.IP_HASH_SECRET || "");
+  return secret ? hmacHex(secret, `deleted_name|${username}`) : null;
+}
+
+// A database that has not had the migration yet.
+function noDeletedNamesTable(e) {
+  return /no such table: (main\.)?deleted_names/.test(String(e?.message));
+}
+
+// Takes a free name; false when it is not free. A deleted name is free only for a claim signed after the deleted one,
+// so the public record of a deleted account cannot take it again.
+async function insertUser(env, values) {
+  const [username] = values;
+  const marks = values.map((_, i) => `?${i + 1}`).join(", ");
+  const insert = (guard, ...guardValues) =>
+    env.DB.prepare(
+      `INSERT INTO users (
+         username, node_id, display_name, public_key_b64, salt_hex,
+         pin_vault, recovery_vault, auth_verifier_hash, unlock_verifier_hash, signature_b64,
+         claimed_at, updated_at
+       ) SELECT ${marks} WHERE ${guard}
+       ON CONFLICT(username) DO NOTHING`
+    )
+      .bind(...values, ...guardValues)
+      .run();
+  const hash = await deletedNameHash(env, username);
+  let result = null;
+  if (hash) {
+    try {
+      result = await insert(
+        `NOT EXISTS (SELECT 1 FROM deleted_names WHERE name_hash = ?${values.length + 1} AND claimed_at >= ?11)`,
+        hash
+      );
+    } catch (e) {
+      if (!noDeletedNamesTable(e)) throw e;
+    }
+  }
+  result ??= await insert("true");
+  return Boolean(result.meta?.changes);
 }
 
 // Where failed unlock proofs are counted. A PV3 vault needs a passphrase of 12 characters or more, so each network
@@ -595,31 +645,21 @@ export default {
       }
 
       const now = Date.now();
-      const result = await env.DB.prepare(
-        `INSERT INTO users (
-           username, node_id, display_name, public_key_b64, salt_hex,
-           pin_vault, recovery_vault, auth_verifier_hash, unlock_verifier_hash, signature_b64,
-           claimed_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(username) DO NOTHING`
-      )
-        .bind(
-          username,
-          nodeId,
-          displayName,
-          publicKeyB64,
-          saltHex,
-          pinVault,
-          recoveryVault,
-          authVerifierHash,
-          unlockVerifierHash,
-          signatureB64,
-          claimedAt,
-          now
-        )
-        .run();
-
-      if (!result.meta || result.meta.changes === 0) {
+      const claimed = await insertUser(env, [
+        username,
+        nodeId,
+        displayName,
+        publicKeyB64,
+        saltHex,
+        pinVault,
+        recoveryVault,
+        authVerifierHash,
+        unlockVerifierHash,
+        signatureB64,
+        claimedAt,
+        now,
+      ]);
+      if (!claimed) {
         return jsonResponse({ error: "Username already claimed", code: "ALREADY_CLAIMED" }, 409);
       }
 
@@ -884,7 +924,7 @@ export default {
       const remove = (sql, ...values) => env.DB.prepare(sql).bind(...values);
       const turnRows = `turn:${username}:`;
       const pushRows = `push_sub:${username}:`;
-      await env.DB.batch([
+      const statements = [
         remove("DELETE FROM users WHERE username = ?", username),
         remove("DELETE FROM inbox WHERE recipient = ?", username),
         // Not LIKE: "_" is a LIKE wildcard and is allowed in usernames.
@@ -897,7 +937,26 @@ export default {
           `recv_in:${username}`, `update:${username}`, `ack:${username}`,
           turnRows.length, turnRows, pushRows.length, pushRows
         ),
-      ]);
+      ];
+      const hash = await deletedNameHash(env, username);
+      let done = false;
+      if (hash) {
+        // Ahead of the deletes, while the account row still says when it was claimed.
+        const remember = remove(
+          `INSERT INTO deleted_names (name_hash, claimed_at, deleted_at)
+           SELECT ?1, claimed_at, ?2 FROM users WHERE username = ?3
+           ON CONFLICT(name_hash) DO UPDATE SET
+             claimed_at = MAX(claimed_at, excluded.claimed_at), deleted_at = excluded.deleted_at`,
+          hash, Date.now(), username
+        );
+        try {
+          await env.DB.batch([remember, ...statements]);
+          done = true;
+        } catch (e) {
+          if (!noDeletedNamesTable(e)) throw e;
+        }
+      }
+      if (!done) await env.DB.batch(statements);
       if (env.REALTIME_HUB) {
         try {
           const stub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(`inbox:${username}`));
@@ -1348,6 +1407,7 @@ export default {
         now - OLD_PIN_LOCKOUT_KEEP_MS,
       ],
       ["DELETE FROM inbox WHERE created_at < ?", now - INBOX_TTL_MS],
+      ["DELETE FROM deleted_names WHERE deleted_at < ?", now - DELETED_NAME_TTL_MS],
       // Left behind by accounts deleted before deletion removed them.
       ["DELETE FROM inbox WHERE recipient NOT IN (SELECT username FROM users)"],
       ["DELETE FROM push_subscriptions WHERE username NOT IN (SELECT username FROM users)"],
@@ -1358,6 +1418,7 @@ export default {
       try {
         await env.DB.prepare(sql).bind(...values).run();
       } catch (e) {
+        if (noDeletedNamesTable(e)) continue;
         failures.push(`${sql.split(" WHERE")[0]}: ${e?.message || e}`);
       }
     }

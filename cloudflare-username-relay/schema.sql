@@ -29,6 +29,13 @@ CREATE TABLE IF NOT EXISTS inbox (
 CREATE INDEX IF NOT EXISTS idx_inbox_recipient_id ON inbox (recipient, id);
 CREATE INDEX IF NOT EXISTS idx_inbox_created_at ON inbox (created_at);
 
+-- Keyed hash of a deleted name, kept 400 days so that its old public record cannot claim it again.
+CREATE TABLE IF NOT EXISTS deleted_names (
+    name_hash TEXT PRIMARY KEY,
+    claimed_at INTEGER NOT NULL,
+    deleted_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rate_limits (
     bucket TEXT PRIMARY KEY,
     hits INTEGER NOT NULL,
