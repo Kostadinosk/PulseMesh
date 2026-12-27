@@ -8,7 +8,10 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
 - **Permanent Atomic First-Come-First-Serve `@username` Locks** via SQLite `UNIQUE` constraint (never expires after 12 hours).
 - **Zero-Knowledge Security**: Your 4–6 digit PIN, Recovery Key (`PMRK-...`), and EC P-256 private key **never leave your phone unencrypted**. Only PBKDF2-HMAC-SHA256 + AES-256-GCM encrypted account vaults and ECDSA-signed public identities are stored.
 - **Encrypted Full-Device Migration**: Chats, contacts, trusted peer public keys, mesh groups, and app settings are GZIP-compressed and AES-256-GCM encrypted client-side (`PMB1:`) so logging in on a new phone with your PIN **or** Recovery Key moves all of your data seamlessly.
-- **End-to-End Encrypted Async Inbox (`PMU2`)**: Distant messages use Ephemeral-Static ECDH + AES-256-GCM and stay queued for up to 30 days until your phone acknowledges delivery (`ACK`).
+- **End-to-End Encrypted Async Inbox (`PMU2`)**: Distant messages use Ephemeral-Static ECDH + AES-256-GCM and stay queued for up to 30 days until your phone acknowledges delivery (`ACK`). A full inbox (500 waiting messages, or 100 from one network) refuses new ones; it never deletes waiting ones.
+- **No Stored IP Addresses**: Rate limits, lockouts and waiting messages keep only an HMAC of the sender's network (an IPv4 address or an IPv6 /64) under `IP_HASH_SECRET`.
+- **Deletion and Cleanup**: Deleting an account removes every row that names it. A daily cron removes rate limit rows older than a day, expired challenges, finished lockouts and messages older than 30 days.
+- **Limits**: 16,384 characters for each account vault, 64 for the display name, 512 for other account fields; 30 account updates an hour.
 - **Free Tier Limits**: 100,000 requests/day & 5 GB D1 storage at `$0/month`.
 
 ## 3-Step Free Deployment
@@ -23,8 +26,24 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
    # Copy the returned database_id into wrangler.toml
    npx wrangler d1 execute pulsemesh_registry --remote --file=./schema.sql
    ```
-3. Deploy the Worker:
+3. Set the secret used to hash network addresses (a long random value, set once):
+   ```bash
+   openssl rand -hex 32 | npx wrangler secret put IP_HASH_SECRET
+   ```
+4. Deploy the Worker:
    ```bash
    npx wrangler deploy
    ```
-4. Copy the printed `https://pulsemesh-username-relay.<your-subdomain>.workers.dev` URL, open **PulseMesh → Settings → Operator Identity & Unique @Username → Custom Free Relay URL**, paste it, and tap **Test & Save**.
+5. Open `/v1/health` on the deployed Worker: it must show `"schemaOk":true` and `"ipHashSecretSet":true`.
+
+## Upgrading an existing deployment
+In this order:
+1. Back up the database: `npx wrangler d1 export pulsemesh_registry --remote --output=backup.sql` (keep the file private).
+2. Run each new file in `migrations/` once, for example:
+   ```bash
+   npx wrangler d1 execute pulsemesh_registry --remote --file=./migrations/2026-12-inbox-sender-tag.sql
+   ```
+3. Set `IP_HASH_SECRET` as above, if it is not set yet.
+4. `npx wrangler deploy`, then check `/v1/health` as above.
+
+The old Worker keeps working after the migration. Without the migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the secret it keeps only a 16-bit tag, which cannot name an address.

@@ -590,6 +590,39 @@ async function testRefusedInboxPostStaysWaiting() {
   console.log("PASS testRefusedInboxPostStaysWaiting");
 }
 
+// The relay refuses an account vault over 16,384 characters and a display name over 64 (worker.js).
+async function testAccountClaimFitsRelayLimits() {
+  const { claimUsernameAccount } = await import("../src/net/cloudflareRealtime.js");
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  const keys = await dr.generateIdentityKeyPair();
+  const realFetch = globalThis.fetch;
+  let sent;
+  globalThis.fetch = async (url, init) => {
+    sent = JSON.parse(init.body);
+    return new Response("{}", { status: 201 });
+  };
+  try {
+    await claimUsernameAccount({
+      relayBase: "https://relay.test",
+      username: "u".repeat(24),
+      pin: "a long enough passphrase",
+      nodeId: "0x" + "F".repeat(24),
+      displayName: "\u03A9".repeat(64),
+      privKeyB64: keys.privKeyB64,
+      pubKeyB64: keys.pubKeyB64
+    });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  for (const field of ["pinVault", "recoveryVault"]) {
+    assert.ok(sent[field].startsWith("PV3:") && sent[field].length <= 16384, `${field} is ${sent[field].length}`);
+  }
+  for (const field of ["publicKeyBase64", "sig", "saltHex", "nodeId", "authVerifierHash", "unlockVerifierHash"]) {
+    assert.ok(sent[field].length <= 512, `${field} is ${sent[field].length}`);
+  }
+  console.log("PASS testAccountClaimFitsRelayLimits");
+}
+
 async function testSealedSignalForChannelRoom() {
   const dr = await import("../src/crypto/doubleRatchet.js");
   assert.equal(dr.sealedNodeLabel("0xA1B2C3D4"), "node-a1b2c3d4");
@@ -695,6 +728,7 @@ await testSealedSignalForChannelRoom();
 await testCallSignatureInteropWithAndroid();
 await testOutboxStoreAndForward();
 await testRefusedInboxPostStaysWaiting();
+await testAccountClaimFitsRelayLimits();
 await testVoiceHubAndroidCallFlow();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

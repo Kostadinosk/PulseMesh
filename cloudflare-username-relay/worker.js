@@ -10,6 +10,8 @@
  * - Inbox reads/deletes require authenticated X-PulseMesh-Auth / X-PM-Auth token or ECDSA challenge signature (401 otherwise)
  * - Inbox writes verify recipient existence and 64 KB max envelope; a full queue (500 per recipient, 100 per sender
  *   network) refuses new messages and never deletes waiting ones
+ * - Account fields are size limited; the database never holds an IP address, only keyed hashes of the sender's network
+ * - A daily cron removes old rate limit, challenge, lockout and inbox rows
  * - Realtime WebRTC signaling, voice frames, typing indicators, and inbox wakeups run over authenticated Durable Object WebSockets
  */
 
@@ -22,6 +24,23 @@ const INBOX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_TTL_MS = 60 * 1000;
 const MAX_VAULT_FAILURES = 5;
 const BASE_LOCKOUT_MS = 15 * 60 * 1000;
+const RATE_ROW_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_VAULT_CHARS = 16384;
+const MAX_FIELD_CHARS = 512;
+// The most characters each account field may have, under every name a client sends it.
+const FIELD_LIMITS = {
+  pinVault: MAX_VAULT_CHARS,
+  recoveryVault: MAX_VAULT_CHARS,
+  displayName: 64,
+  publicKeyBase64: MAX_FIELD_CHARS,
+  publicKeyB64: MAX_FIELD_CHARS,
+  sig: MAX_FIELD_CHARS,
+  signatureB64: MAX_FIELD_CHARS,
+  saltHex: MAX_FIELD_CHARS,
+  nodeId: MAX_FIELD_CHARS,
+  authVerifierHash: MAX_FIELD_CHARS,
+  unlockVerifierHash: MAX_FIELD_CHARS,
+};
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -45,6 +64,10 @@ function normalizeUsername(raw) {
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "")
     .slice(0, 24);
+}
+
+function oversizedField(body) {
+  return Object.keys(FIELD_LIMITS).find((name) => String(body?.[name] || "").length > FIELD_LIMITS[name]);
 }
 
 function b64ToBytes(b64) {
@@ -403,7 +426,7 @@ export default {
 
     // POST /v1/users/claim — Atomic first-come-first-serve claim
     if (request.method === "POST" && path === "/v1/users/claim") {
-      const allowed = await checkRateLimit(env.DB, `claim:${clientIp}`, 30, 60 * 60 * 1000);
+      const allowed = await checkRateLimit(env.DB, `claim:${await networkTag(env, "claim", clientIp)}`, 30, 60 * 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       let body;
@@ -412,6 +435,9 @@ export default {
       } catch {
         return jsonResponse({ error: "Invalid JSON" }, 400);
       }
+
+      const tooBig = oversizedField(body);
+      if (tooBig) return jsonResponse({ error: `${tooBig} is too large` }, 413);
 
       const username = normalizeUsername(body.username);
       if (!USERNAME_RE.test(username)) {
@@ -474,7 +500,7 @@ export default {
     // POST /v1/users/:username/challenge — Issue single-use 60s auth challenge nonce
     const challengeMatch = path.match(/^\/v1\/users\/([^/]+)\/challenge$/);
     if (request.method === "POST" && challengeMatch) {
-      const allowed = await checkRateLimit(env.DB, `challenge:${clientIp}`, 60, 60 * 1000);
+      const allowed = await checkRateLimit(env.DB, `challenge:${await networkTag(env, "challenge", clientIp)}`, 60, 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const username = normalizeUsername(decodeURIComponent(challengeMatch[1]));
@@ -501,7 +527,7 @@ export default {
     // POST /v1/users/:username/vault — Authenticated / rate-limited & lockout-protected vault retrieval
     const vaultMatch = path.match(/^\/v1\/users\/([^/]+)\/vault$/);
     if (request.method === "POST" && vaultMatch) {
-      const ipAllowed = await checkRateLimit(env.DB, `vault:${clientIp}`, 30, 15 * 60 * 1000);
+      const ipAllowed = await checkRateLimit(env.DB, `vault:${await networkTag(env, "vault", clientIp)}`, 30, 15 * 60 * 1000);
       if (!ipAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const username = normalizeUsername(decodeURIComponent(vaultMatch[1]));
@@ -618,7 +644,7 @@ export default {
     // GET /v1/users/:username — Fetch STRICTLY public identity fields only (never expose vaults/salts/verifier hashes)
     const userMatch = path.match(/^\/v1\/users\/([^/]+)$/);
     if (request.method === "GET" && userMatch) {
-      const allowed = await checkRateLimit(env.DB, `lookup:${clientIp}`, 180, 60 * 1000);
+      const allowed = await checkRateLimit(env.DB, `lookup:${await networkTag(env, "lookup", clientIp)}`, 180, 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const username = normalizeUsername(decodeURIComponent(userMatch[1]));
@@ -682,6 +708,10 @@ export default {
       if (!authRes.ok && !oldKeySigned) {
         return jsonResponse({ error: "Unauthorized update" }, 403);
       }
+      const updateAllowed = await checkRateLimit(env.DB, `update:${username}`, 30, 60 * 60 * 1000);
+      if (!updateAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
+      const tooBig = oversizedField(body);
+      if (tooBig) return jsonResponse({ error: `${tooBig} is too large` }, 413);
 
       const canonical = `PM_CLAIM_V2|${username}|${newNodeId}|${newPubKey}|${existing.claimed_at}`;
       if (!(await verifyEcP256Signature(newPubKey, canonical, newSig))) {
@@ -746,6 +776,17 @@ export default {
         .bind(username, username.length + 1, `${username}|`)
         .run();
       await env.DB.prepare("DELETE FROM auth_challenges WHERE username = ?").bind(username).run();
+      await env.DB.prepare("DELETE FROM push_subscriptions WHERE username = ?").bind(username).run();
+      const turnRows = `turn:${username}:`;
+      const pushRows = `push_sub:${username}:`;
+      await env.DB.prepare(
+        "DELETE FROM rate_limits WHERE bucket IN (?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?"
+      )
+        .bind(
+          `recv_in:${username}`, `update:${username}`, `ack:${username}`,
+          turnRows.length, turnRows, pushRows.length, pushRows
+        )
+        .run();
       await env.DB.prepare("DELETE FROM users WHERE username = ?").bind(username).run();
       return jsonResponse({ ok: true, username, deleted: true });
     }
@@ -844,7 +885,7 @@ export default {
 
     // GET /v1/inbox/:username — Authenticated fetch only (401 without valid auth)
     if (request.method === "GET" && inboxMatch) {
-      const allowed = await checkRateLimit(env.DB, `inbox_get:${clientIp}`, 180, 60 * 1000);
+      const allowed = await checkRateLimit(env.DB, `inbox_get:${await networkTag(env, "inbox_get", clientIp)}`, 180, 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const recipient = normalizeUsername(decodeURIComponent(inboxMatch[1]));
@@ -928,6 +969,8 @@ export default {
       if (!authRes.ok && !legacyAckSigOk) {
         return jsonResponse({ error: "Unauthorized ACK" }, 401);
       }
+      const ackAllowed = await checkRateLimit(env.DB, `ack:${recipient}`, 120, 60 * 1000);
+      if (!ackAllowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       await env.DB.prepare("DELETE FROM inbox WHERE recipient = ? AND id <= ?")
         .bind(recipient, upToId)
@@ -1043,7 +1086,7 @@ export default {
         return jsonResponse({ error: "Missing username" }, 400);
       }
 
-      const allowed = await checkRateLimit(env.DB, `turn:${targetUser}:${clientIp}`, 30, 60 * 60 * 1000);
+      const allowed = await checkRateLimit(env.DB, `turn:${targetUser}:${await networkTag(env, "turn", clientIp)}`, 30, 60 * 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const userRow = await env.DB.prepare(
@@ -1157,7 +1200,7 @@ export default {
         return jsonResponse({ error: "Invalid Web Push subscription payload" }, 400);
       }
 
-      const allowed = await checkRateLimit(env.DB, `push_sub:${username}:${clientIp}`, 30, 60 * 60 * 1000);
+      const allowed = await checkRateLimit(env.DB, `push_sub:${username}:${await networkTag(env, "push_sub", clientIp)}`, 30, 60 * 60 * 1000);
       if (!allowed) return jsonResponse({ error: "Rate limit exceeded" }, 429);
 
       const now = Date.now();
@@ -1194,5 +1237,17 @@ export default {
     }
 
     return jsonResponse({ error: "Not found" }, 404);
+  },
+
+  // Daily cron (see wrangler.toml).
+  async scheduled(event, env) {
+    const now = Date.now();
+    const purge = (sql, before) => env.DB.prepare(sql).bind(before).run();
+    await purge("DELETE FROM rate_limits WHERE window_start < ?", now - RATE_ROW_TTL_MS);
+    await purge("DELETE FROM auth_challenges WHERE expires_at < ?", now);
+    // Finished lockouts, and every finished or unlocked count of one network. The single count of an old short-PIN
+    // account that is not locked yet stays, so its limit does not start over each day.
+    await purge("DELETE FROM vault_lockouts WHERE locked_until < ? AND (locked_until > 0 OR instr(username, '|') > 0)", now);
+    await purge("DELETE FROM inbox WHERE created_at < ?", now - INBOX_TTL_MS);
   },
 };

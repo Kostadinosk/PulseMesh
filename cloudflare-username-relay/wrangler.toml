@@ -15,7 +15,13 @@ class_name = "PulseMeshRealtimeHub"
 tag = "v1"
 new_sqlite_classes = ["PulseMeshRealtimeHub"]
 
-# Optional Cloudflare Calls TURN & Web Push VAPID secrets (set via `npx wrangler secret put`):
+# Daily cleanup of old rate limit, challenge, lockout and inbox rows.
+[triggers]
+crons = ["17 3 * * *"]
+
+# Secrets (set via `npx wrangler secret put`):
+# - IP_HASH_SECRET: a long random value. Required, see README.md.
+# Optional, for Cloudflare Calls TURN and Web Push:
 # - CF_CALLS_TURN_TOKEN_ID
 # - CF_CALLS_TURN_API_TOKEN
 # - VAPID_PUBLIC_KEY

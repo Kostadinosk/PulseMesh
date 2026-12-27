@@ -260,4 +260,26 @@ class V150SecurityAndCoreTest {
         assertEquals(BatteryPowerProfile.EXPEDITION, BatteryPowerProfile.fromName("expedition"))
         assertEquals(BatteryPowerProfile.BALANCED, BatteryPowerProfile.fromName("unknown"))
     }
+
+    /** The relay refuses an account vault over 16,384 characters (MAX_VAULT_CHARS in worker.js). */
+    @Test
+    fun `a full account vault fits in the relay field limit`() {
+        val keys = TacticalE2eeManager.generateKeyPair()
+        val recoveryKey = TacticalE2eeManager.generateRecoveryKey()
+        val vault = TacticalE2eeManager.encryptAccountVault(
+            "u".repeat(24),
+            TacticalE2eeManager.generateAccountSaltHex(),
+            recoveryKey,
+            com.kostadinosk.pulsemesh.crypto.AccountVaultPayload(
+                privateKeyBase64 = keys.privateKeyBase64,
+                publicKeyBase64 = keys.publicKeyBase64,
+                nodeId = "0x" + "F".repeat(24),
+                displayName = "\u03A9".repeat(64), // the longest name the relay accepts, two bytes a letter
+                authToken = TacticalE2eeManager.generateAuthToken(),
+                recoveryKey = recoveryKey,
+                encryptionKeyEpoch = Int.MAX_VALUE
+            )
+        )
+        assertTrue("vault is ${vault.length} characters", vault.length <= 16384)
+    }
 }
