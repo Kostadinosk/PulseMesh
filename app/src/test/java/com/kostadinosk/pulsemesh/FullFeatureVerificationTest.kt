@@ -1138,8 +1138,7 @@ class FullFeatureVerificationTest {
             }
             assertEquals(200, conn.responseCode)
             val signals = server.getRecentCallSignalsJson()
-            assertTrue("WebServer must buffer WEBRTC_OFFER in call signals", signals.length() >= 1)
-            assertEquals("WEBRTC_OFFER", signals.getJSONObject(signals.length() - 1).getString("type"))
+            assertEquals("a guest has no private calls, so nobody hears of it", 0, signals.length())
             assertEquals(1, submittedList.size)
             assertEquals("WEBRTC_OFFER", submittedList[0].type)
         } finally {

@@ -893,14 +893,7 @@ class V200UiAndFeaturesTest {
         assertFalse(vm.audioService.isCallModeActive)
         vm.stopPtt()
 
-        val ringPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-            packetId = "ring_v213_1",
-            srcNodeId = "0x5511",
-            srcCallsign = "EchoCaller",
-            dstNodeId = vm.uiState.value.localNodeId,
-            type = "CALL_RING",
-            payload = "RING"
-        )
+        val ringPkt = TestCallPeer(vm, com.kostadinosk.pulsemesh.model.MeshNode(id = "0x5511", callsign = "EchoCaller")).ring()
         vm.handleIncomingMeshPacket(ringPkt)
         assertEquals(
             com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING,

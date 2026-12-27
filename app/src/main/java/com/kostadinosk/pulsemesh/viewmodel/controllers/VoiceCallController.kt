@@ -29,6 +29,9 @@ class VoiceCallController {
     /** Checks that the call can be heard, or that WebRTC connects. */
     var checkJob: Job? = null
 
+    /** Gets the TURN credentials and then starts WebRTC. What arrives meanwhile waits for it. */
+    var webRtcStart: Job? = null
+
     /** Signature checks for call signals from people whose key is not known: all of them share this. */
     val strangers = MeshFloodController(maxPacketsPerWindow = 60, windowMs = 10_000L)
 
@@ -43,6 +46,8 @@ class VoiceCallController {
     fun clearSession() {
         checkJob?.cancel()
         checkJob = null
+        webRtcStart?.cancel()
+        webRtcStart = null
         session?.let {
             it.wipe()
             finished.add(it.callId)

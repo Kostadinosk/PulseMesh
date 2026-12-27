@@ -6,6 +6,9 @@ package com.kostadinosk.pulsemesh
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.kostadinosk.pulsemesh.crypto.CallWords
+import com.kostadinosk.pulsemesh.crypto.CallForm
+import com.kostadinosk.pulsemesh.crypto.CallCrypto
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.service.CallSignalingState
@@ -668,7 +671,10 @@ class PeerKeyPolicyTest : PeerIdentityTestBase() {
         )
         assertEquals("queued before any key", plain?.let { String(it, Charsets.UTF_8) })
 
-        val ring = packet(p, "CALL_RING", "RING", dst = vm.uiState.value.localNodeId).signedBy(p)
+        val text = CallWords.ring(
+            CallForm.PHONE, CallCrypto.newCallId(), CallWords.idOfKey(vm.prefs.ecPublicKey), TacticalE2eeManager.generateKeyPair().publicKeyBase64
+        )
+        val ring = packet(p, "CALL_RING", text, dst = vm.uiState.value.localNodeId).signedBy(p)
         vm.receive(CompactMeshProtocol.decodeLegacyJson(CompactMeshProtocol.toCanonicalJson(ring), "BLE GATT")!!)
         assertEquals(CallSignalingState.RINGING_INCOMING, vm.uiState.value.callState)
     }

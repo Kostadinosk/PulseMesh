@@ -457,7 +457,7 @@ internal fun MeshViewModel.takeWebRtcSignal(c: IncomingPacketContext) {
         return
     }
     // ICE candidates that arrive while the offer waits for TURN credentials must wait for the engine.
-    val starting = pendingWebrtcStart
+    val starting = voiceCallController.webRtcStart
     if (starting != null && starting.isActive) {
         viewModelScope.launch {
             starting.join()
@@ -468,12 +468,10 @@ internal fun MeshViewModel.takeWebRtcSignal(c: IncomingPacketContext) {
     }
 }
 
-@Volatile private var pendingWebrtcStart: kotlinx.coroutines.Job? = null
-
 private fun MeshViewModel.startWebRtcAnswer(session: CallSession, offer: String) {
     val peer = prefs.peerIds.uiIdOf(session.peerId)
     // TURN credentials first (short timeout, STUN only on failure) so that strict networks can still connect.
-    pendingWebrtcStart = viewModelScope.launch {
+    voiceCallController.webRtcStart = viewModelScope.launch {
         val ice = kotlinx.coroutines.withTimeoutOrNull(2500L) {
             runCatching { meshNetworkService.fetchTurnCredentials(allowDirectLookup = true) }.getOrDefault(emptyList())
         }.orEmpty().map { com.kostadinosk.pulsemesh.voice.IceServerConfig(it.urls, it.username, it.credential) }

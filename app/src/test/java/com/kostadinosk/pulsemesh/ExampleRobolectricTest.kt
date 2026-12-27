@@ -132,6 +132,7 @@ class ExampleRobolectricTest {
         rssiDbm = -60
     )
 
+    val contact = TestCallPeer(viewModel, peerNode)
     // Start 1-Tap Duplex Call (Ringing Outgoing)
     viewModel.startDuplexCall(peerNode)
     val stateRinging = viewModel.uiState.value
@@ -139,8 +140,10 @@ class ExampleRobolectricTest {
     assertEquals("0x9B1C", stateRinging.duplexCallState.peerNodeId)
     assertEquals("Bravo-2", stateRinging.duplexCallState.peerCallsign)
 
-    // Accept call -> Active In-Call
+    // The contact accepts -> Active In-Call. The caller cannot accept their own call.
     viewModel.acceptDuplexCall()
+    assertTrue(!viewModel.uiState.value.duplexCallState.isInCall)
+    viewModel.handleIncomingMeshPacket(contact.accept())
     val stateInCall = viewModel.uiState.value
     assertTrue(stateInCall.duplexCallState.isInCall)
 
@@ -543,7 +546,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `verify strict CALL_ACCEPT and VOICE_STREAM transition without auto-connect and strict filter against placeholders`() {
+  fun `verify strict CALL_ACCEPT without auto-connect, voice that never answers a call, and strict filter against placeholders`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
 
@@ -583,43 +586,27 @@ class ExampleRobolectricTest {
 
     // 3. Verify CALL_ACCEPT immediately syncs caller from RINGING_OUTGOING to IN_CALL_ACTIVE
     val realPeer = com.kostadinosk.pulsemesh.model.MeshNode(id = "0x9B1C", callsign = "Sierra-7")
+    val contact = TestCallPeer(viewModel, realPeer)
     viewModel.startDuplexCall(realPeer)
     assertEquals(
         com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING,
         viewModel.uiState.value.callState
     )
 
-    val acceptPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-        packetId = "c_accept_1",
-        srcNodeId = "0x9B1C",
-        srcCallsign = "Sierra-7",
-        dstNodeId = "ALL",
-        type = "CALL_ACCEPT",
-        payload = "ACCEPT"
-    )
-    viewModel.handleIncomingMeshPacket(acceptPkt)
+    viewModel.handleIncomingMeshPacket(contact.accept())
     assertEquals(
         com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
         viewModel.uiState.value.callState
     )
 
     // 4. Verify CALL_END resets state to IDLE
-    viewModel.handleIncomingMeshPacket(
-        com.kostadinosk.pulsemesh.service.WireMeshPacket(
-            packetId = "c_end_1",
-            srcNodeId = "0x9B1C",
-            srcCallsign = "Sierra-7",
-            dstNodeId = "ALL",
-            type = "CALL_END",
-            payload = "END"
-        )
-    )
+    viewModel.handleIncomingMeshPacket(contact.end())
     assertEquals(
         com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE,
         viewModel.uiState.value.callState
     )
 
-    // 5. Verify receiving VOICE_STREAM while RINGING_OUTGOING also transitions caller to IN_CALL_ACTIVE and plays audio
+    // 5. Sound in the clear never answers a call, and is not played during a private one
     viewModel.startDuplexCall(realPeer)
     assertEquals(
         com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING,
@@ -663,7 +650,7 @@ class ExampleRobolectricTest {
         viewModel.uiState.value.callState
     )
 
-    // A fresh frame addressed to us alone from the person we called is the accepted fallback.
+    // Nor does a fresh one: the sender of a frame in the clear cannot be proven.
     viewModel.handleIncomingMeshPacket(
         com.kostadinosk.pulsemesh.service.WireMeshPacket(
             packetId = "vstream_250ms_1",
@@ -675,11 +662,10 @@ class ExampleRobolectricTest {
         )
     )
     assertEquals(
-        com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE,
+        com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING,
         viewModel.uiState.value.callState
     )
-    // The broadcast frame played as walkie-talkie audio and the fresh frame played; the late frame was dropped.
-    assertEquals(prevRx + 2, viewModel.uiState.value.rxAudioCount)
+    assertEquals(prevRx, viewModel.uiState.value.rxAudioCount)
   }
 
   @Test
@@ -1428,15 +1414,19 @@ class ExampleRobolectricTest {
       pureOffGrid = true,
       internetBridge = false
     )
-    val pkt1 = com.kostadinosk.pulsemesh.service.WireMeshPacket("v1", "0x1111", "Kilo-1", "ALL", "VOICE", "FRAME_1")
-    val pkt2 = com.kostadinosk.pulsemesh.service.WireMeshPacket("v2", "0x1111", "Kilo-1", "ALL", "VOICE", "FRAME_2")
-    vm.offGridBleEngine.bleVoiceTxChannel.trySend(vm.offGridBleEngine.packetToJson(pkt1))
-    vm.offGridBleEngine.bleVoiceTxChannel.trySend(vm.offGridBleEngine.packetToJson(pkt2))
-    // The queue keeps the newest few frames in order (3 slots, DROP_OLDEST), so the newest frame is always last.
-    val queued = generateSequence { vm.offGridBleEngine.bleVoiceTxChannel.tryReceive().getOrNull() }.toList()
-    assertTrue(queued.isNotEmpty())
-    assertTrue("DROP_OLDEST voice channel must keep newest FRAME_2 last", queued.last().contains("FRAME_2"))
-
+    // An engine whose own sender does not run: that one takes frames from the queue at the same time.
+    val stopped = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job().apply { cancel() })
+    val engine = com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine(
+      context = app, scope = stopped, localNodeId = { "0x1111" }, localCallsign = { "Kilo-1" },
+      getCurrentLocation = { Pair(null, null) }, getBatteryPercent = { 85 }
+    )
+    for (i in 1..5) {
+      val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket("v$i", "0x1111", "Kilo-1", "ALL", "VOICE", "FRAME_$i")
+      engine.bleVoiceTxChannel.trySend(engine.packetToJson(pkt))
+    }
+    // The queue keeps the newest few frames in order (3 slots, DROP_OLDEST).
+    val queued = generateSequence { engine.bleVoiceTxChannel.tryReceive().getOrNull() }.toList()
+    assertEquals(listOf("FRAME_3", "FRAME_4", "FRAME_5"), queued.map { org.json.JSONObject(it).getString("payload") })
     // 4. Verify incoming VOICE JSON packet decodes base64 mu-law payload & increments rxAudioCount
     val b64Voice = android.util.Base64.encodeToString(muLaw640, android.util.Base64.NO_WRAP)
     val beforeRx = vm.uiState.value.rxAudioCount

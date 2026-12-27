@@ -333,7 +333,7 @@ class SosLocationTest {
     @Test
     fun `a signed call ring sent as plain JSON is accepted`() {
         val vm = newViewModel()
-        val ring = signed(type = "CALL_RING", payload = "RING", id = "call_c_1", dst = vm.uiState.value.localNodeId)
+        val ring = signed(type = "CALL_RING", payload = "RING", id = "call_c_1", dst = "ALL")
         receiveJson(vm, CompactMeshProtocol.toCanonicalJson(ring))
         assertEquals(CallSignalingState.RINGING_INCOMING, vm.uiState.value.callState)
     }
@@ -392,7 +392,7 @@ class SosLocationTest {
     fun `padding the type does not let a stale ring through`() {
         val vm = newViewModel()
         val old = SignedMeshPacketGuard.signPacketHeader(
-            signed(type = "CALL_RING", payload = "RING", id = "call_old", dst = vm.uiState.value.localNodeId)
+            signed(type = "CALL_RING", payload = "RING", id = "call_old", dst = "ALL")
                 .copy(timestamp = System.currentTimeMillis() - 3_600_000L, headerSig = ""),
             senderKeys.privateKeyBase64
         )
