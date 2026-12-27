@@ -44,7 +44,8 @@ private val FILE_BADGE = Regex(""" \| (FILE|VOICENOTE) [^|]*]$""")
 
 /** True for an own message that could not be encrypted yet because no key is known. */
 internal fun MeshPacket.waitsForKey(): Boolean =
-    transport == "ECDH KEY PENDING" || transport == "Waiting for key exchange" || rawHexBadge.contains("KEY EXCHANGE PENDING")
+    !isIncoming && (transport == "ECDH KEY PENDING" || transport == "Waiting for key exchange" ||
+        rawHexBadge.contains("KEY EXCHANGE PENDING"))
 
 /**
  * Up to 2.4.9 contacts were saved under four characters. If the key of such a contact does not show its full ID (a

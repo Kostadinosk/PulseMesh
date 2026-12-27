@@ -174,7 +174,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         content = wire.payload,
                         hops = 1,
                         transport = "WEB PORTAL",
-                        rawHexBadge = "[SOS_CLEAR | $srcId->ALL | WEB PORTAL]",
+                        rawHexBadge = "[SOS_CLEAR | ${badgeText(srcId)}->ALL | WEB PORTAL]",
                         isIncoming = true,
                         timestamp = now
                     )
@@ -243,7 +243,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     hops = 1,
                     rssiDbm = -32,
                     transport = "WEB PORTAL",
-                    rawHexBadge = "[WAYPOINT | $srcId->ALL | WEB PORTAL]",
+                    rawHexBadge = "[WAYPOINT | ${badgeText(srcId)}->ALL | WEB PORTAL]",
                     isIncoming = true,
                     waypointData = wp,
                     timestamp = now
@@ -299,7 +299,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     hops = 1,
                     rssiDbm = -32,
                     transport = "WEB PORTAL",
-                    rawHexBadge = "[SOS | $srcId->ALL | WEB PORTAL]",
+                    rawHexBadge = "[SOS | ${badgeText(srcId)}->ALL | WEB PORTAL]",
                     isIncoming = true,
                     timestamp = now
                 )
@@ -357,7 +357,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     hops = 1,
                     rssiDbm = -32,
                     transport = "WEB PORTAL",
-                    rawHexBadge = "[${submitted.packetId} | $srcId->$dstNodeId | WEB PORTAL]",
+                    rawHexBadge = "[${badgeId(submitted.packetId)} | ${badgeText(srcId)}->${badgeText(dstNodeId)} | WEB PORTAL]",
                     isIncoming = true,
                     timestamp = now,
                     isDelivered = isDmToHost,

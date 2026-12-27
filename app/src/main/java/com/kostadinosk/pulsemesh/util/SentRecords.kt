@@ -17,10 +17,10 @@ private const val MAX_HASHES = 16
 class SentRecords(context: Context) {
     private val prefs = context.getSharedPreferences("pulsemesh_sent_records", Context.MODE_PRIVATE)
 
-    /** A record is "<order>|<value>". */
-    private fun read(key: String): String? = prefs.getString(key, null)?.substringAfter('|')
+    /** A record is "<order>|<group ID, empty for none>|<value>". */
+    private fun read(key: String): String? = prefs.getString(key, null)?.substringAfterLast('|')
 
-    private fun write(key: String, value: String) {
+    private fun write(key: String, value: String, groupId: String) {
         val all = prefs.all
         val editor = prefs.edit()
         val order = (prefs.getLong(ORDER, 0L) + 1).also { editor.putLong(ORDER, it) }
@@ -29,31 +29,46 @@ class SentRecords(context: Context) {
                 .sortedBy { (it.value as String).substringBefore('|').toLongOrNull() ?: 0L }
                 .take(DROPPED_AT_ONCE).forEach { editor.remove(it.key) }
         }
-        editor.putString(key, "$order|$value").apply()
+        editor.putString(key, "$order|${groupId.replace("|", "")}|$value").apply()
     }
 
-    @Synchronized
-    fun hashesOf(id: String): List<String> = read("h:$id")?.split(',').orEmpty()
+    fun hashesOf(id: String): List<String> = synchronized(LOCK) { read("h:$id")?.split(',').orEmpty() }
 
-    @Synchronized
-    fun addHash(id: String, hash: String) {
+    fun addHash(id: String, hash: String, groupId: String = "") = synchronized(LOCK) {
         val known = hashesOf(id)
-        if (hash !in known) write("h:$id", (known + hash).takeLast(MAX_HASHES).joinToString(","))
+        if (hash !in known) write("h:$id", (known + hash).takeLast(MAX_HASHES).joinToString(","), groupId)
     }
 
     /** The members that the message [id] was written for. Null if that was not noted. */
-    @Synchronized
-    fun writtenFor(id: String): Set<String>? = read("w:$id")?.split(',')?.filterTo(HashSet()) { it.isNotEmpty() }
+    fun writtenFor(id: String): Set<String>? =
+        synchronized(LOCK) { read("w:$id")?.split(',')?.filterTo(HashSet()) { it.isNotEmpty() } }
 
-    @Synchronized
-    fun noteWrittenFor(id: String, members: Set<String>) = write("w:$id", members.joinToString(","))
+    fun noteWrittenFor(id: String, members: Set<String>, groupId: String) =
+        synchronized(LOCK) { write("w:$id", members.joinToString(","), groupId) }
 
-    @Synchronized
-    fun wipe() {
+    /** For messages that are deleted or have expired. */
+    fun forget(ids: Collection<String>) = synchronized(LOCK) {
+        if (ids.isEmpty()) return@synchronized
+        val editor = prefs.edit()
+        for (id in ids) editor.remove("h:$id").remove("w:$id")
+        editor.apply()
+    }
+
+    fun forgetGroup(groupId: String) = synchronized(LOCK) {
+        val clean = groupId.replace("|", "")
+        if (clean.isEmpty()) return@synchronized
+        val editor = prefs.edit()
+        prefs.all.filter { (it.value as? String)?.split('|')?.getOrNull(1) == clean }.keys.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
+    fun wipe() = synchronized(LOCK) {
         prefs.edit().clear().commit()
     }
 
     private companion object {
         const val ORDER = "order"
+        /** More than one instance writes the same file. */
+        val LOCK = Any()
     }
 }

@@ -117,7 +117,7 @@ private fun MeshViewModel.nameOf(hex: String): String {
 // --- Who is a member --------------------------------------------------------------------------
 
 /** A contact the user verified or wrote to, and whose key has not changed unasked. */
-private fun MeshViewModel.isChosenContact(id: String): Boolean =
+internal fun MeshViewModel.isChosenContact(id: String): Boolean =
     prefs.isPeerExplicitlyVerified(id) || (!hasKeyWarning(id) && isKnownChat("dm_" + prefs.peerIds.uiIdOf(id)))
 
 /** The keys that prove [c]'s packet is from the ID it names, if it was made with one of them. */

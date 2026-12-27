@@ -63,6 +63,9 @@ internal class PeerIdentityState {
     /** Invitations that were not taken: the same ID may be tried again. */
     val refusedInvites: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val confirmedCopies = ConfirmedCopies()
+
+    /** True once group copies that 2.4.9 queued have been given their list. */
+    var hasListedOldCopies = false
     /** Until when nobody is told the same about a group again, by group, member and state. */
     val groupAnswersUntilMs = ConcurrentHashMap<String, Long>()
 

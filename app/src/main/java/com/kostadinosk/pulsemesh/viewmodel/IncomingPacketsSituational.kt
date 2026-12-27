@@ -46,7 +46,7 @@ internal fun MeshViewModel.handleWaypoint(c: IncomingPacketContext): Boolean {
                 hops = receivedHops,
                 rssiDbm = resolvedRssiDbm,
                 transport = "Shared Map Pin",
-                rawHexBadge = "[WAYPOINT | $canonicalSrcId->ALL | Hop $receivedHops]",
+                rawHexBadge = "[WAYPOINT | ${badgeText(canonicalSrcId)}->ALL | Hop $receivedHops]",
                 isIncoming = true,
                 waypointData = incomingWp
             )
@@ -86,7 +86,7 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
             hops = receivedHops,
             rssiDbm = resolvedRssiDbm,
             transport = resolvedTransport,
-            rawHexBadge = "[SOS | $canonicalSrcId->ALL | Hop $receivedHops | PRIORITY]",
+            rawHexBadge = "[SOS | ${badgeText(canonicalSrcId)}->ALL | Hop $receivedHops | PRIORITY]",
             isIncoming = true,
             timestamp = packet.timestamp
         )
@@ -157,7 +157,7 @@ internal fun MeshViewModel.handleSosClear(c: IncomingPacketContext): Boolean {
                 (if (signer.confirmed) "" else " (identity not confirmed)"),
             hops = receivedHops,
             transport = resolvedTransport,
-            rawHexBadge = "[SOS_CLEAR | $canonicalSrcId->ALL | Hop $receivedHops]",
+            rawHexBadge = "[SOS_CLEAR | ${badgeText(canonicalSrcId)}->ALL | Hop $receivedHops]",
             isIncoming = true,
             timestamp = packet.timestamp
         )
@@ -191,7 +191,7 @@ internal fun MeshViewModel.handleQuickStatus(c: IncomingPacketContext): Boolean 
             content = "[STATUS] $label",
             hops = receivedHops,
             transport = resolvedTransport,
-            rawHexBadge = "[STATUS | $canonicalSrcId->ALL | Hop $receivedHops]",
+            rawHexBadge = "[STATUS | ${badgeText(canonicalSrcId)}->ALL | Hop $receivedHops]",
             isIncoming = true,
             timestamp = packet.timestamp
         )
@@ -222,7 +222,7 @@ internal fun MeshViewModel.handleWeatherAlert(c: IncomingPacketContext): Boolean
             content = "⛈️ ${packet.payload.ifBlank { "BAROMETRIC STORM WARNING" }}",
             hops = receivedHops,
             transport = resolvedTransport,
-            rawHexBadge = "[WEATHER | $canonicalSrcId->ALL | Hop $receivedHops]",
+            rawHexBadge = "[WEATHER | ${badgeText(canonicalSrcId)}->ALL | Hop $receivedHops]",
             isIncoming = true,
             timestamp = packet.timestamp
         )

@@ -35,9 +35,12 @@ internal const val OMITTED_MEDIA = "[Media attachment omitted to fit encrypted s
  */
 class PersistentChatManager(context: Context) {
 
+    private val NUMBERS = Regex("""(~\d+)+""")
+
     private val appContext = context.applicationContext
     private val db = DatabaseFactory.getDatabase(appContext)
     private val messageDao: MessageDao = db.messageDao()
+    private val sent = SentRecords(context.applicationContext)
     private val historyFile = File(appContext.filesDir, "chat_history_v7.json")
     private val memoryCache = ConcurrentHashMap<String, MutableList<MeshPacket>>()
 
@@ -277,21 +280,25 @@ class PersistentChatManager(context: Context) {
     @Synchronized
     fun hasRow(threadId: String, packetId: String): Boolean = messageDao.getOneInThread(threadId, packetId) != null
 
-    /** Removes "[id]~n". The last of them takes its place, so that they stay numbered without a gap. */
+    /** Removes one message of one chat. */
     @Synchronized
-    fun removeNumbered(threadId: String, id: String, numbered: String) {
-        val row = messageDao.getOneInThread(threadId, numbered) ?: return
-        val last = generateSequence(1) { it + 1 }.map { "$id~$it" }
-            .takeWhile { messageDao.getOneInThread(threadId, it) != null }.last()
+    fun deleteOne(threadId: String, id: String) {
+        val row = messageDao.getOneInThread(threadId, id) ?: return
         messageDao.deleteRows(listOf(row.rowId))
-        val moved = if (last == numbered) null else messageDao.getOneInThread(threadId, last)
-        moved?.let { messageDao.upsert(it.copy(id = numbered)) }
-        memoryCache[threadId]?.let { list ->
-            list.removeAll { it.id == numbered }
-            val at = list.indexOfFirst { it.id == last }
-            if (at >= 0) list[at] = list[at].copy(id = numbered)
-            refill(threadId)
-        }
+        if (memoryCache[threadId]?.removeAll { it.id == id } == true) refill(threadId)
+    }
+
+    /**
+     * "[id]" and every "[id]~n" of the chat, the first one first. There can be gaps between the numbers, and a merge of
+     * two chats can number one again ("[id]~n~m").
+     */
+    @Synchronized
+    fun familyOf(threadId: String, id: String): List<MeshPacket> {
+        if (id.isBlank()) return emptyList()
+        val numbered = messageDao.getIdsLike(threadId, "$id~%")
+            .filter { it.startsWith("$id~") && NUMBERS.matches(it.substring(id.length)) }
+            .sortedWith(compareBy<String> { it.length }.thenBy { it })
+        return (listOf(id) + numbered).mapNotNull { getPacket(threadId, it) }
     }
 
     /**
@@ -397,6 +404,7 @@ class PersistentChatManager(context: Context) {
     @Synchronized
     fun pruneExpiredPackets(nowMs: Long = System.currentTimeMillis()): Int {
         var removedCount = 0
+        sent.forget(messageDao.getOwnExpiredIds(nowMs))
         val dbRemoved = messageDao.deleteExpired(nowMs)
         for ((tid, list) in memoryCache) {
             val before = list.size
@@ -416,7 +424,7 @@ class PersistentChatManager(context: Context) {
     fun mergeThread(fromThread: String, toThread: String, isMessage: (MeshPacket) -> Boolean): Int {
         if (fromThread == toThread || !memoryCache.containsKey(fromThread)) return 0
         val moved = addEntries(toThread, allEntries(fromThread), isMessage)
-        deleteThread(fromThread)
+        dropThread(fromThread)
         return moved
     }
 
@@ -499,6 +507,11 @@ class PersistentChatManager(context: Context) {
 
     @Synchronized
     fun deleteThread(threadId: String): Boolean {
+        sent.forget(allEntries(threadId).filter { !it.isIncoming }.map { it.id })
+        return dropThread(threadId)
+    }
+
+    private fun dropThread(threadId: String): Boolean {
         val removedMem = memoryCache.remove(threadId) != null
         val removedDb = messageDao.deleteThread(threadId) > 0
         return removedMem || removedDb
@@ -507,6 +520,8 @@ class PersistentChatManager(context: Context) {
     @Synchronized
     fun deletePacketById(packetId: String): Boolean {
         if (packetId.isBlank()) return false
+        // The ID of a message of someone else can be the same as one of an own message.
+        if (threadsWithOwnMessage(packetId).isNotEmpty()) sent.forget(listOf(packetId))
         var removedMem = false
         val removedDb = messageDao.deleteByPacketId(packetId) > 0
         for ((tid, list) in memoryCache) {
@@ -522,6 +537,7 @@ class PersistentChatManager(context: Context) {
     @Synchronized
     fun deleteWhere(test: (MessageEntity) -> Boolean): Int {
         val rows = messageDao.getAllMessagesDesc().filter(test)
+        sent.forget(rows.filter { !it.isIncoming }.map { it.id })
         deleteRows(rows.map { it.rowId })
         for ((tid, removed) in rows.groupBy { it.threadId }) {
             val list = memoryCache[tid] ?: continue

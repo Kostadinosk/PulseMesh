@@ -112,17 +112,8 @@ internal data class MessageChange(
 
 // --- Who wrote what ---------------------------------------------------------------------------
 
-/**
- * Noted in the badge of a received message: the ID its packet came under. The entry's own [MeshPacket.sourceId] can
- * be the short form, which anyone can come to own later.
- */
-internal fun writerNote(identityId: String): String = " | FROM ${PeerKeyPolicy.idHex(identityId)}"
-
-private val WRITER_NOTE = Regex(""" \| FROM ([0-9A-F]+)""")
-
 /** Who wrote [entry]. The packet's own ID and target stand before the note in the badge, so the last one counts. */
-private fun writerOf(entry: MeshPacket): String =
-    WRITER_NOTE.findAll(entry.rawHexBadge).lastOrNull()?.let { "0x" + it.groupValues[1] } ?: entry.sourceId
+private fun writerOf(entry: MeshPacket): String = badgeNotes(entry)?.let { "0x" + it.writer } ?: entry.sourceId
 
 /** Full IDs only: a short ID that nobody is known under is not the author for every ID with that ending. */
 internal fun MeshViewModel.isSameAuthor(a: String, b: String): Boolean =
@@ -134,15 +125,12 @@ internal fun MeshViewModel.isSameAuthor(a: String, b: String): Boolean =
 private fun MeshViewModel.entriesFrom(c: IncomingPacketContext, thread: String, packetId: String): Sequence<MeshPacket> {
     if (packetId.isBlank()) return emptySequence()
     // A second message with an ID that was taken is saved as "id~1", and so on.
-    return generateSequence(0) { it + 1 }
-        .map { persistentChatManager.getPacket(thread, if (it == 0) packetId else "$packetId~$it") }
-        .takeWhile { it != null }
-        .filterNotNull()
+    return persistentChatManager.familyOf(thread, packetId).asSequence()
         .filter { it.isIncoming && isSameAuthor(writerOf(it), c.identityId) }
 }
 
 /** An entry of this release whose packet proved nobody: it was not opened. */
-internal fun MeshPacket.isUnprovenCopy() = isIncoming && WRITER_NOTE.containsMatchIn(rawHexBadge) && " | PAY " !in rawHexBadge
+internal fun MeshPacket.isUnprovenCopy() = isIncoming && badgeNotes(this)?.hashes?.isEmpty() == true
 
 /** What the stored copy of [c]'s packet says was opened, if it is this very payload. */
 internal fun MeshViewModel.openedBefore(c: IncomingPacketContext, thread: String): OpenedPayload? {
@@ -156,16 +144,16 @@ internal fun MeshViewModel.entryFromBefore(c: IncomingPacketContext, thread: Str
 
 /** An entry that an earlier release stored: it has no note of its packet. */
 private fun MeshPacket.isFromBefore(packetId: String) =
-    !WRITER_NOTE.containsMatchIn(rawHexBadge) && rawHexBadge.startsWith("[$packetId | ")
+    badgeNotes(this) == null && rawHexBadge.startsWith("[$packetId | ")
 
 /**
  * True if [c]'s packet is one that is stored already. Seen packet IDs are only in memory, so after a restart old
  * messages arrive as if new. A ratchet cannot open one twice, so this is asked before it is opened.
  */
 internal fun MeshViewModel.isStoredPacket(c: IncomingPacketContext, thread: String): Boolean {
-    val note = packetNote(c.packet.payload)
+    val hash = payloadHash(c.packet.payload)
     return entriesFrom(c, thread, c.packet.packetId).any {
-        note in it.rawHexBadge || it.isFromBefore(c.packet.packetId)
+        hash in badgeNotes(it)?.hashes.orEmpty() || it.isFromBefore(c.packet.packetId)
     }
 }
 
@@ -183,9 +171,7 @@ internal fun MeshViewModel.storedMessage(c: IncomingPacketContext, thread: Strin
 internal fun MeshViewModel.wasOpenedBefore(c: IncomingPacketContext, thread: String): Boolean {
     // A file that is offered again has a new key: only what was opened counts.
     val id = c.packet.packetId
-    return entriesFrom(c, thread, id).any {
-        " | PAY " in it.rawHexBadge || " | E2EE " in it.rawHexBadge || it.isFromBefore(id)
-    }
+    return entriesFrom(c, thread, id).any { badgeNotes(it)?.hashes?.isNotEmpty() == true || it.isFromBefore(id) }
 }
 
 /** The group, if this phone is one of its members. */
@@ -263,11 +249,13 @@ private fun MeshViewModel.applySignedChange(c: IncomingPacketContext, to: String
 /** [author] is proven to have made [change]. It is applied to a message of [thread] only, now or when it arrives. */
 private fun MeshViewModel.applyChange(thread: String, change: MessageChange, author: String, actor: String) {
     // What did not open is not the message: the change waits for it.
-    val entry = persistentChatManager.getPacket(thread, change.target)
-        ?.takeUnless { thread.startsWith("dm_") && it.isUnprovenCopy() }
-    if (entry == null) {
-        holdChange(thread, change, author, actor)
-    } else if (changeEntry(thread, entry, change, author, actor)) {
+    fun isMessage(entry: MeshPacket) = !(thread.startsWith("dm_") && entry.isUnprovenCopy())
+    val family = persistentChatManager.familyOf(thread, change.target)
+    val entry = family.firstOrNull { it.id == change.target }?.takeIf { isMessage(it) }
+    if (entry == null) holdChange(thread, change, author, actor)
+    // An unsend takes every message that the author sent under the ID, also the ones kept as "id~n".
+    val targets = if (change.op == OP_UNSEND) family.filter { isMessage(it) } else listOfNotNull(entry)
+    if (targets.count { changeEntry(thread, it, change, author, actor) } > 0) {
         refreshConversationsList()
         pulseMeshWebServer.notifyStateChanged()
         scheduleAccountBackupSync()
@@ -291,9 +279,13 @@ internal fun MeshViewModel.changeEntry(
         }
     }
     return when (change.op) {
-        OP_EDIT -> (entry.isEditable() && change.at > entry.editedAtMs && change.text.isNotBlank() &&
-            isTypedText(change.text) && persistentChatManager.editPacketContent(thread, entry.id, change.text, change.at))
-            .also { if (it && thread.startsWith("dm_")) dropSentAgain(thread, entry.id, change.text, author) }
+        OP_EDIT -> {
+            if (!entry.isEditable() || change.text.isBlank() || !isTypedText(change.text)) return false
+            val isNewer = change.at > entry.editedAtMs &&
+                persistentChatManager.editPacketContent(thread, entry.id, change.text, change.at)
+            // Also an older edit says that its text is this message's.
+            dropSentAgain(thread, entry.id, change.text, author) || isNewer
+        }
         OP_UNSEND -> persistentChatManager.unsendPacket(entry.id, thread).also {
             if (it) dropFileOf(thread, entry)
         }
@@ -304,17 +296,16 @@ internal fun MeshViewModel.changeEntry(
 }
 
 /**
- * A message that was edited and sent again is here twice until the edit arrives: the one with the new text goes. Only
- * what opened counts.
+ * A message that was edited and sent again is here twice until the edit arrives: what has the edit's text under
+ * another number goes. Only what opened counts. True if something went.
  */
-private fun MeshViewModel.dropSentAgain(thread: String, id: String, text: String, author: String) {
-    val again = generateSequence(1) { it + 1 }.map { persistentChatManager.getPacket(thread, "$id~$it") }
-        .takeWhile { it != null }.filterNotNull()
-        .firstOrNull {
-            it.isIncoming && !it.isUnsent && it.content == text && " | PAY " in it.rawHexBadge &&
-                isSameAuthor(writerOf(it), author)
-        } ?: return
-    persistentChatManager.removeNumbered(thread, id, again.id)
+private fun MeshViewModel.dropSentAgain(thread: String, id: String, text: String, author: String): Boolean {
+    val again = persistentChatManager.familyOf(thread, id).filter {
+        it.id != id && it.isIncoming && !it.isUnsent && it.content == text && !it.isUnprovenCopy() &&
+            isSameAuthor(writerOf(it), author)
+    }
+    again.forEach { persistentChatManager.deleteOne(thread, it.id) }
+    return again.isNotEmpty()
 }
 
 /** Stops the transfers of an unsent entry and removes its file, unless another entry has the same one. */
@@ -417,7 +408,8 @@ private fun MeshViewModel.sendChange(pending: PendingChange): Boolean {
     val state = _uiState.value
     val change = MessageChange(
         op = pending.op,
-        target = pending.target,
+        // A message of someone else may be kept here as "id~n": its sender knows it by "id".
+        target = if (entry.isIncoming) sentIdOf(entry) else pending.target,
         at = if (pending.op == OP_EDIT) entry.editedAtMs else pending.at,
         text = if (pending.op == OP_EDIT) entry.content else "",
         emoji = pending.emoji,

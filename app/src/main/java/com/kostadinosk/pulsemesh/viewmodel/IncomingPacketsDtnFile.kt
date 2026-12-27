@@ -93,7 +93,7 @@ internal fun MeshViewModel.takeFileOffer(c: IncomingPacketContext, offer: FileOf
         message.copy(
             id = id,
             content = "[[PM_FILE]]:${offer.name} (${offer.size}B)",
-            rawHexBadge = "[$id | ${c.canonicalSrcId}->${message.destId}${writerNote(c.identityId)}" +
+            rawHexBadge = "[${badgeId(id)} | ${badgeText(c.canonicalSrcId)}->${badgeText(message.destId)}${writerNote(c.identityId)}" +
                 "${packetNote(c.packet.payload)} | KEY $key | $mark",
             attachmentMime = offer.mime,
             attachmentName = offer.name,
@@ -220,7 +220,7 @@ private fun MeshViewModel.storePlainFile(c: IncomingPacketContext, done: FileTra
     if (isHere) return
     val id = freeEntryId(done.threadId, done.transferId, seed)
     val entry = c.entryOfTransfer(
-        id, "[[PM_FILE]]:${done.fileName} (${done.totalBytes}B)", "[$id | ${c.canonicalSrcId}${writerNote(c.identityId)} | $mark"
+        id, "[[PM_FILE]]:${done.fileName} (${done.totalBytes}B)", "[${badgeId(id)} | ${badgeText(c.canonicalSrcId)}${writerNote(c.identityId)} | $mark"
     )
     persistentChatManager.savePacket(
         done.threadId,

@@ -8,6 +8,7 @@
 package com.kostadinosk.pulsemesh.viewmodel
 
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.GroupState
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
@@ -20,19 +21,7 @@ private const val MAX_NOTED_PAYLOADS = 8
 
 /** A member's own proof, if it made one, and then the proof of the key. */
 private val RECEIPT_PROOF = Regex("""(?:_m([0-9a-f]{32}))?_p([0-9a-f]{32})$""")
-private val PAYLOAD_NOTE = Regex(""" \| PAY ([0-9a-f]{64})""")
-
 private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
-
-internal fun payloadHash(payload: String): String =
-    hex(MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8)))
-
-/** Noted in the badge of a received message: which packet it was, so that a copy of it is known without opening it. */
-internal fun packetNote(payload: String): String = " | PAY ${payloadHash(payload)}"
-
-/** The hashes noted in [entry], oldest first. What stands before the writer's note is the sender's own text. */
-private fun notedHashes(entry: MeshPacket): List<String> =
-    PAYLOAD_NOTE.findAll(entry.rawHexBadge.substringAfterLast(" | FROM ")).map { it.groupValues[1] }.toList()
 
 /**
  * A payload that was opened with the key of a contact or of a group, in the chat with them. Only for such a payload is
@@ -49,7 +38,7 @@ internal class OpenedPayload private constructor(val hash: String) {
         /** What [entry] of [thread] says was opened: the payload with [hash], or the last one. */
         fun stored(thread: String, entry: MeshPacket, hash: String? = null): OpenedPayload? {
             if (!isKeyed(thread) || !entry.isIncoming) return null
-            val noted = notedHashes(entry)
+            val noted = badgeNotes(entry)?.hashes.orEmpty()
             val found = if (hash == null) noted.lastOrNull() else noted.firstOrNull { it == hash }
             return found?.let { OpenedPayload(it) }
         }
@@ -58,19 +47,20 @@ internal class OpenedPayload private constructor(val hash: String) {
 
 /** Notes that [payload] was opened for the entry too: its sender may have sent the message more than once. */
 internal fun MeshViewModel.notePayload(thread: String, entry: MeshPacket, payload: String) {
-    val note = packetNote(payload)
-    if (note in entry.rawHexBadge) return
-    val noted = PAYLOAD_NOTE.findAll(entry.rawHexBadge).toList()
-    var badge = entry.rawHexBadge
-    badge = if (noted.isEmpty()) badge.removeSuffix("]") + note + "]"
-    else badge.substring(0, noted.last().range.last + 1) + note + badge.substring(noted.last().range.last + 1)
+    val notes = badgeNotes(entry) ?: return
+    val hash = payloadHash(payload)
+    if (hash in notes.hashes) return
     // The first stays: it is the one the message came in.
-    if (noted.size >= MAX_NOTED_PAYLOADS) badge = badge.removeRange(noted[1].range)
+    val all = notes.hashes + hash
+    val kept = if (all.size <= MAX_NOTED_PAYLOADS) all else listOf(all.first()) + all.takeLast(MAX_NOTED_PAYLOADS - 1)
+    val start = notes.hashRange.first
+    val end = start + notes.hashes.sumOf { " | PAY ".length + it.length }
+    val badge = entry.rawHexBadge.replaceRange(start, end, kept.joinToString("") { " | PAY $it" })
     persistentChatManager.updatePacketTransportBadge(thread, entry.id, entry.transport, badge)
 }
 
 /** The ID under which the sender of an incoming entry sent it: two of one ID are kept as "id" and "id~1". */
-internal fun sentIdOf(entry: MeshPacket): String = entry.id.replace(Regex("~\\d+$"), "")
+internal fun sentIdOf(entry: MeshPacket): String = entry.id.replace(Regex("(~\\d+)+$"), "")
 
 /** The secret only this phone and the holder of [peerKey] can compute. */
 private fun MeshViewModel.secretWith(peerKey: String): ByteArray? =
@@ -137,10 +127,35 @@ internal fun MeshViewModel.receiptPacketId(
 }
 
 /**
- * A receipt that counts. [isProven]: someone who could open the message made it. [namesSender]: it says something about
- * the sender themselves, not only about "a member", so it can end the waiting for them.
+ * A receipt that counts. [isProven]: someone who could open the message made it. [isMadeBy]: it has a proof that only
+ * the holder of this key can make, so it says who it was.
  */
-internal data class Receipt(val isProven: Boolean, val namesSender: Boolean = true)
+internal class Receipt(val isProven: Boolean, val isMadeBy: (key: String) -> Boolean = { false })
+
+/** Every public key that this phone has seen, but its own. */
+internal fun MeshViewModel.knownKeys(): Set<String> =
+    (prefs.getAllPeerPublicKeys().values + peersBackingMap.values.map { it.publicKeyBase64 } +
+        prefs.getAllKnownUsernameClaims().map { it.publicKeyBase64 })
+        .map { it.trim() }
+        .filter { it != prefs.ecPublicKey && TacticalE2eeManager.isValidEcPublicKeyBase64(it) }
+        .toSet()
+
+/**
+ * The keys of [known] that certify the member of the entry [first] of [state]: by the ID of the key, by another ID they
+ * go by, or, for an entry of four characters, by a full ID with that ending. Only a proof with one of them counts for
+ * the member. Empty if this phone knows none.
+ */
+internal fun MeshViewModel.keysOfMember(state: GroupState, first: String, known: Set<String>): List<String> {
+    val member = state.members[first] ?: return emptyList()
+    val ids = setOf(first, member.id)
+    val certified = known.filter { key ->
+        val hex = PeerKeyPolicy.keyedHex(first, key)
+        hex in ids || (member.id.length == 4 && hex.endsWith(member.id))
+    }
+    // An ID made from a name certifies no key: the one of a contact the user chose speaks for it.
+    val linked = ids.filter { it.length == 16 && isChosenContact("0x$it") }.mapNotNull { contactKeyOf("0x$it") }
+    return (certified + linked).distinct()
+}
 
 /** The hashes of what this phone sent under [ackedId]: as noted, and of the copy that waits. */
 private fun MeshViewModel.sentHashes(ackedId: String): List<String> {
@@ -153,7 +168,8 @@ internal fun MeshViewModel.noteSent(packet: WireMeshPacket): WireMeshPacket {
     if (packet.type !in setOf("E2EE_DM", "GROUP_CHAT", "GROUP_INVITE")) return packet
     val source = PeerKeyPolicy.idHex(packet.srcNodeId)
     if (source == selfHex() || source == PeerKeyPolicy.idHex(_uiState.value.localNodeId)) {
-        dtnCourierEngine.sent.addHash(packet.packetId.substringBefore(RETRY_MARK), payloadHash(packet.payload))
+        val id = packet.packetId.substringBefore(RETRY_MARK)
+        dtnCourierEngine.sent.addHash(id, payloadHash(packet.payload), packet.groupId)
     }
     return packet
 }
@@ -197,18 +213,19 @@ internal fun MeshViewModel.receiptProofOf(c: IncomingPacketContext, ackedId: Str
         val group = myGroup(groupId)
         if (group == null || !group.memberIds.any { isSameContact(it, c.identityId) }) return null
         if (proof == null) return unproven(contactKeyOf(c.identityId))
-        val certified = certifiedKeyOf(c.identityId)
-        val secret = certified?.let { secretWith(it) }
-        if (personal.isNotEmpty() && secret != null &&
-            hashes.any { isSame(proofOf(secret, memberText(type, groupId, ackedId, acker, it)), personal) }
-        ) {
-            prefs.setProvesReceipts(certified)
-            return Receipt(true)
+        fun isMadeBy(key: String): Boolean {
+            val secret = secretWith(key)?.takeIf { personal.isNotEmpty() } ?: return false
+            val isTheirs = hashes.any { isSame(proofOf(secret, memberText(type, groupId, ackedId, acker, it)), personal) }
+            if (isTheirs) prefs.setProvesReceipts(key)
+            return isTheirs
         }
         val isOfMember = secretsOfGroup(groupId).any { key ->
             hashes.any { isSame(proofOf(key, groupText(type, groupId, ackedId, acker, it)), shared) }
         }
-        return if (isOfMember) Receipt(true, namesSender = certified == null) else null
+        // Their own proof is enough from a member listed by this very ID, also if they have a newer group key.
+        val isOwn = certifiedKeyOf(c.identityId)?.let { isMadeBy(it) } == true &&
+            PeerKeyPolicy.idHex(c.identityId) in stateOf(group).inFull
+        return if (isOfMember || isOwn) Receipt(true, ::isMadeBy) else null
     }
 
     if (state != null) return inGroup(state.groupId)

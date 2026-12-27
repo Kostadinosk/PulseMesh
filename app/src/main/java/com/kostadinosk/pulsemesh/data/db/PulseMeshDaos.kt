@@ -72,6 +72,13 @@ interface MessageDao {
     @Query("SELECT messages.* FROM messages JOIN messages_fts ON (messages.rowid = messages_fts.rowid) WHERE messages.threadId = :threadId AND messages_fts MATCH :ftsQuery ORDER BY messages.timestamp DESC LIMIT 200")
     fun searchFtsInThread(threadId: String, ftsQuery: String): List<MessageEntity>
 
+    @Query("SELECT id FROM messages WHERE isIncoming = 0 AND expiresAtMs > 0 AND expiresAtMs <= :nowMs")
+    fun getOwnExpiredIds(nowMs: Long): List<String>
+
+    /** [pattern] is a LIKE pattern, so it can find more than what is meant. */
+    @Query("SELECT id FROM messages WHERE threadId = :threadId AND id LIKE :pattern")
+    fun getIdsLike(threadId: String, pattern: String): List<String>
+
     @Query("DELETE FROM messages WHERE expiresAtMs > 0 AND expiresAtMs <= :nowMs")
     fun deleteExpired(nowMs: Long): Int
 

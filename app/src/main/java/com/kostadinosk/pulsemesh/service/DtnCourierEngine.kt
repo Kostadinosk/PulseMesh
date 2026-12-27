@@ -335,6 +335,10 @@ class DtnCourierEngine(context: Context) {
         if (next != known.waiting) setWaiting(packetId, next)
     }
 
+    /** Without reading the copy. */
+    @Synchronized
+    fun isQueued(packetId: String): Boolean = dtnDao.getById(packetId) != null
+
     /** A copy that waits for nobody goes. One for which only unproven receipts are missing is kept like any such copy. */
     private fun setWaiting(packetId: String, waiting: Waiting, nowMs: Long = System.currentTimeMillis()) {
         val bundle = dtnDao.getById(packetId)?.let { decrypt(it) } ?: return
@@ -357,6 +361,7 @@ class DtnCourierEngine(context: Context) {
     /** Nothing of a group that was deleted is handed over. */
     @Synchronized
     fun removeGroup(groupId: String, nowMs: Long = System.currentTimeMillis()) {
+        sent.forgetGroup(groupId)
         dtnDao.getActiveBundlesPrioritized(nowMs).mapNotNull { decrypt(it) }
             .filter { it.packet.groupId == groupId }
             .forEach { dtnDao.deleteById(it.entity.packetId) }

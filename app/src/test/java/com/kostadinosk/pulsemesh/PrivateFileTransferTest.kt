@@ -415,6 +415,25 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
     }
 
     @Test
+    fun anUnsendReachesAFileWhoseIdAnotherMessageTook() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val heard = sendFile(vm, thread)
+        val offerText = opens(vm, b, heard.first { it.type == "E2EE_DM" })!!
+        vm = recipientOf(vm, b)
+
+        // A genuine message of the sender, passed off under the ID of the file.
+        vm.receive(dm(vm, b, "another", id = "f1"))
+        vm.receive(dm(vm, b, offerText, id = "f1"))
+        assertEquals(1, files(vm).size)
+        val unsend = JSONObject().put("op", "unsend").put("id", "f1").put("at", System.currentTimeMillis())
+        vm.receive(dm(vm, b, "[[PM_CHANGE_V1]]:$unsend", id = "chg_1").copy(type = "MSG_CHANGE"))
+
+        val left = vm.persistentChatManager.getPacketsForThread(chatWith(vm, b)).filter { it.isIncoming && !it.isUnsent }
+        assertEquals(emptyList<String>(), left.map { it.content })
+    }
+
+    @Test
     fun aGroupFileOpensWithTheGroupKeyOnly() {
         var vm = tapped()
         val b = phone()

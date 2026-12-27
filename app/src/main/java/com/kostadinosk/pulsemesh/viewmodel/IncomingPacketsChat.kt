@@ -230,7 +230,7 @@ internal fun MeshViewModel.handleGroupInvite(c: IncomingPacketContext): Boolean 
             hops = receivedHops,
             rssiDbm = resolvedRssiDbm,
             transport = resolvedTransport,
-            rawHexBadge = "[${packet.packetId} | $canonicalSrcId->$grpId | Hop $receivedHops${writerNote(identityId)}${packetNote(packet.payload)}]",
+            rawHexBadge = "[${badgeId(packet.packetId)} | ${badgeText(canonicalSrcId)}->${badgeText(grpId)} | Hop $receivedHops${writerNote(identityId)}${packetNote(packet.payload)}]",
             isIncoming = true,
             timestamp = packet.timestamp
         )
@@ -452,7 +452,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                 hops = receivedHops,
                 rssiDbm = resolvedRssiDbm,
                 transport = resolvedTransport,
-                rawHexBadge = "[${packet.packetId} | $canonicalSrcId->${packet.dstNodeId} | Hop $receivedHops$notes$legacySuffix]",
+                rawHexBadge = "[${badgeId(packet.packetId)} | ${badgeText(canonicalSrcId)}->${badgeText(packet.dstNodeId)} | Hop $receivedHops$notes$legacySuffix]",
                 isIncoming = true,
                 timestamp = packet.timestamp
             )
@@ -595,7 +595,7 @@ private fun MeshViewModel.sendChatAck(c: IncomingPacketContext, groupId: String 
  */
 private fun MeshViewModel.idForNewMessage(thread: String, packetId: String): String {
     val here = persistentChatManager.getPacketsForThread(thread)
-    if (here.none { it.id == packetId && it.isIncoming && "| Hop " in it.rawHexBadge }) return packetId
+    if (here.none { it.id == packetId && it.isIncoming && isFromPacket(it) }) return packetId
     return generateSequence(1) { it + 1 }.map { "$packetId~$it" }
         .first { id -> persistentChatManager.getPacket(thread, id) == null }
 }

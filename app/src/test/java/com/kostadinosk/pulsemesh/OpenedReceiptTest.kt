@@ -7,8 +7,8 @@ import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.KeystoreMasterKeyManager
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
-import com.kostadinosk.pulsemesh.data.db.DatabaseFactory
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
+import com.kostadinosk.pulsemesh.data.db.DatabaseFactory
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
@@ -17,6 +17,8 @@ import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.util.QrPairingAction
 import com.kostadinosk.pulsemesh.util.QrPairingRouter
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.badgeNotes
+import com.kostadinosk.pulsemesh.viewmodel.reactToMessage
 import com.kostadinosk.pulsemesh.viewmodel.isHandedTo
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -780,7 +782,7 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
 
     @Test
     fun aGroupCopyQueuedBy249IsSentUnderTheNewKey() {
-        val vm = tapped()
+        var vm = tapped()
         val a = contact(vm)
         val b = contact(vm)
         val gid = group(vm, a, b)
@@ -788,6 +790,8 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
         val copy = sentCopy(vm, id)!!
         vm.dtnController.onCustodyAckReceived(id)
         vm.dtnCourierEngine.enqueueBundle(copy)
+        // The app is updated: 2.4.9 queued it.
+        vm = tapped()
 
         vm.removeGroupMember(gid, b.id)
         idle()
@@ -826,6 +830,314 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
         flushedTo(vm, a)
 
         assertEquals(1, queued(vm, id).size)
+    }
+
+    // --- A member proves for itself, however it is listed ----------------------------------------
+
+    /** A group in which B is a member by the ID of their key, and also goes by the ID of their name. */
+    private fun groupWithNamedMember(vm: MeshViewModel, a: Phone, b: Phone): Pair<String, String> {
+        val nameId = TacticalE2eeManager.deriveNodeIdFromCallsign("nikos_p")
+        vm.prefs.saveUsernameClaim(
+            UsernameClaimRecord(
+                username = "nikos_p", displayName = "Nikos", nodeId = nameId, publicKeyBase64 = b.pk, saltHex = "",
+                claimedAt = 1L
+            )
+        )
+        vm.write("dm_" + vm.prefs.peerIds.uiIdOf(nameId), "hello")
+        val gid = vm.createMeshGroup("Team", listOf(a.id, nameId)).groupId
+        idle()
+        return gid to nameId
+    }
+
+    /** The group's proof in the name [srcId], as any member can make it. */
+    private fun groupProofAs(vm: MeshViewModel, from: Phone, srcId: String, acked: String, gid: String): WireMeshPacket {
+        val text = "PM_RCPT_G1|CHAT_ACK|$gid|$acked|${PeerKeyPolicy.idHex(srcId)}|${sha(sentCopy(vm, acked)!!.payload)}"
+        val plain = packet(from, "CHAT_ACK", acked, dst = myId(vm), pk = "", srcId = srcId, id = "r_${++seq}")
+        return plain.copy(packetId = plain.packetId + "_p" + mac(Base64.decode(keyOf(vm, gid), Base64.DEFAULT), text))
+    }
+
+    /** As [member] sends it under [srcId], with its own proof. */
+    private fun memberAckAs(vm: MeshViewModel, member: Phone, srcId: String, acked: String, gid: String): WireMeshPacket {
+        val sent = sha(sentCopy(vm, acked)!!.payload)
+        val text = "PM_RCPT_M1|CHAT_ACK|$gid|$acked|${PeerKeyPolicy.idHex(srcId)}|$sent"
+        val shared = groupProofAs(vm, member, srcId, acked, gid)
+        val at = shared.packetId.lastIndexOf("_p")
+        return shared.copy(
+            packetId = shared.packetId.substring(0, at) + "_m" + mac(pairwise(vm, member), text) + shared.packetId.substring(at)
+        )
+    }
+
+    @Test
+    fun aGroupProofFromALinkedIdConfirmsNobodyWithAKnownKey() {
+        val vm = tapped()
+        val a = contact(vm)
+        val b = phone()
+        val (gid, nameId) = groupWithNamedMember(vm, a, b)
+        val id = say(vm, gid, "bring water")
+        confirm(vm, a, id, gid)
+
+        // Made by A alone.
+        vm.receive(groupProofAs(vm, a, b.id, id, gid))
+        vm.receive(groupProofAs(vm, a, nameId, id, gid))
+
+        assertEquals(1, queued(vm, id).size)
+
+        // B, who still goes by the ID of the name.
+        vm.receive(memberAckAs(vm, b, nameId, id, gid))
+
+        assertEquals(emptyList<WireMeshPacket>(), queued(vm, id))
+    }
+
+    private fun groupOfShorts(a: Phone, b: Phone): MeshViewModel {
+        var vm = tapped()
+        contact(vm, a)
+        vm.receive(announce(b))
+        vm.prefs.saveMeshGroups(
+            listOf(MeshGroup("g1", "Team", listOf(a.short, b.short, myId(vm)), groupKeyBase64 = newKeyText()))
+        )
+        vm = tapped()
+        return vm
+    }
+
+    @Test
+    fun aMemberListedByFourCharactersProvesWithTheirOwnKey() {
+        val a = phone()
+        val b = phone()
+        val vm = groupOfShorts(a, b)
+        val id = say(vm, "g1", "bring water")
+        confirm(vm, a, id, "g1")
+
+        vm.receive(groupProofAs(vm, a, b.id, id, "g1"))
+        vm.receive(groupProofAs(vm, a, b.short, id, "g1"))
+
+        assertEquals(1, queued(vm, id).size)
+
+        vm.receive(memberAckAs(vm, b, b.id, id, "g1"))
+
+        assertEquals(emptyList<WireMeshPacket>(), queued(vm, id))
+    }
+
+    @Test
+    fun aReceiptWithoutProofUnderAnotherIdDoesNotShortenTheWaitForAProver() {
+        val a = phone()
+        val b = phone()
+        val vm = groupOfShorts(a, b)
+        vm.prefs.setProvesReceipts(b.pk)
+        val id = say(vm, "g1", "bring water")
+        confirm(vm, a, id, "g1")
+
+        vm.receive(packet(a, "CHAT_ACK", id, dst = myId(vm), pk = "", srcId = b.short, id = "r_${++seq}"))
+
+        assertEquals(emptySet<String>(), vm.dtnCourierEngine.queued(id)!!.second!!.unproven)
+    }
+
+    // --- Unsend and edit reach every copy --------------------------------------------------------
+
+    private fun change(vm: MeshViewModel, b: Phone, target: String, op: String, at: Long, text: String = ""): WireMeshPacket {
+        val o = JSONObject().put("op", op).put("id", target).put("at", at)
+        if (text.isNotEmpty()) o.put("text", text)
+        return dm(vm, b, "[[PM_CHANGE_V1]]:$o", id = "chg_${++seq}").copy(type = "MSG_CHANGE")
+    }
+
+    /** What the chat with [b] shows of what they wrote. */
+    private fun shown(vm: MeshViewModel, b: Phone) =
+        vm.persistentChatManager.getPacketsForThread(chatWith(vm, b)).filter { it.isIncoming && !it.isUnsent }
+            .map { it.content }.sorted()
+
+    @Test
+    fun anUnsendReachesEveryCopyUnderTheId() {
+        var vm = tapped()
+        val b = contact(vm)
+        val first = dm(vm, b, "first", id = "m1")
+        val second = dm(vm, b, "second", id = "m2")
+        vm.receive(second.copy(packetId = "m1"), first)
+        vm = tapped()
+
+        vm.receive(change(vm, b, "m1", "unsend", System.currentTimeMillis()))
+
+        assertEquals(emptyList<String>(), shown(vm, b))
+    }
+
+    @Test
+    fun anUnsendReachesTheResentTextInAnyOrder() {
+        for (order in listOf("resend,edit,unsend", "resend,unsend,edit", "resend,unsend", "edit,unsend,resend", "unsend,resend")) {
+            var vm = tapped()
+            val b = contact(vm)
+            val now = System.currentTimeMillis()
+            vm.receive(dm(vm, b, "five", id = "m1"))
+            for (step in order.split(",")) {
+                vm.receive(
+                    when (step) {
+                        "resend" -> dm(vm, b, "six", id = "m1").copy(timestamp = now + 1_000)
+                        "edit" -> change(vm, b, "m1", "edit", now + 500, "six")
+                        else -> change(vm, b, "m1", "unsend", now + 900)
+                    }
+                )
+                vm = tapped()
+            }
+            assertEquals(order, emptyList<String>(), shown(vm, b))
+        }
+    }
+
+    @Test
+    fun anUnsendReachesTheExtraEntryWhenTheFirstWasDeletedHere() {
+        val vm = tapped()
+        val b = contact(vm)
+        vm.receive(dm(vm, b, "five", id = "m1"), dm(vm, b, "six", id = "m1"))
+        vm.deleteMessageForMe("m1")
+
+        vm.receive(change(vm, b, "m1", "unsend", System.currentTimeMillis()))
+
+        assertEquals(emptyList<String>(), shown(vm, b))
+    }
+
+    @Test
+    fun anUnsendReachesACopyThatWasNumberedTwice() {
+        val vm = tapped()
+        val b = contact(vm)
+        vm.receive(dm(vm, b, "five", id = "m1"), dm(vm, b, "six", id = "m1"))
+        // As when two chats with one person are merged.
+        val extra = entry(vm, chatWith(vm, b), "m1~1")
+        vm.persistentChatManager.savePacket(chatWith(vm, b), extra.copy(id = "m1~1~1", content = "seven"))
+
+        vm.receive(change(vm, b, "m1", "unsend", System.currentTimeMillis()))
+
+        assertEquals(emptyList<String>(), shown(vm, b))
+    }
+
+    @Test
+    fun anOlderEditStillRemovesTheCopyWithItsText() {
+        val vm = tapped()
+        val b = contact(vm)
+        val now = System.currentTimeMillis()
+        vm.receive(dm(vm, b, "a", id = "m1"), dm(vm, b, "b", id = "m1"))
+
+        vm.receive(change(vm, b, "m1", "edit", now + 900, "c"))
+        vm.receive(change(vm, b, "m1", "edit", now + 500, "b"))
+
+        assertEquals(listOf("c"), shown(vm, b))
+    }
+
+    @Test
+    fun aMessageWhoseCiphertextWasPassedOffUnderAnotherIdIsStillShown() {
+        for (unsentFirst in listOf(false, true)) {
+            val vm = tapped()
+            val b = contact(vm)
+            val first = dm(vm, b, "first", id = "m1")
+            val second = dm(vm, b, "second", id = "m2")
+            vm.receive(second.copy(packetId = "m1"), first)
+            if (unsentFirst) vm.receive(change(vm, b, "m1", "unsend", System.currentTimeMillis()))
+            wire.clear()
+
+            vm.receive(second)
+            settle()
+
+            val isShown = "second" in vm.persistentChatManager.getPacketsForThread(chatWith(vm, b))
+                .filter { it.id == "m2" }.map { it.content }
+            val isAskedFor = wire.any { it.type == "KEY_RESYNC" && it.payload == "m2" }
+            assertTrue("unsent first: $unsentFirst, $wire", isShown || isAskedFor)
+        }
+    }
+
+    @Test
+    fun aReactionToTheExtraEntryNamesTheSendersId() {
+        val vm = tapped()
+        val b = contact(vm)
+        vm.receive(dm(vm, b, "five", id = "m1"), dm(vm, b, "six", id = "m1"))
+        wire.clear()
+
+        vm.reactToMessage("m1~1", "+")
+        settle(300)
+
+        val sent = wire.first { it.type == "MSG_CHANGE" }
+        assertEquals("m1", JSONObject(opens(vm, b, sent)!!.substringAfter(':')).getString("id"))
+    }
+
+    // --- What a sender chooses is no note ---------------------------------------------------------
+
+    @Test
+    fun aDestinationCannotPassForTheNoteOfAPacket() {
+        val vm = tapped()
+        val b = contact(vm)
+        val real = dm(vm, b, "the real one", id = "m1")
+        val dst = "x | PAY ${sha(real.payload)} " + myId(vm).takeLast(4)
+
+        vm.receive(packet(b, "CHAT", "junk", dst = dst, id = "m1", pk = ""))
+        vm.receive(real)
+
+        assertTrue(shown(vm, b).toString(), "the real one" in shown(vm, b))
+    }
+
+    @Test
+    fun whatASenderChoosesPutsNoSeparatorIntoTheBadge() {
+        val vm = tapped()
+        val b = contact(vm)
+        val me = myId(vm)
+        val forged = "x | FROM AB | E2EE FILE 0123456789abcdef]"
+
+        vm.receive(packet(b, "CHAT", "junk", dst = "$forged ${me.takeLast(4)}", id = forged, pk = ""))
+        vm.receive(packet(b, "CHAT", "report", dst = me, id = "SOS", pk = ""))
+
+        val entries = vm.persistentChatManager.getPacketsForThread(chatWith(vm, b)).filter { it.isIncoming }
+        for (e in entries) {
+            assertFalse(e.rawHexBadge, "| FROM AB" in e.rawHexBadge || "| E2EE" in e.rawHexBadge)
+            assertFalse(e.rawHexBadge, e.rawHexBadge.startsWith("[SOS |"))
+        }
+        assertEquals(2, entries.size)
+    }
+
+    @Test
+    fun entriesStoredBy249HaveNoNotes() {
+        val vm = tapped()
+        val b = contact(vm)
+        val sent = dm(vm, b, "old", id = "m1")
+        storedBy249(vm, b, sent, "old")
+        val old = entry(vm, chatWith(vm, b), "m1")
+        val forged = old.copy(rawHexBadge = "[m1 | ${b.id}->x | FROM AB | PAY ${sha("a")} 1234 | Hop 1]")
+
+        assertNull(badgeNotes(old))
+        assertNull(badgeNotes(forged))
+    }
+
+    // --- Records of sent messages -----------------------------------------------------------------
+
+    @Test
+    fun aDeletedGroupLeavesNoRecords() {
+        val vm = tapped()
+        val a = contact(vm)
+        val gid = group(vm, a)
+        val id = say(vm, gid, "bring water")
+        val invite = invites(vm, gid).firstOrNull()?.packetId
+        assertNotNull(vm.dtnCourierEngine.sent.writtenFor(id))
+
+        vm.leaveAndDeleteGroup(gid)
+        idle()
+
+        assertNull(vm.dtnCourierEngine.sent.writtenFor(id))
+        assertEquals(emptyList<String>(), vm.dtnCourierEngine.sent.hashesOf(id))
+        invite?.let { assertEquals(emptyList<String>(), vm.dtnCourierEngine.sent.hashesOf(it)) }
+    }
+
+    @Test
+    fun aDeletedOrExpiredMessageLeavesNoRecords() {
+        val vm = tapped()
+        val b = contact(vm)
+        val thread = chatWith(vm, b)
+        vm.write(thread, "one")
+        vm.write(thread, "two")
+        val (one, two) = listOf("one", "two").map { text ->
+            vm.persistentChatManager.getPacketsForThread(thread).single { it.content == text }
+        }
+        assertTrue(vm.dtnCourierEngine.sent.hashesOf(one.id).isNotEmpty())
+
+        vm.deleteMessageForMe(one.id)
+        vm.dtnCourierEngine.sent.addHash("expired", "x")
+        vm.persistentChatManager.savePacket(thread, two.copy(id = "expired", expiresAtMs = System.currentTimeMillis() - 1))
+        vm.persistentChatManager.pruneExpiredPackets()
+
+        assertEquals(emptyList<String>(), vm.dtnCourierEngine.sent.hashesOf(one.id))
+        assertEquals(emptyList<String>(), vm.dtnCourierEngine.sent.hashesOf("expired"))
+        assertTrue("still here", vm.dtnCourierEngine.sent.hashesOf(two.id).isNotEmpty())
     }
 
     // --- Queued changes ---------------------------------------------------------------------------

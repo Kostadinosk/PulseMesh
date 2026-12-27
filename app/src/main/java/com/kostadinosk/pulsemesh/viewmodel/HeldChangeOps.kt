@@ -108,7 +108,7 @@ internal fun MeshViewModel.applyHeldChanges(c: IncomingPacketContext, thread: St
     val held = loadHeld()
     // A direct chat can get another name when the key of the contact arrives.
     val matching = held.filter {
-        it.change.target == packetId && (
+        it.change.target == sentIdOf(entry!!) && (
             it.thread == thread ||
                 (thread.startsWith("dm_") && it.thread.startsWith("dm_") && isSameAuthor(it.author, c.identityId))
             )
