@@ -139,7 +139,7 @@ class MessageChangeAuthTest : PeerIdentityTestBase() {
         if (proofBy == null) return plain
         val key = TacticalE2eeManager.computeEcdhSharedSecret(proofBy.keys.privateKeyBase64, vm.prefs.ecPublicKey)
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
-        val text = "PM_RCPT_V1|$type|$acked|${PeerKeyPolicy.idHex(srcId)}"
+        val text = "PM_RCPT_V1|$type|$acked|${PeerKeyPolicy.idHex(srcId)}|${vm.hashSent(acked)}"
         return plain.copy(packetId = plain.packetId + "_p" + hex(mac.doFinal(text.toByteArray()).copyOf(16)))
     }
 
@@ -890,7 +890,9 @@ class MessageChangeAuthTest : PeerIdentityTestBase() {
         val mac = Mac.getInstance("HmacSHA256").apply {
             init(SecretKeySpec(android.util.Base64.decode(key, android.util.Base64.DEFAULT), "HmacSHA256"))
         }
-        val proof = hex(mac.doFinal("PM_RCPT_V1|CHAT_ACK|$one|${PeerKeyPolicy.idHex(b.id)}".toByteArray()).copyOf(16))
+        // The group's proof: this phone has no key of B, so it takes that one for them.
+        val text = "PM_RCPT_G1|CHAT_ACK|g1|$one|${PeerKeyPolicy.idHex(b.id)}|${vm.hashSent(one)}"
+        val proof = hex(mac.doFinal(text.toByteArray()).copyOf(16))
         val made = receipt(vm, b, "CHAT_ACK", one, proofBy = null)
 
         vm.receive(made.copy(packetId = made.packetId + "_p$proof"))
@@ -1086,12 +1088,14 @@ class MessageChangeAuthTest : PeerIdentityTestBase() {
         val (b, _) = knownContact(vm)
         wire.clear()
 
-        vm.receive(dm(vm, b, "hello", id = "m1"))
+        val sent = dm(vm, b, "hello", id = "m1")
+        vm.receive(sent)
 
         val ack = wire.first { it.type == "CHAT_ACK" }
         val key = TacticalE2eeManager.computeEcdhSharedSecret(b.keys.privateKeyBase64, vm.prefs.ecPublicKey)
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
-        val proof = hex(mac.doFinal("PM_RCPT_V1|CHAT_ACK|m1|${PeerKeyPolicy.idHex(vm.uiState.value.localNodeId)}".toByteArray()).copyOf(16))
+        val text = "PM_RCPT_V1|CHAT_ACK|m1|${PeerKeyPolicy.idHex(vm.uiState.value.localNodeId)}|${sha256(sent.payload)}"
+        val proof = hex(mac.doFinal(text.toByteArray()).copyOf(16))
         assertTrue(ack.packetId, ack.packetId.endsWith("_p$proof"))
         assertEquals("m1", ack.payload)
     }

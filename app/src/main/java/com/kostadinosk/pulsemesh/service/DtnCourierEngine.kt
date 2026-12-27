@@ -10,6 +10,7 @@ import com.kostadinosk.pulsemesh.data.db.DatabaseFactory
 import com.kostadinosk.pulsemesh.data.db.DtnBundleEntity
 import com.kostadinosk.pulsemesh.data.db.DtnDao
 import com.kostadinosk.pulsemesh.model.Waiting
+import com.kostadinosk.pulsemesh.util.SentRecords
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -207,6 +208,9 @@ class DtnCourierEngine(context: Context) {
     private val db = DatabaseFactory.getDatabase(appContext)
     private val dtnDao: DtnDao = db.dtnDao()
 
+    /** What is kept of sent messages after their copy is gone. */
+    val sent = SentRecords(appContext)
+
     companion object {
         const val DEFAULT_TTL_MS = 72L * 60L * 60L * 1000L // 72 hours
         const val DEFAULT_MAX_BYTES = 20L * 1024L * 1024L // 20 MB
@@ -320,11 +324,22 @@ class DtnCourierEngine(context: Context) {
         dtnDao.getActiveBundlesPrioritized(nowMs).mapNotNull { decrypt(it) }
             .mapNotNull { bundle -> bundle.waiting?.let { bundle.packet to it } }
 
-    /** A copy that waits for nobody goes. One for which only unproven receipts are missing is kept like any such copy. */
+    /**
+     * Changes whom the queued copy waits for, in one step: receipts can arrive together. [initial] counts for a copy
+     * that has no list yet.
+     */
     @Synchronized
-    fun setWaiting(packetId: String, waiting: Waiting, nowMs: Long = System.currentTimeMillis()) {
+    fun updateWaiting(packetId: String, initial: Waiting? = null, change: (Waiting) -> Waiting) {
+        val known = dtnDao.getById(packetId)?.let { decrypt(it) } ?: return
+        val next = change(known.waiting ?: initial ?: return)
+        if (next != known.waiting) setWaiting(packetId, next)
+    }
+
+    /** A copy that waits for nobody goes. One for which only unproven receipts are missing is kept like any such copy. */
+    private fun setWaiting(packetId: String, waiting: Waiting, nowMs: Long = System.currentTimeMillis()) {
         val bundle = dtnDao.getById(packetId)?.let { decrypt(it) } ?: return
-        if (waiting.isDone) {
+        // One without anyone to wait for is kept: a message written while this phone was alone in the group.
+        if (waiting.isDone && waiting.all.isNotEmpty()) {
             handleCustodyAck(packetId)
             return
         }
@@ -434,8 +449,8 @@ class DtnCourierEngine(context: Context) {
 
     /**
      * A receipt for [packetId] arrived. One that proves who sent it ends the copy. So does any for a public message,
-     * which nobody can prove. A group packet that waits for its members is not ended by one receipt. Otherwise anyone can have written it: the copy stays for a short time,
-     * behind everything else, and only a few for each contact.
+     * which nobody can prove. A group packet that waits for its members is not ended by one receipt. Otherwise anyone
+     * can have written it: the copy stays for a short time, behind everything else, and only a few for each contact.
      */
     @Synchronized
     fun handleReceipt(packetId: String, isProven: Boolean, nowMs: Long = System.currentTimeMillis()) {
@@ -501,6 +516,7 @@ class DtnCourierEngine(context: Context) {
     @Synchronized
     fun wipeAll() {
         dtnDao.deleteAll()
+        sent.wipe()
     }
 
     private fun decrypt(entity: DtnBundleEntity): Bundle? {

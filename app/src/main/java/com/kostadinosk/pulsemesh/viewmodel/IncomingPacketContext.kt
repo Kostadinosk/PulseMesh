@@ -203,8 +203,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             if (isRepeat && !isLookedAtAgain) {
                 // A message that was confirmed is confirmed again, so that its sender does not go on sending it. One
                 // that was not, because it did not open, is not.
-                val isProven = peerIdentity.confirmedCopies[copyKey]
-                if (isProven != null) {
+                val confirmed = peerIdentity.confirmedCopies[copyKey]
+                if (confirmed != null) {
                     val isBroadcastMsg = packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST" || packet.dstNodeId == "ENC_TACNET"
                     val isDmForMe = normalizeId(packet.dstNodeId) == normSelf
                     val grpId = if (packet.type.startsWith("GROUP_")) packet.groupId.ifBlank { packet.dstNodeId }.trim() else ""
@@ -214,7 +214,9 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
                         if (nowAck - lastSent >= 800L) {
                             lastDuplicateAckSentMs[packet.packetId] = nowAck
                             val ackPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                                packetId = receiptPacketId("CHAT_ACK", packet.packetId, packet.srcNodeId, grpId, isProven),
+                                packetId = receiptPacketId(
+                                    "CHAT_ACK", packet.packetId, packet.srcNodeId, confirmed.opened, grpId, packet.senderPubKey
+                                ),
                                 srcNodeId = state.localNodeId,
                                 srcCallsign = state.operatorCallsign,
                                 dstNodeId = packet.srcNodeId,

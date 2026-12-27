@@ -811,7 +811,7 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
         val secret = TacticalE2eeManager.computeEcdhSharedSecret(b.keys.privateKeyBase64, vm.prefs.ecPublicKey)
         val mac = javax.crypto.Mac.getInstance("HmacSHA256")
             .apply { init(javax.crypto.spec.SecretKeySpec(secret, "HmacSHA256")) }
-        val text = "PM_RCPT_V1|CHAT_READ|${read.payload}|${PeerKeyPolicy.idHex(b.id)}"
+        val text = "PM_RCPT_V1|CHAT_READ|${read.payload}|${PeerKeyPolicy.idHex(b.id)}|${vm.hashSent(read.payload)}"
         val proof = mac.doFinal(text.toByteArray()).copyOf(16).joinToString("") { "%02x".format(it) }
         vm.receive(read.copy(packetId = read.packetId + "_p$proof"))
         assertEquals("READ", own(vm, thread).deliveryStatus)

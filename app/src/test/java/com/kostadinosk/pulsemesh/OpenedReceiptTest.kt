@@ -4,21 +4,28 @@
 package com.kostadinosk.pulsemesh
 
 import android.util.Base64
+import androidx.test.core.app.ApplicationProvider
+import com.kostadinosk.pulsemesh.crypto.KeystoreMasterKeyManager
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.data.db.DatabaseFactory
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.model.MeshPacket
+import com.kostadinosk.pulsemesh.model.PacketType
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.util.QrPairingAction
 import com.kostadinosk.pulsemesh.util.QrPairingRouter
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.isHandedTo
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.security.MessageDigest
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -89,15 +96,38 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
         packet(from, "CHAT_ACK", acked, dst = myId(vm), pk = "", id = "r_${++seq}")
             .let { if (proof == null) it else it.copy(packetId = it.packetId + "_p$proof") }
 
-    /** A member's receipt, as 2.5.0 sends it. With no [key] it is one without proof. */
-    private fun groupAck(vm: MeshViewModel, from: Phone, acked: String, key: String?) = ack(
-        vm, from, acked,
-        key?.let { mac(Base64.decode(it, Base64.DEFAULT), "PM_RCPT_V1|CHAT_ACK|$acked|${hexId(from)}") }
-    )
+    private fun sha(text: String) = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
+
+    /** The queued copy of what this phone sent under [id]. */
+    private fun sentCopy(vm: MeshViewModel, id: String) = vm.getPendingDtnPacketsSnapshot().firstOrNull { it.packetId == id }
+
+    private fun pairwise(vm: MeshViewModel, from: Phone) =
+        TacticalE2eeManager.computeEcdhSharedSecret(from.keys.privateKeyBase64, vm.prefs.ecPublicKey)
+
+    /**
+     * A member's receipt, as 2.5.0 sends it: with a proof of the group's [key] and, if [personal], one that only this
+     * member can make. With no [key] it is one without proof.
+     */
+    private fun groupAck(
+        vm: MeshViewModel, from: Phone, acked: String, key: String?, personal: Boolean = true
+    ): WireMeshPacket {
+        if (key == null) return ack(vm, from, acked, null)
+        val sent = sentCopy(vm, acked)
+        val text = "CHAT_ACK|${sent?.groupId}|$acked|${hexId(from)}|${sha(sent?.payload.orEmpty())}"
+        val own = if (personal) "_m" + mac(pairwise(vm, from), "PM_RCPT_M1|$text") else ""
+        val plain = ack(vm, from, acked, null)
+        return plain.copy(packetId = plain.packetId + own + "_p" + mac(Base64.decode(key, Base64.DEFAULT), "PM_RCPT_G1|$text"))
+    }
 
     private fun confirm(vm: MeshViewModel, from: Phone, acked: String, gid: String) {
         vm.receive(groupAck(vm, from, acked, keyOf(vm, gid)))
     }
+
+    /** The proof that [b] opened [payload] under [id], in a direct chat. Either end makes the same one. */
+    private fun dmProof(vm: MeshViewModel, b: Phone, id: String, payload: String, type: String = "CHAT_ACK", acker: String = myId(vm)) =
+        mac(pairwise(vm, b), "PM_RCPT_V1|$type|$id|${PeerKeyPolicy.idHex(acker)}|${sha(payload)}")
+
+    private fun receipts(id: String, type: String = "CHAT_ACK") = wire.toList().filter { it.type == type && it.payload == id }
 
     /** What is handed to [to] when it comes near. */
     private fun flushedTo(vm: MeshViewModel, to: Phone): List<WireMeshPacket> {
@@ -206,20 +236,202 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
         assertEquals("edited", entry(vm, chatWith(vm, b), "m1").content)
     }
 
+    private fun edit(vm: MeshViewModel, b: Phone, target: String, text: String): WireMeshPacket {
+        val change = JSONObject().put("op", "edit").put("id", target).put("at", System.currentTimeMillis() + 5).put("text", text)
+        return dm(vm, b, "[[PM_CHANGE_V1]]:$change", id = "chg_${++seq}").copy(type = "MSG_CHANGE")
+    }
+
     @Test
-    fun aMessageSentAgainAfterItsSenderEditedItIsTheSameEntryAlsoAfterARestart() {
+    fun aMessageSentAgainAfterItsSenderEditedItEndsAsOneEntryInEitherOrder() {
+        for (editFirst in listOf(false, true)) {
+            var vm = tapped()
+            val b = contact(vm)
+            vm.receive(dm(vm, b, "see you at five", id = "m1"))
+            vm = tapped()
+            val again = dm(vm, b, "see you at six", id = "m1").copy(timestamp = System.currentTimeMillis() + 1_000)
+            val change = edit(vm, b, "m1", "see you at six")
+
+            if (editFirst) vm.receive(change, again) else vm.receive(again, change)
+            vm = tapped()
+
+            val thread = chatWith(vm, b)
+            assertEquals("edit first: $editFirst", listOf("see you at six"), vm.incomingIn(thread))
+            assertTrue(entry(vm, thread, "m1").editedAtMs > 0L)
+        }
+    }
+
+    // --- A genuine ciphertext under another ID or time --------------------------------------------
+
+    @Test
+    fun aCiphertextUnderAnotherIdProvesOnlyItselfAndHidesNothing() {
+        val vm = tapped()
+        val b = contact(vm)
+        val first = dm(vm, b, "first", id = "m1")
+        val second = dm(vm, b, "second", id = "m2")
+        wire.clear()
+
+        vm.receive(second.copy(packetId = "m1", timestamp = first.timestamp + 60_000))
+
+        val proof = dmProof(vm, b, "m1", second.payload)
+        assertTrue(receipts("m1").toString(), receipts("m1").all { it.packetId.endsWith("_p$proof") })
+
+        vm.receive(first)
+
+        assertTrue(vm.incomingIn(chatWith(vm, b)).toString(), "first" in vm.incomingIn(chatWith(vm, b)))
+    }
+
+    @Test
+    fun anOlderCopyWithALaterTimeReplacesNoText() {
+        val vm = tapped()
+        val b = contact(vm)
+        val original = dm(vm, b, "original", id = "m1")
+        vm.receive(dm(vm, b, "newer", id = "m1"))
+
+        vm.receive(original.copy(timestamp = System.currentTimeMillis() + 60_000))
+
+        assertEquals("newer", entry(vm, chatWith(vm, b), "m1").content)
+        assertEquals("original", entry(vm, chatWith(vm, b), "m1~1").content)
+    }
+
+    @Test
+    fun theAuthorAcceptsOnlyAProofOfWhatItSent() {
         var vm = tapped()
         val b = contact(vm)
-        vm.receive(dm(vm, b, "see you at five", id = "m1"))
+        val thread = chatWith(vm, b)
+        vm.write(thread, "are you there")
+        val id = vm.persistentChatManager.getPacketsForThread(thread).single { it.content == "are you there" }.id
+        val sent = sentCopy(vm, id)!!.payload
+
+        vm.receive(ack(vm, b, id, dmProof(vm, b, id, "another ciphertext", acker = b.id)))
+
+        assertFalse(entry(vm, thread, id).isDelivered)
+
+        vm.receive(ack(vm, b, id, dmProof(vm, b, id, sent, acker = b.id)))
+
+        assertTrue(entry(vm, thread, id).isDelivered)
+        assertEquals(emptyList<WireMeshPacket>(), queued(vm, id))
+
+        // Read after a restart, when the queued copy is gone.
+        vm = tapped()
+        val read = ack(vm, b, id, dmProof(vm, b, id, sent, "CHAT_READ", b.id)).copy(type = "CHAT_READ")
+        vm.receive(read.copy(packetId = "read_1" + read.packetId.substring(read.packetId.indexOf("_p"))))
+
+        assertEquals("READ", entry(vm, thread, id).deliveryStatus)
+    }
+
+    @Test
+    fun whatArrivesAgainAfterARestartIsConfirmedForWhatArrived() {
+        var vm = tapped()
+        val b = contact(vm)
+        val first = dm(vm, b, "once", id = "m1")
+        val resent = dm(vm, b, "once", id = "m1")
+        vm.receive(first, resent)
+        vm = tapped()
+        for (copy in listOf(first, resent)) {
+            wire.clear()
+
+            vm.receive(copy)
+            settle(900)
+
+            val proof = dmProof(vm, b, "m1", copy.payload)
+            assertTrue(receipts("m1").toString(), receipts("m1").any { it.packetId.endsWith("_p$proof") })
+        }
+        assertEquals(1, vm.contents(chatWith(vm, b)).count { it == "once" })
+    }
+
+    @Test
+    fun aReadReceiptAfterARestartProvesWhatWasRead() {
+        var vm = tapped()
+        val b = contact(vm)
+        val sent = dm(vm, b, "read me later", id = "m1")
+        vm.receive(sent)
         vm = tapped()
         wire.clear()
 
-        vm.receive(dm(vm, b, "see you at six", id = "m1").copy(timestamp = System.currentTimeMillis() + 1_000))
+        vm.sendReadReceiptsForDmThread(chatWith(vm, b))
+        settle()
 
-        val thread = chatWith(vm, b)
-        assertEquals(listOf("see you at six"), vm.incomingIn(thread))
-        assertTrue(entry(vm, thread, "m1").editedAtMs > 0L)
-        assertEquals(1, provenAcks("m1").size)
+        val proof = dmProof(vm, b, "m1", sent.payload, "CHAT_READ")
+        assertTrue(receipts("m1", "CHAT_READ").toString(), receipts("m1", "CHAT_READ").any { it.packetId.endsWith("_p$proof") })
+    }
+
+    // --- Public channels prove nothing --------------------------------------------------------------
+
+    private fun noProof(id: String) =
+        assertTrue(receipts(id).toString(), receipts(id).none { "_p" in it.packetId })
+
+    @Test
+    fun publicCopiesThatDifferInAnotherFieldProveNothing() {
+        for (pk in listOf<String?>(null, "")) {
+            val vm = tapped()
+            val b = contact(vm)
+            wire.clear()
+            val public = packet(b, "CHAT", "to all", id = "m1").let { if (pk == null) it else it.copy(senderPubKey = pk) }
+
+            vm.receive(public)
+            vm.receive(public.copy(encryptedKeysJson = "x"))
+            vm.receive(public.copy(groupId = "x"))
+
+            noProof("m1")
+        }
+    }
+
+    @Test
+    fun aPublicPacketAgainAfterARestartProvesNothing() {
+        var vm = tapped()
+        val b = contact(vm)
+        val public = packet(b, "CHAT", "to all", id = "m1")
+        vm.receive(public)
+        vm = tapped()
+        wire.clear()
+
+        vm.receive(public)
+
+        noProof("m1")
+    }
+
+    @Test
+    fun aPublicPlaceholderTextProvesNothing() {
+        val vm = tapped()
+        val b = contact(vm)
+        wire.clear()
+
+        vm.receive(packet(b, "CHAT", "to all", id = "m1"))
+        vm.receive(packet(b, "CHAT", "[Key Exchange Pending / Decryption Failed]", id = "m1"))
+
+        noProof("m1")
+    }
+
+    // --- Stored by 2.4.9 -----------------------------------------------------------------------------
+
+    private fun storedBy249(vm: MeshViewModel, b: Phone, sent: WireMeshPacket, text: String) {
+        vm.persistentChatManager.savePacket(
+            chatWith(vm, b),
+            MeshPacket(
+                id = sent.packetId, sourceId = b.id, destId = myId(vm), sourceCallsign = "Alpha", type = PacketType.TEXT,
+                content = text, hops = 0, rawHexBadge = "[${sent.packetId} | ${b.id}->${myId(vm)} | Hop 1]",
+                isIncoming = true, timestamp = sent.timestamp
+            )
+        )
+    }
+
+    @Test
+    fun aMessageStoredBy249IsConfirmedAgainWithProofOnlyIfItOpensNow() {
+        val vm = tapped()
+        val b = contact(vm)
+        val opens = dm(vm, b, "old", id = "m1")
+        val other = dm(vm, b, "older", id = "m2")
+        // A packet that this phone cannot open any more.
+        val spent = other.copy(payload = other.payload.dropLast(6) + "AAAAAA")
+        storedBy249(vm, b, opens, "old")
+        storedBy249(vm, b, spent, "older")
+        wire.clear()
+
+        vm.receive(opens, spent)
+
+        assertEquals(1, receipts("m1").count { it.packetId.endsWith("_p" + dmProof(vm, b, "m1", opens.payload)) })
+        assertEquals(receipts("m2").toString(), 1, receipts("m2").size)
+        noProof("m2")
     }
 
     // --- A group message waits for everyone -----------------------------------------------------
@@ -270,7 +482,7 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
         val id = say(vm, gid, "bring water")
 
         confirm(vm, a, id, gid)
-        vm.receive(groupAck(vm, b, id, newKeyText()))
+        vm.receive(groupAck(vm, b, id, newKeyText(), personal = false))
         vm.receive(groupAck(vm, phone(), id, keyOf(vm, gid)))
 
         assertTrue(flushedTo(vm, b).any { it.packetId == id })
@@ -305,8 +517,7 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
         val b = contact(vm)
         val gid = group(vm, a, b)
         val dmId = vm.persistentChatManager.getPacketsForThread(chatWith(vm, b)).single { it.content == "hello" }.id
-        val secret = TacticalE2eeManager.computeEcdhSharedSecret(b.keys.privateKeyBase64, vm.prefs.ecPublicKey)
-        vm.receive(ack(vm, b, dmId, mac(secret, "PM_RCPT_V1|CHAT_ACK|$dmId|${hexId(b)}")))
+        vm.receive(ack(vm, b, dmId, dmProof(vm, b, dmId, sentCopy(vm, dmId)!!.payload, acker = b.id)))
         val id = say(vm, gid, "bring water")
         confirm(vm, a, id, gid)
 
@@ -441,6 +652,180 @@ class OpenedReceiptTest : PeerIdentityTestBase() {
         idle()
 
         assertEquals(emptyList<WireMeshPacket>(), vm.getPendingDtnPacketsSnapshot().filter { it.groupId == gid })
+    }
+
+    @Test
+    fun aMemberAddedLaterIsNotSentAMessageAfterAnotherWasRemoved() {
+        val vm = tapped()
+        val a = contact(vm)
+        val d = contact(vm)
+        val gid = group(vm, a)
+        val id = say(vm, gid, "only for a")
+        vm.addGroupMember(gid, d.id)
+        idle()
+        settle(7_000)
+        wire.clear()
+
+        vm.removeGroupMember(gid, a.id)
+        settle(2_000)
+
+        assertEquals(wire.toList().toString(), 0, wire.count { it.packetId == id })
+        assertFalse(flushedTo(vm, d).any { it.packetId == id })
+    }
+
+    @Test
+    fun aMessageThatWaitedForAKeyIsForThoseWhoWereInWhenItWasWritten() {
+        var vm = tapped()
+        val a = contact(vm)
+        val d = contact(vm)
+        vm.prefs.saveMeshGroups(listOf(MeshGroup("g1", "Team", listOf(a.short, myId(vm)), groupKeyBase64 = "")))
+        vm = tapped()
+        vm.sendMessageInThread("group_g1", "written without a key")
+        idle()
+        val id = vm.persistentChatManager.getPacketsForThread("group_g1").single { !it.isIncoming }.id
+        assertEquals(emptyList<WireMeshPacket>(), queued(vm, id))
+
+        vm.addGroupMember("g1", d.id)
+        idle()
+
+        assertTrue("it went out", queued(vm, id).isNotEmpty())
+        assertTrue(flushedTo(vm, a).any { it.packetId == id })
+        assertFalse(flushedTo(vm, d).any { it.packetId == id })
+    }
+
+    @Test
+    fun confirmationsThatArriveTogetherAllCount() {
+        val vm = tapped()
+        val members = (1..8).map { contact(vm) }
+        val gid = group(vm, *members.toTypedArray())
+        var lost = 0
+        repeat(5) { n ->
+            val id = say(vm, gid, "round $n")
+            val acks = members.map { groupAck(vm, it, id, keyOf(vm, gid)) }
+            val gate = CountDownLatch(1)
+            val threads = acks.map { a -> Thread { gate.await(); vm.handleIncomingPacket(a) }.also { it.start() } }
+            gate.countDown()
+            threads.forEach { it.join() }
+            idle()
+            if (queued(vm, id).isNotEmpty()) lost++
+        }
+        assertEquals("rounds in which a confirmation was lost", 0, lost)
+    }
+
+    // --- A member proves for itself -------------------------------------------------------------
+
+    @Test
+    fun aMemberCannotConfirmForAnother() {
+        val vm = tapped()
+        val a = contact(vm)
+        val b = contact(vm)
+        val gid = group(vm, a, b)
+        val id = say(vm, gid, "bring water")
+        confirm(vm, a, id, gid)
+        val key = keyOf(vm, gid)
+        // What A can make in B's name: the group's proof, its own pairwise proof, and the group's passed off as B's.
+        vm.receive(groupAck(vm, b, id, key, personal = false))
+        val sent = sentCopy(vm, id)!!
+        val text = "CHAT_ACK|$gid|$id|${hexId(b)}|${sha(sent.payload)}"
+        val group = Base64.decode(key, Base64.DEFAULT)
+        for (own in listOf(mac(pairwise(vm, a), "PM_RCPT_M1|$text"), mac(group, "PM_RCPT_G1|$text"))) {
+            val plain = ack(vm, b, id, null)
+            vm.receive(plain.copy(packetId = plain.packetId + "_m${own}_p" + mac(group, "PM_RCPT_G1|$text")))
+        }
+
+        assertTrue(flushedTo(vm, b).any { it.packetId == id })
+
+        confirm(vm, b, id, gid)
+
+        assertEquals(emptyList<WireMeshPacket>(), queued(vm, id))
+    }
+
+    @Test
+    fun aMemberWhoseKeyThisPhoneDoesNotHaveConfirmsWithTheGroupsProof() {
+        var vm = tapped()
+        val a = contact(vm)
+        val unknown = phone()
+        vm.prefs.saveMeshGroups(
+            listOf(MeshGroup("g1", "Team", listOf(a.short, unknown.short, myId(vm)), groupKeyBase64 = newKeyText()))
+        )
+        vm = tapped()
+        val id = say(vm, "g1", "bring water")
+        confirm(vm, a, id, "g1")
+
+        vm.receive(groupAck(vm, unknown, id, keyOf(vm, "g1")))
+
+        assertEquals(emptyList<WireMeshPacket>(), queued(vm, id))
+    }
+
+    @Test
+    fun aMemberAnswersWithItsOwnProofUnderTheKeyThatTheMessageBrings() {
+        var vm = tapped()
+        // The author is nobody this phone has written to or heard: the packet brings their key.
+        val author = phone()
+        val key = newKeyText()
+        vm.prefs.saveMeshGroups(listOf(MeshGroup("g1", "Team", listOf(author.id, myId(vm)), groupKeyBase64 = key)))
+        vm = tapped()
+        wire.clear()
+        val sent = chat(vm, author, "g1", "bring water", "g1m")
+
+        vm.receive(sent)
+
+        val text = "CHAT_ACK|g1|g1m|${PeerKeyPolicy.idHex(myId(vm))}|${sha(sent.payload)}"
+        val expected = "_m${mac(pairwise(vm, author), "PM_RCPT_M1|$text")}" +
+            "_p${mac(Base64.decode(key, Base64.DEFAULT), "PM_RCPT_G1|$text")}"
+        assertTrue(receipts("g1m").toString(), receipts("g1m").single().packetId.endsWith(expected))
+    }
+
+    // --- Copies queued by 2.4.9, and copies that are gone ---------------------------------------
+
+    @Test
+    fun aGroupCopyQueuedBy249IsSentUnderTheNewKey() {
+        val vm = tapped()
+        val a = contact(vm)
+        val b = contact(vm)
+        val gid = group(vm, a, b)
+        val id = say(vm, gid, "bring water")
+        val copy = sentCopy(vm, id)!!
+        vm.dtnController.onCustodyAckReceived(id)
+        vm.dtnCourierEngine.enqueueBundle(copy)
+
+        vm.removeGroupMember(gid, b.id)
+        idle()
+
+        val handed = flushedTo(vm, a).single { it.packetId == id }
+        assertEquals("bring water", TacticalE2eeManager.decryptWithGroupKey(handed.payload, keyOf(vm, gid)))
+    }
+
+    @Test
+    fun aCopyThatWasJustRemovedIsNotHandedOver() {
+        val vm = tapped()
+        val a = contact(vm)
+        val gid = group(vm, a)
+        val id = say(vm, gid, "bring water")
+        val copy = sentCopy(vm, id)!!
+
+        vm.dtnController.onCustodyAckReceived(id)
+
+        assertFalse(vm.isHandedTo(copy, a.id))
+    }
+
+    @Test
+    fun aMessageThatCannotBeReadRightNowKeepsItsCopy() {
+        var vm = tapped()
+        val a = contact(vm)
+        val gid = group(vm, a)
+        val id = say(vm, gid, "bring water")
+        // As when the keystore fails: the row is there and its text cannot be read.
+        val dao = DatabaseFactory.getDatabase(ApplicationProvider.getApplicationContext()).messageDao()
+        val row = dao.getOneInThread("group_$gid", id)!!
+        val unreadable = KeystoreMasterKeyManager.wrapString(ApplicationProvider.getApplicationContext(), "x").dropLast(8) + "AAAAAAAA"
+        dao.upsert(row.copy(content = unreadable))
+        vm = tapped()
+        assertNull(vm.persistentChatManager.getPacket("group_$gid", id))
+
+        flushedTo(vm, a)
+
+        assertEquals(1, queued(vm, id).size)
     }
 
     // --- Queued changes ---------------------------------------------------------------------------

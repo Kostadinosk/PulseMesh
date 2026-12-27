@@ -27,7 +27,10 @@ private fun MeshViewModel.isOwnGroupPacket(packet: WireMeshPacket) =
         it == selfHex() || it == PeerKeyPolicy.idHex(_uiState.value.localNodeId)
     }
 
-/** Whom [packet] waits for when it is queued for the first time. Null if it is no group packet of this phone. */
+/**
+ * Whom [packet] waits for when it is queued for the first time. Null if it is no group packet of this phone. A message
+ * is for those who were in when it was written, also if its copy is made again later.
+ */
 internal fun MeshViewModel.audienceOf(packet: WireMeshPacket): Waiting? {
     if (!isOwnGroupPacket(packet)) return null
     val state = stateOf(myGroup(packet.groupId) ?: return null)
@@ -39,19 +42,35 @@ internal fun MeshViewModel.audienceOf(packet: WireMeshPacket): Waiting? {
         members = members.filter { keys.has(normalizeId("0x$it")) }
     }
     val tokens = members.flatMapTo(HashSet()) { Waiting.membersOf(state, it) }
+    if (packet.type == "GROUP_CHAT") return Waiting(writtenFor(packet.packetId.substringBefore(RETRY_MARK), tokens))
     return tokens.takeIf { it.isNotEmpty() }?.let { Waiting(it) }
 }
 
+private fun MeshViewModel.writtenFor(messageId: String, now: Set<String>): Set<String> =
+    dtnCourierEngine.sent.writtenFor(messageId) ?: now.also { dtnCourierEngine.sent.noteWrittenFor(messageId, it) }
+
+/** A message that waits for its key is written now, for those who are in now. */
+internal fun MeshViewModel.noteWrittenFor(messageId: String, groupId: String) {
+    val state = stateOf(myGroup(groupId) ?: return)
+    val self = selfHex()
+    writtenFor(messageId, state.inIds.filter { it != self }.flatMapTo(HashSet()) { Waiting.membersOf(state, it) })
+}
+
 /** A receipt that counts for [ackedId] came from [c]'s sender: if that is a member who is waited for, note it. */
-internal fun MeshViewModel.takeGroupReceipt(c: IncomingPacketContext, ackedId: String, isProven: Boolean) {
+internal fun MeshViewModel.takeGroupReceipt(c: IncomingPacketContext, ackedId: String, receipt: Receipt) {
     val (packet, known) = dtnCourierEngine.queued(ackedId) ?: return
-    val waiting = known ?: audienceOf(packet) ?: return
+    val initial = known ?: audienceOf(packet) ?: return
     val state = stateOf(myGroup(packet.groupId) ?: return)
     val sender = PeerKeyPolicy.idHex(c.identityId)
     var who = Waiting.membersOf(state, memberId(state, c.canonicalSrcId) ?: sender) + Waiting.membersOf(state, sender)
     // Four characters that nobody is proven for stand for whoever has a key with that ending.
     if (who.isEmpty()) who = state.openShorts.filter { sender.endsWith(it) }.flatMapTo(HashSet()) { Waiting.membersOf(state, it) }
-    dtnCourierEngine.setWaiting(ackedId, waiting.confirmed(who, isProven))
+    // A proof that any member can make says nothing about one who can make their own.
+    if (!receipt.namesSender) who = who.filterTo(HashSet()) { token ->
+        val id = state.members[token.substringBefore(':')]?.id
+        id == null || certifiedKeyOf("0x$id") == null
+    }
+    dtnCourierEngine.updateWaiting(ackedId, initial) { it.confirmed(who, receipt.isProven) }
 }
 
 /** True if a key that still counts opens [packet]. */
@@ -66,19 +85,24 @@ internal fun MeshViewModel.isUnderLiveKey(packet: WireMeshPacket): Boolean {
  * again. An old state stays until a newer one takes its place.
  */
 internal fun MeshViewModel.refreshGroupQueue(): List<WireMeshPacket> {
+    listOldCopies()
     val again = mutableListOf<WireMeshPacket>()
     for ((packet, waiting) in dtnCourierEngine.waitingBundles()) {
         val entry = if (packet.type != "GROUP_CHAT") null else {
             val id = packet.packetId.substringBefore(RETRY_MARK)
-            persistentChatManager.getPacket("group_${packet.groupId}", id)
-            // Deleted or burnt: there is nothing to deliver any more.
-                ?: run { dtnCourierEngine.handleCustodyAck(packet.packetId); null }
+            persistentChatManager.getPacket("group_${packet.groupId}", id) ?: run {
+                // Deleted or burnt: there is nothing to deliver any more. One that cannot be read now is still there.
+                if (!persistentChatManager.hasRow("group_${packet.groupId}", id)) {
+                    dtnCourierEngine.handleCustodyAck(packet.packetId)
+                }
+                null
+            }
         }
         if (packet.type == "GROUP_CHAT" && entry == null) continue
         val group = myGroup(packet.groupId) ?: continue
         val state = stateOf(group)
         val still = waiting.stillIn(state)
-        if (still != waiting) dtnCourierEngine.setWaiting(packet.packetId, still)
+        if (still != waiting) dtnCourierEngine.updateWaiting(packet.packetId) { it.stillIn(state) }
         if (still.isDone) continue
         // It is also not sent again by what still tries to send it from before.
         if (!isUnderLiveKey(packet)) pendingAckFailoverJobs.remove(packet.packetId)?.cancel()
@@ -91,10 +115,21 @@ internal fun MeshViewModel.refreshGroupQueue(): List<WireMeshPacket> {
             ?: continue
         val payload = TacticalE2eeManager.encryptWithGroupKey(text, key) ?: continue
         val next = packet.copy(payload = payload, groupName = group.groupName, memberIdsCsv = memberListOf(group))
-        dtnCourierEngine.replaceQueued(next)
+        // A receipt can name the old payload or the new one.
+        noteSent(packet)
+        dtnCourierEngine.replaceQueued(noteSent(next))
         again += next
     }
     return again
+}
+
+/** Group copies that 2.4.9 queued have no list: they get one of those who are in now. */
+private fun MeshViewModel.listOldCopies() {
+    for (packet in dtnController.activeBundles().filter { isOwnGroupPacket(it) }) {
+        if (dtnCourierEngine.queued(packet.packetId)?.second != null) continue
+        val waiting = audienceOf(packet) ?: continue
+        dtnCourierEngine.updateWaiting(packet.packetId, waiting) { it }
+    }
 }
 
 private fun open(payload: String, key: String): String? = TacticalE2eeManager.decryptWithGroupKey(payload, key)
@@ -116,8 +151,9 @@ internal fun MeshViewModel.resendUnderNewKey(group: MeshGroup) {
 
 /** Whether a queued packet is for the phone [peerId], which came near or asked. "ALL" is whoever is there. */
 internal fun MeshViewModel.isHandedTo(packet: WireMeshPacket, peerId: String): Boolean {
+    // One that was removed since the list was made is not sent.
+    val waiting = (dtnCourierEngine.queued(packet.packetId) ?: return false).second
     if (!isOfGroup(packet)) return true
-    val waiting = dtnCourierEngine.queued(packet.packetId)?.second
     if (waiting == null && !isOwnGroupPacket(packet)) return true
     if (!isUnderLiveKey(packet)) return false
     if (waiting == null) return true

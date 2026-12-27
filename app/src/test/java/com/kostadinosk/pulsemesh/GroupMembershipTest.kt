@@ -715,6 +715,16 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         return phones to key
     }
 
+    @Test
+    fun aMemberWhoseStateCarriesAGoodTagIsNotBelievedWithoutProofAfterwards() {
+        val vm = newViewModel()
+        val (p, _) = joinedBy(vm, 2)
+
+        // Only 2.5.0 makes these tags, and it proves its receipts.
+        assertTrue(vm.prefs.provesReceipts(p[0].pk))
+        assertFalse(vm.prefs.provesReceipts(p[1].pk))
+    }
+
     private fun groupInvites(vm: MeshViewModel, gid: String = "g1") =
         vm.getPendingDtnPacketsSnapshot().filter { it.type == "GROUP_INVITE" && it.groupId == gid }
 
@@ -1982,7 +1992,6 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         val (a, b, m) = p
         vm.sendMessageInThread("group_g1", "in flight")
         idle()
-        vm.dtnController.wipeAll()
         vm.receive(leave(vm, m))
         val next = newKey()
 

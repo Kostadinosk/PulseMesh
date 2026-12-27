@@ -63,9 +63,6 @@ private fun hexOf(id: String) = PeerKeyPolicy.idHex(id)
 private fun sha256Hex(bytes: ByteArray) =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-private const val RESEND_AGE_MS = 10 * 60_000L
-private const val MAX_RESENT = 5
-
 /**
  * The ID this phone has in its groups: the one that its key proves. Between signing up and the next start it uses
  * one made from its name, which nobody can prove.
@@ -233,26 +230,15 @@ private fun MeshViewModel.storeState(
     refreshConversationsList()
     scheduleAccountBackupSync()
     if (changed.groupKeyBase64.isNotBlank() && changed.groupKeyBase64 != group.groupKeyBase64) {
-        // The last key may have ended before this one came: when somebody left.
-        val last = before.key ?: before.keys.maxOrNull()
-        sendWaitingGroupMessages(group.groupId, wasReplaced = last?.let { !next.isLive(it) } == true)
+        sendWaitingGroupMessages(group.groupId)
     }
     return changed
 }
 
-/**
- * Messages that the user wrote while this phone had no key for the group. If the last key does not count any more, also
- * the newest ones that nobody has confirmed and whose copy is no longer queued: what is queued is sent from there.
- */
-private fun MeshViewModel.sendWaitingGroupMessages(groupId: String, wasReplaced: Boolean = false) {
-    val oldest = System.currentTimeMillis() - RESEND_AGE_MS
-    val own = persistentChatManager.findPackets("group_$groupId") { !it.isIncoming && !it.isDelivered && !it.isUnsent }
-    val lost = own.filter {
-        wasReplaced && it.timestamp >= oldest && "| GROUP AES-256-GCM]" in it.rawHexBadge &&
-            !it.content.startsWith("[[PM_FILE]]:") && dtnCourierEngine.queued(it.id) == null
-    }
-    (own.filter { it.waitsForKey() } + lost.sortedByDescending { it.timestamp }.take(MAX_RESENT))
-        .distinctBy { it.id }.forEach { retrySendChatPacket(it, forceReencryptDm = true) }
+/** Messages that the user wrote while this phone had no key for the group. What was sent waits in the queue. */
+private fun MeshViewModel.sendWaitingGroupMessages(groupId: String) {
+    persistentChatManager.findPackets("group_$groupId") { !it.isIncoming && !it.isDelivered && !it.isUnsent && it.waitsForKey() }
+        .forEach { retrySendChatPacket(it, forceReencryptDm = true) }
 }
 
 /**
@@ -370,6 +356,8 @@ private fun MeshViewModel.checkTag(
     ) ?: return null
     val got = block.optJSONArray(tags)?.optString(index).orEmpty()
     if (!MessageDigest.isEqual(expected.toByteArray(), got.toByteArray())) return null
+    // Only 2.5.0 makes these tags, and it proves its receipts: one without proof in this name is someone else's.
+    prefs.setProvesReceipts(senderKey)
     return if (groupKey.isEmpty()) table else table.withGivenKey(groupKey, keyNumber, maker)
 }
 

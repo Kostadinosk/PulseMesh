@@ -134,6 +134,13 @@ abstract class PeerIdentityTestBase {
         return plain.copy(encryptedKeysJson = proof).signedBy(to)
     }
 
+    protected fun sha256(text: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** The hash of the payload that this phone last sent under [id]: a receipt's proof names it. */
+    protected fun MeshViewModel.hashSent(id: String): String =
+        dtnCourierEngine.sent.hashesOf(id.substringBefore("~r")).lastOrNull().orEmpty()
+
     protected fun saved() = ApplicationProvider.getApplicationContext<Application>()
         .getSharedPreferences("pulsemesh_production_v11", Context.MODE_PRIVATE)
 

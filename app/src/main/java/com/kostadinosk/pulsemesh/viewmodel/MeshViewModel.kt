@@ -2422,7 +2422,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
      * Room-backed Epidemic DTN Store-and-Forward Courier Outbox (5,000 bundles / 20 MB / 72h TTL).
      */
     fun enqueueDtnPacket(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket, about: String = "", waiting: Waiting? = null) {
-        val count = dtnController.enqueue(packet, about, waiting ?: audienceOf(packet))
+        val count = dtnController.enqueue(noteSent(packet), about, waiting ?: audienceOf(packet))
         _uiState.update { it.copy(pendingDtnCount = count) }
     }
 
@@ -2653,16 +2653,16 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         val peerUsername = prefs.findUsernameClaimByNodeId(fullIdOf(peerNodeId))?.username.orEmpty()
         // getPacketsForThread returns DESC order (index 0 = newest); take(10) sends READ for the latest messages!
         val recentIncoming = persistentChatManager.getPacketsForThread(threadId)
-            .filter { it.isIncoming && it.id.isNotBlank() }
+            .filter { it.isIncoming && it.id.isNotBlank() && !(it.isUnprovenCopy() && it.transport != "WEB PORTAL") }
             .take(10)
         for (incoming in recentIncoming) {
             val readPkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                packetId = receiptPacketId("CHAT_READ", incoming.id, threadId.removePrefix("dm_")),
+                packetId = receiptPacketId("CHAT_READ", sentIdOf(incoming), peerNodeId, OpenedPayload.stored(threadId, incoming)),
                 srcNodeId = state.localNodeId,
                 srcCallsign = state.operatorCallsign,
                 dstNodeId = peerNodeId,
                 type = "CHAT_READ",
-                payload = incoming.id,
+                payload = sentIdOf(incoming),
                 ttl = 5,
                 hops = 0,
                 srcUsername = state.claimedUsername,

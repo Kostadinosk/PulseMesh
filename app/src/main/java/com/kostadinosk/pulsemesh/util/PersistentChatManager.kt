@@ -273,6 +273,27 @@ class PersistentChatManager(context: Context) {
         }
     }
 
+    /** True if the database has the message, also one whose text cannot be read now. */
+    @Synchronized
+    fun hasRow(threadId: String, packetId: String): Boolean = messageDao.getOneInThread(threadId, packetId) != null
+
+    /** Removes "[id]~n". The last of them takes its place, so that they stay numbered without a gap. */
+    @Synchronized
+    fun removeNumbered(threadId: String, id: String, numbered: String) {
+        val row = messageDao.getOneInThread(threadId, numbered) ?: return
+        val last = generateSequence(1) { it + 1 }.map { "$id~$it" }
+            .takeWhile { messageDao.getOneInThread(threadId, it) != null }.last()
+        messageDao.deleteRows(listOf(row.rowId))
+        val moved = if (last == numbered) null else messageDao.getOneInThread(threadId, last)
+        moved?.let { messageDao.upsert(it.copy(id = numbered)) }
+        memoryCache[threadId]?.let { list ->
+            list.removeAll { it.id == numbered }
+            val at = list.indexOfFirst { it.id == last }
+            if (at >= 0) list[at] = list[at].copy(id = numbered)
+            refill(threadId)
+        }
+    }
+
     /**
      * Changes a message in [threadId], or in every chat that has it. It can be in memory or only in the database.
      * [change] returns null if there is nothing to change.

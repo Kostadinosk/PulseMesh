@@ -22,6 +22,36 @@ private const val KEY_PROOF_MAX_AGE_MS = 10 * 60_000L
 private const val SESSION_RESET_INTERVAL_MS = 60_000L
 
 /** In-memory state for deciding who a packet is really from. */
+private const val MAX_CONFIRMED_COPIES = 4000
+
+/**
+ * Message packets that were confirmed, by [com.kostadinosk.pulsemesh.service.packetCopyKey]. The oldest are forgotten
+ * first, and those without proof, which anyone can fill up, do not push out the others.
+ */
+internal class ConfirmedCopies(private val max: Int = MAX_CONFIRMED_COPIES) {
+    class Copy(val opened: OpenedPayload?)
+
+    private fun bounded() = object : LinkedHashMap<String, Copy>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Copy>?) = size > max
+    }
+    private val proven = bounded()
+    private val plain = bounded()
+
+    @Synchronized
+    operator fun get(key: String): Copy? = proven[key] ?: plain[key]
+
+    @Synchronized
+    fun note(key: String, opened: OpenedPayload?) {
+        (if (opened == null) plain else proven)[key] = Copy(opened)
+    }
+
+    @Synchronized
+    fun clear() {
+        proven.clear()
+        plain.clear()
+    }
+}
+
 internal class PeerIdentityState {
     val lastSessionResetMs = ConcurrentHashMap<String, Long>()
 
@@ -32,8 +62,7 @@ internal class PeerIdentityState {
     val droppedGroupPackets = ConcurrentHashMap<String, MutableSet<String>>()
     /** Invitations that were not taken: the same ID may be tried again. */
     val refusedInvites: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    /** Message packets that were confirmed, and whether with proof, by [com.kostadinosk.pulsemesh.service.packetCopyKey]. */
-    val confirmedCopies = ConcurrentHashMap<String, Boolean>()
+    val confirmedCopies = ConfirmedCopies()
     /** Until when nobody is told the same about a group again, by group, member and state. */
     val groupAnswersUntilMs = ConcurrentHashMap<String, Long>()
 

@@ -222,6 +222,8 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     triggerHaptic(30)
 
     if (!canTransmitWire) {
+        // It is for those who are in now, however long it waits.
+        if (isGroupChat) noteWrittenFor(pktId, targetDest)
         // If a DM is waiting for a peer's ECDH public key and we have Internet, auto-fetch the peer's claim & flush
         if (isDm && recipientClaim != null && canDirectInboxOnline) {
             viewModelScope.launch(Dispatchers.IO) {
@@ -493,7 +495,8 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         pendingChatAcks[wireId] = false
         // Who has confirmed the message goes with it.
         val waiting = dtnCourierEngine.queued(packet.id)?.second
-        dtnController.onCustodyAckReceived(packet.id)
+        // A group copy is replaced where it is, so that no receipt gets lost in between.
+        if (!isGroupChat || wireId != packet.id) dtnController.onCustodyAckReceived(packet.id)
         enqueueDtnPacket(wirePkt, waiting = waiting)
         sendOmniPacket(wirePkt)
         file?.let { sendFileChunks(threadId, targetDest, it, packet.id) }
