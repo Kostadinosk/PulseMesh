@@ -8,6 +8,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
+import com.kostadinosk.pulsemesh.service.FileCrypto
+import com.kostadinosk.pulsemesh.service.FileOffer
+import com.kostadinosk.pulsemesh.service.WebSubmittedPacket
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.viewmodel.badgeNotes
 import com.kostadinosk.pulsemesh.viewmodel.controllers.ChunkedFileTransferManager
@@ -112,6 +115,19 @@ class BadgeNotesTest : PeerIdentityTestBase() {
             chunks(id, "ALL", "audio/pulsemesh-voicenote", voice.toByteArray())
             chunks("$id ", me, "audio/pulsemesh-voicenote", dm(vm, b, voice, id = "$id ").payload.toByteArray())
             chunks(" $id", "ALL", "text/plain", "hi $n".toByteArray())
+            // The offer of an encrypted file.
+            val offer = FileOffer("f.txt", "text/plain", 10L, 1024, ByteArray(32) { n.toByte() })
+            vm.receive(dm(vm, b, FileCrypto.offerText("sent a file", offer), id = "  $id"))
+        }
+        // The web portal.
+        for (type in listOf("SOS", "SOS_CLEAR", "WAYPOINT", "CHAT")) {
+            vm.handleWebSubmittedPacket(
+                WebSubmittedPacket(
+                    packetId = "$forged $type", type = type, clientNodeId = if (type == "CHAT") "" else forged, callsign = "Web",
+                    publicKeyBase64 = "", payload = "web $type", text = "web $type", lat = 1.0, lng = 2.0, threadId = "channel_primary",
+                    dstNodeId = "ALL", waypointTitle = "t", waypointType = "DANGER", waypointLat = 1.0, waypointLng = 2.0
+                )
+            )
         }
         // A source that is no ID.
         for (type in listOf("SOS", "SOS_CLEAR", "STATUS_REPORT", "WEATHER_REPORT", "WAYPOINT", "CHAT")) {
@@ -125,7 +141,10 @@ class BadgeNotesTest : PeerIdentityTestBase() {
         val entries = vm.persistentChatManager.getAllThreadIds()
             .flatMap { vm.persistentChatManager.getPacketsForThread(it) }.filter { it.isIncoming }
         assertTrue(entries.toString(), entries.count { "VOICENOTE" in it.rawHexBadge } >= 2)
-        for (e in entries) {
+        assertTrue(entries.toString(), entries.any { "E2EE FILE" in it.rawHexBadge })
+        val all = vm.persistentChatManager.getAllThreadIds().flatMap { vm.persistentChatManager.getPacketsForThread(it) }
+        assertTrue(all.toString(), all.count { "WEB PORTAL" in it.rawHexBadge } >= 3)
+        for (e in all) {
             assertFalse(e.rawHexBadge, "| FROM AB" in e.rawHexBadge || "| E2EE FILE 0123456789abcdef" in e.rawHexBadge)
             val kind = e.rawHexBadge.substringAfter('[').substringBefore(" |")
             if (kind == "SOS" || kind == "KEY MOVED") assertTrue(e.rawHexBadge, e.type == PacketType.SOS)
