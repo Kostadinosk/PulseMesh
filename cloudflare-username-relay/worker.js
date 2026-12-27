@@ -11,6 +11,7 @@
  * - Updates need the account token or a one-time challenge signature; nothing in the public record authorizes anything
  * - Inbox writes verify recipient existence and 64 KB max envelope; a full queue (2,000 per recipient, 400 per sender
  *   network) refuses new messages and never deletes waiting ones
+ * - One network may store 240 MB of messages in 24 hours
  * - Every limit, lock and one-time challenge is one atomic statement, so parallel requests cannot pass it
  * - Account fields are size limited; the database never holds an IP address, only keyed hashes of the sender's network
  * - A daily cron removes old rate limit, challenge, lockout and inbox rows, and push rows with no account
@@ -23,6 +24,10 @@ const MAX_BACKUP_BYTES = 524288;
 const MAX_INBOX_PER_USER = 2000;
 // 2.4.9 posts each message up to 4 times while the recipient is offline.
 const MAX_INBOX_PER_NETWORK = 400;
+// Bytes of messages one network may store in any 24 hour window. About 25 people behind one address use half of it, and
+// at the 2x a window boundary allows it stays below the 500 MB of a free D1 database.
+const MAX_STORED_BYTES_PER_NETWORK = 240_000_000;
+const BYTE_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
 const INBOX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_TTL_MS = 60 * 1000;
 const MAX_VAULT_FAILURES = 5;
@@ -197,25 +202,26 @@ function randomHex(byteCount = 32) {
   return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// Counts one hit and says whether it is within the limit. One statement, so parallel requests cannot pass it.
-async function checkRateLimit(db, bucket, maxHits, windowMs) {
+// Counts one hit (or `amount` bytes) and says whether it is within the limit. One statement, so parallel requests
+// cannot pass it.
+async function checkRateLimit(db, bucket, maxHits, windowMs, amount = 1) {
   const row = await db
     .prepare(
-      `INSERT INTO rate_limits (bucket, hits, window_start) VALUES (?1, 1, ?2)
+      `INSERT INTO rate_limits (bucket, hits, window_start) VALUES (?1, ?5, ?2)
        ON CONFLICT(bucket) DO UPDATE SET
-         hits = CASE WHEN ?2 - window_start > ?3 THEN 1 ELSE hits + 1 END,
+         hits = CASE WHEN ?2 - window_start > ?3 THEN ?5 ELSE hits + ?5 END,
          window_start = CASE WHEN ?2 - window_start > ?3 THEN ?2 ELSE window_start END
-       WHERE ?2 - window_start > ?3 OR hits < ?4
+       WHERE ?2 - window_start > ?3 OR hits + ?5 <= ?4
        RETURNING hits`
     )
-    .bind(bucket, Date.now(), windowMs, maxHits)
+    .bind(bucket, Date.now(), windowMs, maxHits, amount)
     .first();
   return Boolean(row);
 }
 
 // Gives back a hit that turned out not to count.
-async function refundRateLimit(db, bucket) {
-  await db.prepare("UPDATE rate_limits SET hits = hits - 1 WHERE bucket = ? AND hits > 0").bind(bucket).run();
+async function refundRateLimit(db, bucket, amount = 1) {
+  await db.prepare("UPDATE rate_limits SET hits = MAX(0, hits - ?) WHERE bucket = ?").bind(amount, bucket).run();
 }
 
 // The sender's network: a whole IPv4 address, or the first 64 bits of an IPv6 address.
@@ -947,14 +953,20 @@ export default {
       const counts = await inboxCounts(env.DB, recipient, senderTag);
       const full = inboxRefusal(counts);
       if (full) return full;
+      const bytes = `bytes:${await networkTag(env, "bytes", clientIp)}`;
+      if (!(await checkRateLimit(env.DB, bytes, MAX_STORED_BYTES_PER_NETWORK, BYTE_BUDGET_WINDOW_MS, byteLength))) {
+        return jsonResponse({ error: "Daily storage limit for this network exceeded" }, 429);
+      }
       const budget = `recv_in:${recipient}`;
       if (!(await checkRateLimit(env.DB, budget, 300, 60 * 1000))) {
+        await refundRateLimit(env.DB, bytes, byteLength);
         return jsonResponse({ error: "Recipient rate limit exceeded" }, 429);
       }
       const res = await insertIfRoom(env.DB, recipient, envelope, now, senderTag, counts.tagged);
       if (!res.meta?.changes) {
         // Parallel posts filled the last places, or the account was just deleted.
         await refundRateLimit(env.DB, budget);
+        await refundRateLimit(env.DB, bytes, byteLength);
         return inboxRefusal(await inboxCounts(env.DB, recipient, senderTag)) ??
           jsonResponse({ error: "Recipient not found" }, 404);
       }
