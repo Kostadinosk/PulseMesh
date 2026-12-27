@@ -619,6 +619,7 @@ export default {
       const newDisplay = String(body.displayName || `@${username}`).trim().slice(0, 48);
       const newPubKey = String(body.publicKeyBase64 || body.publicKeyB64 || "").trim();
       const newSig = String(body.sig || body.signatureB64 || "").trim();
+      const newSaltHex = String(body.saltHex || "").trim();
       const oldSig = request.headers.get("X-PM-Signature") || "";
 
       const oldKeySigned =
@@ -640,6 +641,8 @@ export default {
 
       await env.DB.prepare(
         `UPDATE users SET
+           node_id = ?,
+           salt_hex = COALESCE(NULLIF(?, ''), salt_hex),
            display_name = ?,
            public_key_b64 = ?,
            pin_vault = COALESCE(NULLIF(?, ''), pin_vault),
@@ -650,6 +653,8 @@ export default {
          WHERE username = ?`
       )
         .bind(
+          newNodeId,
+          newSaltHex,
           newDisplay,
           newPubKey,
           String(body.pinVault || ""),
@@ -946,6 +951,10 @@ export default {
 
       const roomRaw = String(url.searchParams.get("room") || `inbox:${username}`).trim();
       const safeRoom = roomRaw.replace(/[^a-zA-Z0-9_:-]/g, "").slice(0, 64) || `inbox:${username}`;
+      // Only your own inbox or a channel room. Anything else would let one user listen to another's wakeups.
+      if (safeRoom !== `inbox:${username}` && !/^ch_[A-Za-z0-9_-]{1,61}$/.test(safeRoom)) {
+        return jsonResponse({ error: "Room not allowed" }, 403);
+      }
       const stub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(safeRoom));
 
       const forwardHeaders = new Headers(request.headers);
