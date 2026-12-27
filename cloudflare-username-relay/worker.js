@@ -1032,10 +1032,16 @@ export default {
       const res = await insertIfRoom(env.DB, recipient, envelope, now, senderTag, counts.tagged);
       if (!res.meta?.changes) {
         // Parallel posts filled the last places, or the account was just deleted.
-        await refundRateLimit(env.DB, budget);
         await refundRateLimit(env.DB, bytes, byteLength);
+        if (!(await env.DB.prepare("SELECT 1 FROM users WHERE username = ?").bind(recipient).first())) {
+          // The count above may have been written after the deletion. It must not keep the name.
+          await env.DB.prepare("DELETE FROM rate_limits WHERE bucket = ?").bind(budget).run();
+          return jsonResponse({ error: "Recipient not found" }, 404);
+        }
+        await refundRateLimit(env.DB, budget);
+        // Still 429 if places were freed again meanwhile: the sender keeps the message and tries again.
         return inboxRefusal(await inboxCounts(env.DB, recipient, senderTag)) ??
-          jsonResponse({ error: "Recipient not found" }, 404);
+          jsonResponse({ error: "Inbox busy, try again" }, 429);
       }
       const insertedId = res.meta?.last_row_id || 0;
 

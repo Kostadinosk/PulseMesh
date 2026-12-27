@@ -49,3 +49,52 @@ test("a late second delete does not touch the account that has the name by then"
   assert.equal(rows(env, "deleted_names")[0].claimed_at, first.claimedAt);
   assert.deepEqual(calls, []);
 });
+
+/** Runs `meanwhile` and then reports the message as not stored, as when parallel posts took the last places. */
+function refuseInsert(env, meanwhile) {
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (sql) => {
+    if (!sql.startsWith("INSERT INTO inbox")) return prepare(sql);
+    return { bind: () => ({ run: async () => (await meanwhile(), { success: true, meta: { changes: 0 } }) }) };
+  };
+}
+
+test("a refused post whose inbox was emptied meanwhile gets 429, so that the sender keeps it", async () => {
+  const env = createEnv();
+  await makeAccount(env, "bob");
+  refuseInsert(env, async () => {});
+  assert.equal((await call(env, "POST", "/v1/inbox/bob", { body: "x" })).status, 429);
+  assert.deepEqual(rows(env, "rate_limits").filter((r) => /^(recv_in|bytes):/.test(r.bucket)).map((r) => r.hits), [0, 0]);
+});
+
+test("404 only when the recipient is really gone, and the name is not left behind", async () => {
+  const env = createEnv();
+  const bob = await makeAccount(env, "bob");
+  refuseInsert(env, async () => {
+    assert.equal((await call(env, "DELETE", "/v1/users/bob", { headers: auth(bob) })).status, 200);
+  });
+  assert.equal((await call(env, "POST", "/v1/inbox/bob", { body: "x" })).status, 404);
+  assert.deepEqual(rows(env, "rate_limits").filter((r) => r.bucket.includes("bob")), []);
+});
+
+test("a post that runs into a deletion leaves no row that names the account", async () => {
+  const env = createEnv();
+  const bob = await makeAccount(env, "bob");
+  // The account is deleted after the post has looked the recipient up and before it counts.
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (sql) => {
+    if (!sql.startsWith("SELECT COUNT(*) AS total")) return prepare(sql);
+    const real = prepare(sql);
+    return {
+      bind: (...args) => ({
+        first: async () => {
+          env.DB.prepare = prepare;
+          await call(env, "DELETE", "/v1/users/bob", { headers: auth(bob) });
+          return real.bind(...args).first();
+        },
+      }),
+    };
+  };
+  assert.equal((await call(env, "POST", "/v1/inbox/bob", { body: "x" })).status, 404);
+  assert.deepEqual(rows(env, "rate_limits").filter((r) => r.bucket.includes("bob")), []);
+});
