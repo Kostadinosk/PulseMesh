@@ -501,8 +501,9 @@ class VoiceCallAndResponsiveUiTest {
 
         // Case 2: Outgoing call still ringing (RINGING_OUTGOING), peer declines -> enters voicemail
         val vmRingingDecline = MeshViewModel(app).also { it.enforceCallSignatures = false }
-        val decliner = TestCallPeer(vmRingingDecline, peer)
-        vmRingingDecline.startDuplexCall(peer)
+        val other = MeshNode(id = "0x7A2D", callsign = "Charlie-3")
+        val decliner = TestCallPeer(vmRingingDecline, other)
+        vmRingingDecline.startDuplexCall(other)
         assertEquals(CallSignalingState.RINGING_OUTGOING, vmRingingDecline.uiState.value.callState)
 
         vmRingingDecline.handleIncomingMeshPacket(decliner.decline())
