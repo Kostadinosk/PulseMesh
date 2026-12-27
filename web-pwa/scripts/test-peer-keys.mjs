@@ -18,8 +18,8 @@ import { TRANSLATIONS } from "../src/i18n.js";
 import { createContacts } from "../src/net/contacts.js";
 import { createMoveAnnouncer } from "../src/net/moveAnnouncer.js";
 import { flushOutbox } from "../src/net/outbox.js";
-import { publicRecord } from "../src/net/cloudflareRealtime.js";
-import { canonicalThreads, hasContact } from "../src/net/chatChanges.js";
+import { lookupPublicUser, publicRecord } from "../src/net/cloudflareRealtime.js";
+import { canonicalThreads, hasContact, unlistedThreads } from "../src/net/chatChanges.js";
 
 async function person(nodeId) {
   const kp = await dr.generateIdentityKeyPair();
@@ -496,58 +496,148 @@ export const PEER_KEY_TESTS = {
     const madeUp = await madeUpId("bob");
     const dir = await directory();
     dir.records.set("bob", await relayRecord(bob, "bob", madeUp));
-    const moved = [];
-    const { contacts, book, peers } = await contactsWith(dir, createPeerKeyBook(), { onRealId: (a, b) => moved.push([a, b]) });
-    // What an earlier version left behind: the chat and the key under the made-up ID.
+    const { contacts, book } = await contactsWith(dir);
+    // What an earlier version left behind: the key under the made-up ID.
     await book.offer(madeUp, bob.pub);
     const started = await contacts.startByName(dir.records.get("bob"));
     assert.equal(started.id, bob.id);
     assert.equal(started.taken, true);
     assert.deepEqual(contacts.route(bob.id), { username: "bob", key: bob.pub });
-    assert.deepEqual(moved, [[madeUp, bob.id]]);
-    assert.deepEqual(book.all().map((r) => r.nodeId), [bob.id]);
-    assert.equal(peers.size, 1);
+    assert.equal(await contacts.mayWrite(bob.id), true);
+    assert.equal(await contacts.mayWrite(madeUp), false, "nothing is sent from the old address");
+    assert.equal(contacts.oldAddressName(madeUp), "bob");
     // A short ID of a web app stays.
     const web = await person("0x1A2B");
     dir.records.set("web", await relayRecord(web, "web"));
     assert.equal((await contacts.startByName(dir.records.get("web"))).id, "0x1A2B");
+    assert.equal(await contacts.mayWrite("0x1A2B"), true);
   },
 
-  async aPhonesHeartbeatMovesTheChatSavedUnderTheMadeUpId() {
-    const bob = await person();
-    const madeUp = await madeUpId("bob");
+  async aFreedUsernameCannotReachTheOldChat() {
+    const mallory = await person();
+    const madeUp = await madeUpId("alice");
     const dir = await directory();
-    dir.records.set("bob", await relayRecord(bob, "bob", madeUp));
-    const moved = [];
-    const { receive } = await contactsWith(dir, createPeerKeyBook(), { onRealId: (a, b) => moved.push([a, b]) });
-    await receive(await heartbeat(bob, "bob"));
-    assert.deepEqual(moved, [[madeUp, bob.id]]);
+    // "alice" is Mallory's now, and his record names the ID the old chat is under.
+    dir.records.set("alice", await relayRecord(mallory, "alice", madeUp));
+    const store = { data: null };
+    const newBook = () => createPeerKeyBook({ load: () => structuredClone(store.data), save: (d) => { store.data = structuredClone(d); } });
+    const first = await contactsWith(dir, newBook());
+    await first.receive(await heartbeat(mallory, "alice"));
+    assert.equal(await first.contacts.mayWrite(madeUp), false, "known from the record, with no key saved for it");
+    assert.equal((await contactsWith(dir, newBook())).contacts.oldAddressName(madeUp), "alice", "after a reload");
+    const started = await first.contacts.startByName(dir.records.get("alice"));
+    assert.equal(started.id, mallory.id, "a new chat of its own");
+    // He then writes under the made-up ID itself, so that his key is saved for it.
+    await first.receive(await heartbeat({ ...mallory, id: madeUp }, "alice"));
+    assert.equal(await first.contacts.mayWrite(madeUp), false);
+
+    // The same when his record says nothing about that ID.
+    const second = await contactsWith(dir);
+    await second.receive(await heartbeat({ ...mallory, id: madeUp }, ""));
+    assert.equal(second.book.get(madeUp).key, mallory.pub);
+    assert.equal(await second.contacts.mayWrite(madeUp), false, "the key does not prove the ID");
+
+    // Nothing waiting in that chat is sent again.
+    const waiting = { isSelf: true, deliveryStatus: "WAITING", ts: Date.now(), outPkt: { type: "E2EE_DM", dstNodeId: madeUp } };
+    const sent = [];
+    await flushOutbox([waiting], {
+      mayWrite: (dst) => second.contacts.mayWrite(dst), announce: async () => sent.push("proof"),
+      send: async () => sent.push("message")
+    });
+    assert.deepEqual(sent, []);
+    assert.equal(waiting.tries, undefined);
   },
 
-  async aRecordCannotMoveAnotherContactsChat() {
+  async aRecordCannotMarkAnotherContactsId() {
     const alice = await person();
     const mallory = await person();
     const dir = await directory();
-    const moved = [];
-    const onRealId = (a, b) => moved.push([a, b]);
-    const { contacts, receive, book } = await contactsWith(dir, createPeerKeyBook(), { onRealId });
+    const { contacts, receive } = await contactsWith(dir);
+    await receive(await heartbeat(alice, ""));
     // Mallory's record names Alice's ID, which is not the one made from his name.
     dir.records.set("mallory", await relayRecord(mallory, "mallory", alice.id));
     await receive(await heartbeat(mallory, "mallory"));
     await contacts.startByName(dir.records.get("mallory"));
-    // The made-up ID of a name, but it holds someone else's key.
-    const madeUp = await madeUpId("eve");
-    await book.offer(madeUp, alice.pub, { userChoice: true });
-    dir.records.set("eve", await relayRecord(mallory, "eve", madeUp));
-    await contacts.startByName(dir.records.get("eve"));
-    assert.deepEqual(moved, []);
-    assert.equal(book.get(madeUp).key, alice.pub);
+    assert.equal(await contacts.mayWrite(alice.id), true);
+    assert.equal(contacts.oldAddressName(alice.id), undefined);
+    // Nor a short ID, whatever name it is made from. Broadcasts are never held back.
+    assert.equal(await contacts.mayWrite("0x1A2B"), true);
+    for (const all of ["ALL", "BROADCAST", "", undefined]) assert.equal(await contacts.mayWrite(all), true, all);
+  },
 
-    const messages = [{ threadId: "dm_0x1A2B" }, { threadId: `dm_${madeUp}` }];
-    moveChat(messages, `0x000000000000${"1A2B"}`, mallory.id, { exact: true });
-    assert.equal(messages[0].threadId, "dm_0x1A2B", "the same ending is another chat");
-    moveChat(messages, madeUp, mallory.id, { exact: true });
-    assert.equal(messages[1].threadId, `dm_${mallory.id}`);
+  async aCallsignIsNotTakenFromAnotherKeysContact() {
+    const alice = await person();
+    const mallory = await person();
+    const dir = await directory();
+    const { contacts, peers } = await contactsWith(dir, await bookWith(alice));
+    contacts.view(alice.id, { callsign: "Alice" });
+    dir.records.set("mal", { ...(await relayRecord(mallory, "mal", alice.id)), displayName: "Mal" });
+    const started = await contacts.startByName(dir.records.get("mal"));
+    assert.equal(peers.get(idHex(started.id)).callsign, "Mal");
+  },
+
+  async aSavedChatIsListedWithoutAContact() {
+    const messages = [{ threadId: "channel_primary" }, { threadId: "dm_0x1A2B" }, { threadId: "dm_0x5CD252FB0CE89324" },
+      { threadId: "dm_0x5CD252FB0CE89324" }];
+    assert.deepEqual(unlistedThreads(messages, ["channel_primary", "dm_0x1A2B"]), ["dm_0x5CD252FB0CE89324"]);
+  },
+
+  async strangersDoNotStarveHonestChecks() {
+    const [alice, carol, dave] = [await person(), await person(), await person()];
+    const dir = await directory(["alice", alice], ["carol", carol], ["dave", dave]);
+    const chats = new Set([idHex(alice.id), idHex(dave.id)]);
+    const book = await bookWith(dave);
+    book.describe(dave.id, { username: "dave", usernameKey: dave.pub, nameClaimedAt: 7, checkedAt: 1 });
+    const { contacts, receive, wait } = await contactsWith(dir, book, { hasChat: (id) => chats.has(idHex(id)) });
+    let junk = 0;
+    const flood = async () => {
+      for (let i = 0; i < 60; i++) await receive(await heartbeat(await person(), `junk${junk++}`));
+    };
+    await flood();
+    await receive(await heartbeat(alice, "alice"));
+    assert.equal(contacts.route(alice.id).username, "alice", "a contact with a chat");
+    await receive(await heartbeat(carol, "carol"));
+    assert.equal((await contacts.routeWhenChecked(carol.id)).username, "carol", "someone being written to");
+    dir.records.delete("dave");
+    wait(1000);
+    await contacts.failed(dave.id);
+    assert.equal(contacts.route(dave.id).username, "", "a recheck after a failed delivery");
+    for (let minute = 0; minute < 3; minute++) {
+      wait(60_000);
+      await flood();
+    }
+    const erin = await person();
+    await dir.add("erin", erin);
+    await book.offer(erin.id, erin.pub);
+    await contacts.note(erin.id, "erin", { byUser: true });
+    assert.equal(contacts.route(erin.id).username, "erin", "a user's own action");
+  },
+
+  async strangersHaveASmallBudgetOfTheirOwn() {
+    let lookups = 0;
+    const { receive, wait } = await contactsWith({ lookup: async () => { lookups++; return null; } });
+    for (let i = 0; i < 60; i++) await receive(await heartbeat(await person(), `junk${i}`));
+    assert.equal(lookups, 10);
+    wait(61_000);
+    await receive(await heartbeat(await person(), "later"));
+    assert.equal(lookups, 11);
+  },
+
+  async theLookupEndsAlsoWithoutAbortSignalTimeout() {
+    const realFetch = globalThis.fetch;
+    const realTimeout = AbortSignal.timeout;
+    AbortSignal.timeout = undefined;
+    try {
+      globalThis.fetch = async () => ({ status: 404, ok: false });
+      assert.equal(await lookupPublicUser("http://relay.invalid", "alice"), null);
+      globalThis.fetch = (url, { signal }) => new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+      await assert.rejects(lookupPublicUser("http://relay.invalid", "alice", { timeoutMs: 20 }), /aborted/);
+    } finally {
+      globalThis.fetch = realFetch;
+      AbortSignal.timeout = realTimeout;
+    }
   },
 
   async repliesWaitForTheUsernameCheck() {
@@ -642,7 +732,7 @@ export const PEER_KEY_TESTS = {
     const alice = await person();
     const dir = await directory(["alice", alice]);
     const { contacts, receive } = await contactsWith(
-      { lookup: async (n) => { lookups++; return dir.lookup(n); } }, book);
+      { lookup: async (n) => { lookups++; return dir.lookup(n); } }, book, { hasChat: (id) => id !== alice.id });
     await contacts.retry();
     assert.equal(lookups, 20);
     await receive(await heartbeat(alice, "alice"));

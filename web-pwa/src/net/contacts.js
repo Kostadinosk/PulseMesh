@@ -6,6 +6,9 @@
  * it is used for routing only after the relay's record under that name carries the contact's saved key and is signed
  * with it. A confirmed username is replaced only by another confirmed one with a newer claim, and it is checked
  * again from time to time, because a name can pass to someone else.
+ *
+ * A chat under an ID that no key proves (one an older phone made from its username) is never moved and nothing is
+ * sent from it: whoever holds that name now would get it.
  */
 import { normalizeInboxUsername, sha256Bytes, verifyEcSignature } from "../crypto/doubleRatchet.js";
 import {
@@ -24,12 +27,15 @@ const RECHECK_MS = 60 * MINUTE;
 /** A failed delivery checks the name again, but not more often than this. */
 const FAILED_GAP_MS = 10 * MINUTE;
 /**
- * Lookups per minute: for one contact (names are free to invent), in all (the relay limits them too), and how many
- * of those the checks in the background may use, so that a contact who is writing now does not wait behind them.
+ * Lookups per minute. Names are free to invent and packets cost their sender nothing, so each kind of lookup may
+ * only fill so much: a kind counts its own and the lesser ones, and the rest is kept for the ones above it.
+ * stranger: a name a packet gave for a contact without a chat. background: rechecks and retries for contacts with a
+ * chat. chat: a packet from such a contact, or something being sent. user: the user's own action, or a recheck
+ * after a failed delivery.
  */
+const ALLOWED = { stranger: 10, background: 20, chat: 40, user: 60 };
+/** For one contact, except for the user's own actions. */
 const PER_CONTACT = 5;
-const IN_ALL = 60;
-const IN_BACKGROUND = 20;
 
 /** The ID an Android phone up to 2.4.9 put into its username record: made from the name, while it ran under its key's. */
 async function idFromName(name) {
@@ -42,7 +48,8 @@ const claimVerifies = (record, key) => verifyEcSignature(
 );
 
 export function createContacts({
-  book, peers = new Map(), lookup, canLookup = () => true, now = Date.now, onRealId = () => {}
+  book, peers = new Map(), lookup, canLookup = () => true, now = Date.now, hasChat = () => false,
+  onOldAddress = () => {}
 }) {
   const nextTry = new Map();
   const misses = new Map();
@@ -76,10 +83,11 @@ export function createContacts({
     return next;
   }
 
-  function mayLookUp(slot, background) {
+  function mayLookUp(slot, tier) {
     lookups = lookups.filter((l) => now() - l.at < MINUTE);
-    return lookups.length < IN_ALL && lookups.filter((l) => l.slot === slot).length < PER_CONTACT &&
-      (!background || lookups.filter((l) => l.background).length < IN_BACKGROUND);
+    return lookups.length < ALLOWED.user &&
+      (tier === "user" || lookups.filter((l) => l.slot === slot).length < PER_CONTACT) &&
+      lookups.filter((l) => ALLOWED[l.tier] <= ALLOWED[tier]).length < ALLOWED[tier];
   }
 
   function miss(attempt, firstWait) {
@@ -88,15 +96,12 @@ export function createContacts({
     nextTry.set(attempt, now() + Math.min(firstWait * 2 ** (count - 1), RETRY_MAX_MS));
   }
 
-  /** A record under the made-up ID of its name: the chat saved there goes on under the ID of the key. */
-  async function leaveMadeUpId(id, name, key, record) {
+  /** A record under the ID made from its name: a chat saved there is under an address that nobody holds. */
+  async function markMadeUpId(name, key, record) {
     const old = record.nodeId;
-    if (idHex(old) === idHex(id) || !(await certifies(id, key))) return;
-    // Only the ID made from this very name, and only while no other key is saved for it.
-    if (idHex(old) !== (await idFromName(name)) || (book.get(old) && book.get(old).key !== key)) return;
-    book.move(old, id, 0);
-    peers.delete(idHex(old));
-    onRealId(canonicalId(old), canonicalId(id));
+    if (isShortId(old) || (await certifies(old, key)) || idHex(old) !== (await idFromName(name))) return;
+    book.markOld(old, name);
+    onOldAddress(canonicalId(old));
   }
 
   /** What the relay's record under `name` (or its absence) means for this contact. */
@@ -122,20 +127,20 @@ export function createContacts({
           username: name, usernameKey: key, claimed: name, nameClaimedAt: claimedAt, checkedAt: now()
         });
       }
-      await leaveMadeUpId(id, name, key, record);
+      await markMadeUpId(name, key, record);
     }
     if (peers.has(idHex(id))) view(id);
   }
 
   /** Looks `name` up for this contact, if it is time to and the limits allow. */
-  function check(id, name, { background = false } = {}) {
+  function check(id, name, { tier = hasChat(id) ? "chat" : "stranger" } = {}) {
     const slot = idHex(id);
     const key = book.get(id)?.key;
     const attempt = `${slot}|${name}|${key}`;
-    if (!key || !canLookup() || now() < (nextTry.get(attempt) || 0) || !mayLookUp(slot, background)) {
+    if (!key || !canLookup() || now() < (nextTry.get(attempt) || 0) || !mayLookUp(slot, tier)) {
       return pending.get(slot) || Promise.resolve();
     }
-    lookups.push({ slot, background, at: now() });
+    lookups.push({ slot, tier, at: now() });
     if (nextTry.size >= 1000) {
       nextTry.clear();
       misses.clear();
@@ -159,7 +164,8 @@ export function createContacts({
   }
 
   /** Remembers a username that someone gave for this contact and checks it. */
-  async function note(id, rawName) {
+  async function note(id, rawName, { byUser = false, sending = false } = {}) {
+    const kind = byUser ? { tier: "user" } : sending ? { tier: "chat" } : {};
     const name = normalizeInboxUsername(rawName);
     if (name.length < 3) return;
     claims.set(idHex(id), name);
@@ -170,10 +176,10 @@ export function createContacts({
     if (current === name) return;
     // The date of the current name is needed to compare. It is not known for a name from a QR code.
     if (current && !rec.nameClaimedAt) {
-      await check(id, current);
+      await check(id, current, kind);
       if (inboxName(id) && !book.get(id)?.nameClaimedAt) return;
     }
-    await check(id, name);
+    await check(id, name, kind);
   }
 
   return {
@@ -192,8 +198,9 @@ export function createContacts({
       if (valid && !isShortId(id) && !(await certifies(id, key))) id = await deriveNodeId(key);
       const offer = valid ? await book.offer(id, key, { proven: signed }) : null;
       const taken = !offer || isKeyInUse(offer.decision);
-      const callsign = peers.get(idHex(id))?.callsign || peers.get(idHex(record.nodeId))?.callsign ||
-        record.displayName || `@${record.username}`;
+      // The name the record's ID goes by is taken over only if it is the same key's.
+      const same = book.get(record.nodeId)?.key === key ? peers.get(idHex(record.nodeId))?.callsign : "";
+      const callsign = peers.get(idHex(id))?.callsign || same || record.displayName || `@${record.username}`;
       view(id, { callsign });
       if (taken && signed) {
         await apply(id, normalizeInboxUsername(record.username), key, record, { chosen: true });
@@ -229,7 +236,8 @@ export function createContacts({
         if (confirmed && now() - (rec.checkedAt || 0) >= RECHECK_MS) names.add(confirmed);
         else names.delete(confirmed);
         for (const name of names) {
-          if (name) runs.push(check(rec.nodeId, name, { background: true }));
+          const tier = hasChat(rec.nodeId) ? "background" : "stranger";
+          if (name) runs.push(check(rec.nodeId, name, { tier }));
         }
       }
       await Promise.all(runs);
@@ -240,8 +248,19 @@ export function createContacts({
       const name = inboxName(id);
       if (!name || now() - (failedAt.get(slot) || book.get(id).checkedAt || 0) < FAILED_GAP_MS) return;
       failedAt.set(slot, now());
-      await check(id, name);
+      await check(id, name, { tier: "user" });
     },
+    /**
+     * Whether anything may be sent to this ID. A long ID has to be proved by the saved key: without that it may be a
+     * made-up one, under which whoever asks first gets to save a key.
+     */
+    async mayWrite(id) {
+      if (!id || /^(ALL|BROADCAST)$/i.test(id) || isShortId(id)) return true;
+      const key = book.get(id)?.key;
+      return key ? certifies(id, key) : !book.oldName(id);
+    },
+    /** The @username a chat under an old address was for, as far as it is known. */
+    oldAddressName: (id) => book.oldName(id),
     /** Where a message to this contact goes, and the key it is sealed to. */
     route(id) {
       return { username: inboxName(id), key: book.get(id)?.key || "" };
@@ -250,7 +269,7 @@ export function createContacts({
     async routeWhenChecked(id) {
       if (!inboxName(id)) {
         const claim = claims.get(idHex(id));
-        if (claim) await note(id, claim);
+        if (claim) await note(id, claim, { sending: true });
         await pending.get(idHex(id));
       }
       return this.route(id);

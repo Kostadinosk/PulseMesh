@@ -46,14 +46,10 @@ export async function applyDelete(messages, pkt) {
   return remaining;
 }
 
-/**
- * Moves a private chat, with its waiting messages, to the contact's new ID. `exact`: only the chat under exactly the
- * old ID, not one under a short ID with the same ending.
- */
-export function moveChat(messages, oldId, newId, { exact = false } = {}) {
+/** Moves a private chat, with its waiting messages, to the contact's new ID. */
+export function moveChat(messages, oldId, newId) {
   for (const m of messages) {
     if (!threadIsWith(m.threadId, oldId)) continue;
-    if (exact && idHex(m.threadId.slice(3)) !== idHex(oldId)) continue;
     m.threadId = `dm_${newId}`;
     if (m.outPkt) m.outPkt.dstNodeId = newId;
   }
@@ -70,4 +66,9 @@ export function canonicalThreads(messages) {
 /** Whether any stored message has to do with this contact, so that its key should not be dropped. */
 export function hasContact(messages, rec) {
   return messages.some((m) => threadIsWith(m.threadId, rec.nodeId) || (Boolean(rec.key) && m.fromKey === rec.key));
+}
+
+/** Saved private chats whose contact is not known in this visit: they stay readable. */
+export function unlistedThreads(messages, listed) {
+  return [...new Set(messages.map((m) => m.threadId))].filter((id) => String(id).startsWith("dm_") && !listed.includes(id));
 }

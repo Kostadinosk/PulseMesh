@@ -46,6 +46,7 @@ export function storedJson(storage, key) {
 export function createPeerKeyBook({ load = () => null, save = () => {}, hasContact = () => false } = {}) {
   let peers = {};
   let replaced = {};
+  let old = {};
   let queue = Promise.resolve();
 
   /** Another tab of this app writes to the same storage: every read and change starts from what is there now. */
@@ -54,9 +55,10 @@ export function createPeerKeyBook({ load = () => null, save = () => {}, hasConta
     if (stored) {
       peers = stored.peers || {};
       replaced = stored.replaced || {};
+      old = stored.old || {};
     }
   };
-  const persist = () => save({ peers, replaced });
+  const persist = () => save({ peers, replaced, old });
   const trim = () => {
     let over = Object.keys(peers).length - MAX_CONTACTS;
     for (const [slot, rec] of Object.entries(peers)) {
@@ -146,6 +148,16 @@ export function createPeerKeyBook({ load = () => null, save = () => {}, hasConta
       if (!rec) return;
       delete rec.usernameKey;
       persist();
+    },
+    /** Remembers that this ID was made from a username and is nobody's address. */
+    markOld(id, name) {
+      refresh();
+      old[idHex(id)] = name;
+      persist();
+    },
+    oldName(id) {
+      refresh();
+      return old[idHex(id)];
     },
     forget(id) {
       refresh();
