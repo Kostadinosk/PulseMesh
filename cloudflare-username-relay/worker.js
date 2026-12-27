@@ -5,7 +5,8 @@
  * Security model:
  * - Atomic first-come-first-serve username reservation (SQLite UNIQUE constraint)
  * - Public GET /v1/users/:username returns ONLY public identity fields (zero pinVault/recoveryVault/saltHex/authVerifierHash)
- * - Vault retrieval requires POST /v1/users/:username/vault with ECDSA challenge signature OR rate-limited unlock proof (5-fail lockout)
+ * - Vault retrieval requires POST /v1/users/:username/vault with the account token, an ECDSA challenge signature, OR a
+ *   rate-limited unlock proof (5-fail lockout, counted per network for PV3 vaults)
  * - Inbox reads/deletes require authenticated X-PulseMesh-Auth / X-PM-Auth token or ECDSA challenge signature (401 otherwise)
  * - Inbox writes verify recipient existence and 64 KB max envelope; a full queue (500 per recipient, 100 per sender
  *   network) refuses new messages and never deletes waiting ones
@@ -181,6 +182,14 @@ async function networkTag(env, purpose, ip) {
   // Without the secret anyone could recompute a tag. Keep only 16 bits then: limits still work, and one tag fits
   // tens of thousands of addresses, so it names none of them.
   return secret ? hex : hex.slice(0, 4);
+}
+
+// Where failed unlock proofs are counted. A PV3 vault needs a passphrase of 12 characters or more, so each network
+// gets its own count and a stranger cannot lock the owner out. An older vault may sit behind a short PIN that can be
+// guessed, so it keeps one count for everybody.
+async function lockoutKey(env, row, username, ip) {
+  if (!String(row.pin_vault).startsWith("PV3:")) return username;
+  return `${username}|${await networkTag(env, "lockout", ip)}`;
 }
 
 async function consumeValidChallenge(db, username, nonce) {
@@ -498,22 +507,6 @@ export default {
       const username = normalizeUsername(decodeURIComponent(vaultMatch[1]));
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
-      const now = Date.now();
-      const lockout = await env.DB.prepare(
-        "SELECT failed_attempts, locked_until FROM vault_lockouts WHERE username = ?"
-      )
-        .bind(username)
-        .first();
-      if (lockout && lockout.locked_until > now) {
-        return jsonResponse(
-          {
-            error: "Vault temporarily locked due to failed unlock attempts",
-            retryAfterMs: lockout.locked_until - now,
-          },
-          423
-        );
-      }
-
       const row = await env.DB.prepare(
         `SELECT username, public_key_b64, salt_hex, pin_vault, recovery_vault,
                 auth_verifier_hash, unlock_verifier_hash
@@ -550,6 +543,24 @@ export default {
         }
       }
 
+      // Failed unlock proofs never stand in the way of the token or a key signature checked above.
+      const now = Date.now();
+      const failKey = await lockoutKey(env, row, username, clientIp);
+      const lockout = await env.DB.prepare(
+        "SELECT failed_attempts, locked_until FROM vault_lockouts WHERE username = ?"
+      )
+        .bind(failKey)
+        .first();
+      if (!authorized && lockout && lockout.locked_until > now) {
+        return jsonResponse(
+          {
+            error: "Vault temporarily locked due to failed unlock attempts",
+            retryAfterMs: lockout.locked_until - now,
+          },
+          423
+        );
+      }
+
       // 3. Server-verified unlock proof (600,000-iteration PBKDF2-HMAC-SHA256, with legacy 100k recovery fallback)
       const unlockProof = (
         request.headers.get("X-PulseMesh-Unlock-Proof") ||
@@ -579,7 +590,7 @@ export default {
           `INSERT INTO vault_lockouts (username, failed_attempts, locked_until) VALUES (?, ?, ?)
            ON CONFLICT(username) DO UPDATE SET failed_attempts = excluded.failed_attempts, locked_until = excluded.locked_until`
         )
-          .bind(username, nextFailures, lockedUntil)
+          .bind(failKey, nextFailures, lockedUntil)
           .run();
         return jsonResponse(
           {
@@ -591,7 +602,7 @@ export default {
       }
 
       if (lockout) {
-        await env.DB.prepare("DELETE FROM vault_lockouts WHERE username = ?").bind(username).run();
+        await env.DB.prepare("DELETE FROM vault_lockouts WHERE username = ?").bind(failKey).run();
       }
 
       return jsonResponse({
@@ -730,7 +741,10 @@ export default {
       }
 
       await env.DB.prepare("DELETE FROM inbox WHERE recipient = ?").bind(username).run();
-      await env.DB.prepare("DELETE FROM vault_lockouts WHERE username = ?").bind(username).run();
+      // Not LIKE: "_" is a LIKE wildcard and is allowed in usernames.
+      await env.DB.prepare("DELETE FROM vault_lockouts WHERE username = ? OR substr(username, 1, ?) = ?")
+        .bind(username, username.length + 1, `${username}|`)
+        .run();
       await env.DB.prepare("DELETE FROM auth_challenges WHERE username = ?").bind(username).run();
       await env.DB.prepare("DELETE FROM users WHERE username = ?").bind(username).run();
       return jsonResponse({ ok: true, username, deleted: true });
