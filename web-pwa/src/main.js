@@ -22,7 +22,6 @@ import {
   SEALED_SIGNAL_TYPE,
   sealSignalForChannelRoom,
   openSealedSignal,
-  verifyEcSignature,
   normalizeInboxUsername
 } from "./crypto/doubleRatchet.js";
 import {
@@ -195,7 +194,15 @@ async function boot() {
     peers: state.peers,
     lookup: (name) => lookupPublicUser(DEFAULT_CLOUDFLARE_RELAY, name),
     // Usernames matter only for sending through the relay, which needs my own account.
-    canLookup: () => Boolean(state.claimedUsername && state.authToken)
+    canLookup: () => Boolean(state.claimedUsername && state.authToken),
+    // A chat saved under the made-up ID that an older phone registered goes on under the ID the phone uses.
+    onRealId: (oldId, newId) => {
+      moveChat(state.messages, oldId, newId, { exact: true });
+      state.ratchetSessions.delete(normId(oldId));
+      if (state.activeThreadId === `dm_${oldId}`) state.activeThreadId = `dm_${newId}`;
+      renderPeersAndThreads();
+      renderMessages();
+    }
   });
   /** The contact as the app shows it. Key, prekey and username always come from the saved record. */
   const viewPeer = contacts.view;
@@ -1127,7 +1134,8 @@ async function boot() {
       const envelope = await encryptChannelPayload(JSON.stringify(out), effectiveChannelSecret(state.passphrase));
       return envelope && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope }) ? "room" : "none";
     }
-    const { username, key } = contacts.route(dst);
+    // A first reply (receipt, resync) waits for the check of the contact's username, so that it reaches their inbox.
+    const { username, key } = await contacts.routeWhenChecked(dst);
     if (!username || !key) {
       // No inbox for this peer yet: use the shared channel room. Private call signals only go there sealed to
       // the peer's public key; without that key they are not sent at all (the room key is public).
@@ -1153,7 +1161,10 @@ async function boot() {
         body: envelope
       });
       // "inbox": the relay now holds it for the recipient, who collects it when they are next online.
-      return res.ok ? "inbox" : "none";
+      if (res.ok) return "inbox";
+      // If the name is not theirs any more, the message goes to the room.
+      await contacts.failed(dst);
+      return contacts.route(dst).username ? "none" : routeRelayPacket(pkt);
     } catch {
       return "none";
     }
@@ -1180,7 +1191,11 @@ async function boot() {
       const sent = await flushOutbox(state.messages, {
         onlyPeerId,
         normId,
-        announce: (dst) => announcer.before(dst),
+        // Sent before and not confirmed: the contact's username is checked again.
+        announce: async (dst) => {
+          await contacts.failed(dst);
+          await announcer.before(dst);
+        },
         send: async (pkt) => ((await sendLocalHostPacket(pkt)) ? "local" : cfRealtime.sendRouted(pkt))
       });
       if (sent) renderMessages();
@@ -1541,26 +1556,14 @@ async function boot() {
     if (!raw) return;
     input.value = "";
     if (raw.startsWith("@") || !raw.toLowerCase().startsWith("0x")) {
-      const rec = await lookupPublicUser(DEFAULT_CLOUDFLARE_RELAY, raw);
+      const rec = await lookupPublicUser(DEFAULT_CLOUDFLARE_RELAY, raw).catch(() => null);
       if (rec && rec.nodeId) {
-        const key = String(rec.publicKeyBase64 || "").trim();
-        let offer = null;
-        if (key && (await isValidPublicKey(key))) {
-          const claim = `PM_CLAIM_V2|${rec.username}|${rec.nodeId}|${key}|${rec.claimedAt}`;
-          offer = await keyBook.offer(rec.nodeId, key, { proven: await verifyEcSignature(key, claim, rec.sig || "") });
-        }
-        const taken = !offer || isKeyInUse(offer.decision);
-        const prev = state.peers.get(normId(rec.nodeId));
-        const peer = viewPeer(rec.nodeId, { callsign: prev?.callsign || rec.displayName || `@${rec.username}` });
-        state.activeThreadId = `dm_${peer.nodeId}`;
-        if (!taken) keyNotice(peer.nodeId, offer.decision === "HOLD_PENDING" ? "waiting" : "refused");
-        else {
-          if (offer?.before && offer.before !== offer.key) {
-            state.ratchetSessions.delete(normId(peer.nodeId));
-            keyNotice(peer.nodeId, "changed");
-          }
-          await contacts.note(peer.nodeId, rec.username);
-          viewPeer(peer.nodeId);
+        const { id, offer, taken } = await contacts.startByName(rec);
+        state.activeThreadId = `dm_${id}`;
+        if (!taken) keyNotice(id, offer.decision === "HOLD_PENDING" ? "waiting" : "refused");
+        else if (offer?.before && offer.before !== offer.key) {
+          state.ratchetSessions.delete(normId(id));
+          keyNotice(id, "changed");
         }
         renderPeersAndThreads();
         renderMessages();

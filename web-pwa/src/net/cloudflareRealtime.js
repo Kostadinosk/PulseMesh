@@ -63,9 +63,12 @@ export async function lookupPublicUser(relayBase, username) {
   const norm = normalizeUsername(username);
   if (norm.length < 3) return null;
   const res = await fetch(`${relayBase}/v1/users/${encodeURIComponent(norm)}`, {
-    headers: { Accept: "application/json" }
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(8000)
   });
-  if (!res.ok) return null;
+  // Only 404 says that there is no such name. Anything else is no answer.
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`lookup ${res.status}`);
   return publicRecord(await res.json());
 }
 

@@ -46,10 +46,14 @@ export async function applyDelete(messages, pkt) {
   return remaining;
 }
 
-/** Moves a private chat, with its waiting messages, to the contact's new ID. */
-export function moveChat(messages, oldId, newId) {
+/**
+ * Moves a private chat, with its waiting messages, to the contact's new ID. `exact`: only the chat under exactly the
+ * old ID, not one under a short ID with the same ending.
+ */
+export function moveChat(messages, oldId, newId, { exact = false } = {}) {
   for (const m of messages) {
     if (!threadIsWith(m.threadId, oldId)) continue;
+    if (exact && idHex(m.threadId.slice(3)) !== idHex(oldId)) continue;
     m.threadId = `dm_${newId}`;
     if (m.outPkt) m.outPkt.dstNodeId = newId;
   }

@@ -67,6 +67,17 @@ async function contactsWith(dir, book = createPeerKeyBook(), extra = {}) {
   return { contacts, book, peers, receive, wait: (ms) => { now += ms; } };
 }
 
+/** The ID a 2.4.9 phone puts in its @username record: made from the name, not from the key. */
+async function madeUpId(name) {
+  const hash = await dr.sha256Bytes(new TextEncoder().encode(name.toUpperCase()));
+  return "0x" + Array.from(hash.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+const relayRecord = async (p, name, nodeId = p.id, claimedAt = 7) => ({
+  username: name, nodeId, publicKeyBase64: p.pub, claimedAt, displayName: name,
+  sig: await dr.signMessageWithEcKey(p.priv, `PM_CLAIM_V2|${name}|${nodeId}|${p.pub}|${claimedAt}`)
+});
+
 export const PEER_KEY_TESTS = {
   async nodeIdIsMadeFromTheKey() {
     // The same vector is checked against derive64BitNodeId in WebPeerKeyInteropTest.kt.
@@ -437,7 +448,7 @@ export const PEER_KEY_TESTS = {
     await receive(await heartbeat(alice, "forged", { sign: false }));
     assert.equal(contacts.route(alice.id).username, "alice");
     // Only a confirmed name replaces a confirmed one.
-    await dir.add("alice2", alice);
+    dir.records.set("alice2", await relayRecord(alice, "alice2", alice.id, 8));
     await receive(await heartbeat(alice, "alice2", { sign: false }));
     assert.equal(contacts.route(alice.id).username, "alice2");
   },
@@ -478,6 +489,164 @@ export const PEER_KEY_TESTS = {
     wait(61_000);
     await receive(await heartbeat(alice, "alice", { sign: false }));
     assert.equal(lookups, 6);
+  },
+
+  async aChatByNameGoesToTheIdThePhoneUses() {
+    const bob = await person();
+    const madeUp = await madeUpId("bob");
+    const dir = await directory();
+    dir.records.set("bob", await relayRecord(bob, "bob", madeUp));
+    const moved = [];
+    const { contacts, book, peers } = await contactsWith(dir, createPeerKeyBook(), { onRealId: (a, b) => moved.push([a, b]) });
+    // What an earlier version left behind: the chat and the key under the made-up ID.
+    await book.offer(madeUp, bob.pub);
+    const started = await contacts.startByName(dir.records.get("bob"));
+    assert.equal(started.id, bob.id);
+    assert.equal(started.taken, true);
+    assert.deepEqual(contacts.route(bob.id), { username: "bob", key: bob.pub });
+    assert.deepEqual(moved, [[madeUp, bob.id]]);
+    assert.deepEqual(book.all().map((r) => r.nodeId), [bob.id]);
+    assert.equal(peers.size, 1);
+    // A short ID of a web app stays.
+    const web = await person("0x1A2B");
+    dir.records.set("web", await relayRecord(web, "web"));
+    assert.equal((await contacts.startByName(dir.records.get("web"))).id, "0x1A2B");
+  },
+
+  async aPhonesHeartbeatMovesTheChatSavedUnderTheMadeUpId() {
+    const bob = await person();
+    const madeUp = await madeUpId("bob");
+    const dir = await directory();
+    dir.records.set("bob", await relayRecord(bob, "bob", madeUp));
+    const moved = [];
+    const { receive } = await contactsWith(dir, createPeerKeyBook(), { onRealId: (a, b) => moved.push([a, b]) });
+    await receive(await heartbeat(bob, "bob"));
+    assert.deepEqual(moved, [[madeUp, bob.id]]);
+  },
+
+  async aRecordCannotMoveAnotherContactsChat() {
+    const alice = await person();
+    const mallory = await person();
+    const dir = await directory();
+    const moved = [];
+    const onRealId = (a, b) => moved.push([a, b]);
+    const { contacts, receive, book } = await contactsWith(dir, createPeerKeyBook(), { onRealId });
+    // Mallory's record names Alice's ID, which is not the one made from his name.
+    dir.records.set("mallory", await relayRecord(mallory, "mallory", alice.id));
+    await receive(await heartbeat(mallory, "mallory"));
+    await contacts.startByName(dir.records.get("mallory"));
+    // The made-up ID of a name, but it holds someone else's key.
+    const madeUp = await madeUpId("eve");
+    await book.offer(madeUp, alice.pub, { userChoice: true });
+    dir.records.set("eve", await relayRecord(mallory, "eve", madeUp));
+    await contacts.startByName(dir.records.get("eve"));
+    assert.deepEqual(moved, []);
+    assert.equal(book.get(madeUp).key, alice.pub);
+
+    const messages = [{ threadId: "dm_0x1A2B" }, { threadId: `dm_${madeUp}` }];
+    moveChat(messages, `0x000000000000${"1A2B"}`, mallory.id, { exact: true });
+    assert.equal(messages[0].threadId, "dm_0x1A2B", "the same ending is another chat");
+    moveChat(messages, madeUp, mallory.id, { exact: true });
+    assert.equal(messages[1].threadId, `dm_${mallory.id}`);
+  },
+
+  async repliesWaitForTheUsernameCheck() {
+    const alice = await person();
+    const dir = await directory(["alice", alice]);
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const { contacts } = await contactsWith({ lookup: async (n) => { await gate; return dir.lookup(n); } });
+    await contacts.receive(await heartbeat(alice, "alice"));
+    assert.equal(contacts.route(alice.id).username, "");
+    const routed = contacts.routeWhenChecked(alice.id);
+    release();
+    assert.equal((await routed).username, "alice");
+
+    // A first direct message: the key is saved only once it has opened.
+    const bob = await person();
+    await dir.add("bob", bob);
+    const second = await contactsWith(dir);
+    await second.contacts.receive(await packet(bob, "E2EE_DM", { su: "bob", sign: false, attach: false }));
+    await second.book.offer(bob.id, bob.pub, { proven: true });
+    assert.equal((await second.contacts.routeWhenChecked(bob.id)).username, "bob");
+  },
+
+  async aConfirmedUsernameIsCheckedAgain() {
+    const alice = await person();
+    const stranger = await person();
+    const dir = await directory(["alice", alice]);
+    const { contacts, receive, wait } = await contactsWith(dir);
+    await receive(await heartbeat(alice, "alice"));
+    wait(61 * 60_000);
+    dir.setDown(true);
+    await contacts.retry();
+    assert.equal(contacts.route(alice.id).username, "alice", "no answer changes nothing");
+    dir.setDown(false);
+    await dir.add("alice", stranger);
+    wait(61_000);
+    await contacts.retry();
+    assert.equal(contacts.route(alice.id).username, "", "someone else holds the name now");
+    await dir.add("alice", alice);
+    wait(7 * 3600_000);
+    await contacts.retry();
+    assert.equal(contacts.route(alice.id).username, "alice");
+    // A failed delivery does not wait for the hourly check.
+    dir.records.delete("alice");
+    wait(11 * 60_000);
+    await contacts.failed(alice.id);
+    assert.equal(contacts.route(alice.id).username, "");
+  },
+
+  async anOlderUsernameDoesNotReplaceANewerOne() {
+    const alice = await person();
+    const dir = await directory();
+    dir.records.set("old", await relayRecord(alice, "old", alice.id, 5));
+    dir.records.set("new", await relayRecord(alice, "new", alice.id, 9));
+    const { contacts, receive, wait } = await contactsWith(dir);
+    await receive(await heartbeat(alice, "old"));
+    await receive(await heartbeat(alice, "new"));
+    assert.equal(contacts.route(alice.id).username, "new");
+    wait(3600_000);
+    await receive(await heartbeat(alice, "old"));
+    assert.equal(contacts.route(alice.id).username, "new");
+    // The same after a name that came from a QR code, whose date is not known yet.
+    const book = await bookWith(alice);
+    book.describe(alice.id, { username: "new", usernameKey: alice.pub });
+    const scanned = await contactsWith(dir, book);
+    await scanned.receive(await heartbeat(alice, "old"));
+    assert.equal(scanned.contacts.route(alice.id).username, "new");
+  },
+
+  async aNameWithoutARecordIsAskedForLessAndLess() {
+    const alice = await person();
+    let lookups = 0;
+    const counting = { lookup: async () => { lookups++; return null; } };
+    const { contacts, receive, wait } = await contactsWith(counting);
+    await receive(await heartbeat(alice, "nobody"));
+    for (let i = 0; i < 24 * 60; i++) {
+      wait(60_000);
+      await contacts.retry();
+    }
+    assert.ok(lookups <= 16, `${lookups} lookups in a day`);
+    assert.ok(lookups >= 4, "it is still tried later");
+  },
+
+  async backgroundChecksLeaveRoomForNewOnes() {
+    let lookups = 0;
+    const book = createPeerKeyBook();
+    for (let i = 1; i <= 80; i++) {
+      const id = `0x${(0x1000 + i).toString(16)}`;
+      await book.offer(id, `key${i}`, { userChoice: true });
+      book.describe(id, { claimed: `name${i}` });
+    }
+    const alice = await person();
+    const dir = await directory(["alice", alice]);
+    const { contacts, receive } = await contactsWith(
+      { lookup: async (n) => { lookups++; return dir.lookup(n); } }, book);
+    await contacts.retry();
+    assert.equal(lookups, 20);
+    await receive(await heartbeat(alice, "alice"));
+    assert.equal(contacts.route(alice.id).username, "alice");
   },
 
   async aNewKeyEndsTheOldUsername() {

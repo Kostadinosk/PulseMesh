@@ -139,6 +139,14 @@ export function createPeerKeyBook({ load = () => null, save = () => {}, hasConta
       }
       if (changed) persist();
     },
+    /** The username is no longer a way to this contact. It stays as a name to check again. */
+    unconfirm(id) {
+      refresh();
+      const rec = peers[idHex(id)];
+      if (!rec) return;
+      delete rec.usernameKey;
+      persist();
+    },
     forget(id) {
       refresh();
       delete peers[idHex(id)];
@@ -150,7 +158,7 @@ export function createPeerKeyBook({ load = () => null, save = () => {}, hasConta
       const old = peers[idHex(oldId)];
       const next = peers[idHex(newId)];
       if (old && next) {
-        for (const f of ["username", "usernameKey", "claimed", "callsign", ...PREKEY_FIELDS]) {
+        for (const f of ["username", "usernameKey", "claimed", "nameClaimedAt", "checkedAt", "callsign", ...PREKEY_FIELDS]) {
           if (!next[f] && old[f] && (old.key === next.key || !PREKEY_FIELDS.includes(f))) next[f] = old[f];
         }
         if (old.verified) next.verified = true;
