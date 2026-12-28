@@ -45,6 +45,7 @@ import { createTacticalMapController, exportWaypointsToGpx } from "./map/tactica
 import { safetyNumberFor } from "./crypto/safetyNumber.js";
 import { exportEncryptedBackup, importEncryptedBackup } from "./crypto/encryptedBackup.js";
 import { flushOutbox, noteSent, requeue, statusFromOutcome } from "./net/outbox.js";
+import { correctStoredClaims } from "./net/sendRules.js";
 import { copiesTo, inboxForm, senderFirst } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
@@ -123,6 +124,8 @@ function setupDialogFallbacks() {
 
 async function boot() {
   setupDialogFallbacks();
+  // Without WebCrypto (a plain http page) this browser cannot encrypt anything.
+  const canEncrypt = Boolean(globalThis.crypto?.subtle);
 
   const logoImg = document.getElementById("brandLogoImg");
   logoImg?.addEventListener("error", () => {
@@ -167,7 +170,7 @@ async function boot() {
     isLocalHost: false,
     activeThreadId: "channel_primary",
     peers: new Map(),
-    messages: loadStoredMessages(),
+    messages: correctStoredClaims(loadStoredMessages(), canEncrypt),
     waypoints: [],
     breadcrumbs: [],
     ratchetSessions: new Map(),
@@ -282,12 +285,12 @@ async function boot() {
     setThemeSelect.value = state.theme;
     setLangSelect.value = state.lang;
     const handle = state.claimedUsername ? `@${state.claimedUsername}` : state.callsign;
-    topIdentity.textContent = `${handle} (${state.nodeId}) • ${state.fingerprint || "E2EE"}`;
+    topIdentity.textContent = `${handle} (${state.nodeId}) • ${state.fingerprint || (canEncrypt ? "E2EE" : t("tNotEncrypted"))}`;
   }
   refreshHeaderIdentity();
 
-  // Without WebCrypto (a plain http page) nothing is encrypted here, so the badge must not say it is.
-  if (!globalThis.crypto?.subtle) {
+  // Nothing is encrypted here then, so the badge must not say it is.
+  if (!canEncrypt) {
     const [summary, details] = document.querySelectorAll("#activeThreadCryptoBadge > *");
     for (const [el, key] of [[summary, "cryptoBadgeNone"], [details, "cryptoDetailsNone"]]) {
       el.dataset.i18n = key;
@@ -615,7 +618,7 @@ async function boot() {
     ? timeOfDay(ts)
     : new Date(ts).toLocaleDateString([], { day: "numeric", month: "short" });
 
-  const channelNote = () => t(state.passphrase ? "everyoneKeyNote" : "everyoneNote");
+  const channelNote = () => t(!state.passphrase ? "everyoneNote" : canEncrypt ? "everyoneKeyNote" : "cannotEncrypt");
 
   function renderThreadList() {
     clearTimeout(pressTimer);
@@ -697,6 +700,7 @@ async function boot() {
       inChatSearchInput.value = "";
       inChatSearchInput.hidden = true;
       shownThread = id;
+      document.getElementById("composerNote").hidden = true;
     }
     const nodeId = isChannel ? "" : id.slice(3);
     const username = peer?.username ? `@${peer.username}` : "";
@@ -808,7 +812,7 @@ async function boot() {
       // A private chat needs no names on its bubbles. Notices, and what was not sent forward secret, still say so.
       const isNotice = m.system || m.sender === "System" || m.sender === "Security";
       const named = isNotice || (!m.isSelf && m.threadId === "channel_primary");
-      const note = isNotice || /legacy/i.test(m.transport) ? label(m.transport) : "";
+      const note = isNotice || /legacy|NOT ENCRYPTED/i.test(m.transport) ? label(m.transport) : "";
       const meta = document.createElement("div");
       meta.className = "msg-meta";
       meta.title = label(m.transport);
@@ -1918,7 +1922,7 @@ async function boot() {
   };
   // Same as send, but waits to learn where the packet went: "inbox" (held by the relay), "room" or "none".
   cfRealtime.sendRouted = async (pkt) => {
-    const outcome = await routeRelayPacket(pkt);
+    const outcome = await routeRelayPacket(pkt).catch(() => "none");
     await sendRawIfAllowed(pkt);
     return outcome || "none";
   };
@@ -2233,6 +2237,11 @@ async function boot() {
   callDialog.addEventListener("close", showSosAlert);
 
   document.getElementById("startWebRtcCallBtn").addEventListener("click", () => {
+    // A call signal could not be signed or sealed here. The hotspot page says its own reason.
+    if (!canEncrypt && !state.isLocalHost) {
+      voiceStatusBox.textContent = t("cannotEncrypt");
+      return;
+    }
     const target = voicePeerSelect.value;
     if (!target) {
       voiceStatusBox.textContent = t("needPeer");
@@ -2312,6 +2321,13 @@ async function boot() {
     let wirePayload = text;
     let toKey = "";
 
+    // Only the public channel may go out in the clear: a private chat or a channel with a team key may not.
+    if (!canEncrypt && (threadId.startsWith("dm_") || state.passphrase)) {
+      appendMessage({ threadId: here(), sender: "Security", text: t("cannotEncrypt"), transport: "SECURITY", system: true });
+      restoreDraft();
+      return;
+    }
+
     if (threadId.startsWith("dm_")) {
       dstNodeId = threadId.slice(3);
       wireType = "E2EE_DM";
@@ -2355,7 +2371,7 @@ async function boot() {
         return;
       }
       var dmTransportLabel = usedProtocol;
-    } else if (globalThis.crypto?.subtle) {
+    } else if (canEncrypt) {
       wirePayload = await encryptChannelPayload(asTypedText(text), state.passphrase);
       if (!wirePayload) {
         appendMessage({
@@ -2376,7 +2392,7 @@ async function boot() {
       threadId: here(),
       sender: state.callsign,
       text: asTypedText(text),
-      transport: wireType === "E2EE_DM" ? (dmTransportLabel || "PMDR3 E2EE") : "PM2 E2EE",
+      transport: wireType === "E2EE_DM" ? (dmTransportLabel || "PMDR3 E2EE") : canEncrypt ? "PM2 E2EE" : "NOT ENCRYPTED",
       isSelf: true,
       deliveryStatus: "SENT"
     });
@@ -2408,7 +2424,8 @@ async function boot() {
     const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(outPkt);
     if (appended) {
       if (wireType === "E2EE_DM") noteSent(appended, outcome, delivery, contacts.delivery(dstNodeId));
-      else appended.deliveryStatus = statusFromOutcome(outcome);
+      // A channel message is not tried again, so it does not wait.
+      else appended.deliveryStatus = outcome === "none" ? "NOT SENT" : statusFromOutcome(outcome);
       renderMessages();
     }
   });
@@ -2490,9 +2507,15 @@ async function boot() {
   const ownSos = createOwnSos({ load: () => loadConfig().sosActive, save: (on) => saveConfig({ sosActive: on }) });
   const sosCancelBtn = document.getElementById("sosCancelBtn");
   /** Over the hotspot and over the relay, like the SOS itself. */
-  function sendToAll(pkt) {
-    sendLocalHostPacket(pkt);
-    cfRealtime.send({ ...pkt, srcNodeId: state.nodeId, srcCallsign: state.callsign });
+  async function sendToAll(pkt) {
+    const local = sendLocalHostPacket(pkt);
+    const routed = cfRealtime.sendRouted({ ...pkt, srcNodeId: state.nodeId, srcCallsign: state.callsign });
+    return (await local) ? "local" : routed;
+  }
+  /** Shows on my own [message] whether it left. */
+  function markSent(message, outcome) {
+    message.deliveryStatus = outcome === "none" ? "NOT SENT" : statusFromOutcome(outcome);
+    renderMessages();
   }
   const sosStatus = document.getElementById("sosStatus");
   /** True once there is nothing left to cancel. Without a way out the SOS stays, and so does the button. */
@@ -2514,13 +2537,14 @@ async function boot() {
     sosStatus.textContent = "";
     sosDialog?.showModal();
   });
-  document.getElementById("sosBroadcastBtn")?.addEventListener("click", () => {
+  document.getElementById("sosBroadcastBtn")?.addEventListener("click", async () => {
     const sosText = `EMERGENCY SOS from ${state.callsign} (${state.nodeId}) • GPS ${state.userLat?.toFixed(5) || "0"}, ${state.userLon?.toFixed(5) || "0"}`;
     const packetId = `sos_${Date.now()}`;
     ownSos.raise();
-    appendMessage({ packetId, threadId: "channel_primary", sender: state.callsign, text: sosText, transport: "SOS", isSelf: true });
-    sendToAll({ packetId, type: "SOS", dstNodeId: "ALL", payload: sosText });
+    const shown = appendMessage({ packetId, threadId: "channel_primary", sender: state.callsign, text: sosText, transport: "SOS", isSelf: true, deliveryStatus: "" });
+    const sending = sendToAll({ packetId, type: "SOS", dstNodeId: "ALL", payload: sosText });
     sosDialog?.close();
+    markSent(shown, await sending);
   });
   sosCancelBtn.addEventListener("click", async () => {
     webSiren.stop();
@@ -2534,9 +2558,10 @@ async function boot() {
     webSiren.stop();
     const cancelled = await cancelOwnSos();
     const safeText = buildSafeCheckInText(state.callsign, state.userLat, state.userLon);
-    appendMessage({ threadId: "channel_primary", sender: state.callsign, text: safeText, transport: "CHECK-IN", isSelf: true });
-    sendLocalHostPacket({ type: "CHAT", dstNodeId: "ALL", payload: safeText });
+    const shown = appendMessage({ threadId: "channel_primary", sender: state.callsign, text: safeText, transport: "CHECK-IN", isSelf: true, deliveryStatus: "" });
+    const local = sendLocalHostPacket({ type: "CHAT", dstNodeId: "ALL", payload: safeText });
     if (cancelled) sosDialog?.close();
+    markSent(shown, (await local) ? "local" : "none");
   });
 
   // v2.0.0 QR Camera Scanner & Invite URI Connect Hub Dialog
@@ -2668,72 +2693,14 @@ async function boot() {
     filterDomItems("messageLogContainer", e.target.value);
   });
 
-  // v2.0.0 Voice Note Recorder (MediaRecorder Opus/WebM) & Compressed Photo/File Sharing
-  let activeRecorder = null;
-  let recordedChunks = [];
-  const voiceNoteBtn = document.getElementById("chatVoiceNoteBtn");
-  voiceNoteBtn?.addEventListener("click", async () => {
-    if (activeRecorder && activeRecorder.state === "recording") {
-      activeRecorder.stop();
-      voiceNoteBtn.textContent = "🎙";
-      return;
-    }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      appendMessage({ threadId: state.activeThreadId, sender: "System", text: t("voiceNoteHttps"), transport: "AUDIO", isSelf: false });
-      return;
-    }
-    const noteThread = state.activeThreadId;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recordedChunks = [];
-      activeRecorder = new MediaRecorder(stream);
-      activeRecorder.ondataavailable = (ev) => { if (ev.data.size > 0) recordedChunks.push(ev.data); };
-      activeRecorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(recordedChunks, { type: activeRecorder.mimeType || "audio/webm" });
-        const url = URL.createObjectURL(blob);
-        appendMessage({ threadId: movedThreads.get(noteThread) || noteThread, sender: state.callsign, text: t("voiceNoteMsg", { kb: (blob.size / 1024).toFixed(1) }), transport: "VOICE NOTE", isSelf: true });
-        const log = document.getElementById("messageLogContainer");
-        if (log && state.activeThreadId === (movedThreads.get(noteThread) || noteThread)) {
-          const audioEl = document.createElement("audio");
-          audioEl.controls = true;
-          audioEl.src = url;
-          audioEl.style.maxWidth = "260px";
-          log.appendChild(audioEl);
-          log.scrollTop = log.scrollHeight;
-        }
-      };
-      activeRecorder.start();
-      voiceNoteBtn.textContent = "⏹";
-    } catch (err) {
-      appendMessage({ threadId: noteThread, sender: "System", text: t("micError", { err: err.message || err }), transport: "AUDIO", isSelf: false });
-    }
-  });
-
-  document.getElementById("chatMediaFileInput")?.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = "";
-    appendMessage({
-      threadId: state.activeThreadId,
-      sender: state.callsign,
-      text: t("attachment", { name: file.name, kb: (file.size / 1024).toFixed(1) }),
-      transport: "FILE",
-      isSelf: true
+  // Voice notes and files: this app has no way to send them, so it takes none and says where they work.
+  const composerNote = document.getElementById("composerNote");
+  for (const id of ["chatAttachBtn", "chatVoiceNoteBtn"]) {
+    document.getElementById(id).addEventListener("click", () => {
+      composerNote.textContent = t("appOnlyMedia");
+      composerNote.hidden = false;
     });
-    if (file.type.startsWith("image/")) {
-      const imgUrl = URL.createObjectURL(file);
-      const log = document.getElementById("messageLogContainer");
-      if (log) {
-        const img = document.createElement("img");
-        img.src = imgUrl;
-        img.alt = file.name;
-        img.className = "msg-img";
-        log.appendChild(img);
-        log.scrollTop = log.scrollHeight;
-      }
-    }
-  });
+  }
 
   // v2.0.0 GPX Import onto Tactical Map 2.0
   document.getElementById("mapImportGpxInput")?.addEventListener("change", async (e) => {

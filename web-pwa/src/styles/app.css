@@ -942,7 +942,6 @@ dialog[open] { animation: calm-in 200ms var(--calm-ease); }
 .msg-bubble.self { align-self: flex-end; background: var(--bubble-out); color: var(--bubble-out-ink); }
 .msg-sender { font-size: 0.8rem; font-weight: 700; color: var(--calm-accent); }
 .msg-meta { font-size: 0.75rem; opacity: 0.78; margin-top: 2px; }
-.msg-img { max-width: 100%; border-radius: 10px; margin-top: 6px; aspect-ratio: 4 / 3; object-fit: cover; }
 /* The delete button appears on the bubble that is tapped, hovered or focused. */
 .msg-del { position: absolute; top: 50%; translate: 0 -50%; left: calc(100% + 4px); width: 44px; padding: 0; opacity: 0; pointer-events: none; }
 .msg-bubble.self .msg-del { left: auto; right: calc(100% + 4px); }
@@ -964,6 +963,7 @@ dialog[open] { animation: calm-in 200ms var(--calm-ease); }
   background: var(--nav-bg);
 }
 .composer input[type="text"] { flex: 1; width: 0; min-width: 0; border-color: var(--line); background: var(--field); }
+.composer [aria-disabled="true"] { opacity: 0.45; }
 .btn-send { width: 46px; padding: 0; flex: none; }
 
 input[type="search"], #newDmTargetInput { border-radius: var(--radius-btn); }

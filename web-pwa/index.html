@@ -12,7 +12,7 @@
     } catch (e) {}
   </script>
   <title>PulseMesh v2.4.9 - Liquid Glass Off-Grid &amp; iPhone PWA</title>
-  <meta name="description" content="Official PulseMesh v2.4.9 Web &amp; iPhone PWA client with Liquid Glass UI, Self-Healing Signal Double Ratchet E2EE, 60-Digit Safety Numbers, Encrypted .pmbackup, Browser QR Scanner, Voice Notes, WebRTC Opus Audio Routing, VAPID Web Push, and Tactical Map 2.0." />
+  <meta name="description" content="Official PulseMesh v2.4.9 Web &amp; iPhone PWA client with Liquid Glass UI, Self-Healing Signal Double Ratchet E2EE, 60-Digit Safety Numbers, Encrypted .pmbackup, Browser QR Scanner, WebRTC Opus Audio Routing, VAPID Web Push, and Tactical Map 2.0." />
   <meta name="theme-color" content="#070b14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -36,7 +36,7 @@
     <div class="workspace-body">
       <main class="app-main">
         <p class="status-note" id="signInAgainNote" role="alert" data-i18n="signInAgain" hidden>Your account's keys were changed on another device. Sign in again under Account.</p>
-        <!-- TAB 1 (DEFAULT START): CHATS, SEARCH, VOICE NOTES, ATTACHMENTS & SAFETY NUMBERS -->
+        <!-- TAB 1 (DEFAULT START): CHATS, SEARCH & SAFETY NUMBERS -->
         <section class="tab-pane active scroller" id="pane-chats" aria-label="Encrypted Chats" data-i18n-aria-label="paneChatsAria">
           <div class="chat-layout">
             <aside class="thread-sidebar">
@@ -74,11 +74,11 @@
               <input type="search" id="inChatSearchInput" placeholder="Filter messages in this conversation..." data-i18n-placeholder="filterMessages" aria-label="Filter messages in this conversation" data-i18n-aria-label="filterMessagesAria" hidden />
               <p class="chat-note" id="chatNote"></p>
               <div class="message-log scroller" id="messageLogContainer"></div>
+              <p class="chat-note" id="composerNote" role="status" hidden></p>
               <form id="chatSendForm" class="composer">
-                <label class="btn btn-icon" for="chatMediaFileInput" aria-label="Share compressed photo or file" data-i18n-aria-label="shareFileAria" title="Share compressed photo or file" data-i18n-title="shareFileAria"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11l-7.5 7.5a4.5 4.5 0 0 1-6.4-6.4L13 4.5a3 3 0 0 1 4.2 4.2l-7.5 7.5"/></svg></label>
-                <input type="file" id="chatMediaFileInput" accept="image/*,.gpx,.kml,.txt,.json,.pmbackup" hidden />
+                <button type="button" class="btn btn-icon" id="chatAttachBtn" aria-disabled="true" aria-label="Photos and files: only in the Android app" data-i18n-aria-label="shareFileAria" title="Photos and files: only in the Android app" data-i18n-title="shareFileAria"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11l-7.5 7.5a4.5 4.5 0 0 1-6.4-6.4L13 4.5a3 3 0 0 1 4.2 4.2l-7.5 7.5"/></svg></button>
                 <input type="text" id="chatMessageInput" data-i18n-placeholder="chatInputPlaceholder" placeholder="Message" aria-label="Message" data-i18n-aria-label="messageAria" maxlength="500" />
-                <button type="button" class="btn btn-icon" id="chatVoiceNoteBtn" aria-label="Record voice note" data-i18n-aria-label="voiceNoteAria" title="Record voice note" data-i18n-title="voiceNoteAria"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+                <button type="button" class="btn btn-icon" id="chatVoiceNoteBtn" aria-disabled="true" aria-label="Voice notes: only in the Android app" data-i18n-aria-label="voiceNoteAria" title="Voice notes: only in the Android app" data-i18n-title="voiceNoteAria"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
                 <button type="submit" class="btn btn-send"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-7-6 15-3-6z"/></svg><span class="sr-only" data-i18n="sendBtn">Send</span></button>
               </form>
             </div>
