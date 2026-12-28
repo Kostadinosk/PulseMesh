@@ -5,6 +5,7 @@ package com.kostadinosk.pulsemesh.viewmodel
 
 import androidx.lifecycle.viewModelScope
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
+import com.kostadinosk.pulsemesh.crypto.EncryptedPayload
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
@@ -21,6 +22,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
+
+/** A text of #TacNet-Encrypted as it goes on air. Whatever types into the channel uses this. */
+internal fun MeshViewModel.sealForEncryptedChannel(text: String): EncryptedPayload = TacticalE2eeManager.encrypt(
+    plaintext = text,
+    sharedSecretHex = "TACNET_SHARED_SECRET_KEY_001",
+    senderFingerprint = _uiState.value.ecFingerprint
+)
+
+internal val EncryptedPayload.wirePayload get() = "ENC:$ciphertextHex:$nonceHex:$macTagHex:$senderFingerprint"
 
 internal fun MeshViewModel.sendMessageInThreadImpl(
     threadId: String,
@@ -143,13 +153,8 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
                 }
             }
         } else {
-            val sharedSecret = "TACNET_SHARED_SECRET_KEY_001"
-            val enc = TacticalE2eeManager.encrypt(
-                plaintext = trimmed,
-                sharedSecretHex = sharedSecret,
-                senderFingerprint = state.ecFingerprint
-            )
-            wirePayload = "ENC:${enc.ciphertextHex}:${enc.nonceHex}:${enc.macTagHex}:${enc.senderFingerprint}"
+            val enc = sealForEncryptedChannel(trimmed)
+            wirePayload = enc.wirePayload
             badge = "[$pktId | ${state.localNodeId}->$targetDest | E2EE: AES-256-GCM | TAG: ${enc.macTagHex}]"
         }
     } else {
@@ -455,14 +460,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
                 }
             }
         }
-        threadId == "channel_encrypted" -> {
-            val enc = TacticalE2eeManager.encrypt(
-                plaintext = packet.content,
-                sharedSecretHex = "TACNET_SHARED_SECRET_KEY_001",
-                senderFingerprint = state.ecFingerprint
-            )
-            "ENC:${enc.ciphertextHex}:${enc.nonceHex}:${enc.macTagHex}:${enc.senderFingerprint}"
-        }
+        threadId == "channel_encrypted" -> sealForEncryptedChannel(packet.content).wirePayload
         else -> packet.content
     }
 
@@ -1143,6 +1141,14 @@ private fun MeshViewModel.transmitFilePackets(
 
 internal fun MeshViewModel.sendFileAttachmentImpl(threadId: String, fileName: String, mimeType: String, rawBytes: ByteArray) {
     if (rawBytes.isEmpty()) return
+    // A file would go out as it is: only the texts of this channel are encrypted.
+    if (threadId == "channel_encrypted") {
+        refuseFile(
+            "File not sent: #TacNet-Encrypted carries text only. Send it in a private or group chat.",
+            "Το αρχείο δεν στάλθηκε: το #TacNet-Encrypted μεταφέρει μόνο κείμενο. Στείλε το σε ιδιωτική ή ομαδική συνομιλία."
+        )
+        return
+    }
     val bytes = if (mimeType.startsWith("image/", ignoreCase = true)) {
         chunkedFileTransferManager.prepareAdaptivePhotoBytes(rawBytes, isHighSpeedLink = hasHighSpeedPath())
     } else {
@@ -1165,6 +1171,10 @@ internal fun MeshViewModel.sendFileAttachmentImpl(threadId: String, fileName: St
     } else {
         sendPublicFile(threadId, fileName, mimeType, bytes)
     }
+}
+
+private fun MeshViewModel.refuseFile(en: String, el: String) {
+    _uiState.update { it.copy(dmSecurityErrorBanner = AppStrings.tr(it.appLanguage, en, el)) }
 }
 
 /** A file in a public channel: anyone nearby can read it. */

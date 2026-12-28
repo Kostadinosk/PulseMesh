@@ -212,7 +212,7 @@ private fun IncomingPacketContext.entryOfTransfer(id: String, content: String, b
 /** A file that came in the clear: of a public channel, or of a phone with 2.4.9. */
 private fun MeshViewModel.storePlainFile(c: IncomingPacketContext, done: FileTransferProgress) {
     // "NOT ENCRYPTED" is what the chat shows. Such a file proves nothing about who sent it.
-    val mark = (if (done.threadId.startsWith("channel_")) "" else "NOT ENCRYPTED | ") + "FILE ${done.sha256.take(8)}]"
+    val mark = (if (done.threadId == "channel_primary") "" else "NOT ENCRYPTED | ") + "FILE ${done.sha256.take(8)}]"
     val seed = sha256Start("${done.transferId}|${c.canonicalSrcId}")
     val isHere = persistentChatManager.hasPacket(done.threadId) {
         (it.id == done.transferId || it.id == "file_$seed") && it.isIncoming && it.rawHexBadge.endsWith(mark)
