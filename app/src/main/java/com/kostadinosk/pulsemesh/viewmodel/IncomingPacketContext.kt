@@ -115,7 +115,15 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         // Task 4: Per-source flood rate limiting and cryptographic header verification for SOS, location & call signaling.
         // Anyone can use up the allowance of a source ID, so an SOS is limited by who signed it instead (below).
         if (!isSosFamily && received.type != "VOICE" && received.type != "CALL_AUDIO" && received.type != "VOICE_STREAM") {
-            if (!floodController.allowFromSource(normSrc)) return null
+            val claim = if (received.type != ChunkedFileTransferManager.TYPE_FILE_CHUNK) null
+            else chunkedFileTransferManager.claim(received.payload, normSrc, ::normalizeId)
+            if (claim == ChunkedFileTransferManager.ChunkClaim.REPEAT) return null
+            val allowance = when (claim) {
+                ChunkedFileTransferManager.ChunkClaim.EXPECTED -> fileLink.chunkAllowance
+                ChunkedFileTransferManager.ChunkClaim.UNMATCHED -> fileLink.unmatchedAllowance
+                else -> floodController
+            }
+            if (!allowance.allowFromSource(normSrc, fileLink.floodClock())) return null
         }
         if (received.headerSig.isBlank() && SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {
             if (SignedMeshPacketGuard.requiresCallSignature(received.type)) {

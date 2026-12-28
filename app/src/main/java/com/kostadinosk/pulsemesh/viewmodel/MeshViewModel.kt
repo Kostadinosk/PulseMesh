@@ -491,6 +491,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal val lastDuplicateAckSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     val linkCostRouter = com.kostadinosk.pulsemesh.service.LinkCostRouter()
     val floodController = com.kostadinosk.pulsemesh.service.MeshFloodController()
+    internal val fileLink = FileTransferLink()
     internal val pendingAckFailoverJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     internal val packetPrimaryTierMap = java.util.concurrent.ConcurrentHashMap<String, com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>()
     @Volatile
@@ -944,6 +945,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         offGridBleEngine.isIdentitySetupInProgress = identitySetupGate
         autoHotspotNegotiator.isIdentitySetupInProgress = identitySetupGate
+        offGridBleEngine.fullIdOf = { fullIdOf(it) }
         offGridBleEngine.onImmediatePeerRegistered = { nodeId, callsign, lat, lng, battery, rssi, isHost, transport ->
             registerOrUpdatePeerInstant(
                 peerNodeId = nodeId,
@@ -2599,7 +2601,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 autoHotspotNegotiator.sendCompactPacket(packet, useCompactBinary = useCompactBinary)
             }
             com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP -> {
-                if (!offGridBleEngine.sendOverL2cap(packet, useCompactBinary = useCompactBinary)) {
+                if (!offGridBleEngine.sendOverL2capToRecipient(packet, useCompactBinary = useCompactBinary)) {
                     offGridBleEngine.sendOverGatt(packet, useCompactBinary = useCompactBinary)
                 }
             }

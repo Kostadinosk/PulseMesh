@@ -66,7 +66,8 @@ internal fun MessageBubble(
     /** An edit or unsend of this message has not left the phone yet. */
     isChangeWaiting: Boolean = false,
     /** Off in a chat with one person, where the header already says who writes. */
-    showSender: Boolean = true
+    showSender: Boolean = true,
+    onSaveFile: () -> Unit = {}
 ) {
     val p = LocalPulsePalette.current
     val look = chatLook()
@@ -584,7 +585,10 @@ internal fun MessageBubble(
                     )
                 }
 
-                FileNoticeLine(packet, appLanguage)
+                FileNoticeLine(packet, appLanguage, meta, look.metaFont, warningModifier)
+                com.kostadinosk.pulsemesh.ui.components.SaveFileButton(
+                    packet, appLanguage, onSaveFile, color = if (isOutgoing) look.onOutBubble else look.accent
+                )
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -1011,7 +1015,9 @@ internal fun fileNotice(packet: MeshPacket, language: String): String? {
 }
 
 @Composable
-private fun FileNoticeLine(packet: MeshPacket, appLanguage: String) {
+private fun FileNoticeLine(
+    packet: MeshPacket, appLanguage: String, color: Color, font: FontFamily, warningModifier: Modifier
+) {
     val notice = fileNotice(packet, appLanguage) ?: return
     val p = LocalPulsePalette.current
     val secrecy = fileSecrecy(packet)
@@ -1019,12 +1025,10 @@ private fun FileNoticeLine(packet: MeshPacket, appLanguage: String) {
     Spacer(modifier = Modifier.height(3.dp))
     Text(
         text = notice,
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace,
-            color = if (isEncrypted) p.textSecondary else p.amber
-        ),
-        modifier = Modifier.testTag("bubble_file_notice_${packet.id}")
+        color = if (isEncrypted) color else p.amber,
+        fontSize = 12.sp,
+        fontFamily = font,
+        modifier = (if (isEncrypted) Modifier else warningModifier).testTag("bubble_file_notice_${packet.id}")
     )
 }
 
