@@ -4,6 +4,20 @@
 package com.kostadinosk.pulsemesh
 
 import android.app.Application
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import org.robolectric.annotation.GraphicsMode
+import org.junit.Assert.assertEquals
+import com.kostadinosk.pulsemesh.ui.screens.chatName
+import com.kostadinosk.pulsemesh.model.EVERYONE_EMPTY_PREVIEW
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -138,6 +152,115 @@ class ChatLookUiTest {
         compose.onNodeWithTag("top_bar_mesh_status_pill").assertIsDisplayed()
         compose.onNodeWithTag("top_bar_sos_btn").assertIsDisplayed()
         compose.onNodeWithTag("top_bar_connect_hub_btn").assertDoesNotExist()
+    }
+
+    /** A 320 dp phone with large text. */
+    private fun narrow(state: MeshUiState) = compose.setContent {
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+            PulseMeshTheme { MeshChatScreen(state = state, onSendMessage = {}, onBroadcastGpsPin = {}, onOpenSos = {}) }
+        }
+    }
+
+    private fun assertWhole(text: String) {
+        val node = compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        val results = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.first()
+        assertTrue("'$text' is cut off", (0 until layout.lineCount).none { layout.isLineEllipsized(it) })
+        assertTrue("'$text' is clipped", !layout.didOverflowHeight)
+    }
+
+    private val crew = ChatConversation(
+        threadId = "group_1", title = "Maria (2 nodes)", isChannel = false, isEncrypted = true,
+        isGroup = true, groupId = "g1", memberIds = listOf("0x1111", "0x2222")
+    )
+
+    @Test fun groupsHaveTheirOwnAvatar() {
+        show(MeshUiState(conversations = listOf(everyone, maria, crew)))
+        compose.onNode(hasTestTag("conversation_card_group_1") and hasContentDescription("Group")).assertExists()
+        compose.onNode(hasTestTag("conversation_card_dm_0x1111") and hasContentDescription("Group")).assertDoesNotExist()
+    }
+
+    @Test fun groupAvatarIsNamedInGreek() {
+        show(MeshUiState(appLanguage = "el", conversations = listOf(everyone, crew)))
+        compose.onNode(hasTestTag("conversation_card_group_1") and hasContentDescription("Ομάδα")).assertExists()
+    }
+
+    @Test fun everyoneRowShowsItsLastMessageAndTime() {
+        val at = System.currentTimeMillis()
+        show(MeshUiState(conversations = listOf(everyone.copy(lastMessageText = "Bring water", lastTimestamp = at))))
+        compose.onNodeWithText("Bring water").assertIsDisplayed()
+        compose.onNodeWithText(SimpleDateFormat("HH:mm", Locale.US).format(Date(at))).assertIsDisplayed()
+        compose.onNodeWithText("Anyone with PulseMesh can read this").assertDoesNotExist()
+    }
+
+    @Test fun emptyEveryoneRowKeepsTheWarning() {
+        val empty = everyone.copy(lastMessageText = EVERYONE_EMPTY_PREVIEW, lastTimestamp = System.currentTimeMillis())
+        show(MeshUiState(conversations = listOf(empty)))
+        compose.onNodeWithText("Anyone with PulseMesh can read this").assertIsDisplayed()
+        compose.onNodeWithText(EVERYONE_EMPTY_PREVIEW).assertDoesNotExist()
+    }
+
+    @Test fun aContactCannotPassAsEveryone() {
+        for (fake in listOf("Everyone", "everyone", "Όλοι", "ΟΛΟΙ")) {
+            val contact = maria.copy(title = "$fake (0x1111)")
+            assertEquals("$fake (0x1111)", chatName(contact, listOf(everyone, contact), "en"))
+            assertEquals("$fake (0x1111)", chatName(maria.copy(title = fake), listOf(everyone), "el"))
+        }
+    }
+
+    @Test fun webPortalMessagesMeanNoNote() {
+        verify()
+        val fromBrowser = MeshPacket(
+            id = "w1", sourceId = "0x1111", destId = "0xAAAA", sourceCallsign = "Maria", type = PacketType.TEXT,
+            content = "Hi", hops = 1, transport = "WEB PORTAL", rawHexBadge = "[w1]", isIncoming = true
+        )
+        thread(maria, listOf(fromBrowser))
+        compose.onNodeWithText(note).assertDoesNotExist()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun headerWarningAndNameAreWholeOnANarrowPhone() {
+        val contact = maria.copy(title = "Αλεξάνδρα (0x1111)")
+        narrow(MeshUiState(appLanguage = "el", conversations = listOf(everyone, contact), selectedThreadId = contact.threadId))
+        assertWhole("Κρυπτογραφημένη · Άγνωστη επαφή")
+        assertWhole("Αλεξάνδρα")
+        compose.onNodeWithTag("top_bar_sos_btn").assertIsDisplayed()
+        compose.onNodeWithTag("chat_thread_more_button").assertIsDisplayed()
+        compose.onAllNodesWithTag("chat_direct_call_button").assertCountEquals(if (BuildConfig.IS_FULL_FLAVOR) 1 else 0)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun retryAndReactionsStayUsableOnANarrowPhone() {
+        val stuck = MeshPacket(
+            id = "m2", sourceId = "0xAAAA", destId = "0x1111", sourceCallsign = "Me", type = PacketType.TEXT,
+            content = "Πού είσαι;", hops = 0, rawHexBadge = "[m2]", isIncoming = false, isPinned = true,
+            timestamp = System.currentTimeMillis() - 60_000, reactions = mapOf("👍" to listOf("0x1111"))
+        )
+        narrow(MeshUiState(appLanguage = "el", conversations = listOf(everyone, maria), selectedThreadId = maria.threadId, activeThreadPackets = listOf(stuck)))
+        compose.onNodeWithTag("retry_send_message_prompt_m2").assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        assertWhole("Επανάληψη")
+        compose.onNodeWithTag("reaction_m2_👍").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+    }
+
+    @Test fun insideAChatPermissionsAndLinkStatusStayReachable() {
+        var opened = false
+        compose.setContent {
+            PulseMeshTheme {
+                PulseMeshTopBar(
+                    state = MeshUiState(hasRequiredPermissions = false, showPermissionsBanner = true),
+                    mode = TopBarMode.WARNINGS_ONLY,
+                    onOpenTelemetryDrawer = { opened = true }
+                )
+            }
+        }
+        compose.onNodeWithTag("top_bar_grant_perms_btn").assertIsDisplayed()
+        compose.onNodeWithTag("top_bar_mesh_status_pill").assertIsDisplayed().performClick()
+        assertTrue(opened)
     }
 
     @Test fun insideAChatTheTopBarKeepsOnlyWarnings() {

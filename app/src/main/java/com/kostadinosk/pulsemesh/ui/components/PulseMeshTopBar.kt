@@ -80,6 +80,7 @@ import com.kostadinosk.pulsemesh.R
 import com.kostadinosk.pulsemesh.ui.theme.LocalGlassTokens
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
+import com.kostadinosk.pulsemesh.ui.theme.ChatLook
 import com.kostadinosk.pulsemesh.ui.theme.chatLook
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Shape
@@ -222,7 +223,73 @@ fun PulseMeshTopBar(
             }
         }
 
-        if (mode == TopBarMode.WARNINGS_ONLY) return@Column
+        val relayConfigured = state.usernameRelayUrl.isNotBlank()
+        val statusColor = when {
+            state.isSosActive -> tokens.statusDanger
+            state.isInternetEnabled && !relayConfigured -> tokens.statusWarning
+            state.isInternetEnabled && state.claimedUsername.isBlank() -> tokens.statusWarning
+            state.isInternetEnabled -> tokens.statusMesh
+            state.activePeerCount > 0 -> tokens.statusOnline
+            else -> tokens.statusWarning
+        }
+        val modeLabel = when {
+            state.isInternetEnabled && !relayConfigured -> AppStrings.tr(state.appLanguage, "Relay: Not set", "Relay: Χωρίς ρυθμ.")
+            state.isInternetEnabled && state.claimedUsername.isBlank() -> AppStrings.tr(state.appLanguage, "Hybrid: set @username", "Hybrid: ορίστε @username")
+            state.isInternetEnabled -> AppStrings.tr(state.appLanguage, "Hybrid", "Υβριδικό")
+            state.webPortalStatus.isRunning -> AppStrings.tr(state.appLanguage, "Hotspot", "Hotspot")
+            else -> AppStrings.tr(state.appLanguage, "Off-Grid", "Εκτός Δικτ.")
+        }
+
+        // Interactive Mesh Status Pill -> Opens Tap-to-Expand Telemetry Drawer
+        val peopleText = if (state.activePeerCount == 1) {
+            AppStrings.tr(state.appLanguage, "Nearby: 1 person", "Κοντά: 1 άτομο")
+        } else {
+            AppStrings.tr(state.appLanguage, "Nearby: ${state.activePeerCount} people", "Κοντά: ${state.activePeerCount} άτομα")
+        }
+        val batterySegment = if (tokens.showHudTelemetryBadges) {
+            " • ${AppStrings.tr(state.appLanguage, "Battery", "Μπατ.")} ${state.realBatteryPercent}%"
+        } else ""
+        // Who is nearby and how, opening the link details.
+        val statusLine: @Composable (ChatLook) -> Unit = { look ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable { onOpenTelemetryDrawer() }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "$peopleText, $modeLabel$batterySegment. Tap for link details."
+                    }
+                    .testTag("top_bar_mesh_status_pill")
+            ) {
+                Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(statusColor))
+                Text(
+                    text = "$peopleText • $modeLabel$batterySegment",
+                    color = look.muted,
+                    fontFamily = look.metaFont,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Icon(Icons.Default.ExpandMore, contentDescription = null, tint = look.muted, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        // Inside a chat on a phone only warnings and the link status stay above the chat header.
+        if (mode == TopBarMode.WARNINGS_ONLY) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) { statusLine(chatLook()) }
+                if (!state.hasRequiredPermissions && state.showPermissionsBanner) {
+                    GrantButton(state, onRequestPermissions)
+                }
+            }
+            return@Column
+        }
 
         // Compact 1-row main bar
         Row(
@@ -233,32 +300,6 @@ fun PulseMeshTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            val relayConfigured = state.usernameRelayUrl.isNotBlank()
-            val statusColor = when {
-                state.isSosActive -> tokens.statusDanger
-                state.isInternetEnabled && !relayConfigured -> tokens.statusWarning
-                state.isInternetEnabled && state.claimedUsername.isBlank() -> tokens.statusWarning
-                state.isInternetEnabled -> tokens.statusMesh
-                state.activePeerCount > 0 -> tokens.statusOnline
-                else -> tokens.statusWarning
-            }
-            val modeLabel = when {
-                state.isInternetEnabled && !relayConfigured -> AppStrings.tr(state.appLanguage, "Relay: Not set", "Relay: Χωρίς ρυθμ.")
-                state.isInternetEnabled && state.claimedUsername.isBlank() -> AppStrings.tr(state.appLanguage, "Hybrid: set @username", "Hybrid: ορίστε @username")
-                state.isInternetEnabled -> AppStrings.tr(state.appLanguage, "Hybrid", "Υβριδικό")
-                state.webPortalStatus.isRunning -> AppStrings.tr(state.appLanguage, "Hotspot", "Hotspot")
-                else -> AppStrings.tr(state.appLanguage, "Off-Grid", "Εκτός Δικτ.")
-            }
-
-            // Interactive Mesh Status Pill -> Opens Tap-to-Expand Telemetry Drawer
-            val peopleText = if (state.activePeerCount == 1) {
-                AppStrings.tr(state.appLanguage, "Nearby: 1 person", "Κοντά: 1 άτομο")
-            } else {
-                AppStrings.tr(state.appLanguage, "Nearby: ${state.activePeerCount} people", "Κοντά: ${state.activePeerCount} άτομα")
-            }
-            val batterySegment = if (tokens.showHudTelemetryBadges) {
-                " • ${AppStrings.tr(state.appLanguage, "Battery", "Μπατ.")} ${state.realBatteryPercent}%"
-            } else ""
             if (mode == TopBarMode.CHAT_LIST) {
                 val look = chatLook()
                 Column(modifier = Modifier.weight(1f)) {
@@ -271,29 +312,7 @@ fun PulseMeshTopBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clickable { onOpenTelemetryDrawer() }
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = "$peopleText, $modeLabel$batterySegment. Tap for link details."
-                            }
-                            .testTag("top_bar_mesh_status_pill")
-                    ) {
-                        Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(statusColor))
-                        Text(
-                            text = "$peopleText • $modeLabel$batterySegment",
-                            color = look.muted,
-                            fontFamily = look.metaFont,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(Icons.Default.ExpandMore, contentDescription = null, tint = look.muted, modifier = Modifier.size(16.dp))
-                    }
+                    statusLine(look)
                 }
                 if (!state.hasRequiredPermissions && state.showPermissionsBanner) {
                     GrantButton(state, onRequestPermissions)

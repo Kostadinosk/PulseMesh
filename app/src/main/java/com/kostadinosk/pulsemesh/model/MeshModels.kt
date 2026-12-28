@@ -246,6 +246,9 @@ enum class VoiceTransportMode(
 /** What the chat says about the contact's key. PAUSED: nothing is sent until the user checks. */
 enum class KeyNotice { NONE, CHANGED, PAUSED }
 
+/** The preview of the public channel while nothing has been said there. */
+const val EVERYONE_EMPTY_PREVIEW = "Public broadcast mesh nominal."
+
 data class ChatConversation(
     val threadId: String,
     val title: String,

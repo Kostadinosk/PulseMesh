@@ -1218,11 +1218,14 @@ private fun ConversationThreadView(
     val isUnknownContact = isDm && remember(threadId) {
         com.kostadinosk.pulsemesh.util.DevicePreferences(context).peerIds.isUnknownContact(threadId.removePrefix("dm_"))
     }
-    // "Only you and X" is said of a checked contact with an unchanged key, in a chat without a plain file.
+    // "Only you and X" is said of a checked contact with an unchanged key, in a chat without a plain file or
+    // a message to or from a browser.
     val onlyTheTwo = isDm && dmVerified && !isUnknownContact && currentConvo?.keyNotice == KeyNotice.NONE &&
-        packets.none { PLAIN_FILE_BADGE.containsMatchIn(it.rawHexBadge) }
+        packets.none { PLAIN_FILE_BADGE.containsMatchIn(it.rawHexBadge) || it.transport == "WEB PORTAL" } &&
+        state.nodes.none { it.id == currentConvo?.peerNodeId && "WEB PORTAL" in it.transports }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val screenWidth = maxWidth
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1267,51 +1270,39 @@ private fun ConversationThreadView(
                 }
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBackToList, modifier = Modifier.testTag("chat_back_button")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Chats", tint = look.ink)
-            }
-            ChatAvatar(currentConvo, threadId, displayName, 40.dp)
-            Spacer(modifier = Modifier.width(10.dp))
-
-            var showThreadMenu by remember { mutableStateOf(false) }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = displayName,
-                    color = look.ink,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val nearby = if (dmPeerNode != null) {
-                    com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Nearby", "Κοντά")
-                } else {
-                    com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Not nearby", "Όχι κοντά")
-                }
-                Text(
-                    text = when {
-                        isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted group · ${currentConvo?.memberIds?.size ?: 0} members", "Κρυπτογραφημένη ομάδα · ${currentConvo?.memberIds?.size ?: 0} μέλη")
-                        onlyTheTwo -> nearby
-                        isDm && dmVerified -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted", "Κρυπτογραφημένη")
-                        isDm -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Unknown contact", "Κρυπτογραφημένη · Άγνωστη επαφή")
-                        threadId == EVERYONE_THREAD -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Public channel", "Δημόσιο κανάλι")
-                        isEncrypted -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted channel", "Κρυπτογραφημένο κανάλι")
-                        else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Public mesh channel", "Δημόσιο κανάλι mesh")
-                    },
-                    color = if (currentConvo?.isKeyChangedWarning == true) p.red else look.muted,
-                    fontSize = 12.sp,
-                    fontFamily = look.metaFont,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
+        // A warning about this chat gets the full width under the header and is never cut off.
+        val isWarning = currentConvo?.isKeyChangedWarning == true || (isDm && !dmVerified)
+        val nearby = if (dmPeerNode != null) {
+            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Nearby", "Κοντά")
+        } else {
+            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Not nearby", "Όχι κοντά")
+        }
+        val statusText = when {
+            isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted group · ${currentConvo?.memberIds?.size ?: 0} members", "Κρυπτογραφημένη ομάδα · ${currentConvo?.memberIds?.size ?: 0} μέλη")
+            onlyTheTwo -> nearby
+            isDm && dmVerified -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted", "Κρυπτογραφημένη")
+            isDm -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Unknown contact", "Κρυπτογραφημένη · Άγνωστη επαφή")
+            threadId == EVERYONE_THREAD -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Public channel", "Δημόσιο κανάλι")
+            isEncrypted -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted channel", "Κρυπτογραφημένο κανάλι")
+            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Public mesh channel", "Δημόσιο κανάλι mesh")
+        }
+        val statusLine: @Composable (Modifier) -> Unit = { lineModifier ->
+            Text(
+                text = statusText,
+                color = if (currentConvo?.isKeyChangedWarning == true) p.red else look.muted,
+                fontSize = 12.sp,
+                fontFamily = look.metaFont,
+                modifier = lineModifier
+            )
+        }
+        val hasCall = com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR && isDm && dmPeerId.isNotBlank()
+        val hasGroupButton = isGroup && !currentConvo?.groupId.isNullOrBlank()
+        // Call, group and SOS move to their own line when they would leave the name too little room.
+        val actionsWidth = (if (hasCall) 48.dp else 0.dp) + (if (hasGroupButton) 48.dp else 0.dp) +
+            (if (onOpenSos != null) 60.dp else 0.dp)
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val actionsInHeader = screenWidth - 154.dp - actionsWidth >= 96.dp * fontScale
+        val headerActions: @Composable () -> Unit = {
             if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR && isDm && dmPeerId.isNotBlank()) {
                 val peerNode = dmPeerNode
                     ?: com.kostadinosk.pulsemesh.model.MeshNode(id = dmPeerId, callsign = currentConvo.title)
@@ -1334,6 +1325,33 @@ private fun ConversationThreadView(
                     horizontalPadding = 10.dp
                 )
             }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBackToList, modifier = Modifier.testTag("chat_back_button")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Chats", tint = look.ink)
+            }
+            ChatAvatar(currentConvo, threadId, displayName, 40.dp, state.appLanguage)
+            Spacer(modifier = Modifier.width(10.dp))
+
+            var showThreadMenu by remember { mutableStateOf(false) }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = displayName,
+                    color = look.ink,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!isWarning) statusLine(Modifier)
+            }
+
+            if (actionsInHeader) headerActions()
 
             // Menu for search, disappearing messages, GPS pin, Wi-Fi link, safety number and delete
             Box {
@@ -1426,6 +1444,14 @@ private fun ConversationThreadView(
                     }
                 }
         }
+        if (!actionsInHeader && actionsWidth > 0.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) { headerActions() }
+        }
+        if (isWarning) statusLine(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
 
         if (state.dmSecurityErrorBanner.isNotBlank()) {
             Surface(

@@ -613,10 +613,9 @@ internal fun MessageBubble(
                     if (!isOutgoing && packet.hops > 1) add(tr("${packet.hops} hops", "${packet.hops} άλματα"))
                     if (packet.isPinned) add(tr("pinned", "καρφιτσωμένο"))
                 }.joinToString(" · ")
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                // Wraps on a narrow screen or with large text, so Retry never drops off the edge.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  FlowRow(modifier = Modifier.align(Alignment.CenterVertically)) {
                     Text(
                         text = if (showReceipt) "$arrived, " else arrived,
                         color = meta,
@@ -635,48 +634,61 @@ internal fun MessageBubble(
                             fontWeight = if (isNotSent) FontWeight.Bold else FontWeight.Normal,
                             fontFamily = look.metaFont,
                             modifier = (if (isNotSent) warningModifier else Modifier)
-                                .offset(x = (-8).dp)
                                 .testTag("message_delivery_status_${packet.id}")
                         )
                     }
+                  }
                     if (showReceipt &&
                         ((!isReceivedReceipt && !isRelayed && !isQueuedKeyPending && retryGraceElapsed) || (isNotSent && !isQueuedKeyPending))
                     ) {
-                        Surface(
-                            color = p.amberDim,
-                            shape = RoundedCornerShape(6.dp),
-                            border = androidx.compose.foundation.BorderStroke(0.8.dp, p.amber.copy(alpha = 0.7f)),
+                        Box(
                             modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .clickable { showRetryConfirmDialog = true }
-                                .testTag("retry_send_message_prompt_${packet.id}")
+                                .testTag("retry_send_message_prompt_${packet.id}"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                color = p.amberDim,
+                                shape = RoundedCornerShape(6.dp),
+                                border = androidx.compose.foundation.BorderStroke(0.8.dp, p.amber.copy(alpha = 0.7f))
                             ) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Retry Sending", tint = p.textPrimary, modifier = Modifier.size(12.dp))
-                                Text(tr("Retry", "Επανάληψη"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Retry Sending", tint = p.textPrimary, modifier = Modifier.size(12.dp))
+                                    Text(tr("Retry", "Επανάληψη"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                                }
                             }
                         }
                     }
                 }
 
                 if (packet.reactions.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for ((emoji, actors) in packet.reactions) {
-                            Surface(
-                                color = p.emeraldDim,
-                                shape = RoundedCornerShape(10.dp),
-                                border = androidx.compose.foundation.BorderStroke(0.8.dp, p.emerald.copy(alpha = 0.6f)),
-                                modifier = Modifier.clickable { onReact(emoji) }
+                            Box(
+                                modifier = Modifier
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clickable { onReact(emoji) }
+                                    .testTag("reaction_${packet.id}_$emoji"),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "$emoji ${actors.size}",
-                                    fontSize = 12.sp,
-                                    color = p.textPrimary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
+                                Surface(
+                                    color = p.emeraldDim,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(0.8.dp, p.emerald.copy(alpha = 0.6f))
+                                ) {
+                                    Text(
+                                        text = "$emoji ${actors.size}",
+                                        fontSize = 12.sp,
+                                        color = p.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }

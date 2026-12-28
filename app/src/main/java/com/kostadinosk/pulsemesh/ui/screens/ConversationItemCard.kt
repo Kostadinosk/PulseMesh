@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.model.ChatConversation
+import com.kostadinosk.pulsemesh.model.EVERYONE_EMPTY_PREVIEW
 import com.kostadinosk.pulsemesh.model.KeyNotice
 import com.kostadinosk.pulsemesh.ui.theme.AvatarColors
 import com.kostadinosk.pulsemesh.ui.theme.EveryoneAvatarColor
@@ -54,12 +56,26 @@ internal fun chatName(conversation: ChatConversation, all: List<ChatConversation
     }
     if (conversation.threadId == EVERYONE_THREAD) return AppStrings.tr(language, "Everyone", "Όλοι")
     val name = short(conversation)
+    // Nobody but the public channel may be shown as "Everyone".
+    val plain = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "").lowercase()
+    if (plain == "everyone" || plain == "ολοι") {
+        val id = conversation.peerNodeId?.takeIf { it.isNotBlank() } ?: conversation.threadId
+        return if (conversation.title != name) conversation.title else "$name ($id)"
+    }
     val taken = all.any { it.threadId != conversation.threadId && short(it).equals(name, ignoreCase = true) }
     return if (taken) conversation.title else name
 }
 
 @Composable
-internal fun ChatAvatar(conversation: ChatConversation?, threadId: String, name: String, size: Dp, showOnline: Boolean = false) {
+internal fun ChatAvatar(
+    conversation: ChatConversation?,
+    threadId: String,
+    name: String,
+    size: Dp,
+    language: String,
+    showOnline: Boolean = false
+) {
     val look = chatLook()
     val color = if (threadId == EVERYONE_THREAD) EveryoneAvatarColor else AvatarColors[Math.floorMod(threadId.hashCode(), AvatarColors.size)]
     Box(modifier = Modifier.size(size)) {
@@ -70,10 +86,14 @@ internal fun ChatAvatar(conversation: ChatConversation?, threadId: String, name:
             val icon = when {
                 threadId == EVERYONE_THREAD -> Icons.Outlined.Group
                 conversation?.isChannel == true -> Icons.Outlined.Lock
+                conversation?.isGroup == true -> Icons.Outlined.Groups
                 else -> null
             }
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size / 2))
+                val label = if (conversation?.isGroup == true && threadId != EVERYONE_THREAD) {
+                    AppStrings.tr(language, "Group", "Ομάδα")
+                } else null
+                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(size / 2))
             } else {
                 Text(
                     text = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
@@ -121,6 +141,9 @@ internal fun ConversationItemCard(
     val p = LocalPulsePalette.current
     val context = LocalContext.current
     val everyone = conversation.threadId == EVERYONE_THREAD
+    // The public warning stands in for the preview only while the channel is empty.
+    val emptyEveryone = everyone &&
+        (conversation.lastMessageText.isBlank() || conversation.lastMessageText == EVERYONE_EMPTY_PREVIEW)
     val verified = remember(conversation.peerNodeId, conversation.safetyFingerprint, conversation.keyNotice) {
         !conversation.peerNodeId.isNullOrBlank() && DevicePreferences(context).isContactVerified(conversation.peerNodeId)
     }
@@ -135,19 +158,19 @@ internal fun ConversationItemCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ChatAvatar(conversation, conversation.threadId, name, 48.dp, showOnline = true)
+        ChatAvatar(conversation, conversation.threadId, name, 48.dp, language, showOnline = true)
         Column(modifier = Modifier.weight(1f)) {
             Text(name, color = look.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                text = if (everyone) everyoneWarning(language) else conversation.lastMessageText,
+                text = if (emptyEveryone) everyoneWarning(language) else conversation.lastMessageText,
                 color = look.muted,
                 fontSize = 14.sp,
-                maxLines = if (everyone) 2 else 1,
+                maxLines = if (emptyEveryone) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val time = if (everyone) "" else listTime(conversation.lastTimestamp, language)
+            val time = if (emptyEveryone) "" else listTime(conversation.lastTimestamp, language)
             if (time.isNotEmpty()) Text(time, color = look.muted, fontSize = 12.sp, fontFamily = look.metaFont)
             if (conversation.unreadCount > 0) {
                 Box(

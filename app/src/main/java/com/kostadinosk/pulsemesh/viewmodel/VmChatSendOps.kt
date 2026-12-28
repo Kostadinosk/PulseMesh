@@ -555,7 +555,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             title = "Public Mesh Broadcast (ALL)",
             isChannel = true,
             isEncrypted = false,
-            lastMessageText = formatConversationPreview(lastPrimary?.content) ?: "Public broadcast mesh nominal.",
+            lastMessageText = formatConversationPreview(lastPrimary?.content) ?: com.kostadinosk.pulsemesh.model.EVERYONE_EMPTY_PREVIEW,
             lastTimestamp = lastPrimary?.timestamp ?: (System.currentTimeMillis() - 100000),
             unreadCount = unreadCountsByThread["channel_primary"] ?: 0,
             isPinned = true
