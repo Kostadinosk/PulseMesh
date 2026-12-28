@@ -67,6 +67,7 @@ const FIELD_LIMITS = {
   nodeId: MAX_FIELD_CHARS,
   authVerifierHash: MAX_FIELD_CHARS,
   unlockVerifierHash: MAX_FIELD_CHARS,
+  recoveryVerifierHash: MAX_FIELD_CHARS,
 };
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
@@ -313,6 +314,27 @@ async function insertUser(env, values) {
   }
   result ??= await insert("true");
   return Boolean(result.meta?.changes);
+}
+
+// Lets the Recovery Key alone fetch the vaults. Its own statement: a database without the column keeps working.
+async function setRecoveryVerifier(env, username, authVerifierHash, value) {
+  try {
+    await env.DB.prepare("UPDATE users SET recovery_verifier_hash = ? WHERE username = ? AND auth_verifier_hash = ?")
+      .bind(value, username, authVerifierHash)
+      .run();
+  } catch (e) {
+    if (!String(e?.message).includes("recovery_verifier_hash")) throw e;
+  }
+}
+
+async function recoveryVerifierOf(env, username) {
+  try {
+    const row = await env.DB.prepare("SELECT recovery_verifier_hash FROM users WHERE username = ?").bind(username).first();
+    return row?.recovery_verifier_hash || "";
+  } catch (e) {
+    if (!String(e?.message).includes("recovery_verifier_hash")) throw e;
+    return "";
+  }
 }
 
 // Where failed unlock proofs are counted. A PV3 vault needs a passphrase of 12 characters or more, so each network
@@ -686,6 +708,8 @@ export default {
       if (!claimed) {
         return jsonResponse({ error: "Username already claimed", code: "ALREADY_CLAIMED" }, 409);
       }
+      const recoveryVerifierHash = String(body.recoveryVerifierHash || "").trim();
+      if (recoveryVerifierHash) await setRecoveryVerifier(env, username, authVerifierHash, recoveryVerifierHash);
 
       return jsonResponse({ ok: true, username, claimedAt }, 201);
     }
@@ -786,11 +810,11 @@ export default {
         ""
       ).trim();
       const legacyUnlockProof = String((body && body.legacyUnlockProof) || "").trim();
-      if (!authorized && row.unlock_verifier_hash) {
-        const candidateProofs = [unlockProof, legacyUnlockProof].filter(Boolean);
-        for (const cand of candidateProofs) {
+      if (!authorized) {
+        const verifiers = [row.unlock_verifier_hash, await recoveryVerifierOf(env, username)].filter(Boolean);
+        for (const cand of [unlockProof, legacyUnlockProof].filter(Boolean)) {
           const computedHash = await sha256LowerHex(`PM_VAULT_PROOF_V3:${cand}`);
-          if (constantTimeEqual(computedHash, row.unlock_verifier_hash)) {
+          if (verifiers.some((verifier) => constantTimeEqual(computedHash, verifier))) {
             authorized = true;
             break;
           }
@@ -854,7 +878,7 @@ export default {
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const existing = await env.DB.prepare(
-        "SELECT public_key_b64, auth_verifier_hash, claimed_at FROM users WHERE username = ?"
+        "SELECT public_key_b64, auth_verifier_hash, claimed_at, recovery_vault FROM users WHERE username = ?"
       )
         .bind(username)
         .first();
@@ -917,6 +941,13 @@ export default {
         )
         .run();
       if (!updated.meta?.changes) return jsonResponse({ error: "Not found" }, 404);
+      // A new key or recovery vault ends the old Recovery Key's access, also when the client sends no new proof.
+      const recoveryVerifierHash = String(body.recoveryVerifierHash || "").trim();
+      const isReplaced = newPubKey !== existing.public_key_b64 ||
+        Boolean(body.recoveryVault && body.recoveryVault !== existing.recovery_vault);
+      if (recoveryVerifierHash || isReplaced) {
+        await setRecoveryVerifier(env, username, existing.auth_verifier_hash, recoveryVerifierHash);
+      }
 
       return jsonResponse({ ok: true, username });
     }

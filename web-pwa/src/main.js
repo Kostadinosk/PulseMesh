@@ -30,9 +30,9 @@ import {
   createCloudflareRealtimeClient,
   lookupPublicUser,
   normalizeUsername,
-  recoverUsernameAccount,
-  updateAccountVaultPassphrase
+  recoverUsernameAccount
 } from "./net/cloudflareRealtime.js";
+import { drainInbox } from "./net/inbox.js";
 import {
   disableWebPush,
   enableWebPush,
@@ -1421,12 +1421,15 @@ async function boot() {
   });
 
   // Cloudflare Durable Objects Realtime WebSocket Client
+  const signInAgainNote = document.getElementById("signInAgainNote");
   const cfRealtime = createCloudflareRealtimeClient({
     relayBase: DEFAULT_CLOUDFLARE_RELAY,
-    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken }),
+    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken, privKeyB64: state.privKeyB64 }),
     onStatus: (st) => {
       cfStatus = st;
       updateTransportPill();
+      if (st === "disconnected") checkAccountKey();
+      if (st === "connected") signInAgainNote.hidden = true;
     },
     onMessage: (msg) => {
       if (msg && msg.type === "INBOX_WAKEUP") {
@@ -1441,6 +1444,19 @@ async function boot() {
     }
   });
 
+  // Another device can have changed the account's key: then nothing here works until the user signs in again.
+  let keyCheckedAt = 0;
+  async function checkAccountKey() {
+    if (!state.claimedUsername || Date.now() - keyCheckedAt < 60000) return;
+    keyCheckedAt = Date.now();
+    try {
+      const record = await lookupPublicUser(DEFAULT_CLOUDFLARE_RELAY, state.claimedUsername);
+      signInAgainNote.hidden = !record || record.publicKeyBase64 === state.pubKeyB64;
+    } catch {
+      keyCheckedAt = 0;
+    }
+  }
+
   // Direct messages and call signals from Android arrive in the @username inbox, sealed to our public key.
   let inboxFetching = false;
   async function fetchInbox() {
@@ -1448,30 +1464,32 @@ async function boot() {
     inboxFetching = true;
     try {
       const user = normalizeInboxUsername(state.claimedUsername);
-      const cursorKey = `pm_inbox_cursor_${user}`;
-      let cursor = Number(localStorage.getItem(cursorKey) || 0);
-      const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(user)}?after=${cursor}`, {
-        headers: { "X-PulseMesh-Auth": state.authToken }
+      const { held } = await drainInbox({
+        relayBase: DEFAULT_CLOUDFLARE_RELAY,
+        user,
+        authToken: state.authToken,
+        privKeyB64: state.privKeyB64,
+        pubKeyB64: state.pubKeyB64,
+        storage: localStorage,
+        decrypt: decryptInboxEnvelope,
+        isKeyReplaced: async () => {
+          try {
+            const record = await lookupPublicUser(DEFAULT_CLOUDFLARE_RELAY, user);
+            return Boolean(record) && record.publicKeyBase64 !== state.pubKeyB64;
+          } catch {
+            return null;
+          }
+        },
+        handle: async (plain) => {
+          if (!plain.startsWith("{")) return;
+          let inner;
+          try { inner = JSON.parse(plain); } catch { return; }
+          inner = senderFirst(inner);
+          inner.senderPubKey = inner.pk || inner.senderPubKey || "";
+          await handleIncomingWirePacket(inner, "CF INBOX");
+        }
       });
-      if (!res.ok) return;
-      const data = await res.json();
-      for (const row of data.messages || []) {
-        const plain = await decryptInboxEnvelope(row.envelope, state.privKeyB64, user);
-        cursor = Math.max(cursor, Number(row.id) || 0);
-        if (!plain || !plain.startsWith("{")) continue;
-        let inner;
-        try { inner = JSON.parse(plain); } catch { continue; }
-        inner = senderFirst(inner);
-        inner.senderPubKey = inner.pk || inner.senderPubKey || "";
-        await handleIncomingWirePacket(inner, "CF INBOX");
-      }
-      localStorage.setItem(cursorKey, String(cursor));
-      if ((data.messages || []).length) {
-        fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(user)}?upToId=${cursor}`, {
-          method: "DELETE",
-          headers: { "X-PulseMesh-Auth": state.authToken }
-        }).catch(() => {});
-      }
+      if (held) checkAccountKey();
     } catch {
       // Network blip: the next wake-up or poll tries again.
     } finally {
@@ -1614,7 +1632,7 @@ async function boot() {
 
   const cfChannel = createCloudflareRealtimeClient({
     relayBase: DEFAULT_CLOUDFLARE_RELAY,
-    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken }),
+    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken, privKeyB64: state.privKeyB64 }),
     onStatus: (st) => {
       channelStatus = st;
       updateTransportPill();
@@ -2727,38 +2745,6 @@ async function boot() {
     refreshRelayRecord();
     cfRealtime.connect();
     startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
-    const savedCfg = loadConfig();
-    const vaultUpgradeDialog = document.getElementById("vaultUpgradeDialog");
-    const vaultUpgradeForm = document.getElementById("vaultUpgradeForm");
-    const vaultUpgradeInput = document.getElementById("vaultUpgradeInput");
-    const vaultUpgradeStatus = document.getElementById("vaultUpgradeStatus");
-    document.getElementById("vaultUpgradeLaterBtn")?.addEventListener("click", () => vaultUpgradeDialog?.close());
-    vaultUpgradeForm?.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const nextPass = String(vaultUpgradeInput?.value || "").trim();
-      if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("reencrypting");
-      try {
-        const upRes = await updateAccountVaultPassphrase({
-          relayBase: DEFAULT_CLOUDFLARE_RELAY,
-          username: state.claimedUsername,
-          authToken: state.authToken,
-          nodeId: state.nodeId,
-          displayName: state.callsign,
-          privKeyB64: state.privKeyB64,
-          pubKeyB64: state.pubKeyB64,
-          newPassphrase: nextPass
-        });
-        saveConfig({ vaultPassphraseV3Upgraded: true });
-        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("upgraded", { name: upRes.username, key: upRes.recoveryKey });
-        setTimeout(() => vaultUpgradeDialog?.close(), 1200);
-      } catch (err) {
-        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("errorMsg", { err: err?.message || t("updateFailed") });
-      }
-    });
-    // The upgrade popup is retired: existing accounts keep unlocking with their current passphrase.
-    if (false && !savedCfg.vaultPassphraseV3Upgraded && vaultUpgradeDialog && !vaultUpgradeDialog.open) {
-      vaultUpgradeDialog.showModal();
-    }
   }
 }
 

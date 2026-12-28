@@ -248,7 +248,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         }
 
         // Universal Multi-Hop Flood Relay Rule (TTL = 7) for eligible user packets only
-        val isFromInternet = packet.sourceTransport == "HYBRID CELL"
+        // From the relay channel or from this phone's relay inbox: it is never posted back.
+        val isFromInternet = packet.sourceTransport == "HYBRID CELL" || packet.sourceTransport == "HYBRID USERNAME"
         val isActiveGateway = state.isInternetEnabled && hasValidatedOsInternet()
         (if (isRepeat) null else buildRelayedPacketIfEligible(packet, state.localNodeId))?.let { relayed ->
             viewModelScope.launch(Dispatchers.IO) {

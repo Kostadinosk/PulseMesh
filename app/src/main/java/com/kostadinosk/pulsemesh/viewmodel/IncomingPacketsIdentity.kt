@@ -98,7 +98,9 @@ internal fun MeshViewModel.handleNodeReplaced(c: IncomingPacketContext): Boolean
 internal fun MeshViewModel.handleUsernameClaim(c: IncomingPacketContext): Boolean {
     with(c) {
         runCatching {
+            // A claim from the mesh never brings a vault: its signature does not cover one.
             val rec = com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(org.json.JSONObject(packet.payload))
+                ?.copy(saltHex = "", pinHash = "", recoveryHash = "", pinVault = "", recoveryVault = "", authVerifierHash = "", unlockVerifierHash = "")
             if (rec != null) {
                 // Phones sign their own claim, and others pass it on with that signature. It covers name, ID and key.
                 if (TacticalE2eeManager.verifyUsernameClaimSignature(rec)) {
