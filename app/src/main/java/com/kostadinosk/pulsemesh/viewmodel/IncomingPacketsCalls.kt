@@ -266,6 +266,11 @@ internal fun MeshViewModel.handleCallAccept(c: IncomingPacketContext): Boolean {
     }
     // Strictly require RINGING_OUTGOING state so an in-flight or stale CALL_ACCEPT after hanging up never re-enters a call
     if (!isRingingOut()) return false
+    // Their key became unchecked while it rang: no keys are made and no sound leaves.
+    if (session.isPrivate && isSendingPaused(session.peerId)) {
+        endCallWithNotice(CallTexts.keyChanged(_uiState.value.appLanguage, c.fallbackCallNode.callsign))
+        return true
+    }
     if (session.isPrivate) {
         when (words.form) {
             CallForm.PHONE -> {

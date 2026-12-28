@@ -1388,7 +1388,8 @@ class MainActivity : FragmentActivity() {
                             }
                         },
                         onScanPeerQr = { showQrScannerDialog = true },
-                        onDismiss = { safetyNumberPeer = null }
+                        onDismiss = { safetyNumberPeer = null },
+                        isNewKey = view.isNewKey
                     )
                 }
                 state.oldChatQuestion?.let { question ->

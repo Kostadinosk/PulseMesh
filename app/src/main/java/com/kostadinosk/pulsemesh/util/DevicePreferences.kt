@@ -659,6 +659,7 @@ class DevicePreferences(context: Context) {
     fun clearPeerKeyChangeNotice(nodeId: String) = prefs.edit()
         .remove(PeerIdBook.CHANGED_AT + normalizePeerKeyId(nodeId))
         .remove(NAME_MOVED + normalizePeerKeyId(nodeId))
+        .remove(NAME_MOVED_FROM + normalizePeerKeyId(nodeId))
         .apply()
 
     /** Forgets a key that waited for the user under [nodeId]. */
@@ -776,7 +777,9 @@ class DevicePreferences(context: Context) {
      * not match the ID, never one that does. Returns false if the key is not in use afterwards.
      */
     @Synchronized
-    fun trustAndUpdatePeerPublicKey(nodeId: String, incomingPubKeyBase64: String, settle: Boolean = true): Boolean {
+    fun trustAndUpdatePeerPublicKey(
+        nodeId: String, incomingPubKeyBase64: String, settle: Boolean = true, isChecked: Boolean = true
+    ): Boolean {
         val cleanKey = incomingPubKeyBase64.trim()
         if (!TacticalE2eeManager.isValidEcPublicKeyBase64(cleanKey) || peerIds.isUnknownContact(nodeId)) return false
         val existing = getPeerPublicKey(nodeId)
@@ -784,7 +787,7 @@ class DevicePreferences(context: Context) {
         storePeerKey(nodeId, cleanKey, settle)
         // The user says whose key this is, so a contact an old version saved without its full ID is this one.
         if (settle && peerIds.unclaimedKey(nodeId) == cleanKey) peerIds.claim(nodeId)
-        clearPeerKeyChangeNotice(nodeId)
+        if (isChecked) clearPeerKeyChangeNotice(nodeId)
         if (existing != null && existing != cleanKey) onPeerKeyReplaced?.invoke(nodeId)
         return true
     }
@@ -830,8 +833,67 @@ class DevicePreferences(context: Context) {
     /** Time in the newest accepted NODE_REPLACED proof of an old ID. Each proof counts once. */
     fun lastReplacementAt(oldNodeId: String): Long = prefs.getLong("peer_replaced_at_" + PeerKeyPolicy.idHex(oldNodeId), 0L)
 
-    fun markReplacementUsed(oldNodeId: String, timestamp: Long) =
-        prefs.edit().putLong("peer_replaced_at_" + PeerKeyPolicy.idHex(oldNodeId), timestamp).apply()
+    fun markReplacementUsed(oldNodeId: String, timestamp: Long, newNodeId: String) =
+        prefs.edit()
+            .putLong("peer_replaced_at_" + PeerKeyPolicy.idHex(oldNodeId), timestamp)
+            .putString("peer_replaced_to_" + PeerKeyPolicy.idHex(oldNodeId), PeerKeyPolicy.idHex(newNodeId))
+            .apply()
+
+    /** True if proofs by the old keys led from [fromNodeId] to [toNodeId]. */
+    private fun wasReplacedBy(fromNodeId: String, toNodeId: String): Boolean {
+        val to = PeerKeyPolicy.idHex(toNodeId)
+        val seen = HashSet<String>()
+        var at = PeerKeyPolicy.idHex(fromNodeId)
+        while (seen.add(at)) {
+            at = prefs.getString("peer_replaced_to_$at", null) ?: return false
+            if (at == to) return true
+        }
+        return false
+    }
+
+    /** The IDs that a @username left when it came to [nodeId]. Only their own proof ends the notice about it. */
+    private fun nameSources(nodeId: String): Set<String> =
+        prefs.getString(NAME_MOVED_FROM + normalizePeerKeyId(nodeId), null)?.split(",")?.toSet().orEmpty()
+
+    private fun nameState(nodeId: String): String? = prefs.getString(NAME_MOVED + normalizePeerKeyId(nodeId), null)
+
+    private fun saveNameState(nodeId: String, state: String, sources: Set<String>) {
+        val norm = normalizePeerKeyId(nodeId)
+        val edit = prefs.edit().putString(NAME_MOVED + norm, state)
+        if (sources.isEmpty()) edit.remove(NAME_MOVED_FROM + norm)
+        else edit.putString(NAME_MOVED_FROM + norm, sources.joinToString(","))
+        edit.apply()
+    }
+
+    /**
+     * The key of [oldNodeId] signed that the contact is [newNodeId] now. That settles a warning about the old ID, and
+     * one about the new ID only if it came from this move. A name that had moved to the old ID stays unchecked.
+     */
+    @Synchronized
+    fun noteProvenReplacement(oldNodeId: String, newNodeId: String) {
+        val old = PeerKeyPolicy.idHex(oldNodeId)
+        val carried = nameSources(oldNodeId)
+        val carriedState = nameState(oldNodeId)
+        val sources = nameSources(newNodeId)
+        if (old in sources) {
+            val left = sources - old
+            if (left.isEmpty()) clearPeerKeyChangeNotice(newNodeId)
+            else saveNameState(newNodeId, nameState(newNodeId) ?: MOVED_FROM_VERIFIED, left)
+        }
+        clearPeerKeyChangeNotice(oldNodeId)
+        val stillOpen = carried - PeerKeyPolicy.idHex(newNodeId)
+        if (carriedState != null && stillOpen.isNotEmpty()) addNameMove(newNodeId, carriedState, stillOpen)
+    }
+
+    /** A warning never takes the place of a pause, and a pause ends only with the proofs of the verified IDs. */
+    private fun addNameMove(nodeId: String, state: String, sources: Set<String>) {
+        val before = nameState(nodeId)
+        when {
+            before == MOVED_FROM_VERIFIED && state != MOVED_FROM_VERIFIED -> return
+            before == state -> saveNameState(nodeId, state, nameSources(nodeId) + sources)
+            else -> saveNameState(nodeId, state, sources)
+        }
+    }
 
     fun getAllPeerPublicKeys(): Map<String, String> {
         val out = LinkedHashMap<String, String>()
@@ -847,9 +909,12 @@ class DevicePreferences(context: Context) {
     fun restorePeerPublicKeys(keys: Map<String, String>) {
         keys.forEach { (rawId, pubKey) ->
             // The mark is about the key that is here, not about the one in the backup.
-            if (isPeerExplicitlyVerified(rawId)) return@forEach
+            if (isPeerExplicitlyVerified(rawId) || keyNotice(rawId) == KeyNotice.PAUSED) return@forEach
+            val hadWarning = keyNotice(rawId) != KeyNotice.NONE
             val before = getPeerPublicKey(rawId)
-            if (trustAndUpdatePeerPublicKey(rawId, pubKey, settle = false) && before != null && before != pubKey.trim()) {
+            if (!trustAndUpdatePeerPublicKey(rawId, pubKey, settle = false, isChecked = false)) return@forEach
+            // Nobody checked anything, so no warning ends here.
+            if ((before != null && before != pubKey.trim()) || (hadWarning && keyNotice(rawId) == KeyNotice.NONE)) {
                 prefs.edit().putLong(PeerIdBook.CHANGED_AT + normalizePeerKeyId(rawId), System.currentTimeMillis()).apply()
             }
         }
@@ -1224,6 +1289,8 @@ class DevicePreferences(context: Context) {
     companion object {
         private const val MAX_DECLINED_INVITES = 200
         private const val NAME_MOVED = "peer_name_moved_"
+        private const val NAME_MOVED_FROM = "peer_name_from_"
+        private const val MAX_CLAIMS = 200
         private const val MOVED_FROM_VERIFIED = "verified"
         const val LEGACY_CLOUDFLARE_RELAY_URL = "https://pulsemesh-username-relay.pulsemesh.workers.dev"
 
@@ -1754,7 +1821,7 @@ class DevicePreferences(context: Context) {
             if (decision == PeerKeyPolicy.Decision.REJECT || decision == PeerKeyPolicy.Decision.HOLD_PENDING) return false
         }
         if (!isOwn && key.isNotEmpty()) noteNameMoved(claims.firstOrNull { it.username == norm }, record)
-        val updated = (claims.filterNot { it.username == norm } + record.copy(username = norm)).takeLast(200)
+        val updated = withoutOldest(claims.filterNot { it.username == norm } + record.copy(username = norm))
         val arr = org.json.JSONArray()
         for (item in updated) {
             arr.put(item.toJson())
@@ -1762,6 +1829,24 @@ class DevicePreferences(context: Context) {
         prefs.edit().putString("known_username_claims_json", arr.toString()).apply()
         if (norm == claimedUsername) noteLocalAccount()
         return true
+    }
+
+    /**
+     * Keeps [MAX_CLAIMS]. The claim of a verified contact is never dropped: without it, a later takeover of their
+     * name would raise no notice. The last one, which is new, stays too.
+     */
+    private fun withoutOldest(
+        claims: List<com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord>
+    ): List<com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord> {
+        var over = claims.size - MAX_CLAIMS
+        if (over <= 0) return claims
+        val own = TacticalE2eeManager.normalizeUsername(claimedUsername)
+        return claims.filterIndexed { i, claim ->
+            val isKept = over <= 0 || i == claims.lastIndex || claim.username == own ||
+                (claim.publicKeyBase64.trim() == getPeerPublicKey(claim.nodeId) && isPeerExplicitlyVerified(claim.nodeId))
+            if (!isKept) over--
+            isKept
+        }
     }
 
     /**
@@ -1773,14 +1858,17 @@ class DevicePreferences(context: Context) {
         if (before == null || oldKey.isEmpty() || oldKey == now.publicKeyBase64.trim()) return
         if (PeerKeyPolicy.idHex(before.nodeId) == PeerKeyPolicy.idHex(now.nodeId)) return
         // The old key itself said where the contact went.
-        if (lastReplacementAt(before.nodeId) > 0L) return
+        if (wasReplacedBy(before.nodeId, now.nodeId)) return
         val isNewChecked = isPeerExplicitlyVerified(now.nodeId)
-        val wasVerified = isPeerExplicitlyVerified(before.nodeId) ||
-            prefs.getString(NAME_MOVED + normalizePeerKeyId(before.nodeId), null) == MOVED_FROM_VERIFIED
-        val state = if (wasVerified && !isNewChecked) MOVED_FROM_VERIFIED else "moved"
-        val edit = prefs.edit().putString(NAME_MOVED + normalizePeerKeyId(before.nodeId), state)
-        if (!isNewChecked) edit.putString(NAME_MOVED + normalizePeerKeyId(now.nodeId), state)
-        edit.apply()
+        val isOldVerified = isPeerExplicitlyVerified(before.nodeId)
+        val wasPaused = nameState(before.nodeId) == MOVED_FROM_VERIFIED
+        val state = if ((isOldVerified || wasPaused) && !isNewChecked) MOVED_FROM_VERIFIED else "moved"
+        // A name that only passed through the old holder is still the one of those before.
+        val passed = nameSources(before.nodeId)
+        val old = PeerKeyPolicy.idHex(before.nodeId)
+        val sources = if (isOldVerified || passed.isEmpty()) passed + old else passed
+        saveNameState(before.nodeId, state, passed)
+        if (!isNewChecked) addNameMove(now.nodeId, state, sources - PeerKeyPolicy.idHex(now.nodeId))
     }
 
     private fun hasBlockedName(claim: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord): Boolean =

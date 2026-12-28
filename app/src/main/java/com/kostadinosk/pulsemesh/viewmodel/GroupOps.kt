@@ -978,7 +978,10 @@ private fun MeshViewModel.sendState(group: MeshGroup, only: List<String>? = null
     }
     val shown = text ?: "Group \"${group.groupName}\" updated (${group.memberIds.size} members)"
     val payload = TacticalE2eeManager.encryptWithGroupKey(shown, key.text) ?: return
-    val recipients = recipients(state).map { (id, peerKey) -> id to peerKey.takeIf { only == null || id in only } }
+    // The key of the group is not wrapped for a member whose changed key is unchecked.
+    val recipients = recipients(state).map { (id, peerKey) ->
+        id to peerKey.takeIf { (only == null || id in only) && !isSendingPaused("0x$id") }
+    }
     if (recipients.all { it.second == null }) return
     val full = recipients.filter { it.first.length == 16 }
     val wire = groupPacket(

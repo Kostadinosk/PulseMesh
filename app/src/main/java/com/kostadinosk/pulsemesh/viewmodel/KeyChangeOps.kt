@@ -13,22 +13,32 @@ import kotlinx.coroutines.flow.update
 
 /**
  * What the safety number screen shows. [key] is the contact's key on the screen, the one that "verified" will mean.
- * No [digits] while no key, or not the contact's full ID, is known.
+ * No [digits] while no key is known. [isNewKey]: they are for a key that changed and that nobody checked yet.
  */
-data class SafetyView(val peerId: String, val key: String?, val digits: String?, val isVerified: Boolean)
+data class SafetyView(
+    val peerId: String, val key: String?, val digits: String?, val isVerified: Boolean, val isNewKey: Boolean = false
+)
 
 /** A scanned code added [fullId]. Is the old chat [oldThread], which has no key, with that person? */
 data class OldChatQuestion(val oldThread: String, val fullId: String, val name: String)
 
 /** The 60 digits from both full IDs and both public keys, so that both phones and the web app show the same. */
 internal fun safetyDigits(localId: String, localKey: String, peerId: String, peerKey: String): String? {
-    if (PeerKeyPolicy.isShort(peerId) || !TacticalE2eeManager.isValidEcPublicKeyBase64(peerKey) ||
-        !TacticalE2eeManager.isValidEcPublicKeyBase64(localKey)
-    ) return null
-    return SafetyNumberUtil.compute60DigitSafetyNumber(
-        "0x" + PeerKeyPolicy.idHex(localId), localKey, "0x" + PeerKeyPolicy.idHex(peerId), peerKey
-    )
+    if (!TacticalE2eeManager.isValidEcPublicKeyBase64(peerKey) || !TacticalE2eeManager.isValidEcPublicKeyBase64(localKey)) return null
+    var peer = PeerKeyPolicy.idHex(peerId)
+    if (PeerKeyPolicy.isShort(peer)) {
+        // A phone saved under four characters computes with the ID of its key. A web app up to 2.4.9 has only the four.
+        val ofKey = PeerKeyPolicy.idHex(TacticalE2eeManager.derive64BitNodeId(peerKey))
+        if (ofKey.endsWith(peer)) peer = ofKey
+    }
+    return SafetyNumberUtil.compute60DigitSafetyNumber("0x" + PeerKeyPolicy.idHex(localId), localKey, "0x$peer", peerKey)
 }
+
+internal fun pausedText(lang: String, names: String): String = AppStrings.tr(
+    lang,
+    "Not sent to $names: their security key changed. Check it in the chat first.",
+    "Δεν στάλθηκε σε: $names. Το κλειδί ασφαλείας άλλαξε. Ελέγξτε το πρώτα στη συνομιλία."
+)
 
 internal fun unknownContactText(lang: String): String = AppStrings.tr(
     lang,
@@ -50,7 +60,8 @@ internal fun MeshViewModel.safetyNumberOf(uiId: String): SafetyView {
         peerId = "0x" + PeerKeyPolicy.idHex(full),
         key = key,
         digits = key?.let { safetyDigits(_uiState.value.localNodeId, prefs.ecPublicKey, full, it) },
-        isVerified = prefs.isContactVerified(uiId)
+        isVerified = prefs.isContactVerified(uiId),
+        isNewKey = prefs.keyNotice(full) != KeyNotice.NONE
     )
 }
 

@@ -453,6 +453,29 @@ class GroupMembershipTest : PeerIdentityTestBase() {
         assertFalse(JSONObject(sentInvite(vm, "g1").encryptedKeysJson).has(ends(b.id)))
     }
 
+    @Test
+    fun aNewKeyIsNotWrappedForAPausedMember() {
+        val vm = newViewModel()
+        val a = contact(vm)
+        val b = contact(vm)
+        vm.receive(invite(vm, a, newKey(), listOf(a, b), 10))
+        // A name that meant a verified contact now means B.
+        val bob = contact(vm)
+        fun claim(p: Phone, at: Long) = TacticalE2eeManager.signUsernameClaim(
+            com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord("bob", "bob", p.id, p.pk, "", claimedAt = at), p.keys.privateKeyBase64
+        )
+        assertTrue(vm.prefs.saveUsernameClaim(claim(bob, 1_000L)))
+        assertTrue(vm.prefs.acceptChangedPeerPublicKey(bob.id, bob.pk))
+        assertTrue(vm.prefs.saveUsernameClaim(claim(b, 2_000L)))
+
+        vm.rotateGroupKeyById("g1")
+        idle()
+
+        val blocks = JSONObject(sentInvite(vm, "g1").encryptedKeysJson)
+        assertTrue(blocks.has(ends(a.id)))
+        assertFalse(blocks.has(ends(b.id)))
+    }
+
     // --- Leaving --------------------------------------------------------------------------------
 
     @Test

@@ -64,8 +64,8 @@ If the Cloudflare Worker is compromised or operated by an adversary:
 
 | What changed | What the app does |
 | :--- | :--- |
-| A contact whose safety number you checked, or the new holder of their @username | The chat says "Security key changed" and nothing is sent until you check the safety number or scan their code again. Waiting messages stay on the phone. |
-| Any other contact or @username | The chat says "Security key changed. This can be a new phone, or someone else." Sending works. Messages written before the change are not sent to the new key by themselves. |
+| A contact whose safety number you checked, or the new holder of their @username | The chat says "Security key changed" and nothing is encrypted to them until you check the safety number or scan their code again: no messages, calls, Wi-Fi details or group keys. Waiting messages stay on the phone. Restoring a backup does not end this. |
+| Any other contact or @username | The chat says "Security key changed. This can be a new phone, or someone else." Messages work. Calls with that contact wait until you check. Messages written before the change are not sent to the new key by themselves. |
 | A new key with a proof signed by the old one | A note in the chat. |
 
 The warning is only as good as the check. For a contact nobody verified, someone who can offer a key can swap it, and you see that it happened only if you read the warning. A first key is trusted as it arrives. Compare the 60 digit safety number, or scan the code, for anyone who matters.

@@ -253,6 +253,9 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         else -> text
                     }
                     if (wirePayload == null) {
+                        if (isDm && isSendingPaused(dstNodeId)) {
+                            _uiState.update { it.copy(dmSecurityErrorBanner = pausedText(it.appLanguage, dstNodeId)) }
+                        }
                         if (isGroup) noteNotSentToGroup(dstNodeId, submitted.packetId)
                         announcePublicKey(force = true)
                         pulseMeshWebServer.notifyStateChanged()

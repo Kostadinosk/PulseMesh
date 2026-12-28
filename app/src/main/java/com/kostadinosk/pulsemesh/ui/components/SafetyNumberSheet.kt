@@ -63,7 +63,8 @@ fun SafetyNumberSheet(
     appLanguage: String,
     onMarkVerified: () -> Unit,
     onScanPeerQr: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isNewKey: Boolean = false
 ) {
     val tokens = LocalPulseTokens.current
     ModalBottomSheet(
@@ -80,7 +81,8 @@ fun SafetyNumberSheet(
             appLanguage = appLanguage,
             onMarkVerified = onMarkVerified,
             onScanPeerQr = onScanPeerQr,
-            onDismiss = onDismiss
+            onDismiss = onDismiss,
+            isNewKey = isNewKey
         )
     }
 }
@@ -96,7 +98,8 @@ fun SafetyNumberSheetContent(
     appLanguage: String,
     onMarkVerified: () -> Unit,
     onScanPeerQr: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isNewKey: Boolean = false
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
@@ -175,6 +178,28 @@ fun SafetyNumberSheetContent(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("safety_number_missing")
             )
+        }
+
+        if (safetyNumber != null && isNewKey) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.testTag("safety_number_new_key")
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = tokens.statusWarning)
+                Text(
+                    text = AppStrings.tr(
+                        appLanguage,
+                        "These digits are for a NEW security key of $peerCallsign. Compare them with your contact " +
+                            "before you mark it verified.",
+                        "Αυτά τα ψηφία είναι για ΝΕΟ κλειδί ασφαλείας ($peerCallsign). Συγκρίνετέ τα με την επαφή σας " +
+                            "πριν το επαληθεύσετε."
+                    ),
+                    color = p.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
         }
 
         // 12 x 5-digit Signal-style safety number grid (3 rows x 4 columns)
@@ -263,6 +288,27 @@ fun PreviewSafetyNumberSheet() {
                 onMarkVerified = {},
                 onScanPeerQr = {},
                 onDismiss = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Safety Number Sheet, new key", showBackground = true)
+@Composable
+fun PreviewSafetyNumberSheetNewKey() {
+    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
+        Surface(color = LocalPulseTokens.current.palette.surface) {
+            SafetyNumberSheetContent(
+                localNodeId = "0xA1B2C3D4E5F60001",
+                peerNodeId = "0xF0E1D2C3B4A50002",
+                peerCallsign = "Bravo-02",
+                safetyNumber = List(12) { "12345" }.joinToString(" "),
+                isVerified = false,
+                appLanguage = "en",
+                onMarkVerified = {},
+                onScanPeerQr = {},
+                onDismiss = {},
+                isNewKey = true
             )
         }
     }

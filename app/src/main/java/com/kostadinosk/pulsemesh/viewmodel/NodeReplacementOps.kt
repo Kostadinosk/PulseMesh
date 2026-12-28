@@ -75,10 +75,9 @@ internal fun MeshViewModel.moveContactToNewId(c: IncomingPacketContext) {
         ConnectionDoctor.record("MESH", "NODE_REPLACED_NOT_EMPTY", "Kept ${ConnectionDoctor.redactId(oldId)}: the new ID is a contact already")
         return
     }
-    prefs.markReplacementUsed(oldId, proof.timestamp)
-    // The old key itself said where the contact went: no warning about that.
-    prefs.clearPeerKeyChangeNotice(oldId)
-    prefs.clearPeerKeyChangeNotice(newId)
+    prefs.markReplacementUsed(oldId, proof.timestamp, newId)
+    // The old key itself said where the contact went: no warning about that move.
+    prefs.noteProvenReplacement(oldId, newId)
 
     // A name change keeps the key, and such a phone returns to its old ID later: that ID keeps its mark.
     val isSameKey = newKey == proof.oldPublicKey
