@@ -11,6 +11,7 @@ import com.kostadinosk.pulsemesh.service.WebSubmittedPacket
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.buildWebPortalStateJsonImpl
+import com.kostadinosk.pulsemesh.viewmodel.mayBrowserUse
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
@@ -50,11 +51,24 @@ class ReviewFixesTest : PeerIdentityTestBase() {
     }
 
     @Test
-    fun `the mesh original fills in a room copy that came first`() {
+    fun `an unsigned copy cannot write coordinates into a message that has none`() {
         val vm = newViewModel()
         val (mesh, room) = meshAndRoom(phone())
         vm.receive(room, mesh)
-        assertEquals(listOf(typed), vm.chat("n1"))
+        assertEquals(listOf(redacted), vm.chat("n1"))
+    }
+
+    @Test
+    fun `a contact is not taken over with its public key, a guest comes back`() {
+        val vm = newViewModel()
+        val contact = browser("0x00C0FFEE1234AAAA")
+        vm.prefs.offerPeerPublicKey(contact.id, contact.pk)
+        assertFalse(vm.mayBrowserUse(contact.id, contact.pk))
+        val guest = browser("0x00C0FFEE1234BBBB")
+        ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("pm_portal_guests", Context.MODE_PRIVATE)
+            .edit().putString("00C0FFEE1234BBBB", "x").commit()
+        vm.prefs.offerPeerPublicKey(guest.id, guest.pk)
+        assertTrue(vm.mayBrowserUse(guest.id, guest.pk))
     }
 
     private fun web(type: String, session: String, id: String) = WebSubmittedPacket(
@@ -114,13 +128,14 @@ class ReviewFixesTest : PeerIdentityTestBase() {
 
     @Test
     fun `a guest ID belongs to whoever took it first`() {
+        val submitted = java.util.concurrent.CopyOnWriteArrayList<WebSubmittedPacket>()
         val server = PulseMeshWebServer(
             context = ApplicationProvider.getApplicationContext<Application>(),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             buildInfoJson = { _, _ -> JSONObject() },
             buildStateJson = { cid -> JSONObject().put("cid", cid) },
             onClientRegistered = {},
-            onWebPacketSubmitted = {},
+            onWebPacketSubmitted = { submitted.add(it) },
             mayClaimId = { id, _ -> id != "0x0000000000005057" }
         )
         try {
@@ -149,6 +164,12 @@ class ReviewFixesTest : PeerIdentityTestBase() {
             assertEquals(secret, register(""","guestSecret":"$secret"""").second.getString("clientToken"))
             assertEquals(409, register(id = "0x0000000000005057").first)
             assertEquals("", call("/api/state?clientNodeId=0x00C0FFEE1234BEEF", join).second.getString("cid"))
+            // Whoever could not get an ID can still call for help, and only for help.
+            fun send(type: String) = call("/api/send", join, """{"type":"$type","srcNodeId":"0x00C0FFEE1234BEEF","sosKey":"k1","payload":"x"}""").first
+            assertEquals(403, send("CHAT"))
+            assertEquals(200, send("SOS"))
+            assertEquals(200, send("SOS_CLEAR"))
+            assertEquals(listOf("" to "join|k1", "" to "join|k1"), submitted.map { it.clientNodeId to it.sessionKey })
             // Kept over a restart of the portal.
             server.stop()
             server.start("127.0.0.1")

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { fillsIn, repeatedChat } from "../src/net/repeatedChat.js";
+import { repeatedChat } from "../src/net/repeatedChat.js";
 import { placeByTime } from "../src/net/portalState.js";
 
 export function testRepeatedChat() {
@@ -17,15 +17,14 @@ export function testRepeatedChat() {
   assert.equal(repeatedChat([msg], { ...next, packetId: "p2" }, norm), undefined);
   assert.equal(repeatedChat([msg], { ...next, packetId: undefined }, norm), undefined);
   assert.equal(repeatedChat([{ ...msg, isSelf: true }], next, norm), undefined);
-  assert.equal(fillsIn("meet at Location not shared now", "meet at 37.9838, 23.7275 now"), true);
-  assert.equal(fillsIn("safe (Location not shared)", "safe (GPS 37.98, 23.72)"), true);
-  assert.equal(fillsIn("meet at Location not shared", "run away"), false);
-  assert.equal(fillsIn("meet at 37.9838, 23.7275", "meet at Location not shared"), false);
   const rows = [{ ts: 10 }, { ts: 30 }];
   placeByTime(rows, { ts: 20 });
   placeByTime(rows, { ts: 5 });
   assert.deepEqual(rows.map((r) => r.ts), [5, 10, 20, 30]);
   const main = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
   assert.match(main, /pkt\.type === "CHAT" && repeatedChat\(state\.messages,/, "incoming chat is checked");
+  assert.doesNotMatch(main, /shown\.text =/, "no copy rewrites a message that is shown");
+  assert.match(main, /pm_guest_secret_\$\{/, "one secret per host");
+  assert.doesNotMatch(main, /"pm_guest_secret"/);
   console.log("Repeated chat: OK");
 }

@@ -51,7 +51,7 @@ import { createOwnSos, createSosBook, ends, previewSos } from "./emergency/sosBo
 import { createPortalSync, placeByTime } from "./net/portalState.js";
 import { createVoicePlayer, createWalkie, takesVoice } from "./voice/walkie.js";
 import { takesFromChannel } from "./net/channelFilter.js";
-import { fillsIn, repeatedChat } from "./net/repeatedChat.js";
+import { repeatedChat } from "./net/repeatedChat.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
 import { canonicalId, certifies, idHex, isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
 import { checkReplacement } from "./crypto/nodeReplacement.js";
@@ -887,6 +887,8 @@ async function boot() {
   let localWs = null;
   let localWsAuthed = false;
   let portalAuthToken = "";
+  // Hotspots share one address, so what is kept per phone goes by its node ID.
+  let portalHostId = "";
   let expectedPortalTlsFp = "";
 
   function bootstrapPortalAuthFromUrl() {
@@ -935,11 +937,22 @@ async function boot() {
     return sent.some(Boolean);
   }
 
+  function portalSosKey() {
+    let key = localStorage.getItem("pm_sos_key");
+    if (!key) {
+      key = crypto.getRandomValues(new Uint32Array(4)).join("-");
+      localStorage.setItem("pm_sos_key", key);
+    }
+    return key;
+  }
+
   async function sendToPortal(pkt) {
     const body = {
       ...(pkt.packetId ? { packetId: pkt.packetId } : {}),
       srcNodeId: state.nodeId,
       srcCallsign: state.callsign,
+      // Tells this browser's SOS from another's when the phone has no ID for either.
+      sosKey: portalSosKey(),
       dstNodeId: pkt.dstNodeId || "ALL",
       type: pkt.type || "CHAT",
       payload: pkt.payload || "",
@@ -1263,15 +1276,8 @@ async function boot() {
         raiseSosAlert({ from: srcId, key: gate.proofKey || "", proven: gate.confirmed, at: sentAt }, pkt.srcCallsign || srcId, text);
       }
       const sender = pkt.srcCallsign || srcId;
-      const shown = pkt.type === "CHAT" && repeatedChat(state.messages, { packetId: pkt.packetId, threadId, from: srcId, sender }, normId);
-      if (shown) {
-        // The room copy came first: this one has the coordinates.
-        if (fillsIn(shown.text, text)) {
-          shown.text = text;
-          renderMessages();
-        }
-        return;
-      }
+      // Nothing of a second copy replaces what is shown: a chat packet is not signed.
+      if (pkt.type === "CHAT" && repeatedChat(state.messages, { packetId: pkt.packetId, threadId, from: srcId, sender }, normId)) return;
       if (!again) appendMessage({
         from: srcId,
         sos: pkt.type === "SOS",
@@ -1382,7 +1388,7 @@ async function boot() {
           publicKeyBase64: state.pubKeyB64,
           username: state.claimedUsername,
           // Shows the phone that the ID is still ours, also after a new scan.
-          guestSecret: localStorage.getItem("pm_guest_secret") || ""
+          guestSecret: localStorage.getItem(`pm_guest_secret_${portalHostId}`) || ""
         })
       });
       if (regRes.status === 409 && tokenStatusEl) {
@@ -1401,7 +1407,7 @@ async function boot() {
           portalAuthToken = String(regData.clientToken);
           try {
             sessionStorage.setItem("pm_portal_token", portalAuthToken);
-            localStorage.setItem("pm_guest_secret", portalAuthToken);
+            localStorage.setItem(`pm_guest_secret_${portalHostId}`, portalAuthToken);
           } catch {}
         }
         if (tokenStatusEl) {
@@ -1468,6 +1474,7 @@ async function boot() {
       const info = await infoRes.json();
       if (!info || !info.pulsemeshHost) return;
       state.isLocalHost = true;
+      portalHostId = String(info.hostNodeId || "");
       transportPill.textContent = t("pillHost", { name: info.callsign || "Android" });
       const walkie = document.getElementById("walkiePrivacy");
       walkie.textContent = t("walkieNearby");

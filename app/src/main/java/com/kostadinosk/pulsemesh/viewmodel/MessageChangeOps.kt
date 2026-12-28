@@ -164,7 +164,9 @@ internal fun MeshViewModel.isStoredPacket(c: IncomingPacketContext, thread: Stri
  */
 internal fun MeshViewModel.storedMessage(c: IncomingPacketContext, thread: String, text: String): MeshPacket? =
     entriesFrom(c, thread, c.packet.packetId).firstOrNull {
-        it.isUnsent || it.editedAtMs > 0L || it.content == text || (c.packet.type == "CHAT" && isSameButRedacted(it.content, text))
+        it.isUnsent || it.editedAtMs > 0L || it.content == text ||
+            // The room copy of a public message has no coordinates. Nothing of it replaces what is shown.
+            (thread == "channel_primary" && c.packet.type == "CHAT" && isSameButRedacted(it.content, text))
     }
 
 private fun isSameButRedacted(a: String, b: String) =

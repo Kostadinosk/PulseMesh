@@ -248,6 +248,9 @@ class PulseMeshWebServer(
     /** Which guest took which ID: the hash of its secret, kept until a wipe. */
     private fun guestPrefs() = context.getSharedPreferences("pm_portal_guests", Context.MODE_PRIVATE)
 
+    /** True if a guest took this ID here. */
+    fun isGuestId(nodeId: String): Boolean = guestPrefs().contains(PeerKeyPolicy.idHex(nodeId))
+
     fun forgetGuests() {
         clientTokenBindings.clear()
         guestPrefs().edit().clear().commit()
@@ -1113,14 +1116,19 @@ class PulseMeshWebServer(
         return nodeId
     }
 
+    /** An SOS and its end are taken from everybody at the hotspot, also from a guest whose ID was refused. */
+    private fun isCallForHelp(obj: JSONObject) = PeerKeyPolicy.isSosFamily(obj.optString("type").uppercase())
+
     private fun handleSendJson(obj: JSONObject, boundClientNodeId: String, sessionKey: String): WebSubmittedPacket {
         val authoritativeClientId = boundClientNodeId.trim()
-        require(authoritativeClientId.isNotBlank()) { "Authenticated session must be bound to a clientNodeId" }
-        activeClients[authoritativeClientId] = System.currentTimeMillis()
+        require(authoritativeClientId.isNotBlank() || isCallForHelp(obj)) { "Authenticated session must be bound to a clientNodeId" }
+        if (authoritativeClientId.isNotBlank()) activeClients[authoritativeClientId] = System.currentTimeMillis()
         val submitted = WebSubmittedPacket(
             packetId = obj.optString("packetId").ifBlank { "web_${System.currentTimeMillis()}" },
             clientNodeId = authoritativeClientId,
-            sessionKey = sessionKey,
+            // Without an ID every guest has the join token, so the page's own key tells them apart.
+            sessionKey = if (authoritativeClientId.isNotBlank()) sessionKey
+                else "join|" + obj.optString("sosKey").ifBlank { obj.optString("srcNodeId") },
             // The page names the sender "srcCallsign".
             callsign = obj.optString("callsign").ifBlank { obj.optString("srcCallsign") }.ifBlank { "WebNode" },
             publicKeyBase64 = obj.optString("publicKeyBase64", ""),
@@ -1322,12 +1330,12 @@ class PulseMeshWebServer(
             }
             "send" -> {
                 val boundId = conn.clientNodeId.trim()
-                if (boundId.isBlank()) {
+                val payloadObj = obj.optJSONObject("data") ?: obj
+                if (boundId.isBlank() && !isCallForHelp(payloadObj)) {
                     val err = JSONObject().put("event", "error").put("action", "send").put("error", "session_not_registered").toString()
                     runCatching { sendWsFrame(conn, 0x1, err.toByteArray(Charsets.UTF_8)) }
                     return
                 }
-                val payloadObj = obj.optJSONObject("data") ?: obj
                 val submitted = handleSendJson(payloadObj, boundId, conn.sessionKey)
                 val ack = JSONObject()
                     .put("event", "ack")
@@ -1744,13 +1752,13 @@ class PulseMeshWebServer(
                             writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
-                        if (auth.boundClientNodeId.isBlank()) {
-                            writeJson(output, 403, """{"ok":false,"error":"session_not_registered"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
-                            if (!keepAlive) break else continue
-                        }
                         val obj = runCatching { JSONObject(String(bodyBytes, Charsets.UTF_8)) }.getOrNull()
                         if (obj == null) {
                             writeJson(output, 400, """{"ok":false,"error":"invalid_json"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
+                        if (auth.boundClientNodeId.isBlank() && !isCallForHelp(obj)) {
+                            writeJson(output, 403, """{"ok":false,"error":"session_not_registered"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
                         handleSendJson(obj, auth.boundClientNodeId, extractBearerOrHeaderToken(headers))

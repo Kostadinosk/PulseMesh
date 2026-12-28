@@ -308,6 +308,12 @@ internal fun MeshViewModel.mayBrowserUse(nodeId: String, key: String): Boolean {
     val row = peersBackingMap[norm]
     if (row != null) return "WEB PORTAL" in row.transports
     val known = prefs.getPeerPublicKey(nodeId)
+    // A contact cannot be taken over by showing its public key: only a guest of this portal comes back.
+    if (!pulseMeshWebServer.isGuestId(nodeId)) {
+        return known == null && persistentChatManager.getAllThreadIds().none {
+            it.startsWith("dm_") && PeerKeyPolicy.idHex(it.removePrefix("dm_")) == PeerKeyPolicy.idHex(nodeId)
+        }
+    }
     return known == null || (known == key.trim() && !PeerKeyPolicy.certifies(nodeId, known))
 }
 

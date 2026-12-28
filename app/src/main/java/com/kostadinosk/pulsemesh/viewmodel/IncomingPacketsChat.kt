@@ -3,7 +3,6 @@
 
 package com.kostadinosk.pulsemesh.viewmodel
 
-import com.kostadinosk.pulsemesh.service.RelayLocationPolicy
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.service.FileCrypto
@@ -435,11 +434,6 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
             // text of an entry changes only with a change, which names the ID inside its encryption.
             val here = storedMessage(c, threadId, displayContent)
             if (here != null) {
-                // The room copy came first: the mesh original has the coordinates.
-                if (here.content == RelayLocationPolicy.publicText(displayContent) && here.content != displayContent && !here.isUnsent && here.editedAtMs == 0L) {
-                    persistentChatManager.fillContent(threadId, here.id, displayContent)
-                    refreshConversationsList()
-                }
                 if (isOpened) notePayload(threadId, here, packet.payload)
                 return true
             }
