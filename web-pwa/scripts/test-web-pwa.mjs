@@ -67,6 +67,7 @@ import { readTileConfig } from "../src/map/tacticalMap.js";
 import { testPeerKeyRules } from "./test-peer-keys.mjs";
 import { testCalls } from "./test-calls.mjs";
 import { testWalkieAndChannel } from "./test-walkie.mjs";
+import { testMessageChanges } from "./test-changes.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -668,12 +669,13 @@ async function testAccountClaimFitsRelayLimits() {
   const keys = await dr.generateIdentityKeyPair();
   const realFetch = globalThis.fetch;
   let sent;
+  let account;
   globalThis.fetch = async (url, init) => {
     sent = JSON.parse(init.body);
     return new Response("{}", { status: 201 });
   };
   try {
-    await claimUsernameAccount({
+    account = await claimUsernameAccount({
       relayBase: "https://relay.test",
       username: "u".repeat(24),
       pin: "a long enough passphrase",
@@ -691,6 +693,9 @@ async function testAccountClaimFitsRelayLimits() {
   for (const field of ["publicKeyBase64", "sig", "saltHex", "nodeId", "authVerifierHash", "unlockVerifierHash"]) {
     assert.ok(sent[field].length <= 512, `${field} is ${sent[field].length}`);
   }
+  // As Android: the Recovery Key alone, as typed without dashes, opens the account on a new device.
+  const proof = await dr.deriveVaultUnlockProof("u".repeat(24), account.recoveryKey.replace(/-/g, ""));
+  assert.equal(sent.recoveryVerifierHash, await dr.hashVaultUnlockProof(proof));
   console.log("PASS testAccountClaimFitsRelayLimits");
 }
 
@@ -921,5 +926,6 @@ await testUndecryptableInboxRowsStayOnRelay();
 await testCalls();
 await testWalkieAndChannel();
 await testPeerKeyRules();
+await testMessageChanges();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

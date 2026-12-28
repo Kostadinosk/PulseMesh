@@ -359,6 +359,17 @@
     </form>
   </dialog>
 
+  <dialog id="editMsgDialog" closedby="closerequest" aria-labelledby="editMsgTitle">
+    <h1 id="editMsgTitle" style="font-size:1.15rem;margin:0;" data-i18n="editMsgTitle">Edit message</h1>
+    <form method="dialog" style="margin:0;display:grid;gap:8px;">
+      <textarea id="editMsgInput" rows="3" required aria-labelledby="editMsgTitle"></textarea>
+      <div class="row-wrap">
+        <button type="submit" value="cancel" class="btn" style="flex:1;" formnovalidate data-i18n="cancel">Cancel</button>
+        <button type="submit" value="save" class="btn" style="flex:1;" data-i18n="saveEdit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- NATIVE MODAL DIALOG: ACTIVE VOICE CALL -->
   <dialog id="callDialog" closedby="closerequest" aria-labelledby="callDialogTitle">
     <h1 id="callDialogTitle" style="font-size:1.15rem;margin:0;" data-i18n="voiceCall">VOICE CALL</h1>

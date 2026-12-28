@@ -5,23 +5,33 @@
 import { verifyCallHeader } from "../crypto/doubleRatchet.js";
 import { canonicalId, certifies, idHex, isShortId, sameId } from "../crypto/peerKeyPolicy.js";
 import { ownPacketId } from "./oldAddress.js";
+import { checkReceipt } from "./messageChanges.js";
 
 const threadIsWith = (threadId, src) => String(threadId).startsWith("dm_") && idHex(threadId.slice(3)) === idHex(src);
 
 /**
  * CHAT_ACK and CHAT_READ. Only who a private message went to can confirm it, and a signature that is there must be
- * right. Phones and 2.4.9 web apps do not sign receipts, so an unsigned one from that ID still counts.
- * [contactId]: whose packet it is, if that contact uses an old address.
+ * right. A private message is marked read only by a receipt with a proof (docs/PROTOCOL.md section 9.3), and a
+ * contact who has proved one is not believed without it. Phones and web apps of 2.4.9 send none: delivered at most.
+ * [contactId]: whose packet it is, if that contact uses an old address. `provers`: the keys that have proved one.
  */
-export async function applyReceipt(messages, pkt, contactKey, contactId = "") {
+export async function applyReceipt(messages, pkt, contactKey, contactId = "", { myPrivB64 = "", provers = new Set() } = {}) {
   const src = contactId || String(pkt.srcNodeId || pkt.srcId || "").trim();
   if ((pkt.sig || pkt.headerSig) && contactKey && !(await verifyCallHeader(contactKey, pkt))) return false;
   const target = ownPacketId(pkt.payload);
   let changed = false;
   for (const m of messages) {
     if (!m.isSelf || m.packetId !== target) continue;
-    if (String(m.threadId).startsWith("dm_") && !threadIsWith(m.threadId, src)) continue;
-    const next = pkt.type === "CHAT_READ" ? "READ" : m.deliveryStatus === "READ" ? "READ" : "RECEIVED";
+    const isPrivate = String(m.threadId).startsWith("dm_");
+    if (isPrivate && !threadIsWith(m.threadId, src)) continue;
+    let proven = false;
+    if (isPrivate) {
+      const key = contactKey || m.toKey || "";
+      proven = await checkReceipt(m, pkt, key, myPrivB64);
+      if (proven === null || (!proven && provers.has(key))) continue;
+      if (proven) provers.add(key);
+    }
+    const next = m.deliveryStatus === "READ" || (proven && pkt.type === "CHAT_READ") ? "READ" : "RECEIVED";
     if (m.deliveryStatus !== next) {
       m.deliveryStatus = next;
       changed = true;
@@ -42,7 +52,8 @@ export async function applyDelete(messages, pkt, contactId = "") {
   if (!src || (ep && !sameId(ep, src))) return messages;
   const remaining = [];
   for (const m of messages) {
-    const proven = !m.isSelf && ownPacketId(m.packetId) === target && m.fromKey &&
+    // What was unsent stays as that: removed, a copy of it would be shown again.
+    const proven = !m.isSelf && !m.unsent && ownPacketId(m.packetId) === target && m.fromKey &&
       threadIsWith(m.threadId, contactId || src) && (await verifyCallHeader(m.fromKey, pkt));
     if (!proven) remaining.push(m);
   }
@@ -73,7 +84,7 @@ export async function resendTargets(messages, id, key, failedId = "") {
   const proven = await certifies(id, key);
   const target = ownPacketId(failedId);
   return messages.filter((m) =>
-    m.isSelf && threadIsWith(m.threadId, id) && ((proven && !m.fromShortId) || (Boolean(key) && m.toKey === key)) &&
+    m.isSelf && !m.unsent && threadIsWith(m.threadId, id) && ((proven && !m.fromShortId) || (Boolean(key) && m.toKey === key)) &&
     (target ? m.packetId === target : m.deliveryStatus !== "RECEIVED" && m.deliveryStatus !== "READ")
   ).slice(-3);
 }

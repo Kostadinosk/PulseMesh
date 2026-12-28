@@ -114,7 +114,7 @@ export async function openOnce(pkt, { messages, ...options }) {
   const opened = await openDirectMessage(pkt, options);
   // Asked once more: the other copy may have been shown in the meantime.
   const again = opened.failed ? sameCopy()
-    : shownBefore(messages(), pkt, opened.key).find((m) => m.wire === wire || m.text === opened.text);
+    : shownBefore(messages(), pkt, opened.key).find((m) => m.wire === wire || m.text === opened.text || m.unsent || m.editedAt);
   if (opened.failed) return again ? { again } : opened;
   return { ...opened, wire, ...(again ? { again } : {}) };
 }

@@ -56,11 +56,15 @@ import { checkReplacement } from "./crypto/nodeReplacement.js";
 import { createSessionResetLimiter, takeSignedPreKey } from "./net/peerGate.js";
 import { createContacts } from "./net/contacts.js";
 import { createMoveAnnouncer } from "./net/moveAnnouncer.js";
-import { openOnce } from "./net/directMessage.js";
+import { openDirectMessage, openOnce } from "./net/directMessage.js";
 import {
   applyDelete, applyReceipt, canonicalThreads, hasContact, hasMessages, moveChat, resendTargets, unlistedThreads, wroteTo, trimMessages
 } from "./net/chatChanges.js";
 import { signPacket } from "./net/signedPacket.js";
+import {
+  applyChange, applyHeld, asTypedText, encodeChange, isChangeText, isEditable, isSignedChange, noteSentPayload,
+  parseChange, payloadHash, receiptPacketId, signChange
+} from "./net/messageChanges.js";
 import { nodeReplacedPacket, planIdentityMove, retargetOutbox } from "./net/identityMove.js";
 import { refreshAccountRecord } from "./net/accountRecord.js";
 
@@ -141,6 +145,11 @@ async function boot() {
   const state = {
     nodeId: saved.nodeId || "",
     moves: Array.isArray(saved.moves) ? saved.moves : [],
+    // Changes that wait for their message, my changes that have not left, what was read, who proves receipts.
+    heldChanges: Array.isArray(saved.heldChanges) ? saved.heldChanges : [],
+    pendingChanges: Array.isArray(saved.pendingChanges) ? saved.pendingChanges : [],
+    seenChanges: new Set(saved.seenChanges || []),
+    provers: new Set(saved.provers || []),
     callsign: saved.callsign || (isIosDevice() ? "iPhone-Node" : "Web-Node"),
     passphrase: saved.passphrase && saved.passphrase.toLowerCase() !== "pulsemesh-tactical" ? saved.passphrase : "",
     claimedUsername: saved.claimedUsername || "",
@@ -439,15 +448,7 @@ async function boot() {
     for (const m of state.messages) {
       if (m.threadId === state.activeThreadId && !m.isSelf && !m.system && m.packetId && !m.readAckSent) {
         m.readAckSent = true;
-        const readPkt = {
-          dstNodeId: peerId,
-          type: "CHAT_READ",
-          payload: m.packetId,
-          srcNodeId: state.nodeId,
-          srcCallsign: state.callsign
-        };
-        sendLocalHostPacket(readPkt);
-        cfRealtime.send(readPkt);
+        sendReceipt("CHAT_READ", m.packetId, peerId, m.hash, m.fromKey);
       }
     }
   }
@@ -626,7 +627,7 @@ async function boot() {
       const preview = document.createElement("span");
       // An SOS stays on its row until it has been seen, also when newer messages follow it.
       const sos = previewSos(state.messages.filter((x) => x.threadId === id && x.sos && x.unread)) || (m?.sos ? m : null);
-      preview.textContent = sos ? `${sos.sender}: ${sos.text}` : id === "channel_primary" ? channelNote() : m?.text || t("noMessages");
+      preview.textContent = sos ? `${sos.sender}: ${sos.text}` : id === "channel_primary" ? channelNote() : m?.unsent ? t("unsentMessage") : m?.text || t("noMessages");
       if (sos) preview.className = "sos";
       middle.append(name, preview);
       const when = document.createElement("span");
@@ -808,22 +809,10 @@ async function boot() {
           title: t("delMsgTitle"),
           body: t(m.isSelf ? "delMsgSelf" : "delMsgOther"),
           localLabel: t("deleteForMe"),
-          // Others only take an unsend in a private chat, where the signature shows who wrote the message.
-          showUnsend: Boolean(m.isSelf && m.packetId && m.threadId.startsWith("dm_")),
+          showUnsend: Boolean(m.isSelf && m.packetId && !m.system && !m.unsent),
           onConfirm: (choice) => {
-            state.messages = state.messages.filter((x) => x !== m);
-            if (choice === "unsend_all" && m.packetId) {
-              const dst = m.threadId.startsWith("dm_") ? m.threadId.slice(3) : "ALL";
-              const delPkt = {
-                dstNodeId: dst,
-                type: "CHAT_DELETE",
-                payload: m.packetId,
-                srcNodeId: state.nodeId,
-                srcCallsign: state.callsign
-              };
-              sendLocalHostPacket(delPkt);
-              cfRealtime.send(delPkt);
-            }
+            if (choice === "unsend_all" && m.packetId) unsendMessage(m);
+            else state.messages = state.messages.filter((x) => x !== m);
             renderMessages();
           }
         });
@@ -836,8 +825,25 @@ async function boot() {
         bubble.appendChild(sender);
       }
       const body = document.createElement("div");
-      body.textContent = m.text;
-      bubble.append(body, meta, delBtn);
+      body.textContent = m.unsent ? t("unsentMessage") : m.text;
+      if (m.editedAt && !m.unsent) meta.textContent += ` \u00b7 ${t("edited")}`;
+      bubble.append(body);
+      const reactions = Object.entries(m.reactions || {}).filter(([, who]) => who.length);
+      if (reactions.length) {
+        const line = document.createElement("div");
+        line.textContent = reactions.map(([emoji, who]) => `${emoji} ${who.length}`).join("  ");
+        bubble.append(line);
+      }
+      bubble.append(meta, delBtn);
+      // In the public channel an edit would go out unencrypted, so only private chats have it.
+      if (m.isSelf && m.packetId && m.threadId.startsWith("dm_") && isEditable(m)) {
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "btn msg-edit";
+        editBtn.textContent = t("editMsg");
+        editBtn.addEventListener("click", () => openEditDialog(m));
+        bubble.append(editBtn);
+      }
       messageLogEl.appendChild(bubble);
     }
     messageLogEl.scrollTop = messageLogEl.scrollHeight;
@@ -863,7 +869,9 @@ async function boot() {
     sosAt = 0,
     sosConfirmed = false,
     sosKey = "",
-    sosId = ""
+    sosId = "",
+    from = "",
+    hash = ""
   }) {
     const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
     if (fromKey) msg.fromKey = fromKey;
@@ -871,6 +879,10 @@ async function boot() {
     if (system) msg.system = true;
     if (unread) msg.unread = true;
     if (sos) Object.assign(msg, { sos: true, sosFrom, sosAt, sosConfirmed, sosKey, sosId });
+    if (from) msg.from = from;
+    if (hash) msg.hash = hash;
+    applyHeld(msg, state.heldChanges);
+    saveConfig({ heldChanges: state.heldChanges });
     state.messages.push(msg);
     trimMessages(state.messages);
     renderMessages();
@@ -1027,6 +1039,7 @@ async function boot() {
       const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
       const freshSess = await initDoubleRatchetInitiator(normId(srcId), root, peer.publicKeyBase64);
       const enc = await doubleRatchetEncrypt(freshSess, orig.text);
+      await noteSentPayload(orig, enc.payload);
       state.ratchetSessions.set(contacts.sessionId(srcId), enc.session);
       const resendPkt = {
         packetId: orig.packetId,
@@ -1180,10 +1193,18 @@ async function boot() {
     }
 
     if (pkt.type === "CHAT_ACK" || pkt.type === "CHAT_READ") {
-      if (await applyReceipt(state.messages, signedPkt, keyBook.get(srcId)?.key || "", srcId)) {
+      const proofs = { myPrivB64: state.privKeyB64, provers: state.provers };
+      const confirmed = await applyReceipt(state.messages, signedPkt, keyBook.get(srcId)?.key || "", srcId, proofs);
+      saveConfig({ provers: [...state.provers] });
+      if (confirmed) {
         if (normId(pkt.dstNodeId) === normId(state.nodeId)) announcer.answered(srcId);
         renderMessages();
       }
+      return;
+    }
+
+    if (pkt.type === "MSG_CHANGE") {
+      if (!refused) await handleMessageChange(signedPkt, { srcId, received, gate });
       return;
     }
 
@@ -1226,7 +1247,7 @@ async function boot() {
         return;
       }
       if (opened.again && !opened.text) {
-        confirmDirectMessage(pkt.packetId, opened.again.threadId);
+        confirmDirectMessage(pkt.packetId, opened.again.threadId, await payloadHash(pkt.payload), opened.again.fromKey);
         return;
       }
       text = opened.text;
@@ -1247,6 +1268,9 @@ async function boot() {
       text = dec || "[Channel Decryption Failed]";
     }
 
+    // The text of a change is never a message, whatever packet carried it.
+    if (isChangeText(text)) return;
+
     if (pkt.type === "CHAT" || pkt.type === "E2EE_DM" || pkt.type === "SOS") {
       // An SOS is always shown. If it is not signed by the key known for its ID, it says so.
       if (pkt.type === "SOS" && !gate.confirmed) text = `${text} ${t("sosUnconfirmed")}`;
@@ -1256,7 +1280,13 @@ async function boot() {
         if (!sosBook.receive({ srcId, packetId: pkt.packetId, payload: pkt.payload || "", confirmed: gate.confirmed, timestamp: sentAt })) return;
         raiseSosAlert({ from: srcId, key: gate.proofKey || "", proven: gate.confirmed, at: sentAt }, pkt.srcCallsign || srcId, text);
       }
-      if (!again) appendMessage({
+      const hash = pkt.type === "E2EE_DM" ? await payloadHash(pkt.payload) : "";
+      // A second copy of an unsent or edited channel message does not bring the old text back.
+      const changedBefore = threadId === "channel_primary" && state.messages.some((m) =>
+        m.threadId === threadId && m.packetId === inPktId && sameId(m.from, srcId) && (m.unsent || m.editedAt));
+      if (!again && !changedBefore) appendMessage({
+        from: threadId === "channel_primary" && srcId !== "0x0000" ? srcId : "",
+        hash,
         sos: pkt.type === "SOS",
         sosFrom: srcId,
         sosAt: sentAt,
@@ -1273,17 +1303,194 @@ async function boot() {
         wire,
         unread: !onScreen(threadId)
       });
-      if (pkt.type === "E2EE_DM" && pkt.packetId) confirmDirectMessage(pkt.packetId, threadId);
+      if (pkt.type === "E2EE_DM" && pkt.packetId) confirmDirectMessage(pkt.packetId, threadId, hash, fromKey);
     }
   }
 
   /** The receipts for a direct message, also for one that arrives again: its first receipt may be lost. */
-  function confirmDirectMessage(packetId, threadId) {
+  function confirmDirectMessage(packetId, threadId, hash, key) {
     // Read only if it is on screen: on a phone the open chat can be behind the list.
     for (const type of onScreen(threadId) ? ["CHAT_ACK", "CHAT_READ"] : ["CHAT_ACK"]) {
-      const receipt = { dstNodeId: threadId.slice(3), type, payload: packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
-      sendLocalHostPacket(receipt);
-      cfRealtime.send(receipt);
+      sendReceipt(type, packetId, threadId.slice(3), hash, key);
+    }
+  }
+
+  /** `hash` and `key`: of the payload that was opened, and of its sender. Without them the receipt has no proof. */
+  async function sendReceipt(type, ackedId, dstNodeId, hash, key) {
+    const packetId = await receiptPacketId({
+      type, ackedId, me: state.nodeId, hash, myPrivB64: state.privKeyB64, peerPubB64: key
+    });
+    const receipt = { packetId, dstNodeId, type, payload: ackedId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+    sendLocalHostPacket(receipt);
+    cfRealtime.send(receipt);
+  }
+
+  /** MSG_CHANGE: an edit, unsend or reaction, in a private chat or the public channel. */
+  async function handleMessageChange(pkt, { srcId, received, gate }) {
+    if (srcId === "0x0000") return;
+    let payload = String(pkt.payload || "");
+    let from;
+    let change;
+    if (/^(ALL|BROADCAST)$/i.test(String(pkt.dstNodeId || ""))) {
+      if (/^PM[23]:/.test(payload)) payload = (await decryptChannelPayload(payload, state.passphrase)) || "";
+      change = parseChange(payload);
+      // Reactions in the public channel count only as the clear REACTION packet.
+      if (!change || change.op === "react" || !(await isSignedChange(change, "ALL", pkt.srcNodeId))) return;
+      from = { thread: "channel_primary", id: srcId };
+    } else {
+      const seen = await payloadHash(payload);
+      if (!isForMe(pkt.dstNodeId) || state.seenChanges.has(seen)) return;
+      const opened = await openDirectMessage(pkt, {
+        book: keyBook,
+        sessions: state.ratchetSessions,
+        sessionId: received.sessionId,
+        altSessionId: received.altSessionId,
+        via: received.via,
+        myPrivB64: state.privKeyB64,
+        myPubB64: state.pubKeyB64,
+        resolveSpk: resolveLocalSpkById
+      });
+      // Nothing is answered to one that does not open: a copy sent again must not end the session.
+      change = opened.text ? parseChange(opened.text) : null;
+      if (!change) return;
+      state.seenChanges.add(seen);
+      if (state.seenChanges.size > 200) state.seenChanges.delete(state.seenChanges.values().next().value);
+      const contact = await contacts.opened(pkt, opened.key);
+      keyNotice(contact.id, opened.notice || (gate.notice === "changed" ? "changed" : ""));
+      const peer = viewPeer(contact.id, { callsign: state.peers.get(normId(contact.id))?.callsign || pkt.srcCallsign || contact.id });
+      from = { thread: `dm_${peer.nodeId}`, id: contact.id, key: opened.key };
+    }
+    const changed = applyChange(state.messages, state.heldChanges, change, from);
+    saveConfig({ heldChanges: state.heldChanges, seenChanges: [...state.seenChanges] });
+    if (changed) renderMessages();
+  }
+
+  function unsendMessage(m) {
+    Object.assign(m, { unsent: true, text: "" });
+    delete m.outPkt;
+    delete m.reactions;
+    // A 2.4.9 web app knows only this one.
+    if (m.threadId.startsWith("dm_")) {
+      const delPkt = { dstNodeId: m.threadId.slice(3), type: "CHAT_DELETE", payload: m.packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+      sendLocalHostPacket(delPkt);
+      cfRealtime.send(delPkt);
+    }
+    queueChange(m, "unsend");
+  }
+
+  const editDialog = document.getElementById("editMsgDialog");
+  let editing = null;
+  function openEditDialog(m) {
+    editing = m;
+    document.getElementById("editMsgInput").value = m.text;
+    editDialog.returnValue = "";
+    editDialog.showModal();
+  }
+  editDialog.addEventListener("close", () => {
+    const m = editing;
+    editing = null;
+    const text = document.getElementById("editMsgInput").value.trim();
+    if (editDialog.returnValue !== "save" || !m || m.unsent || !text || text === m.text) return;
+    Object.assign(m, { text: asTypedText(text), editedAt: Date.now() });
+    queueChange(m, "edit");
+    renderMessages();
+  });
+
+  /** A change stays here until it has left. It holds no text: that is read from the chat when it goes. */
+  function queueChange(m, op) {
+    state.pendingChanges = state.pendingChanges.filter((c) => c.target !== m.packetId || (op !== "unsend" && c.op !== op));
+    state.pendingChanges.push({ thread: m.threadId, target: m.packetId, op, at: Date.now() });
+    saveConfig({ pendingChanges: state.pendingChanges });
+    sendPendingChanges();
+  }
+
+  let changesRunning = false;
+  let changesAgain = false;
+  async function sendPendingChanges() {
+    if (changesRunning) {
+      changesAgain = true;
+      return;
+    }
+    changesRunning = true;
+    try {
+      for (const pending of [...state.pendingChanges]) {
+        if (!(await sendChange(pending))) continue;
+        state.pendingChanges = state.pendingChanges.filter((c) => c !== pending);
+        saveConfig({ pendingChanges: state.pendingChanges });
+      }
+    } finally {
+      changesRunning = false;
+      if (changesAgain) {
+        changesAgain = false;
+        sendPendingChanges();
+      }
+    }
+  }
+
+  /** True if [pending] went out or has nothing left to say. */
+  async function sendChange(pending) {
+    const m = state.messages.find((x) => x.isSelf && x.packetId === pending.target);
+    if (!m || (pending.op === "edit" && m.unsent)) return true;
+    let change = { op: pending.op, id: pending.target, at: pending.op === "edit" ? m.editedAt : pending.at, text: pending.op === "edit" ? m.text : "" };
+    const isPrivate = m.threadId.startsWith("dm_");
+    const dstNodeId = isPrivate ? m.threadId.slice(3) : "ALL";
+    let payload;
+    if (isPrivate) {
+      await contacts.routeWhenChecked(dstNodeId, { written: true });
+      const peer = state.peers.get(normId(dstNodeId));
+      if (!peer?.publicKeyBase64 || !state.privKeyB64 || !(await contacts.mayWrite(dstNodeId))) return false;
+      // An old text does not follow a new key.
+      if (pending.op === "edit" && m.toKey && m.toKey !== peer.publicKeyBase64) return true;
+      const { enc } = await ratchetEncrypt(dstNodeId, peer, encodeChange(change));
+      if (!enc) return false;
+      payload = enc.payload;
+    } else {
+      change = await signChange(change, state.privKeyB64, state.pubKeyB64, state.nodeId);
+      payload = encodeChange(change);
+    }
+    const pkt = {
+      packetId: `chg_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+      dstNodeId, type: "MSG_CHANGE", payload,
+      senderPubKey: state.pubKeyB64 || "", srcNodeId: state.nodeId, srcCallsign: state.callsign
+    };
+    if (isPrivate) await announcer.before(dstNodeId);
+    return (await sendLocalHostPacket(pkt)) || (await cfRealtime.sendRouted(pkt)) !== "none";
+  }
+
+  /** Encrypts for a contact, in the session there is or a new one. `enc` is null if it could not. */
+  async function ratchetEncrypt(dstNodeId, peer, text) {
+    let errName = "IllegalStateError";
+    try {
+      const sessionId = contacts.sessionId(dstNodeId);
+      let sess = state.ratchetSessions.get(sessionId);
+      if (sess && (sess.pv || 2) === 2 && peer.spkId && peer.spkPub && peer.spkSig) {
+        state.ratchetSessions.delete(sessionId);
+        sess = null;
+      }
+      if (!sess) {
+        if (peer.spkId && peer.spkPub && peer.spkSig) {
+          sess = await initDoubleRatchetV3Initiator(
+            normId(dstNodeId),
+            state.privKeyB64,
+            state.pubKeyB64,
+            peer.publicKeyBase64,
+            peer.spkId,
+            peer.spkPub,
+            peer.spkSig
+          );
+        } else {
+          const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
+          sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
+        }
+      }
+      const protocol = (sess.pv || 2) >= 3 ? "PMDR3 E2EE" : "legacy PMDR2: peer has no signed prekey";
+      const enc = await doubleRatchetEncrypt(sess, text);
+      if (enc) state.ratchetSessions.set(sessionId, enc.session);
+      return { enc, protocol, errName };
+    } catch (err) {
+      errName = err?.name || err?.constructor?.name || "CryptoError";
+      console.error("DoubleRatchet encrypt failed:", errName);
+      return { enc: null, errName };
     }
   }
 
@@ -1502,7 +1709,7 @@ async function boot() {
   // shared channel room for a broadcast. The old own-room send is kept for the PWA-to-PWA case.
   const cfSendRaw = cfRealtime.send.bind(cfRealtime);
   // Messages and calls the user started. What the app answers by itself gets no lookup of its own.
-  const WRITTEN_TYPES = new Set(["E2EE_DM", "KEY_REQ", "CHAT_DELETE", "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE"]);
+  const WRITTEN_TYPES = new Set(["E2EE_DM", "KEY_REQ", "CHAT_DELETE", "MSG_CHANGE", "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE"]);
 
   async function routeRelayPacket(pkt) {
     if (!pkt || !state.claimedUsername || !state.authToken) return "none";
@@ -1592,6 +1799,7 @@ async function boot() {
   // neither, so what is held in its inbox ("ON ITS WAY") is not repeated.
   let outboxRunning = false;
   async function retryOutbox(onlyPeerId = "") {
+    sendPendingChanges();
     if (outboxRunning) return;
     outboxRunning = true;
     try {
@@ -2000,42 +2208,10 @@ async function boot() {
         restoreDraft();
         return;
       }
-      let enc = null;
-      let errName = "IllegalStateError";
-      let usedProtocol = "PMDR3 E2EE";
-      try {
-        const sessionId = contacts.sessionId(dstNodeId);
-        let sess = state.ratchetSessions.get(sessionId);
-        if (sess && (sess.pv || 2) === 2 && peer.spkId && peer.spkPub && peer.spkSig) {
-          state.ratchetSessions.delete(sessionId);
-          sess = null;
-        }
-        if (!sess) {
-          if (peer.spkId && peer.spkPub && peer.spkSig) {
-            sess = await initDoubleRatchetV3Initiator(
-              normId(dstNodeId),
-              state.privKeyB64,
-              state.pubKeyB64,
-              peer.publicKeyBase64,
-              peer.spkId,
-              peer.spkPub,
-              peer.spkSig
-            );
-          } else {
-            const root = await ecdhSharedBits(state.privKeyB64, peer.publicKeyBase64);
-            sess = await initDoubleRatchetInitiator(normId(dstNodeId), root, peer.publicKeyBase64);
-          }
-        }
-        usedProtocol = (sess.pv || 2) >= 3 ? "PMDR3 E2EE" : "legacy PMDR2: peer has no signed prekey";
-        enc = await doubleRatchetEncrypt(sess, text);
-        if (enc) {
-          state.ratchetSessions.set(sessionId, enc.session);
-          toKey = peer.publicKeyBase64;
-          wirePayload = enc.payload;
-        }
-      } catch (err) {
-        errName = err?.name || err?.constructor?.name || "CryptoError";
-        console.error("DoubleRatchet encrypt failed:", errName);
+      const { enc, protocol: usedProtocol, errName } = await ratchetEncrypt(dstNodeId, peer, asTypedText(text));
+      if (enc) {
+        toKey = peer.publicKeyBase64;
+        wirePayload = enc.payload;
       }
       if (!enc) {
         appendMessage({
@@ -2050,7 +2226,7 @@ async function boot() {
       }
       var dmTransportLabel = usedProtocol;
     } else if (globalThis.crypto?.subtle) {
-      wirePayload = await encryptChannelPayload(text, state.passphrase);
+      wirePayload = await encryptChannelPayload(asTypedText(text), state.passphrase);
       if (!wirePayload) {
         appendMessage({
           threadId: here(),
@@ -2069,7 +2245,7 @@ async function boot() {
       packetId,
       threadId: here(),
       sender: state.callsign,
-      text,
+      text: asTypedText(text),
       transport: wireType === "E2EE_DM" ? (dmTransportLabel || "PMDR3 E2EE") : "PM2 E2EE",
       isSelf: true,
       deliveryStatus: "SENT"
@@ -2084,6 +2260,7 @@ async function boot() {
       srcCallsign: state.callsign
     };
     if (appended && wireType === "E2EE_DM") {
+      await noteSentPayload(appended, wirePayload);
       appended.outPkt = outPkt;
       // If it has to be encrypted again, then only for this key.
       appended.toKey = toKey;

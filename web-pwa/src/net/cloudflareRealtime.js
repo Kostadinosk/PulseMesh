@@ -114,6 +114,9 @@ export async function claimUsernameAccount({
   };
   const pinVault = await encryptAccountVault(norm, saltHex, cleanPin, vaultPayload);
   const recoveryVault = await encryptAccountVault(norm, saltHex, normalizeRecoveryKey(recoveryKey), vaultPayload);
+  // Lets the Recovery Key alone open the account on a new device, as with accounts made on a phone.
+  const recoveryVerifierHash = await hashVaultUnlockProof(
+    await deriveVaultUnlockProof(norm, normalizeRecoveryKey(recoveryKey)));
   const claimedAt = Date.now();
   const canonical = `PM_CLAIM_V2|${norm}|${nodeId}|${pubKeyB64}|${claimedAt}`;
   const sig = await signMessageWithEcKey(privKeyB64, canonical);
@@ -131,6 +134,7 @@ export async function claimUsernameAccount({
       recoveryVault,
       authVerifierHash,
       unlockVerifierHash,
+      recoveryVerifierHash,
       claimedAt,
       sig
     })
