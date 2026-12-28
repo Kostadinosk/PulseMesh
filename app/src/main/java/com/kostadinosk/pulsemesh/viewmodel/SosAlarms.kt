@@ -12,10 +12,13 @@ import kotlinx.coroutines.flow.update
  */
 internal class SosAlarms {
     /** [sentAtMs] is the signed time of the SOS, by the sender's clock. */
-    private class Alarm(val text: String, val signerKey: String, val sentAtMs: Long)
+    private class Alarm(val text: String, val signerKey: String, val sentAtMs: Long, val earlier: List<Long>)
 
     private val active = LinkedHashMap<String, Alarm>()
     private val dismissed = HashSet<String>()
+
+    /** The times of the SOS that were cleared, for the hotspot page: it has its own copy of the alert. */
+    private val cleared = LinkedHashSet<Long>()
 
     /** Dismissals since the last alarm arrived or was cleared. */
     private var reveals = 0
@@ -34,18 +37,33 @@ internal class SosAlarms {
     @Synchronized
     fun add(owner: String, text: String, signerKey: String, sentAtMs: Long = 0L) {
         reveals = 0
-        active.remove(owner)
+        val before = active.remove(owner)
         dismissed.remove(owner)
-        active[owner] = Alarm(text, signerKey, sentAtMs)
+        cleared.remove(sentAtMs)
+        active[owner] = Alarm(text, signerKey, sentAtMs, before?.let { it.earlier + it.sentAtMs }.orEmpty().takeLast(8))
         if (active.size > MAX_ALARMS) active.remove(active.keys.first())?.also { dismissed.retainAll(active.keys) }
     }
 
     @Synchronized
     fun remove(owner: String) {
         reveals = 0
-        active.remove(owner)
+        active.remove(owner)?.let { alarm -> (alarm.earlier + alarm.sentAtMs).forEach(::noteCleared) }
         dismissed.remove(owner)
     }
+
+    /** Also for this phone's own SOS, which is not an alarm here. */
+    @Synchronized
+    fun noteCleared(sentAtMs: Long) {
+        cleared.add(sentAtMs)
+        if (cleared.size > MAX_ALARMS) cleared.remove(cleared.first())
+    }
+
+    @Synchronized
+    fun clearedTimes(): List<Long> = cleared.toList()
+
+    /** Every alarm that was not cleared, dismissed or not: owner, text and signed time. */
+    @Synchronized
+    fun all(): List<Triple<String, String, Long>> = active.map { Triple(it.key, it.value.text, it.value.sentAtMs) }
 
     /**
      * Only the alarm on screen: the user has not seen the others. But anyone can raise alarms under many keys, so the

@@ -70,8 +70,8 @@ private fun MeshViewModel.sendAsHost(type: String, payload: String, packetId: St
     )
 }
 
-private fun MeshViewModel.showPortalAlarm(text: String) {
-    sosAlarms.add(PORTAL_SOS_OWNER, text, signerKey = "")
+private fun MeshViewModel.showPortalAlarm(call: PortalSos.Call) {
+    sosAlarms.add(PORTAL_SOS_OWNER, call.text, signerKey = "", sentAtMs = call.raisedAtMs)
     val (owner, shown) = sosAlarms.latest() ?: return
     _uiState.update { it.copy(incomingSosAlert = shown, incomingSosAlertNodeId = owner) }
 }
@@ -109,7 +109,7 @@ internal fun MeshViewModel.raisePortalSos(submitted: WebSubmittedPacket, srcId: 
     portalSos.calls.remove(session)
     portalSos.calls[session] = PortalSos.Call(srcCallsign, content, now)
     _uiState.update { it.copy(packets = listOf(pkt) + it.packets, portalSosCount = portalSos.calls.size) }
-    showPortalAlarm(content)
+    showPortalAlarm(portalSos.calls.getValue(session))
     audioService.playSosAlarmPulse()
     refreshConversationsList()
     sendAsHost("SOS", content, submitted.packetId, now)
@@ -125,7 +125,7 @@ internal fun MeshViewModel.clearPortalSos(submitted: WebSubmittedPacket, srcCall
     }
     _uiState.update { it.copy(portalSosCount = portalSos.calls.size) }
     val left = portalSos.calls.values.lastOrNull()
-    if (left == null) clearSosOf(PORTAL_SOS_OWNER) else showPortalAlarm(left.text)
+    if (left == null) clearSosOf(PORTAL_SOS_OWNER) else showPortalAlarm(left)
     tellOthersAfterCancel(srcCallsign)
     return true
 }

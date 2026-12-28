@@ -67,6 +67,7 @@ import { readTileConfig } from "../src/map/tacticalMap.js";
 import { testPeerKeyRules } from "./test-peer-keys.mjs";
 import { testCalls } from "./test-calls.mjs";
 import { testWalkieAndChannel } from "./test-walkie.mjs";
+import { testPortalState } from "./test-portal-state.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -747,6 +748,7 @@ await testRefusedInboxPostStaysWaiting();
 await testAccountClaimFitsRelayLimits();
 await testCalls();
 await testWalkieAndChannel();
+testPortalState();
 await testPeerKeyRules();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

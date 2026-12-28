@@ -48,6 +48,7 @@ import { copiesTo, inboxForm, senderFirst } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
 import { createOwnSos, createSosBook, ends, previewSos } from "./emergency/sosBook.js";
+import { createPortalSync } from "./net/portalState.js";
 import { createVoicePlayer, createWalkie, takesVoice } from "./voice/walkie.js";
 import { takesFromChannel } from "./net/channelFilter.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
@@ -1287,6 +1288,64 @@ async function boot() {
     }
   }
 
+  // The phone says "refresh" for every packet it hears, so the state is asked for at most once per interval.
+  const PORTAL_STATE_MS = 1500;
+  let portalStateTimer = 0;
+  let portalStateAskedAt = 0;
+
+  function askPortalState() {
+    if (portalStateTimer) return;
+    portalStateTimer = setTimeout(() => {
+      portalStateTimer = 0;
+      portalStateAskedAt = Date.now();
+      if (localWs?.readyState === WebSocket.OPEN) localWs.send(JSON.stringify({ action: "state" }));
+    }, Math.max(0, portalStateAskedAt + PORTAL_STATE_MS - Date.now()));
+  }
+
+  const portalSync = createPortalSync({
+    load: () => {
+      try {
+        return JSON.parse(localStorage.getItem("pm_portal_seen"));
+      } catch {
+        return null;
+      }
+    },
+    save: (list) => {
+      try {
+        localStorage.setItem("pm_portal_seen", JSON.stringify(list));
+      } catch { /* full or blocked storage: it is kept until the page closes */ }
+    }
+  });
+
+  /** Chats, SOS and cleared SOS that reached the phone and not this page. */
+  function applyPortalState(data) {
+    const { rows, raise, silence, first } = portalSync.apply(data, { myId: state.nodeId, messages: state.messages });
+    for (const row of rows) {
+      const { sourceId, ts, ...message } = row;
+      if (message.threadId.startsWith("dm_")) {
+        message.threadId = `dm_${viewPeer(canonicalId(sourceId), { callsign: message.sender }).nodeId}`;
+      }
+      appendMessage({ ...message, transport: "HOTSPOT", unread: !first && !onScreen(message.threadId) }).ts = ts;
+    }
+    for (const alarm of raise) {
+      raiseSosAlert({ from: `portal:${alarm.from}`, key: "", proven: true, at: alarm.at }, alarm.from, alarm.text);
+    }
+    if (silence.length) {
+      const over = new Set(silence);
+      const shown = [...sosAlertList.children].filter((li) => over.has(Number(li.dataset.at)));
+      for (const li of shown) li.remove();
+      for (const m of state.messages) if (m.sos && over.has(m.sosAt)) m.sos = false;
+      if (shown.length) {
+        if (!sosAlertList.children.length && sosAlert.open) sosAlert.close("cleared");
+        showSosAlert();
+      }
+    }
+    if (rows.length || silence.length) {
+      renderMessages();
+      renderPeersAndThreads();
+    }
+  }
+
   async function connectAuthenticatedPortalSession() {
     if (!state.isLocalHost) return;
     const tokenStatusEl = document.getElementById("portalTokenStatus");
@@ -1355,6 +1414,15 @@ async function boot() {
         const msg = JSON.parse(ev.data);
         if (msg?.event === "auth_ok") {
           localWsAuthed = true;
+          askPortalState();
+          return;
+        }
+        if (msg?.event === "refresh") {
+          askPortalState();
+          return;
+        }
+        if (msg?.event === "state") {
+          applyPortalState(msg.data);
           return;
         }
         if (msg?.event === "auth_required" || msg?.event === "error") {

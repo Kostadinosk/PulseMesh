@@ -260,6 +260,7 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
     } else {
         // Remove our own red SOS waypoint from the map immediately on cancel!
         val clearId = "PKT#SOS_CLR_${now and 0xFFFF}"
+        sosAlarms.noteCleared(portalSos.ownRaisedAtMs)
         val clearMsg = "SOS CLEARED by ${state.operatorCallsign} (${state.localNodeId})"
         _uiState.update { cur ->
             cur.copy(
@@ -307,6 +308,7 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
         // To other phones our clear also ends the calls that browsers raised through us. Those are sent again.
         resendPortalSos(after = now)
     }
+    pulseMeshWebServer.notifyStateChanged()
 }
 
 internal fun MeshViewModel.saveDeviceProfileImpl(

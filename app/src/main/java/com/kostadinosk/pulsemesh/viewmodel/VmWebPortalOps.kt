@@ -411,7 +411,16 @@ internal fun MeshViewModel.buildWebPortalStateJsonImpl(
         })
     }
 
+    val alarmsArr = org.json.JSONArray()
+    fun alarm(at: Long, from: String, text: String) {
+        alarmsArr.put(org.json.JSONObject().put("at", at).put("from", from).put("text", text))
+    }
+    sosAlarms.all().forEach { (owner, text, at) -> alarm(at, owner, text) }
+    if (state.isSosActive) alarm(portalSos.ownRaisedAtMs, state.operatorCallsign, portalSos.ownPayload)
+
     val root = org.json.JSONObject().apply {
+        put("sosAlarms", alarmsArr)
+        put("sosCleared", org.json.JSONArray(sosAlarms.clearedTimes()))
         put("hostNode", hostObj)
         put("nodes", nodesArr)
         put("groups", groupsArr)
