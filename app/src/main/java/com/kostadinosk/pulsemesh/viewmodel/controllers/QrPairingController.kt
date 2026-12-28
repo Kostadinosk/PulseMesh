@@ -6,6 +6,7 @@ package com.kostadinosk.pulsemesh.viewmodel.controllers
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
 import com.kostadinosk.pulsemesh.model.GroupState
+import com.kostadinosk.pulsemesh.model.KeyNotice
 import com.kostadinosk.pulsemesh.model.MeshGroup
 import com.kostadinosk.pulsemesh.service.NfcPairingPayloadStore
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
@@ -13,6 +14,8 @@ import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.util.QrPairingAction
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
+import com.kostadinosk.pulsemesh.viewmodel.safetyDigits
+import com.kostadinosk.pulsemesh.viewmodel.unknownContactText
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -25,7 +28,10 @@ class QrPairingController(
     private val securityController: SecurityController,
     private val normalizeId: (String) -> String,
     private val onRegisterPeer: (peerNodeId: String, callsign: String, sourceTransport: String) -> Unit,
-    private val onAcceptChangedPeerKey: (String) -> Unit,
+    /** The user checked this key of this contact. False if another one arrived meanwhile. */
+    private val onAcceptChangedPeerKey: (peerNodeId: String, seenKey: String) -> Boolean,
+    /** A code the user scanned brought this contact's key. */
+    private val onKeyScanned: (peerNodeId: String, key: String) -> Unit,
     private val onUpdateGroups: (List<MeshGroup>) -> Unit,
     private val onSetMeshChannel: (String) -> Unit,
     private val onSetMeshPassphrase: (String) -> Unit,
@@ -120,6 +126,7 @@ class QrPairingController(
         if (peerId.isBlank() || normalizeId(peerId) == normalizeId(state.localNodeId)) {
             return Pair(false, "QR link does not contain a valid remote peer Node ID.")
         }
+        if (prefs.peerIds.isUnknownContact(peerId)) return Pair(false, unknownContactText(state.appLanguage))
         if (!trustScannedKey(peerId, peerPk, peerLinkSecret, peerSpkId, peerSpkPub, peerSpkSig)) return keyMismatch(peerId)
         if (peerUser.length >= 3) {
             prefs.saveUsernameClaim(
@@ -136,6 +143,7 @@ class QrPairingController(
             )
         }
         onRegisterPeer(peerId, peerCs, "QR TRUSTED")
+        onKeyScanned(peerId, peerPk)
         val gid = params["gid"].orEmpty().trim()
         val gn = params["gn"].orEmpty().trim().ifBlank { "Group $gid" }
         val gk = params["gk"].orEmpty().trim()
@@ -175,8 +183,16 @@ class QrPairingController(
         spkSignature: String
     ): Boolean {
         val hasKey = TacticalE2eeManager.isValidEcPublicKeyBase64(publicKey)
+        val wasPaused = prefs.keyNotice(prefs.peerIds.resolve(peerId)) == KeyNotice.PAUSED
+        val before = prefs.getPeerPublicKey(peerId)
         if (hasKey && !prefs.trustAndUpdatePeerPublicKey(peerId, publicKey)) return false
         if (linkSecret.isNotBlank()) prefs.savePeerLinkSecret(peerId, linkSecret)
+        // Scanning in person is a check. A mark of another key does not carry over to this one.
+        if (hasKey && (linkSecret.isNotBlank() || wasPaused)) {
+            prefs.markPeerExplicitlyVerified(peerId, true)
+        } else if (hasKey && before != null && before != publicKey.trim()) {
+            prefs.markPeerExplicitlyVerified(peerId, false)
+        }
         if (hasKey && spkId.isNotBlank() && spkPublicKey.isNotBlank() && spkSignature.isNotBlank()) {
             prefs.savePeerSignedPreKey(
                 nodeId = peerId,
@@ -202,6 +218,7 @@ class QrPairingController(
                 } else {
                     val peerCs = action.callsign.trim().ifBlank { peerId }
                     val peerUser = TacticalE2eeManager.normalizeUsername(action.username)
+                    if (prefs.peerIds.isUnknownContact(peerId)) return Pair(false, unknownContactText(state.appLanguage))
                     val trusted = trustScannedKey(
                         peerId, action.publicKeyBase64, action.pairLinkSecret,
                         action.spkId, action.spkPublicKeyBase64, action.spkSignatureBase64
@@ -222,6 +239,7 @@ class QrPairingController(
                         )
                     }
                     onRegisterPeer(peerId, peerCs, "QR / NFC TRUSTED")
+                    onKeyScanned(peerId, action.publicKeyBase64)
                     onRefreshConversations()
                     Pair(true, "Verified & paired peer $peerCs ($peerId)")
                 }
@@ -239,8 +257,9 @@ class QrPairingController(
                         .uppercase().replace(Regex("[^0-9A-F]"), "")
                     val rawFp = TacticalE2eeManager.deriveFingerprint(storedKey)
                         .uppercase().replace(Regex("[^0-9A-F]"), "")
-                    if (cleanExpected == pairFp || cleanExpected == rawFp) {
-                        onAcceptChangedPeerKey(action.nodeId)
+                    if ((cleanExpected == pairFp || cleanExpected == rawFp) &&
+                        onAcceptChangedPeerKey(action.nodeId, storedKey)
+                    ) {
                         Pair(true, "Safety number verified for ${action.nodeId}")
                     } else {
                         Pair(false, "Safety number mismatch for ${action.nodeId}!")
@@ -257,15 +276,8 @@ class QrPairingController(
                 } else if (remoteKey.isBlank()) {
                     Pair(false, "No public key on record for ${action.fromNodeId} yet. Add the contact first.")
                 } else {
-                    val mine = com.kostadinosk.pulsemesh.crypto.SafetyNumberUtil.compute60DigitSafetyNumber(
-                        localNodeId = state.localNodeId,
-                        localPublicKey = myKey.ifBlank { state.localNodeId },
-                        peerNodeId = action.fromNodeId,
-                        peerPublicKey = remoteKey
-                    ).replace(" ", "")
-                    if (mine == action.safetyNumber) {
-                        onAcceptChangedPeerKey(action.fromNodeId)
-                        prefs.markPeerExplicitlyVerified(fullId, true)
+                    val mine = safetyDigits(state.localNodeId, myKey, fullId, remoteKey)?.replace(" ", "")
+                    if (mine == action.safetyNumber && onAcceptChangedPeerKey(action.fromNodeId, remoteKey)) {
                         Pair(true, "Safety number matches ${action.fromNodeId}.")
                     } else {
                         Pair(false, "Safety number mismatch for ${action.fromNodeId}!")
@@ -285,6 +297,7 @@ class QrPairingController(
                         )
                         if (!trusted) return keyMismatch(inviterId)
                         onRegisterPeer(inviterId, action.inviterCallsign.ifBlank { inviterId }, "QR / NFC GROUP INVITE")
+                        onKeyScanned(inviterId, action.inviterPublicKeyBase64)
                     }
                     if (prefs.loadMeshGroups().any { it.groupId == gid }) {
                         return Pair(

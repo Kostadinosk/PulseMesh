@@ -264,7 +264,7 @@ class ExampleRobolectricTest {
     assertEquals(rotatedBobKeys.publicKeyBase64, prefs.getPendingChangedPeerPublicKey(peerId))
 
     // Explicit user verification accepts the new key & clears the warning
-    prefs.acceptChangedPeerPublicKey(peerId)
+    prefs.acceptChangedPeerPublicKey(peerId, rotatedBobKeys.publicKeyBase64)
     assertTrue(!prefs.isPeerKeyChanged(peerId))
     assertEquals(rotatedBobKeys.publicKeyBase64, prefs.getPeerPublicKey(peerId))
 

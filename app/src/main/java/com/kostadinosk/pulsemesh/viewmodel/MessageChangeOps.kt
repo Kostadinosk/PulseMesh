@@ -292,11 +292,13 @@ internal fun MeshViewModel.changeEntry(
             if (!entry.isEditable() || change.text.isBlank() || !isTypedText(change.text)) return false
             val isNewer = change.at > entry.editedAtMs &&
                 persistentChatManager.editPacketContent(thread, entry.id, change.text, change.at)
+            if (isNewer) notificationManager.replaceChatText(thread, entry.content, change.text)
             // Also an older edit says that its text is this message's.
             dropSentAgain(thread, change.target, entry.id, change.text, author) || isNewer
         }
         OP_UNSEND -> persistentChatManager.unsendPacket(entry.id, thread).also {
             if (it) dropFileOf(thread, entry)
+            if (it) notificationManager.replaceChatText(thread, entry.content, null)
         }
         else -> change.emoji.isNotBlank() && change.emoji.length <= MAX_EMOJI_CHARS &&
             isLatestReaction("$thread|${entry.id}|$actor|${change.emoji}", change.at) &&
@@ -437,6 +439,8 @@ private fun MeshViewModel.sendChange(pending: PendingChange): Boolean {
     val payload = when {
         thread.startsWith("dm_") -> {
             dst = thread.removePrefix("dm_")
+            // Like a message, its change waits while sending is paused, and old text does not follow a new key.
+            if (isSendingPaused(dst) || (pending.op == OP_EDIT && isOlderThanKeyChange(dst, entry))) return false
             val key = contactKeyOf(dst) ?: return false
             (securityController.encryptDmResult(fullIdOf(dst), key, change.encode()) as? DmEncryptResult.Success)
                 ?.wirePayload ?: return false

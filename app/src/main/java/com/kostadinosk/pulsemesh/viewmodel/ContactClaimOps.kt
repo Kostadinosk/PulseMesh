@@ -42,9 +42,13 @@ internal fun MeshPacket.showsChatIsWithSomeone(chatId: String): Boolean = when {
 /** The end of the badge of a received file. The start holds the packet ID, which the sender chooses. */
 private val FILE_BADGE = Regex(""" \| (FILE|VOICENOTE) [^|]*]$""")
 
-/** True for an own message that could not be encrypted yet because no key is known. */
+/** How an own message is marked that waits for the user to check the contact's new key. */
+internal const val PAUSED_TRANSPORT = "Paused: security key changed"
+
+/** True for an own message that could not be encrypted yet: no key is known, or sending is paused. */
 internal fun MeshPacket.waitsForKey(): Boolean =
     !isIncoming && (transport == "ECDH KEY PENDING" || transport == "Waiting for key exchange" ||
+        transport == PAUSED_TRANSPORT ||
         rawHexBadge.contains("KEY EXCHANGE PENDING"))
 
 /**

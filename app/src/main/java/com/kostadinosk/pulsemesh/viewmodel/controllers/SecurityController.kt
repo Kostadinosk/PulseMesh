@@ -191,6 +191,9 @@ class SecurityController(
         return (encryptDmResult(peerId, peerPubKeyBase64, plaintext) as? DmEncryptResult.Success)?.wirePayload
     }
 
+    fun isAnsweredHandshake(peerId: String, payload: String): Boolean =
+        DoubleRatchetEngine.isAnsweredHandshake(normalizePeer(peerId), payload)
+
     fun decryptDmResult(
         peerId: String,
         peerPubKeyBase64: String,

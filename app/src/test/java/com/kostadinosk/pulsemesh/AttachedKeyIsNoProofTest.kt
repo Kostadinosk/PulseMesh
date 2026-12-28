@@ -7,6 +7,7 @@ import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
 import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.NodeReplacementProof
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.viewmodel.AnnouncedIdentity
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
@@ -40,8 +41,10 @@ class AttachedKeyIsNoProofTest : PeerIdentityTestBase() {
     }
 
     /** The user answers in [thread]: the contact can read it, the attacker cannot. */
-    private fun assertOnlyReaches(vm: MeshViewModel, thread: String, contact: Phone, attacker: Phone) {
+    private fun assertOnlyReaches(vm: MeshViewModel, thread: String, contact: Phone, attacker: Phone, isPaused: Boolean = false) {
         val sent = vm.write(thread, "my reply")
+        // Another key was offered for a verified contact: nothing leaves until the user checks.
+        if (isPaused) return assertTrue("nothing is sent", sent.isEmpty())
         assertTrue("the reply was sent", sent.isNotEmpty())
         assertTrue(sent.all { opens(vm, attacker, it) == null })
         assertTrue(sent.any { opens(vm, contact, it) == "my reply" })
@@ -134,7 +137,7 @@ class AttachedKeyIsNoProofTest : PeerIdentityTestBase() {
             val vm = newViewModel()
             idle()
             vm.receive(dm(vm, web, "it is me", srcId = attacker.id), announce(attacker))
-            assertOnlyReaches(vm, "dm_${web.short}", web, attacker)
+            assertOnlyReaches(vm, "dm_${web.short}", web, attacker, isPaused = verified)
         }
     }
 
@@ -610,7 +613,8 @@ class AttachedKeyIsNoProofTest : PeerIdentityTestBase() {
             vm.receive(announce(attacker, srcId = contact.id))
             assertEquals(contact.pk, vm.prefs.getPeerPublicKey(contact.id))
             assertTrue(vm.prefs.isPeerExplicitlyVerified(contact.id))
-            assertOnlyReaches(vm, "dm_${contact.short}", contact, attacker)
+            // A browser's ID does not match its key, so another key for it can be its new one.
+            assertOnlyReaches(vm, "dm_${contact.short}", contact, attacker, isPaused = !PeerKeyPolicy.certifies(contact.id, contact.pk))
         }
     }
 

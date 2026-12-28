@@ -317,6 +317,8 @@ data class MeshUiState(
 
     val backupStatusMessage: String = "",
     val dmSecurityErrorBanner: String = "",
+    /** Asked after a scanned code: is an old chat without a key with this person? */
+    val oldChatQuestion: OldChatQuestion? = null,
 
     // Active Navigation Tab (1: Chats [default start], 0: Map, 2: Voice, 3: Settings)
     val selectedTabIndex: Int = 1
@@ -511,7 +513,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 forceImmediateUiUpdate = true
             )
         },
-        onAcceptChangedPeerKey = { acceptChangedPeerKey(it) },
+        onAcceptChangedPeerKey = { id, key -> acceptChangedPeerKey(id, key) },
+        onKeyScanned = { id, key -> onScannedKey(id, key) },
         onUpdateGroups = { updated -> _uiState.update { it.copy(meshGroups = updated) } },
         onJoinedByCode = { groupId, inviterId -> requestGroupJoin(groupId, inviterId) },
         onSetMeshChannel = { setMeshChannel(it) },
@@ -2384,7 +2387,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-        for (pkt in matchingPackets.distinctBy { it.id }) {
+        for (pkt in matchingPackets.distinctBy { it.id }.filterNot { isOlderThanKeyChange(peerNodeId, it) }) {
             retrySendChatPacket(pkt, forceReencryptDm = true)
         }
     }
@@ -2403,7 +2406,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         // The whole chat: newer entries, which others can add, must not hide a message that waits.
         val pending = matchingThreads.flatMap { tid ->
             persistentChatManager.findPackets(tid) { !it.isIncoming && it.waitsForKey() }
-        }.filter { !it.isDelivered }
+        }.filter { !it.isDelivered && !isOlderThanKeyChange(peerNodeId, it) }
         if (pending.isNotEmpty()) {
             ConnectionDoctor.logEvent(
                 ConnectionDoctor.Transport.DM,
@@ -3239,17 +3242,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     fun processIncomingPeerPublicKey(peerNodeId: String, incomingPubKey: String): String? =
         processIncomingPeerPublicKeyImpl(peerNodeId, incomingPubKey)
-
-    fun acceptChangedPeerKey(peerNodeId: String) {
-        val full = fullIdOf(peerNodeId)
-        val acceptedKey = prefs.acceptChangedPeerPublicKey(full) ?: return
-        securityController.resetPeerRatchetSession(full)
-        showPeerKey(full, acceptedKey)
-        refreshConversationsList()
-        flushPendingKeyExchangeDmsForPeer(full)
-        announcePublicKey(force = true)
-        triggerHaptic(45)
-    }
 
     fun toggleTransportMode() {
         toggleInternetEnabled()
@@ -5256,8 +5248,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(50)
     }
 
-    fun computePeerSafetyNumber(peerNodeId: String): String =
-        offlineBackupController.computePeerSafetyNumber(_uiState.value, peerNodeId)
 
     fun exportEncryptedBackupEnvelope(passphrase: String): Result<String> {
         return offlineBackupController.exportEncryptedBackupEnvelope(_uiState.value, passphrase)

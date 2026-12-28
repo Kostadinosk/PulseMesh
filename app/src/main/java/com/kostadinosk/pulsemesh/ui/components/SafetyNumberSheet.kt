@@ -56,11 +56,9 @@ import com.kostadinosk.pulsemesh.util.ThemePreset
 @Composable
 fun SafetyNumberSheet(
     localNodeId: String,
-    localPublicKey: String,
     peerNodeId: String,
     peerCallsign: String,
-    peerPublicKey: String,
-    isKeyChangedWarning: Boolean,
+    safetyNumber: String?,
     isVerified: Boolean,
     appLanguage: String,
     onMarkVerified: () -> Unit,
@@ -75,11 +73,9 @@ fun SafetyNumberSheet(
     ) {
         SafetyNumberSheetContent(
             localNodeId = localNodeId,
-            localPublicKey = localPublicKey,
             peerNodeId = peerNodeId,
             peerCallsign = peerCallsign,
-            peerPublicKey = peerPublicKey,
-            isKeyChangedWarning = isKeyChangedWarning,
+            safetyNumber = safetyNumber,
             isVerified = isVerified,
             appLanguage = appLanguage,
             onMarkVerified = onMarkVerified,
@@ -89,14 +85,13 @@ fun SafetyNumberSheet(
     }
 }
 
+/** [safetyNumber] is null while the contact's key is not known: then only their code can be scanned. */
 @Composable
 fun SafetyNumberSheetContent(
     localNodeId: String,
-    localPublicKey: String,
     peerNodeId: String,
     peerCallsign: String,
-    peerPublicKey: String,
-    isKeyChangedWarning: Boolean,
+    safetyNumber: String?,
     isVerified: Boolean,
     appLanguage: String,
     onMarkVerified: () -> Unit,
@@ -105,21 +100,13 @@ fun SafetyNumberSheetContent(
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
-    val safetyNumber = remember(localNodeId, localPublicKey, peerNodeId, peerPublicKey) {
-        SafetyNumberUtil.compute60DigitSafetyNumber(
-            localNodeId = localNodeId,
-            localPublicKey = localPublicKey.ifBlank { localNodeId },
-            peerNodeId = peerNodeId,
-            peerPublicKey = peerPublicKey.ifBlank { peerNodeId }
-        )
+    val qrBitmap: Bitmap? = remember(localNodeId, peerNodeId, safetyNumber) {
+        safetyNumber?.let {
+            val payload = SafetyNumberUtil.buildVerificationQrPayload(localNodeId, peerNodeId, it)
+            runCatching { QrCodeGenerator.generateBitmap(payload, 320) }.getOrNull()
+        }
     }
-    val qrPayload = remember(localNodeId, peerNodeId, safetyNumber) {
-        SafetyNumberUtil.buildVerificationQrPayload(localNodeId, peerNodeId, safetyNumber)
-    }
-    val qrBitmap: Bitmap? = remember(qrPayload) {
-        runCatching { QrCodeGenerator.generateBitmap(qrPayload, 320) }.getOrNull()
-    }
-    val groups = remember(safetyNumber) { safetyNumber.split(" ") }
+    val groups = safetyNumber?.split(" ").orEmpty()
 
     Column(
         modifier = Modifier
@@ -175,8 +162,23 @@ fun SafetyNumberSheetContent(
             }
         }
 
+        if (safetyNumber == null) {
+            Text(
+                text = AppStrings.tr(
+                    appLanguage,
+                    "No safety number yet, because their key is not known here. Scan the code on their phone.",
+                    "Δεν υπάρχει ακόμα αριθμός ασφαλείας, γιατί το κλειδί τους δεν είναι γνωστό εδώ. " +
+                        "Σαρώστε τον κωδικό στο τηλέφωνό τους."
+                ),
+                color = p.textPrimary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("safety_number_missing")
+            )
+        }
+
         // 12 x 5-digit Signal-style safety number grid (3 rows x 4 columns)
-        Column(
+        if (safetyNumber != null) Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .pulseSurfaceCard()
@@ -219,7 +221,7 @@ fun SafetyNumberSheetContent(
                 Spacer(Modifier.width(6.dp))
                 Text(AppStrings.tr(appLanguage, "Scan QR", "Σάρωση QR"), fontSize = 12.sp)
             }
-            Button(
+            if (safetyNumber != null) Button(
                 onClick = {
                     onMarkVerified()
                     onDismiss()
@@ -253,11 +255,9 @@ fun PreviewSafetyNumberSheet() {
         Surface(color = LocalPulseTokens.current.palette.surface) {
             SafetyNumberSheetContent(
                 localNodeId = "0xA1B2C3D4E5F60001",
-                localPublicKey = "LOCAL_DEMO_KEY",
                 peerNodeId = "0xF0E1D2C3B4A50002",
                 peerCallsign = "Bravo-02",
-                peerPublicKey = "PEER_DEMO_KEY",
-                isKeyChangedWarning = false,
+                safetyNumber = List(12) { "12345" }.joinToString(" "),
                 isVerified = false,
                 appLanguage = "en",
                 onMarkVerified = {},

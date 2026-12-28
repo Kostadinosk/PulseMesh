@@ -41,6 +41,10 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         deleteOwnChat(threadId)
         return
     }
+    if (isDm && prefs.peerIds.isUnknownContact(threadId.removePrefix("dm_"))) {
+        _uiState.update { it.copy(dmSecurityErrorBanner = unknownContactText(prefs.appLanguage)) }
+        return
+    }
     if (isDm) {
         prefs.removeDeletedDmPeerId(threadId.removePrefix("dm_"))
     }
@@ -71,6 +75,8 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     var canTransmitWire = true
     var inboxOnlyWithoutEcdh = false
     var dmSessionFailed = false
+    // Nothing is encrypted for a contact whose changed key the user still has to check.
+    val isPaused = isDm && isSendingPaused(targetDest)
 
     if (isGroupChat) {
         val groupKeyB64 = ensureGroupKey(targetDest)
@@ -84,6 +90,10 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
             canTransmitWire = false
             badge = "[$pktId | GROUP KEY PENDING]"
         }
+    } else if (isPaused) {
+        wirePayload = ""
+        canTransmitWire = false
+        badge = "[$pktId | SEND PAUSED]"
     } else if (isEncChannel || isDm) {
         if (isDm) {
             val peerPubKey = contactKeyOf(targetDest).orEmpty()
@@ -185,6 +195,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
         rssiDbm = realOutboundRssi,
         transport = when {
             dmSessionFailed -> "SESSION FAILED"
+            isPaused -> PAUSED_TRANSPORT
             !canTransmitWire -> "Waiting for key exchange"
             noRouteReason.isNotEmpty() -> noRouteReason
             else -> realOutboundTransport
@@ -216,7 +227,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     // Immediately display the message in the sender's chat list
     persistentChatManager.savePacket(threadId, userPacket)
     // From now on they are a contact the user chose, and can be told of the groups they are in.
-    if (isDm) sendWaitingGroupInvites(targetDest)
+    if (isDm && !isPaused) sendWaitingGroupInvites(targetDest)
     refreshConversationsList()
     scheduleAccountBackupSync()
     triggerHaptic(30)
@@ -391,6 +402,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
         prefs.removeDeletedDmPeerId(threadId.removePrefix("dm_"))
     }
     val targetDest = if (isDm) threadId.removePrefix("dm_") else packet.destId.ifBlank { "ALL" }
+    if (isDm && isSendingPaused(targetDest)) return
     val groupObj = if (isGroupChat) {
         state.meshGroups.find { it.groupId == targetDest } ?: prefs.loadMeshGroups().find { it.groupId == targetDest }
     } else null
@@ -647,7 +659,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
         } else {
             peer?.safetyFingerprint.orEmpty()
         }
-        val keyWarning = hasKeyWarning(fullPeerId)
+        val keyNotice = prefs.keyNotice(fullPeerId)
         val displayTitle = if (claim != null && !candidateCallsign.contains("@${claim.username}")) {
             "@${claim.username} • $candidateCallsign ($peerId)"
         } else {
@@ -677,7 +689,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
                 isPinned = false,
                 isOnline = peer != null || (claim != null && state.isInternetEnabled),
                 safetyFingerprint = safetyFp,
-                isKeyChangedWarning = keyWarning
+                isKeyChangedWarning = keyNotice != KeyNotice.NONE,
+                keyNotice = keyNotice
             )
         )
     }

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh
 
+import com.kostadinosk.pulsemesh.viewmodel.acceptChangedPeerKey
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -174,7 +175,7 @@ class PeerKeyPolicyTest : PeerIdentityTestBase() {
         assertTrue(vm.uiState.value.conversations.single { it.threadId == "dm_${old.short}" }.isKeyChangedWarning)
 
         // Accepting is the user's choice.
-        vm.acceptChangedPeerKey(old.short)
+        vm.acceptChangedPeerKey(old.short, new.pk)
         assertEquals(new.pk, vm.prefs.getPeerPublicKey(old.id))
         assertFalse(vm.prefs.isPeerKeyChanged(old.id))
     }

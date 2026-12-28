@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.util
 
+import com.kostadinosk.pulsemesh.model.KeyNotice
 import android.content.Context
 import android.content.SharedPreferences
 import com.kostadinosk.pulsemesh.crypto.AppLockTimeout
@@ -648,8 +649,33 @@ class DevicePreferences(context: Context) {
     /** When an unverified contact last moved to another key by itself, or 0. Cleared by [clearPeerKeyChangeNotice]. */
     fun peerKeyChangedAt(nodeId: String): Long = prefs.getLong(PeerIdBook.CHANGED_AT + normalizePeerKeyId(nodeId), 0L)
 
-    fun clearPeerKeyChangeNotice(nodeId: String) =
-        prefs.edit().remove(PeerIdBook.CHANGED_AT + normalizePeerKeyId(nodeId)).apply()
+    fun clearPeerKeyChangeNotice(nodeId: String) = prefs.edit()
+        .remove(PeerIdBook.CHANGED_AT + normalizePeerKeyId(nodeId))
+        .remove(NAME_MOVED + normalizePeerKeyId(nodeId))
+        .apply()
+
+    /** Forgets a key that waited for the user under [nodeId]. */
+    fun dropHeldKey(nodeId: String) {
+        val norm = normalizePeerKeyId(nodeId)
+        prefs.edit().remove(PeerIdBook.CHANGED + norm).remove(PeerIdBook.PENDING + norm).apply()
+        clearPeerKeyChangeNotice(nodeId)
+    }
+
+    /**
+     * What the chat with [nodeId] says about its key. A verified contact, or the new holder of its @username, is
+     * [KeyNotice.PAUSED] until the user checks. So is a contact whose offered key is the only one there is.
+     */
+    fun keyNotice(nodeId: String): KeyNotice {
+        val norm = normalizePeerKeyId(nodeId)
+        val moved = prefs.getString(NAME_MOVED + norm, null)
+        val isHeld = isPeerKeyChanged(nodeId)
+        return when {
+            moved == MOVED_FROM_VERIFIED -> KeyNotice.PAUSED
+            isHeld && (isPeerExplicitlyVerified(nodeId) || getPeerPublicKey(nodeId) == null) -> KeyNotice.PAUSED
+            isHeld || moved != null || peerKeyChangedAt(nodeId) > 0L -> KeyNotice.CHANGED
+            else -> KeyNotice.NONE
+        }
+    }
 
     fun getPendingChangedPeerPublicKey(nodeId: String): String? {
         val norm = normalizePeerKeyId(nodeId)
@@ -712,7 +738,7 @@ class DevicePreferences(context: Context) {
                 if (cached != null || prefs.contains("peer_verified_$norm") || getPeerLinkSecret(nodeId) != null) {
                     edit.putBoolean("peer_verified_$norm", false)
                 }
-                if (decision == PeerKeyPolicy.Decision.ACCEPT_CHANGED) {
+                if (cached != null) {
                     edit.putLong(PeerIdBook.CHANGED_AT + norm, System.currentTimeMillis())
                 }
                 edit.apply()
@@ -745,7 +771,7 @@ class DevicePreferences(context: Context) {
     @Synchronized
     fun trustAndUpdatePeerPublicKey(nodeId: String, incomingPubKeyBase64: String, settle: Boolean = true): Boolean {
         val cleanKey = incomingPubKeyBase64.trim()
-        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(cleanKey)) return false
+        if (!TacticalE2eeManager.isValidEcPublicKeyBase64(cleanKey) || peerIds.isUnknownContact(nodeId)) return false
         val existing = getPeerPublicKey(nodeId)
         if (existing != null && existing != cleanKey && PeerKeyPolicy.certifies(nodeId, existing)) return false
         storePeerKey(nodeId, cleanKey, settle)
@@ -756,17 +782,20 @@ class DevicePreferences(context: Context) {
         return true
     }
 
-    /** The user checked the contact: a waiting key is used from now on, and the contact is verified. */
-    fun acceptChangedPeerPublicKey(nodeId: String): String? {
+    /**
+     * The user checked [seenKey], the key that was on the screen: it is used from now on, and the contact is
+     * verified. False, and nothing changes, if another key arrived in the meantime.
+     */
+    @Synchronized
+    fun acceptChangedPeerPublicKey(nodeId: String, seenKey: String): Boolean {
         val norm = normalizePeerKeyId(nodeId)
-        getPendingChangedPeerPublicKey(nodeId)?.let { trustAndUpdatePeerPublicKey(nodeId, it) }
-        prefs.edit()
-            .putBoolean("peer_key_changed_$norm", false)
-            .remove("peer_pending_pubkey_$norm")
-            .putBoolean("peer_verified_$norm", true)
-            .apply()
-        clearPeerKeyChangeNotice(nodeId)
-        return getPeerPublicKey(nodeId)
+        val pending = getPendingChangedPeerPublicKey(nodeId)
+        val current = pending ?: getPeerPublicKey(nodeId)
+        if (current != null && current != seenKey) return false
+        // Also a key that was only known from a claim is saved now: the mark is about it.
+        if (!trustAndUpdatePeerPublicKey(nodeId, seenKey)) return false
+        prefs.edit().putBoolean("peer_verified_$norm", true).apply()
+        return true
     }
 
     /** A mark says that this key was checked, so without a key there is none. */
@@ -781,8 +810,10 @@ class DevicePreferences(context: Context) {
         }
     }
 
-    /** For screens, which know a contact by the short ID of its chat. */
-    fun isContactVerified(uiId: String): Boolean = isPeerExplicitlyVerified(peerIds.resolve(uiId))
+    /** For screens, which know a contact by the short ID of its chat. The mark is off while a change is unchecked. */
+    fun isContactVerified(uiId: String): Boolean = peerIds.resolve(uiId).let {
+        isPeerExplicitlyVerified(it) && !isPeerKeyChanged(it) && keyNotice(it) != KeyNotice.PAUSED
+    }
 
     fun markPeerExplicitlyVerified(nodeId: String, verified: Boolean = true) {
         val norm = normalizePeerKeyId(nodeId)
@@ -809,7 +840,11 @@ class DevicePreferences(context: Context) {
     fun restorePeerPublicKeys(keys: Map<String, String>) {
         keys.forEach { (rawId, pubKey) ->
             // The mark is about the key that is here, not about the one in the backup.
-            if (!isPeerExplicitlyVerified(rawId)) trustAndUpdatePeerPublicKey(rawId, pubKey, settle = false)
+            if (isPeerExplicitlyVerified(rawId)) return@forEach
+            val before = getPeerPublicKey(rawId)
+            if (trustAndUpdatePeerPublicKey(rawId, pubKey, settle = false) && before != null && before != pubKey.trim()) {
+                prefs.edit().putLong(PeerIdBook.CHANGED_AT + normalizePeerKeyId(rawId), System.currentTimeMillis()).apply()
+            }
         }
     }
 
@@ -1181,6 +1216,8 @@ class DevicePreferences(context: Context) {
 
     companion object {
         private const val MAX_DECLINED_INVITES = 200
+        private const val NAME_MOVED = "peer_name_moved_"
+        private const val MOVED_FROM_VERIFIED = "verified"
         const val LEGACY_CLOUDFLARE_RELAY_URL = "https://pulsemesh-username-relay.pulsemesh.workers.dev"
 
         /** The only relay the app talks to (v2.3.0: no self-hosting). */
@@ -1709,6 +1746,7 @@ class DevicePreferences(context: Context) {
             )
             if (decision == PeerKeyPolicy.Decision.REJECT || decision == PeerKeyPolicy.Decision.HOLD_PENDING) return false
         }
+        if (!isOwn && key.isNotEmpty()) noteNameMoved(claims.firstOrNull { it.username == norm }, record)
         val updated = (claims.filterNot { it.username == norm } + record.copy(username = norm)).takeLast(200)
         val arr = org.json.JSONArray()
         for (item in updated) {
@@ -1717,6 +1755,25 @@ class DevicePreferences(context: Context) {
         prefs.edit().putString("known_username_claims_json", arr.toString()).apply()
         if (norm == claimedUsername) noteLocalAccount()
         return true
+    }
+
+    /**
+     * A @username now means another key under another ID. Both chats say so. If the old holder was verified, nothing
+     * is sent to either until the user checks, unless the user verified the new one already.
+     */
+    private fun noteNameMoved(before: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord?, now: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord) {
+        val oldKey = before?.publicKeyBase64?.trim().orEmpty()
+        if (before == null || oldKey.isEmpty() || oldKey == now.publicKeyBase64.trim()) return
+        if (PeerKeyPolicy.idHex(before.nodeId) == PeerKeyPolicy.idHex(now.nodeId)) return
+        // The old key itself said where the contact went.
+        if (lastReplacementAt(before.nodeId) > 0L) return
+        val isNewChecked = isPeerExplicitlyVerified(now.nodeId)
+        val wasVerified = isPeerExplicitlyVerified(before.nodeId) ||
+            prefs.getString(NAME_MOVED + normalizePeerKeyId(before.nodeId), null) == MOVED_FROM_VERIFIED
+        val state = if (wasVerified && !isNewChecked) MOVED_FROM_VERIFIED else "moved"
+        val edit = prefs.edit().putString(NAME_MOVED + normalizePeerKeyId(before.nodeId), state)
+        if (!isNewChecked) edit.putString(NAME_MOVED + normalizePeerKeyId(now.nodeId), state)
+        edit.apply()
     }
 
     private fun hasBlockedName(claim: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord): Boolean =

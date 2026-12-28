@@ -60,6 +60,9 @@ import com.kostadinosk.pulsemesh.ui.components.PulseMeshTopBar
 import com.kostadinosk.pulsemesh.ui.components.ConnectShareSheet
 import com.kostadinosk.pulsemesh.ui.components.EmergencySosSheet
 import com.kostadinosk.pulsemesh.ui.components.SafetyNumberSheet
+import com.kostadinosk.pulsemesh.viewmodel.acceptChangedPeerKey
+import com.kostadinosk.pulsemesh.viewmodel.answerOldChatQuestion
+import com.kostadinosk.pulsemesh.viewmodel.safetyNumberOf
 import com.kostadinosk.pulsemesh.ui.components.TacticalMap
 import com.kostadinosk.pulsemesh.ui.components.TelemetryStatusDrawer
 import com.kostadinosk.pulsemesh.ui.components.TelemetryHudCard
@@ -732,7 +735,7 @@ class MainActivity : FragmentActivity() {
                                             viewModel.setTab(2)
                                         },
                                         onMessage = { viewModel.setTab(1) },
-                                        onVerifyFingerprint = { peerId -> viewModel.acceptChangedPeerKey(peerId) },
+                                        onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
                                         modifier = Modifier.align(Alignment.BottomCenter),
                                     )
                                 }
@@ -760,7 +763,7 @@ class MainActivity : FragmentActivity() {
                                         },
                                         onRotateKeys = { viewModel.rotateEncryptionKeys() },
                                         onCreateGroup = { groupName, memberIds -> viewModel.createMeshGroup(groupName, memberIds) },
-                                        onVerifyFingerprint = { peerId -> viewModel.acceptChangedPeerKey(peerId) },
+                                        onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
                                         onOpenSafetyNumber = { peerId, peerName -> safetyNumberPeer = peerId to peerName },
                                         onConnectPeerViaWifi = { peerId -> viewModel.connectPeerViaWifi(peerId) },
                                         onPlayVoiceClip = { viewModel.audioService.playAudioBase64(it) },
@@ -800,7 +803,7 @@ class MainActivity : FragmentActivity() {
                                         },
                                         onRotateKeys = { viewModel.rotateEncryptionKeys() },
                                         onCreateGroup = { groupName, memberIds -> viewModel.createMeshGroup(groupName, memberIds) },
-                                        onVerifyFingerprint = { peerId -> viewModel.acceptChangedPeerKey(peerId) },
+                                        onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
                                         onOpenSafetyNumber = { peerId, peerName -> safetyNumberPeer = peerId to peerName },
                                         onConnectPeerViaWifi = { peerId -> viewModel.connectPeerViaWifi(peerId) },
                                         onPlayVoiceClip = { viewModel.audioService.playAudioBase64(it) },
@@ -865,7 +868,7 @@ class MainActivity : FragmentActivity() {
                                     onCreateGroup = { groupName, memberIds ->
                                         viewModel.createMeshGroup(groupName, memberIds)
                                     },
-                                    onVerifyFingerprint = { peerId -> viewModel.acceptChangedPeerKey(peerId) },
+                                    onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
                                         onOpenSafetyNumber = { peerId, peerName -> safetyNumberPeer = peerId to peerName },
                                         onConnectPeerViaWifi = { peerId -> viewModel.connectPeerViaWifi(peerId) },
                                     onPlayVoiceClip = { viewModel.audioService.playAudioBase64(it) },
@@ -1360,21 +1363,38 @@ class MainActivity : FragmentActivity() {
 
                 // PulseMesh v2.0 Interactive Safety Number & Key Verification Sheet
                 safetyNumberPeer?.let { (peerId, peerName) ->
-                    val convo = state.conversations.firstOrNull { it.peerNodeId == peerId }
-                    val peerNode = state.nodes.firstOrNull { it.id == peerId }
+                    // Read once: what is accepted is what is on the screen, also if another key arrives now.
+                    val view = remember(peerId) { viewModel.safetyNumberOf(peerId) }
+                    val toastContext = androidx.compose.ui.platform.LocalContext.current
                     SafetyNumberSheet(
                         localNodeId = state.localNodeId,
-                        localPublicKey = state.ecPublicKey,
-                        peerNodeId = peerId,
+                        peerNodeId = view.peerId,
                         peerCallsign = peerName,
-                        peerPublicKey = convo?.safetyFingerprint.orEmpty().ifBlank { peerId },
-                        isKeyChangedWarning = convo?.isKeyChangedWarning == true,
-                        isVerified = convo?.isKeyChangedWarning == false && !convo.safetyFingerprint.isNullOrBlank(),
+                        safetyNumber = view.digits,
+                        isVerified = view.isVerified,
                         appLanguage = state.appLanguage,
-                        onMarkVerified = { viewModel.acceptChangedPeerKey(peerId) },
+                        onMarkVerified = {
+                            val accepted = view.key?.let { viewModel.acceptChangedPeerKey(peerId, it) } == true
+                            if (!accepted) {
+                                android.widget.Toast.makeText(
+                                    toastContext,
+                                    com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                        state.appLanguage,
+                                        "Their key changed again. Open the safety number again.",
+                                        "Το κλειδί τους άλλαξε ξανά. Ανοίξτε πάλι τον αριθμό ασφαλείας."
+                                    ),
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
                         onScanPeerQr = { showQrScannerDialog = true },
                         onDismiss = { safetyNumberPeer = null }
                     )
+                }
+                state.oldChatQuestion?.let { question ->
+                    com.kostadinosk.pulsemesh.ui.components.OldChatDialog(question.name, state.appLanguage) {
+                        viewModel.answerOldChatQuestion(it)
+                    }
                 }
 
                 // One-time privacy notice for 2.1.x BLE Compatibility Mode (default ON in 2.2.2, planned OFF in 2.3.0)
