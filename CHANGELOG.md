@@ -16,6 +16,8 @@ All notable changes to PulseMesh are documented in this file.
 - Guests of the hotspot page can use the walkie-talkie, but cannot make private calls.
 - If the security key of a contact changed, check it in the chat before you call.
 - The walkie-talkie cannot be used during a call.
+- Removed the unused Android push (UnifiedPush) receiver, which any app on the phone could call.
+- **Web push now works** once the relay has its keys: a browser that enabled it is told that a message arrived. The push carries no message, name or key.
 - **Web app:** calls with 2.5.0 phones are encrypted and work over the relay again (call signals were never sent there). The web app never rings for a stranger it has not heard before.
 - **Web app:** the walkie-talkie button works. It is open to everyone on the channel, and the page says so.
 - **Web app:** an SOS and its cancellation from a phone now arrive over the internet relay.
@@ -83,7 +85,7 @@ All notable changes to PulseMesh are documented in this file.
 
 ### Added
 - **Hybrid tells you why it cannot find peers.** The top bar says "Hybrid: set @username" when no username is registered on the phone, and the Connection Doctor report has a new `Channel room:` line (connected or not, room, frames sent, received and unreadable) plus events for room connected, room disconnected, needs a username, and frames that could not be decrypted.
-- **Relay health check** now reports `schemaOk`, so a relay database that is older than the relay code shows up on a health check instead of as a failed registration. A manual script, `relay-contract-tests/room-live.mjs`, checks that two accounts in one room receive each other's messages.
+- **Relay health check** now reports `schemaOk`, so a relay database that is older than the relay code shows up on a health check instead of as a failed registration. A manual script, `relay-contract-tests/manual/room-live.mjs`, checks that two accounts in one room receive each other's messages.
 
 ## [2.4.2] - 2026-12-07
 

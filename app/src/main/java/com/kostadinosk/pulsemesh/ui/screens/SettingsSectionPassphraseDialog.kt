@@ -43,7 +43,7 @@ internal fun SettingsPassphraseDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        AppStrings.tr(lang, "Set the same shared passphrase on your team's devices to derive the private hashed ntfy.sh topic and AES-256-GCM payload encryption key.", "Ορίστε την ίδια κοινή φράση πρόσβασης στις συσκευές της ομάδας για να παραχθούν το ιδιωτικό θέμα ntfy.sh και το κλειδί κρυπτογράφησης AES-256-GCM."),
+                        AppStrings.tr(lang, "Set the same passphrase on your team's devices. It gives them their own channel room on the relay and the AES-256-GCM key of that channel.", "Ορίστε την ίδια φράση πρόσβασης στις συσκευές της ομάδας. Τους δίνει δικό τους δωμάτιο καναλιού στον αναμεταδότη και το κλειδί AES-256-GCM του καναλιού."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )
                     OutlinedTextField(

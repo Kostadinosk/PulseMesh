@@ -17,9 +17,15 @@
  * - Account fields are size limited; the database never holds an IP address, only keyed hashes of the sender's network
  * - A deleted name leaves a keyed hash, so that the old public record cannot claim it again
  * - A daily cron removes old rate limit, challenge, lockout and inbox rows, and push rows with no account
+ * - Web Push wakeups without a body go to browser push services only, when no connected app took the wakeup
  * - Realtime WebRTC signaling, voice frames, typing indicators, and inbox wakeups run over authenticated Durable Object WebSockets
  */
 
+import { isAllowedPushEndpoint, sendWakeup } from "./webpush.js";
+
+// A socket counts as reached only if it pinged this lately: a suspended phone or a lost network leaves it open.
+// Android pings after 20 s without traffic, the web app every 25 s.
+const SOCKET_SEEN_MS = 45 * 1000;
 const USERNAME_RE = /^[a-z0-9_-]{3,24}$/;
 const MAX_ENVELOPE_BYTES = 65536;
 const MAX_BACKUP_BYTES = 524288;
@@ -67,6 +73,7 @@ const FIELD_LIMITS = {
   nodeId: MAX_FIELD_CHARS,
   authVerifierHash: MAX_FIELD_CHARS,
   unlockVerifierHash: MAX_FIELD_CHARS,
+  recoveryVerifierHash: MAX_FIELD_CHARS,
 };
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
@@ -315,6 +322,27 @@ async function insertUser(env, values) {
   return Boolean(result.meta?.changes);
 }
 
+// Lets the Recovery Key alone fetch the vaults. Its own statement: a database without the column keeps working.
+async function setRecoveryVerifier(env, username, authVerifierHash, value) {
+  try {
+    await env.DB.prepare("UPDATE users SET recovery_verifier_hash = ? WHERE username = ? AND auth_verifier_hash = ?")
+      .bind(value, username, authVerifierHash)
+      .run();
+  } catch (e) {
+    if (!String(e?.message).includes("recovery_verifier_hash")) throw e;
+  }
+}
+
+async function recoveryVerifierOf(env, username) {
+  try {
+    const row = await env.DB.prepare("SELECT recovery_verifier_hash FROM users WHERE username = ?").bind(username).first();
+    return row?.recovery_verifier_hash || "";
+  } catch (e) {
+    if (!String(e?.message).includes("recovery_verifier_hash")) throw e;
+    return "";
+  }
+}
+
 // Where failed unlock proofs are counted. A PV3 vault needs a passphrase of 12 characters or more, so each network
 // gets its own count and a stranger cannot lock the owner out. An older vault may sit behind a short PIN that can be
 // guessed, so it keeps one count for everybody.
@@ -453,14 +481,16 @@ export class PulseMeshRealtimeHub {
     if (request.method === "POST" && url.pathname === "/notify") {
       try {
         const payload = await request.text();
+        let delivered = 0;
         for (const ws of this.ctx.getWebSockets()) {
           try {
             ws.send(payload);
+            if (Date.now() - (ws.deserializeAttachment()?.seenAt || 0) < SOCKET_SEEN_MS) delivered++;
           } catch {
             // Closed sockets are evicted automatically by runtime
           }
         }
-        return jsonResponse({ ok: true, recipients: this.ctx.getWebSockets().length });
+        return jsonResponse({ ok: true, delivered });
       } catch {
         return jsonResponse({ error: "Notify failed" }, 500);
       }
@@ -492,6 +522,7 @@ export class PulseMeshRealtimeHub {
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server, [verifiedUser]);
+    server.serializeAttachment({ seenAt: Date.now() });
 
     try {
       server.send(
@@ -535,6 +566,8 @@ export class PulseMeshRealtimeHub {
     }
 
     if (parsed.type === "PING") {
+      // Kept on the socket, so that it survives hibernation. A hidden page says "away": it may be suspended next.
+      ws.serializeAttachment({ seenAt: parsed.away ? 0 : Date.now() });
       try {
         ws.send(JSON.stringify({ type: "PONG", timestamp: Date.now() }));
       } catch {
@@ -578,7 +611,7 @@ export class PulseMeshRealtimeHub {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return jsonResponse({ ok: true });
 
     const url = new URL(request.url);
@@ -686,6 +719,8 @@ export default {
       if (!claimed) {
         return jsonResponse({ error: "Username already claimed", code: "ALREADY_CLAIMED" }, 409);
       }
+      const recoveryVerifierHash = String(body.recoveryVerifierHash || "").trim();
+      if (recoveryVerifierHash) await setRecoveryVerifier(env, username, authVerifierHash, recoveryVerifierHash);
 
       return jsonResponse({ ok: true, username, claimedAt }, 201);
     }
@@ -786,11 +821,11 @@ export default {
         ""
       ).trim();
       const legacyUnlockProof = String((body && body.legacyUnlockProof) || "").trim();
-      if (!authorized && row.unlock_verifier_hash) {
-        const candidateProofs = [unlockProof, legacyUnlockProof].filter(Boolean);
-        for (const cand of candidateProofs) {
+      if (!authorized) {
+        const verifiers = [row.unlock_verifier_hash, await recoveryVerifierOf(env, username)].filter(Boolean);
+        for (const cand of [unlockProof, legacyUnlockProof].filter(Boolean)) {
           const computedHash = await sha256LowerHex(`PM_VAULT_PROOF_V3:${cand}`);
-          if (constantTimeEqual(computedHash, row.unlock_verifier_hash)) {
+          if (verifiers.some((verifier) => constantTimeEqual(computedHash, verifier))) {
             authorized = true;
             break;
           }
@@ -854,7 +889,7 @@ export default {
       if (!USERNAME_RE.test(username)) return jsonResponse({ error: "Invalid username" }, 400);
 
       const existing = await env.DB.prepare(
-        "SELECT public_key_b64, auth_verifier_hash, claimed_at FROM users WHERE username = ?"
+        "SELECT public_key_b64, auth_verifier_hash, claimed_at, recovery_vault FROM users WHERE username = ?"
       )
         .bind(username)
         .first();
@@ -917,6 +952,13 @@ export default {
         )
         .run();
       if (!updated.meta?.changes) return jsonResponse({ error: "Not found" }, 404);
+      // A new key or recovery vault ends the old Recovery Key's access, also when the client sends no new proof.
+      const recoveryVerifierHash = String(body.recoveryVerifierHash || "").trim();
+      const isReplaced = newPubKey !== existing.public_key_b64 ||
+        Boolean(body.recoveryVault && body.recoveryVault !== existing.recovery_vault);
+      if (recoveryVerifierHash || isReplaced) {
+        await setRecoveryVerifier(env, username, existing.auth_verifier_hash, recoveryVerifierHash);
+      }
 
       return jsonResponse({ ok: true, username });
     }
@@ -964,8 +1006,8 @@ export default {
         removeRest("auth_challenges", "username = ?", username),
         removeRest("push_subscriptions", "username = ?", username),
         removeRest(
-          "rate_limits", "bucket IN (?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?",
-          `recv_in:${username}`, `update:${username}`, `ack:${username}`,
+          "rate_limits", "bucket IN (?, ?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?",
+          `recv_in:${username}`, `update:${username}`, `ack:${username}`, `push_wake:${username}`,
           turnRows.length, turnRows, pushRows.length, pushRows
         ),
       ];
@@ -1070,10 +1112,11 @@ export default {
       const insertedId = res.meta?.last_row_id || 0;
 
       // Wake any connected Durable Object realtime WebSocket listeners for this user's inbox
+      let delivered = 0;
       if (env.REALTIME_HUB) {
         try {
           const stub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(`inbox:${recipient}`));
-          await stub.fetch(
+          const notified = await stub.fetch(
             new Request("https://realtime.internal/notify", {
               method: "POST",
               body: JSON.stringify({
@@ -1084,9 +1127,18 @@ export default {
               }),
             })
           );
+          delivered = (await notified.json()).delivered;
         } catch {
           // Non-fatal wakeup failure
         }
+      }
+
+      // No app is connected: wake the browsers that asked for it, after the answer where the runtime allows.
+      if (!(delivered > 0) && url.searchParams.get("wake") !== "0") {
+        const wakeup = sendWakeup(env, recipient, (url, init) => fetch(url, init))
+          .catch((e) => console.warn(`Web push failed: ${e?.name || "Error"}`));
+        if (ctx?.waitUntil) ctx.waitUntil(wakeup);
+        else await wakeup;
       }
 
       return jsonResponse({ ok: true, id: insertedId }, 201);
@@ -1347,10 +1399,11 @@ export default {
     // GET /v1/push/vapid-public-key — Public Web Push VAPID key discovery for iOS 16.4+ / desktop PWAs
     if (request.method === "GET" && path === "/v1/push/vapid-public-key") {
       const vapidPublicKey = String(env.VAPID_PUBLIC_KEY || "").trim();
+      const enabled = Boolean(vapidPublicKey && env.VAPID_PRIVATE_KEY);
       return jsonResponse({
         ok: true,
-        enabled: Boolean(vapidPublicKey),
-        vapidPublicKey,
+        enabled,
+        vapidPublicKey: enabled ? vapidPublicKey : "",
       });
     }
 
@@ -1397,7 +1450,7 @@ export default {
       const keys = sub.keys && typeof sub.keys === "object" ? sub.keys : {};
       const p256dh = String(keys.p256dh || "").trim();
       const auth = String(keys.auth || "").trim();
-      if (!endpoint.startsWith("https://") || endpoint.length > 2048 || !p256dh || !auth) {
+      if (!isAllowedPushEndpoint(endpoint) || endpoint.length > 2048 || !p256dh || !auth) {
         return jsonResponse({ error: "Invalid Web Push subscription payload" }, 400);
       }
 

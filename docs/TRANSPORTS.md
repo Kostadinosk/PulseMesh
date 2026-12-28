@@ -1,12 +1,12 @@
 # PulseMesh Transport Architecture and Fallback Specification (`docs/TRANSPORTS.md`)
 
-> **Status**: Architecture design specification for the `v2.1.8` transport hardening and graceful fallback release. All cryptographic primitives and link-security integrations align with [PROTOCOL.md](file:///Users/konstantinoskourtis/antigravity/Untitled/docs/PROTOCOL.md) and [THREAT_MODEL.md](file:///Users/konstantinoskourtis/antigravity/Untitled/docs/THREAT_MODEL.md).
+> **Status**: Design notes, first written for the `v2.1.8` transport work. The tables describe the current design; sections 6 and 7 are proposals. Crypto details are in [PROTOCOL.md](PROTOCOL.md), limits in [THREAT_MODEL.md](THREAT_MODEL.md). Ranges and speeds are estimates, not measurements.
 
 ---
 
 ## 1. Design Goals
 
-1. **Secure-by-default local transports**: Zero cleartext credential broadcasts, zero hardcoded or beacon-derived Wi-Fi passphrases, authenticated local web portal sessions, and authenticated/encrypted BLE and Wi-Fi links integrated with the `PMDR3:` / Noise session layer.
+1. **Local transports are not trusted**: Wi-Fi passphrases are not broadcast, the local web portal needs a session token, and privacy comes from end-to-end message encryption, not from the link.
 2. **Wi-Fi Aware is preferred, never mandatory**: Many Android phones (and all iPhones and Android 7-8 devices without NAN hardware) lack Wi-Fi Aware. Its absence is treated as a normal operating state with deterministic fallback, explicit UI status reporting, and graceful feature degradation.
 3. **Zero mandatory third-party operators**: Everything works without Cloudflare, GitHub or proprietary map tiles; the single internet relay (Cloudflare) is optional and can be turned off.
 4. **Simple, testable routing**: Capability-based routing in `LinkCostRouter`, bounded deduplication caches, signed mesh headers with flood control, and deterministic multi-node simulation tests.
@@ -15,23 +15,23 @@
 
 ## 2. Transport Matrix
 
-| Transport | Typical Range | Effective Throughput | Typical Latency | Battery Impact | Min API / Platform | Security (Current -> Target) | Fallback Position | Status |
+| Transport | Typical Range | Effective Throughput | Typical Latency | Battery Impact | Min API / Platform | Security | Fallback Position | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
-| **Wi-Fi Aware (NAN Data-Path)** | 30 to 100 m (LOS) | 20 to 150 Mbps | 15 to 40 ms | Medium (duty-cycled NAN cluster) | Android 8.0+ (API 26) discovery; Android 10+ (API 29) data-path; `NEARBY_WIFI_DEVICES` on API 33+ | Current: hardcoded `"pulsemesh-nan-v14"` PSK, unauthenticated discovery.<br>Target: per-pair CSPRNG secret expanded via HKDF-SHA256 (`setPskPassphrase` / `setPmk`) + `PMDR3:` / Noise link session. | **1** (Preferred P2P high-speed) | **Production** (optional hardware) |
-| **Wi-Fi Direct (P2P Group)** | 30 to 100 m | 15 to 80 Mbps | 20 to 50 ms | Medium-High (GO active beacon) | Android 7.0+ (API 24); custom SSID/PSK on Android 10+ (API 29) | Current: guessable `DIRECT-PM-$nodeShort` / `pulsemesh$nodeShort` + cleartext BLE/DNS-SD leak.<br>Target: CSPRNG / HKDF-derived group name & passphrase delivered only via QR/NFC or `PMDR3:` E2EE DM; zero cleartext broadcasts. | **2a** (Primary Wi-Fi fallback when Aware unavailable) | **Production** |
-| **LocalOnlyHotspot + Web Portal** | 20 to 60 m | 15 to 60 Mbps | 20 to 60 ms | High (SoftAP radio active) | Android 8.0+ (API 26) host (system approval dialog on API 29+); any iOS/Android/Desktop browser client | Current: open `/api/*` & `/ws`, CORS `*`, spoofable `clientNodeId`, 10-year root CA over plain HTTP.<br>Target: per-session 256-bit portal token, strict same-origin CORS, server-bound `clientNodeId`, <= 30-day Keystore-backed leaf TLS cert pinned by SHA-256 fingerprint in QR, zero plain-HTTP `.mobileconfig`. | **2b** (Primary iPhone / browser bridge & Wi-Fi fallback) | **Production** |
-| **USB / Ethernet LAN (IPv4 / IPv6 Link-Local)** | Cable / local switch | 100 to 1000 Mbps | 1 to 10 ms | Low (wired / tethered) | Android 7.0+ (API 24) | Current: unauthenticated UDP/TCP LAN discovery.<br>Target: gated behind off-by-default `"Experimental transports"` setting; requires authenticated session handshake before accepting data. | **3** (Opt-in wired/LAN link) | **Experimental** (off by default) |
-| **BLE L2CAP CoC (Credit-Based)** | 15 to 60 m (up to 150 m Coded PHY) | 80 to 400 kbps | 30 to 120 ms | Low-Medium | Android 10+ (API 29) | Current: `listenUsingInsecureL2capChannel`, newline JSON framing (`readLine`), `0xCAFE`/`0xCAFF` 16-bit UUID.<br>Target: secure L2CAP sockets + application-layer `PMDR3:` / Noise handshake, length-prefixed binary `PMB2` framing with version byte, custom 128-bit service UUID, rotating 8-byte `HMAC(key, epoch)` beacon IDs. | **4** (Primary BLE data link on API 29+) | **Production** |
-| **BLE GATT (Chunked Characteristics)** | 10 to 40 m | 4 to 20 kbps | 150 to 600 ms | Low | Android 7.0 to 9.0 (API 24 to 28) fallback | Current: plain `PERMISSION_READ`/`PERMISSION_WRITE`, fixed `delay()` pacing, 12-byte cleartext beacon with GPS/battery/callsign.<br>Target: API 24-28 fallback only; encrypted/bonded access + application handshake, MTU-based fragmentation, short text and verified SOS only. | **5** (Legacy BLE fallback) | **Fallback** (API 24-28 only) |
-| **LoRa (Meshtastic / MeshCore Companion)** | 2 to 15+ km (LOS) | 0.3 to 5 kbps (SF/BW dependent) | 1 to 10 s | Very Low (offloaded to external radio) | Android 7.0+ (API 24) via BLE or USB-OTG serial | Current: hand-written `MeshtasticWireCodec` without fuzz tests or strict payload budgeting.<br>Target: private portnum (`PRIVATE_APP = 256`), E2EE payloads fragmented to ~200 bytes, text/SOS/location only (no files or voice), fuzz-tested with golden vectors. | **6** (Long-range off-grid narrowband) | **Production** (hardware accessory) |
-| **Acoustic 50-baud FSK** | 0.3 to 5 m (air-gap) | ~6 bytes/s (50 baud, 20 ms symbols) | ~40 s per 72-byte frame | Low (speaker/mic burst) | Android 7.0+ (API 24), iOS/Desktop Web Audio API | Current: mislabeled "Bell 202" (Bell 202 is 1200 baud); `SHA-256` single-pass key derivation with default `"pulsemesh-tactical"`.<br>Target: renamed to reflect 50-baud FSK reality, stretched KDF with per-message salt, scoped to experimental near-field pairing and key verification. | **7** (Air-gap pairing & key verification) | **Experimental** |
-| **Internet Relay (`/v1` HTTP + WS)** | Global (internet) | 1 to 50+ Mbps | 50 to 300 ms | Low (WebSocket / UnifiedPush) | Any Android / iOS / Desktop with IP connectivity | One relay: the PulseMesh Cloudflare Worker (`workers.dev`). `ntfy.sh` was removed in 2.1.8; self-hosted relays were removed in 2.3.0 (Go server archived on `archive/go-relay`). | **8** (Internet bridge when Hybrid Mode enabled) | **Production** (opt-in) |
+| **Wi-Fi Aware (NAN Data-Path)** | 30 to 100 m (LOS) | 20 to 150 Mbps | 15 to 40 ms | Medium (duty-cycled NAN cluster) | Android 8.0+ (API 26) discovery; Android 10+ (API 29) data-path; `NEARBY_WIFI_DEVICES` on API 33+ | Data path only with a key from QR or NFC pairing. Private and group messages are end-to-end encrypted; public ones are not. | **1** (Preferred P2P high-speed) | **Production** (optional hardware) |
+| **Wi-Fi Direct (P2P Group)** | 30 to 100 m | 15 to 80 Mbps | 20 to 50 ms | Medium-High (GO active beacon) | Android 7.0+ (API 24); custom SSID/PSK on Android 10+ (API 29) | Wi-Fi details go to a contact inside their encrypted chat. Anyone who joins the network sees its traffic; public messages are readable. | **2a** (Primary Wi-Fi fallback when Aware unavailable) | **Production** |
+| **LocalOnlyHotspot + Web Portal** | 20 to 60 m | 15 to 60 Mbps | 20 to 60 ms | High (SoftAP radio active) | Android 8.0+ (API 26) host (system approval dialog on API 29+); any iOS/Android/Desktop browser client | Per-session token from the portal QR; local HTTPS with a self-signed certificate of at most 30 days, compared by fingerprint; no Root CA. The host phone sees what guests send. | **2b** (Primary iPhone / browser bridge & Wi-Fi fallback) | **Production** |
+| **USB / Ethernet LAN (IPv4 / IPv6 Link-Local)** | Cable / local switch | 100 to 1000 Mbps | 1 to 10 ms | Low (wired / tethered) | Android 7.0+ (API 24) | Off by default ("Experimental transports"). | **3** (Opt-in wired/LAN link) | **Experimental** (off by default) |
+| **BLE L2CAP CoC (Credit-Based)** | 15 to 60 m (up to 150 m Coded PHY) | 80 to 400 kbps | 30 to 120 ms | Low-Medium | Android 10+ (API 29) | No system pairing. Privacy comes from the message encryption, not the link. | **4** (Primary BLE data link on API 29+) | **Production** |
+| **BLE GATT (Chunked Characteristics)** | 10 to 40 m | 4 to 20 kbps | 150 to 600 ms | Low | Android 7.0 to 9.0 (API 24 to 28) fallback | No system pairing. Privacy comes from the message encryption, not the link. | **5** (Legacy BLE fallback) | **Fallback** (API 24-28 only) |
+| **LoRa (Meshtastic / MeshCore Companion)** | 2 to 15+ km (LOS) | 0.3 to 5 kbps (SF/BW dependent) | 1 to 10 s | Very Low (offloaded to external radio) | Android 7.0+ (API 24) via BLE or USB-OTG serial | Private and group messages are end-to-end encrypted; radio headers and public messages are not. | **6** (Long-range off-grid narrowband) | **Production** (hardware accessory) |
+| **Acoustic 50-baud FSK** | 0.3 to 5 m (air-gap) | ~6 bytes/s (50 baud, 20 ms symbols) | ~40 s per 72-byte frame | Low (speaker/mic burst) | Android 7.0+ (API 24), iOS/Desktop Web Audio API | AES-256-GCM with a passphrase the user sets; no default passphrase. | **7** (Air-gap pairing & key verification) | **Experimental** |
+| **Internet Relay (`/v1` HTTP + WS)** | Global (internet) | 1 to 50+ Mbps | 50 to 300 ms | Low (WebSocket) | Any Android / iOS / Desktop with IP connectivity | One relay, the PulseMesh Cloudflare Worker. It can be turned off. See [RELAY_PROTOCOL.md](RELAY_PROTOCOL.md). | **8** (Internet bridge when Hybrid Mode enabled) | **Production** (on in new installs, can be turned off) |
 
 ---
 
 ## 3. Device-Capability Matrix
 
-PulseMesh supports `minSdk = 24` (Android 7.0) through `targetSdk = 35` (Android 15/16) plus iOS/iPadOS and Desktop browsers via the single-file offline PWA.
+PulseMesh supports `minSdk = 24` (Android 7.0) through `targetSdk = 36` plus iOS/iPadOS and Desktop browsers via the single-file offline PWA.
 
 | Platform / Device Class | Wi-Fi Aware (NAN) | Wi-Fi Direct (P2P) | LocalOnlyHotspot | BLE L2CAP CoC | BLE GATT | LoRa Companion | Acoustic 50-baud FSK | Open Relay (`/v1`) | Required Runtime Permissions (Wi-Fi / BLE) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -78,7 +78,6 @@ PulseMesh supports `minSdk = 24` (Android 7.0) through `targetSdk = 35` (Android
 
 ### 4.3 Mixed-Mesh Per-Pair Link Negotiation & Feature Degradation
 
-- **Encrypted Capability Advertisement**: Inside the authenticated `PMDR3:` / Noise handshake, each peer advertises its live capability bitmask (e.g. `WIFI_AWARE`, `WIFI_DIRECT`, `HOTSPOT`, `BLE_L2CAP`, `BLE_GATT`, `LORA`). Two peers pick the highest-priority common transport in their intersection, so an Android 15 Pixel with Wi-Fi Aware talking to a budget Android 11 phone without Aware automatically negotiates Wi-Fi Direct or BLE L2CAP without stalling.
 - **Feature Degradation**:
   - Large files, offline `.mbtiles`/`.pmtiles` map packs, and APK beaming are queued in DTN / pending transfer storage until a Wi-Fi tier (`WIFI_AWARE`, `WIFI_DIRECT_OR_HOTSPOT`, or `USB_ETH`) becomes active.
   - Voice calls automatically select a low-bitrate codec over `BLE_L2CAP` (see future `docs/VOICE_TRANSPORT.md`) and are blocked on `BLE_GATT`, `LORA`, and `ACOUSTIC`.
@@ -100,12 +99,11 @@ Transport security never replaces end-to-end encryption (`PMDR3:` / `PM3:`), and
    - **Wi-Fi Aware PSK**: `HKDF-SHA256(ikm = pairSecret, salt = sessionSalt, info = "PULSEMESH_WIFI_AWARE_PSK_V1", len = 24)` encoded as URL-safe Base64 (32 ASCII chars, valid WPA2/WPA3 PSK). Never uses hardcoded `"pulsemesh-nan-v14"`.
    - **Wi-Fi Direct Group Name & Passphrase**: `HKDF-SHA256(ikm = groupSecret, salt = sessionNonce, info = "PULSEMESH_WIFI_DIRECT_SSID_V1")` -> `"DIRECT-PM-<8hex>"` and `info = "PULSEMESH_WIFI_DIRECT_PASS_V1"` -> 24-char high-entropy passphrase. Never derived from `nodeId` or `nodeShort`.
    - **BLE Ephemeral Beacon ID (Task 2)**: `Truncate_8(HMAC-SHA256(beaconKey, uint64_be(epoch_10min)))` rotating every 10 to 15 minutes under a custom 128-bit service UUID, removing GPS, battery, SOS, callsign, and 16-bit node ID from unauthenticated advertisements.
-3. **Authenticated Local Web Portal (Task 1)**:
-   - Each `PulseMeshWebServer` start generates a 256-bit CSPRNG `sessionToken` embedded in the portal QR URL (`#token=<tok>`). Every `/api/*` data endpoint and `/ws` requires the token in constant time; CORS is strictly restricted to the portal's own origin; `clientNodeId` is bound server-side to the authenticated session.
-   - HTTPS (`:8443`) uses a short-lived `<= 30-day` `CA:FALSE` self-signed leaf certificate whose private key is wrapped by `KeystoreMasterKeyManager` and whose SHA-256 fingerprint is carried in the pairing QR. Legacy 10-year root CA material is purged, and `.mobileconfig` is never served over plain HTTP.
-4. **Application-Layer Link Handshake & Signed Flood Headers (Tasks 3 & 4)**:
-   - BLE L2CAP CoC sockets (API 29+) and the GATT fallback (API 24-28) use no system pairing (no Bluetooth bonding prompts) and run an application-layer `PMDR3:` / Noise handshake before accepting payload frames, framed in length-prefixed binary `PMB2` with an explicit version byte.
-   - Broadcast/flood packets carry an ECDSA `P-256` signature over immutable header fields (`ephemeralSrcId | packetId | type | timestamp | payloadHash`), keeping mutable `hopCount` and `ttl` outside the signature. Unverified SOS, location, and call-signaling frames are dropped before UI rendering or rebroadcast, with per-source rate limits and probabilistic backoff.
+3. **Local Web Portal**:
+   - Each server start makes a random session token, carried in the portal QR. The data routes and `/ws` require it.
+   - A guest registers its node ID and gets a client token for it. The same ID can be registered again only with that token (`guestSecret`). With the session token alone a browser reads the channels and can send only `SOS` and `SOS_CLEAR`.
+   - HTTPS (`:8443`) uses a self-signed leaf certificate (`CA:FALSE`, at most 30 days), its private key wrapped by the Android Keystore. Compare its SHA-256 fingerprint with the host's screen before accepting the browser warning. Nothing is installed: there is no Root CA and no iOS configuration profile.
+4. **Signed headers**: SOS, call signals and other critical packets carry an ECDSA `P-256` signature. Hop count and TTL are outside it, and it does not cover the destination.
 
 ---
 
@@ -157,7 +155,7 @@ Transport security never replaces end-to-end encryption (`PMDR3:` / `PM3:`), and
    - Paired peers resolve immediately via rotating 9-byte HMAC ephemeral beacons.
    - Unresolved V2 beacons are treated as unknown nearby PulseMesh devices rather than dropped. `BleHandshakeGuard` bounds connection attempts (max 3 concurrent, exponential per-MAC backoff from 5 s to 5 min, 20/min global cap, 10-minute blacklist on failed auth) before completing authenticated `KEY_ANNOUNCE` + signed prekey exchange.
 3. **2.1.x Mixed-Version Compatibility Mode**:
-   - Legacy `0xCAFE` / `0xCAFF` receive is ON by default in `2.2.2`; legacy peers are labeled `Legacy peer (unauthenticated)` and never trigger SOS alarms or cleartext Wi-Fi auto-join.
+   - Legacy `0xCAFE` / `0xCAFF` receive is ON by default in `2.2.2`; legacy peers are labeled `Legacy peer (unauthenticated)` and never trigger SOS alarms or cleartext Wi-Fi auto-join. Its advertisement carries node ID, name, battery and, with sharing on, position.
    - `2.1.x BLE Compatibility Mode` (default ON in `2.2.2`, planned default OFF in `2.3.0`) time-multiplexes Slot A (V2: 21 B adv + 27 B scan response) and Slot B (legacy `0xCAFE`: 19 B adv + 16 B scan response), keeping every frame within the 31-byte BLE 4.2 legacy packet limit. A one-time privacy notice explains the static-ID tradeoff and lets users switch to V2-only immediately.
 4. **E2EE Wi-Fi Direct Invites, Background Notifications & System Fallback**:
    - Hosting a Wi-Fi Direct group sends per-session 30-minute expiring `HOTSPOT_CRED_V2` credentials over the peer's Double Ratchet (`PMDR3:` / `PMDR2:`) session (for any handshaken peer, not only QR-paired peers).

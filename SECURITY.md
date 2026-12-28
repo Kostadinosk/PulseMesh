@@ -6,10 +6,9 @@
 
 ## Supported Versions
 
-Security fixes are released on the current minor release line (`2.1.x`) for both the **Full** and **Lite** Android flavors, the **Web/iPhone PWA** (`web-pwa/`), and the **Cloudflare Username Relay Worker** (`cloudflare-username-relay/`).
+Security fixes are released for the newest release only, for both Android flavors, the web app (`web-pwa/`) and the relay (`cloudflare-username-relay/`). Update to it before you report a problem.
 
-| Version | Supported | Notes |
-| :--- | :---: | :--- |
+--- | :---: | :--- |
 | `2.1.x` | Yes | Active security maintenance (`PMDR3:`, `PV3:`, `PM3:`) |
 | `2.0.x` | No | Upgrade to `2.1.6+` (fixes weak vault PINs, static-ECDH fallback, and unstretched channel topics) |
 | `< 2.0.0` | No | End of life; legacy `E2EE_ECDH_V2:` DMs lack forward secrecy |

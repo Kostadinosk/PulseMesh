@@ -26,7 +26,22 @@ fs.mkdirSync(docsWebDir, { recursive: true });
 
 fs.copyFileSync(distHtml, androidAssetHtml);
 fs.copyFileSync(distHtml, docsHtml);
-fs.copyFileSync(srcSw, dstSw);
+// The service worker's cache is named after the version, so that a release drops the old one.
+const { version } = JSON.parse(fs.readFileSync(path.join(webPwaDir, "package.json"), "utf8"));
+const sw = fs.readFileSync(srcSw, "utf8");
+if (!sw.includes("__VERSION__")) {
+  console.error("ERROR: sw.js has no __VERSION__ to replace.");
+  process.exit(1);
+}
+const builtSw = sw.replaceAll("__VERSION__", version);
+fs.writeFileSync(dstSw, builtSw);
+// The hotspot page: the phone does not serve the push badge, and one missing file would fail the whole precache.
+const badgeEntry = /,\s*"\.\.\/assets\/pulsemesh-badge\.png"(?=\s*\])/;
+if (!badgeEntry.test(builtSw)) {
+  console.error("ERROR: sw.js has no badge entry at the end of APP_SHELL.");
+  process.exit(1);
+}
+fs.writeFileSync(path.join(path.dirname(androidAssetHtml), "sw.js"), builtSw.replace(badgeEntry, ""));
 fs.copyFileSync(srcManifest, dstManifest);
 
 function sha256File(filePath) {

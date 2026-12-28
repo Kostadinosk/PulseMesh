@@ -223,6 +223,11 @@ data class MeshUiState(
     val usernamePopupMessage: String = "",
     val showUsernamePopup: Boolean = false,
     val showVaultPassphraseUpgradePrompt: Boolean = false,
+    // The relay still has another key than this phone: the account passphrase is needed to publish the new one.
+    val needsKeyRotationFinish: Boolean = false,
+    // Another phone changed this account's key.
+    val needsSignInAgain: Boolean = false,
+    val unsavedRecoveryKey: String = "",
     val usernameRelayUrl: String = "",
     val usernameRelayTestStatus: String = "",
     val lastAccountBackupSyncStatus: String = "",
@@ -368,6 +373,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     val appLockManager = AppLockManager(prefs)
+    // Declared before init, which already looks at the relay.
+    internal val keyRotationLock = kotlinx.coroutines.sync.Mutex()
+    internal var isRelayIdentityChecked = false
+    internal var relayIdentityCheck: Job? = null
 
     internal val detectedHw = HardwareDetector.detectHardware(application)
     internal val initialSelectedProfile = HardwareDetector.resolveAutoMatchedProfile(detectedHw)
@@ -376,6 +385,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal val _uiState = MutableStateFlow(
         MeshUiState(
             localNodeId = prefs.nodeId,
+            unsavedRecoveryKey = prefs.unsavedRecoveryKey,
             operatorCallsign = prefs.operatorCallsign,
             localDeviceModel = initialSelectedProfile.modelName,
             isPureOffGrid = prefs.isPureOffGrid,
@@ -427,7 +437,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             isHotspotAutoPopupEnabled = prefs.isHotspotAutoPopupEnabled,
             autoCheckInIntervalMin = prefs.autoCheckInIntervalMin,
             claimedUsername = prefs.claimedUsername,
-            accountRecoveryKey = "",
+            accountRecoveryKey = prefs.unsavedRecoveryKey,
             hasAccountPin = prefs.accountPinHash.isNotBlank(),
             isUsernameOnHold = prefs.isUsernameOnHold,
             pendingUsernameHold = prefs.pendingUsernameHold,
@@ -499,6 +509,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Call signals come in bursts, one per ICE candidate: they have their own allowance per source. */
     internal val callFloodController = com.kostadinosk.pulsemesh.service.MeshFloodController(maxPacketsPerWindow = 100)
+    internal val fileLink = FileTransferLink()
     internal val pendingAckFailoverJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     internal val packetPrimaryTierMap = java.util.concurrent.ConcurrentHashMap<String, com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>()
     @Volatile
@@ -680,6 +691,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         },
         getInboxCursor = { prefs.lastUsernameInboxCursor },
         setInboxCursor = { cursor -> prefs.lastUsernameInboxCursor = cursor },
+        previousPrivateKeys = { prefs.previousPrivateKeys() },
+        getInboxHeldFrom = { prefs.inboxHeldFrom },
+        setInboxHeldFrom = { prefs.inboxHeldFrom = it },
+        getInboxHeldRows = { prefs.inboxHeldRows },
+        setInboxHeldRows = { prefs.inboxHeldRows = it },
+        isRelayKeyReplaced = { isRelayKeyReplaced() },
         onDirectPacketStored = { id -> markOutgoingRelayed(id) },
         onInternetRestored = {
             if (prefs.isUsernameOnHold && _uiState.value.isInternetEnabled) {
@@ -953,6 +970,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         offGridBleEngine.isIdentitySetupInProgress = identitySetupGate
         autoHotspotNegotiator.isIdentitySetupInProgress = identitySetupGate
+        offGridBleEngine.fullIdOf = { fullIdOf(it) }
         offGridBleEngine.onImmediatePeerRegistered = { nodeId, callsign, lat, lng, battery, rssi, isHost, transport ->
             registerOrUpdatePeerInstant(
                 peerNodeId = nodeId,
@@ -1937,7 +1955,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 showUsernamePopup = false,
                 usernamePopupTitle = "",
                 usernamePopupMessage = "",
-                accountRecoveryKey = ""
+                accountRecoveryKey = "",
+                unsavedRecoveryKey = ""
             )
         }
     }
@@ -1984,7 +2003,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     internal suspend fun syncAccountBackupNowInternal(): Boolean {
         val uname = prefs.claimedUsername
-        if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return false
+        // A phone with an old key must not replace the account's backup.
+        if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled || _uiState.value.needsSignInAgain) return false
         val maxJsonChars = if (prefs.usernameRelayUrl.isNotBlank()) 450_000 else 180_000
         val (encrypted, snapshot) = encryptedAccountBackup(maxJsonChars)
         if (encrypted.isBlank()) return false
@@ -2010,6 +2030,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal fun refreshSignedUsernameClaimIfNeeded() {
         val uname = prefs.claimedUsername
         if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return
+        reconcileRelayIdentityWhenOnline()
         if (prefs.usernameRelayUrl.isNotBlank()) return // Permanent Cloudflare D1 doesn't need keep-alive refresh
         val now = System.currentTimeMillis()
         if (prefs.lastUsernameClaimRefreshAt > 0L && now - prefs.lastUsernameClaimRefreshAt < 4 * 60 * 60 * 1000L) return
@@ -2631,7 +2652,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 autoHotspotNegotiator.sendCompactPacket(packet, useCompactBinary = useCompactBinary)
             }
             com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP -> {
-                if (!offGridBleEngine.sendOverL2cap(packet, useCompactBinary = useCompactBinary)) {
+                if (!offGridBleEngine.sendOverL2capToRecipient(packet, useCompactBinary = useCompactBinary)) {
                     offGridBleEngine.sendOverGatt(packet, useCompactBinary = useCompactBinary)
                 }
             }
@@ -3586,11 +3607,21 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         endDuplexCall()
     }
 
-    fun rotateEncryptionKeys(): Int {
+    fun confirmRecoveryKeySaved() {
+        prefs.unsavedRecoveryKey = ""
+        _uiState.update { it.copy(unsavedRecoveryKey = "", accountRecoveryKey = "") }
+    }
+
+    fun dismissSignInAgain() = _uiState.update { it.copy(needsSignInAgain = false) }
+
+    fun dismissKeyRotationFinish() = _uiState.update { it.copy(needsKeyRotationFinish = false) }
+
+    /** With a registered @username use [rotateAccountKeys]: the relay must get the new key too. */
+    fun rotateEncryptionKeys(commit: () -> Int = { prefs.rotateEncryptionKey() }): Int {
         // The running call belongs to the old key. Its end is still signed with that key.
         if (callSession != null) endDuplexCall()
         val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
-        val next = prefs.rotateEncryptionKey()
+        val next = commit()
         if (!prefs.nodeId.equals(previousNodeId, ignoreCase = true)) {
             applyLocalNodeIdChange(previousNodeId, prefs.nodeId)
         }

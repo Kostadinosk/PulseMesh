@@ -26,6 +26,7 @@ import com.kostadinosk.pulsemesh.viewmodel.buildOutgoingPacket
 import com.kostadinosk.pulsemesh.viewmodel.endPortalSos
 import java.util.Locale
 import kotlinx.coroutines.flow.update
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -40,6 +41,9 @@ import org.robolectric.Shadows
 /** The SOS signature covers the payload text but not lat/lng, so the pin must come from the text. */
 @RunWith(RobolectricTestRunner::class)
 class SosLocationTest {
+
+    @After
+    fun stopPhones() = stopTestPhones()
 
     private val athens = 37.9838 to 23.7275
 
@@ -113,7 +117,7 @@ class SosLocationTest {
 
     private fun idle() = Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-    private fun newViewModel() = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
+    private fun newViewModel() = testPhone(ApplicationProvider.getApplicationContext<Application>())
 
     private fun receiveSos(vm: MeshViewModel, payload: String, lat: Double?, lng: Double?) {
         val kp = TacticalE2eeManager.generateKeyPair()

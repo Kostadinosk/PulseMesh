@@ -5,10 +5,9 @@ package com.kostadinosk.pulsemesh
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.service.LiveMeshNetworkService
-import com.kostadinosk.pulsemesh.service.UnifiedPushReceiver
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
-class Task9RelayAndUnifiedPushTest {
+class Task9RelayTest {
 
     @Test
     fun relayConfig_hasZeroSilentDefaultAndSupportsUserEditableListAndUriImport() {
@@ -82,28 +81,15 @@ class Task9RelayAndUnifiedPushTest {
     }
 
     @Test
-    fun unifiedPushReceiver_storesHttpsEndpointAndTriggersWakeup() {
+    fun everyExportedReceiver_requiresAPermission() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        app.getSharedPreferences("pulsemesh_production_v11", Context.MODE_PRIVATE).edit().clear().commit()
-
-        val receiver = UnifiedPushReceiver()
-        var wokeUp = false
-        UnifiedPushReceiver.onWakeupPingReceived = { wokeUp = true }
-
-        receiver.onReceive(
-            app,
-            Intent(UnifiedPushReceiver.ACTION_NEW_ENDPOINT).putExtra(
-                UnifiedPushReceiver.EXTRA_ENDPOINT,
-                "https://up.example.org/push/abc123"
-            )
+        val receivers = app.packageManager
+            .getPackageInfo(app.packageName, PackageManager.GET_RECEIVERS)
+            .receivers.orEmpty()
+        assertTrue(receivers.isNotEmpty())
+        assertEquals(
+            emptyList<String>(),
+            receivers.filter { it.exported && it.permission == null }.map { it.name }
         )
-        assertEquals("https://up.example.org/push/abc123", DevicePreferences(app).unifiedPushEndpoint)
-
-        receiver.onReceive(app, Intent(UnifiedPushReceiver.ACTION_MESSAGE))
-        assertTrue(wokeUp)
-
-        receiver.onReceive(app, Intent(UnifiedPushReceiver.ACTION_UNREGISTERED))
-        assertEquals("", DevicePreferences(app).unifiedPushEndpoint)
-        UnifiedPushReceiver.onWakeupPingReceived = null
     }
 }

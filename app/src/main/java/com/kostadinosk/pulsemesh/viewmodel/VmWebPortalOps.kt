@@ -250,6 +250,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                             encryptDmWithRatchetOrEcdh(fullIdOf(dstNodeId), peerPub, text)
                         isDm -> null
                         isGroup -> ensureGroupKey(dstNodeId)?.let { TacticalE2eeManager.encryptWithGroupKey(text, it) }
+                        isEnc -> sealForEncryptedChannel(text).wirePayload
                         else -> text
                     }
                     if (wirePayload == null) {

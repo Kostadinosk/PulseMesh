@@ -5,6 +5,7 @@ package com.kostadinosk.pulsemesh
 
 import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +15,9 @@ import org.robolectric.RobolectricTestRunner
 /** Call signals signed by the web app verify on Android, and Android's signatures verify in the web app. */
 @RunWith(RobolectricTestRunner::class)
 class CallSignatureInteropTest {
+
+    @After
+    fun stopPhones() = stopTestPhones()
     private val priv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgSM25zuBgexX7YbNPS6PofAafA+AF/ESFaig0CPPYyimhRANCAATAGiZwtkUF7uoQOx9A+o29a9ZYoBKPmE9yIuAFa0qeBCt9jdcHjZw13sRh7c18vu1y+VdccqrTTul84wJdChfL"
     private val pub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwBomcLZFBe7qEDsfQPqNvWvWWKASj5hPciLgBWtKngQrfY3XB42cNd7EYe3NfL7tcvlXXHKq007pfOMCXQoXyw=="
     private val webSig = "5Q/G8crhmMFF4FUi8AGAIiGJ030kmkikv0YcC22Pqj+bWpnMJCLdUPakr2OydfvWEGOd423kvI0qllBwn6v8pA=="
@@ -45,7 +49,7 @@ class CallSignatureInteropTest {
     @Test
     fun unsignedRingIsDroppedAndRequiresNoSignatureWhenSwitchedOff() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
-        val vm = com.kostadinosk.pulsemesh.viewmodel.MeshViewModel(app)
+        val vm = testPhone(app)
         val ring = WireMeshPacket(
             packetId = "unsigned_ring_1", srcNodeId = "0x7A7A", srcCallsign = "Mallory",
             dstNodeId = "ALL", type = "CALL_RING", payload = "RING"

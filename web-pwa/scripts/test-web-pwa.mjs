@@ -64,11 +64,13 @@ import {
 } from "../src/crypto/encryptedBackup.js";
 import { parsePulseMeshQrUri } from "../src/qr/qrScanner.js";
 import { readTileConfig } from "../src/map/tacticalMap.js";
+import { inboxPostQuery } from "../src/net/webPush.js";
 import { testPeerKeyRules } from "./test-peer-keys.mjs";
 import { testCalls } from "./test-calls.mjs";
 import { testWalkieAndChannel } from "./test-walkie.mjs";
 import { testPortalState } from "./test-portal-state.mjs";
 import { testRepeatedChat } from "./test-repeated-chat.mjs";
+import { testMessageChanges } from "./test-changes.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -633,7 +635,7 @@ async function testRefusedInboxPostStaysWaiting() {
   const posted = [];
   const deps = {
     state: { claimedUsername: "alice", authToken: "t", nodeId: "0xAAA1", privKeyB64: me.privKeyB64, pubKeyB64: me.pubKeyB64 },
-    contacts, copiesTo, inboxForm, signPacket,
+    contacts, copiesTo, inboxForm, signPacket, inboxPostQuery,
     normalizeInboxUsername: dr.normalizeInboxUsername,
     PRIVATE_SIGNAL_TYPES: new Set(),
     encryptInboxEnvelope: async () => "PMU2:sealed",
@@ -670,12 +672,13 @@ async function testAccountClaimFitsRelayLimits() {
   const keys = await dr.generateIdentityKeyPair();
   const realFetch = globalThis.fetch;
   let sent;
+  let account;
   globalThis.fetch = async (url, init) => {
     sent = JSON.parse(init.body);
     return new Response("{}", { status: 201 });
   };
   try {
-    await claimUsernameAccount({
+    account = await claimUsernameAccount({
       relayBase: "https://relay.test",
       username: "u".repeat(24),
       pin: "a long enough passphrase",
@@ -693,7 +696,180 @@ async function testAccountClaimFitsRelayLimits() {
   for (const field of ["publicKeyBase64", "sig", "saltHex", "nodeId", "authVerifierHash", "unlockVerifierHash"]) {
     assert.ok(sent[field].length <= 512, `${field} is ${sent[field].length}`);
   }
+  // As Android: the Recovery Key alone, as typed without dashes, opens the account on a new device.
+  const proof = await dr.deriveVaultUnlockProof("u".repeat(24), account.recoveryKey.replace(/-/g, ""));
+  assert.equal(sent.recoveryVerifierHash, await dr.hashVaultUnlockProof(proof));
   console.log("PASS testAccountClaimFitsRelayLimits");
+}
+
+// The realtime socket is opened with a single-use login code, never with the account token in the URL.
+async function testRealtimeLoginUsesSingleUseCodes() {
+  const { buildRealtimeUrl, createCloudflareRealtimeClient } = await import("../src/net/cloudflareRealtime.js");
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  const keys = await dr.generateIdentityKeyPair();
+  const nonces = [];
+  let challengeStatus = 200;
+  const fetchImpl = async (url, init) => {
+    assert.equal(url, "https://relay.test/v1/users/alice/challenge");
+    assert.equal(init.method, "POST");
+    const nonce = `nonce-number-${nonces.length}-abcdefgh`;
+    if (challengeStatus === 200) nonces.push(nonce);
+    return new Response(JSON.stringify({ nonce }), { status: challengeStatus });
+  };
+  const url = new URL(await buildRealtimeUrl({
+    relayBase: "https://relay.test", username: "alice", privKeyB64: keys.privKeyB64, room: "inbox:alice", fetchImpl
+  }));
+  assert.equal(url.protocol, "wss:");
+  assert.equal(url.pathname, "/v1/realtime/ws");
+  assert.equal(url.searchParams.get("token"), null);
+  assert.equal(url.searchParams.get("nonce"), nonces[0]);
+  assert.equal(url.searchParams.get("room"), "inbox:alice");
+  const pub = crypto.createPublicKey({ key: Buffer.from(keys.pubKeyB64, "base64"), format: "der", type: "spki" });
+  const sig = Buffer.from(url.searchParams.get("sig"), "base64");
+  const signed = Buffer.from(`PM_AUTH_CHALLENGE|alice|${nonces[0]}`);
+  assert.ok(
+    crypto.verify("sha256", signed, { key: pub, dsaEncoding: sig[0] === 0x30 ? "der" : "ieee-p1363" }, sig),
+    "the signature verifies"
+  );
+
+  const realSocket = globalThis.WebSocket;
+  const realTimeout = globalThis.setTimeout;
+  const sockets = [];
+  const delays = [];
+  const timers = [];
+  globalThis.WebSocket = class {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    constructor(u) { this.url = u; this.readyState = 0; sockets.push(this); }
+    send() {}
+    close() { this.readyState = 3; this.onclose?.(); }
+  };
+  globalThis.setTimeout = (fn, ms) => {
+    if (ms < 1000 || ms === 8000) return realTimeout(fn, ms); // 8000: the wait for a login code
+    delays.push(ms);
+    timers.push(fn);
+    return 0;
+  };
+  const settle = () => new Promise((r) => realTimeout(r, 100));
+  const statuses = [];
+  const client = createCloudflareRealtimeClient({
+    relayBase: "https://relay.test",
+    getCredentials: () => ({ username: "alice", authToken: "secret-token", privKeyB64: keys.privKeyB64 }),
+    onStatus: (s) => statuses.push(s),
+    fetchImpl
+  });
+  try {
+    client.connect();
+    client.connect();
+    await settle();
+    assert.equal(sockets.length, 1, "two connects open one socket");
+    assert.ok(!sockets[0].url.includes("secret-token"));
+    sockets[0].close();
+    assert.deepEqual(delays, [2000]);
+    timers.pop()();
+    await settle();
+    assert.equal(sockets.length, 2);
+    assert.notEqual(new URL(sockets[1].url).searchParams.get("nonce"), new URL(sockets[0].url).searchParams.get("nonce"));
+    client.disconnect();
+
+    delays.length = 0;
+    challengeStatus = 429;
+    client.connect();
+    await settle();
+    assert.equal(sockets.length, 2, "no socket without a login code");
+    assert.equal(delays.length, 1, "a failed challenge waits and tries again");
+    client.disconnect();
+
+    challengeStatus = 200;
+    client.connect();
+    client.disconnect();
+    await settle();
+    assert.equal(sockets.length, 2, "disconnect while the challenge is loading opens nothing");
+    assert.equal(statuses.at(-1), "offline");
+  } finally {
+    globalThis.WebSocket = realSocket;
+    globalThis.setTimeout = realTimeout;
+  }
+  console.log("PASS testRealtimeLoginUsesSingleUseCodes");
+}
+
+async function testUndecryptableInboxRowsStayOnRelay() {
+  const { drainInbox } = await import("../src/net/inbox.js");
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  let rows = [];
+  const add = (from, to, envelope) => { for (let id = from; id <= to; id++) rows.push({ id, envelope }); };
+  const ids = () => rows.map((r) => r.id);
+  const fetchImpl = async (url, init) => {
+    const u = new URL(url);
+    if (init.method === "DELETE") {
+      rows = rows.filter((r) => r.id > Number(u.searchParams.get("upToId")));
+      return new Response("{}");
+    }
+    return new Response(JSON.stringify({ messages: rows.filter((r) => r.id > Number(u.searchParams.get("after"))).slice(0, 100) }));
+  };
+  let delivered = 0;
+  let replaced = false;
+  const drain = (key = "old-key") => drainInbox({
+    relayBase: "https://relay.test", user: "alice", authToken: "t", privKeyB64: key, pubKeyB64: `${key}-pub`, storage, fetchImpl,
+    decrypt: async (envelope, priv) => (envelope === priv ? "{}" : null),
+    handle: async () => delivered++,
+    isKeyReplaced: async () => replaced
+  });
+
+  add(1, 1, "junk");
+  add(2, 2, "old-key");
+  assert.equal((await drain()).held, false);
+  assert.deepEqual(ids(), [], "junk under the account's own key does not block");
+
+  replaced = null;
+  add(3, 3, "new-key");
+  await drain();
+  replaced = true;
+  assert.deepEqual(ids(), [3], "not dropped while the relay cannot say");
+
+  add(4, 4, "old-key");
+  delivered = 0;
+  assert.equal((await drain()).held, true);
+  assert.deepEqual(ids(), [3, 4]);
+  await drain();
+  assert.equal(delivered, 1, "not delivered twice");
+  // Signed in again: the held row is read with the new key.
+  replaced = false;
+  delivered = 0;
+  await drain("new-key");
+  assert.equal(delivered, 1);
+  assert.deepEqual(ids(), []);
+
+  replaced = true;
+  add(5, 260, "junk");
+  for (let i = 0; i < 3; i++) await drain("new-key");
+  assert.deepEqual(ids(), [], "the hold is bounded");
+  console.log("PASS testUndecryptableInboxRowsStayOnRelay");
+}
+
+async function testHungLoginCodeDoesNotBlockReconnects() {
+  const { createCloudflareRealtimeClient } = await import("../src/net/cloudflareRealtime.js");
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  const keys = await dr.generateIdentityKeyPair();
+  const realTimeout = globalThis.setTimeout;
+  const retries = [];
+  globalThis.setTimeout = (fn, ms) => (ms === 2000 ? retries.push(fn) : realTimeout(fn, ms));
+  const client = createCloudflareRealtimeClient({
+    relayBase: "https://relay.test",
+    getCredentials: () => ({ username: "alice", authToken: "t", privKeyB64: keys.privKeyB64 }),
+    fetchImpl: () => new Promise(() => {}),
+    challengeTimeoutMs: 50
+  });
+  try {
+    client.connect();
+    await new Promise((r) => realTimeout(r, 300));
+    assert.equal(retries.length, 1, "a challenge without an answer is given up and tried again");
+  } finally {
+    client.disconnect();
+    globalThis.setTimeout = realTimeout;
+  }
+  console.log("PASS testHungLoginCodeDoesNotBlockReconnects");
 }
 
 async function testSealedSignalForChannelRoom() {
@@ -747,10 +923,14 @@ await testCallSignatureInteropWithAndroid();
 await testOutboxStoreAndForward();
 await testRefusedInboxPostStaysWaiting();
 await testAccountClaimFitsRelayLimits();
+await testRealtimeLoginUsesSingleUseCodes();
+await testHungLoginCodeDoesNotBlockReconnects();
+await testUndecryptableInboxRowsStayOnRelay();
 await testCalls();
 await testWalkieAndChannel();
 testPortalState();
 testRepeatedChat();
 await testPeerKeyRules();
+await testMessageChanges();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

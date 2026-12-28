@@ -950,6 +950,10 @@ dialog[open] { animation: calm-in 200ms var(--calm-ease); }
   .msg-bubble:hover .msg-del { opacity: 1; pointer-events: auto; }
 }
 .msg-bubble { max-width: min(100% - 52px, 520px); }
+/* Like the delete button: on the bubble that is tapped, hovered or focused. */
+.msg-edit { display: none; margin-top: 4px; min-height: 44px; }
+.msg-bubble:focus-within .msg-edit { display: block; }
+@media (hover: hover) { .msg-bubble:hover .msg-edit { display: block; } }
 
 .composer {
   display: flex;

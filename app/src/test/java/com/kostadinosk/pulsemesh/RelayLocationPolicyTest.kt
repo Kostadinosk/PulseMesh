@@ -16,6 +16,7 @@ import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.buildOutgoingPacket
 import kotlinx.coroutines.flow.update
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,6 +30,9 @@ import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 class RelayLocationPolicyTest {
+
+    @After
+    fun stopPhones() = stopTestPhones()
 
     private val gps = WireMeshPacket(
         packetId = "pkt_gps_1", srcNodeId = "0xA11C", srcCallsign = "Alice", dstNodeId = "BROADCAST",
@@ -185,7 +189,7 @@ class RelayLocationPolicyTest {
     }
 
     private fun viewModel(mode: LocationShareMode, passphrase: String): MeshViewModel {
-        val vm = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val vm = testPhone(ApplicationProvider.getApplicationContext<Application>())
         vm._uiState.update {
             it.copy(
                 localNodeId = "0xA11C",

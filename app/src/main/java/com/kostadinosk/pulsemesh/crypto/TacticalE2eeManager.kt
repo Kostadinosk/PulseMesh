@@ -91,7 +91,9 @@ data class UsernameClaimRecord(
     val signatureBase64: String = "",
     val spkId: String = "",
     val spkPublicKeyBase64: String = "",
-    val spkSignatureBase64: String = ""
+    val spkSignatureBase64: String = "",
+    // Lets the Recovery Key alone fetch the vaults on a new device.
+    val recoveryVerifierHash: String = ""
 ) {
     fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
         put("username", username)
@@ -107,6 +109,7 @@ data class UsernameClaimRecord(
         if (recoveryVault.isNotBlank()) put("recoveryVault", recoveryVault)
         if (authVerifierHash.isNotBlank()) put("authVerifierHash", authVerifierHash)
         if (unlockVerifierHash.isNotBlank()) put("unlockVerifierHash", unlockVerifierHash)
+        if (recoveryVerifierHash.isNotBlank()) put("recoveryVerifierHash", recoveryVerifierHash)
         if (signatureBase64.isNotBlank()) put("sig", signatureBase64)
         if (spkId.isNotBlank()) put("spkId", spkId)
         if (spkPublicKeyBase64.isNotBlank()) put("spkPub", spkPublicKeyBase64)
@@ -147,6 +150,7 @@ data class UsernameClaimRecord(
         if (recoveryVault.isNotBlank()) put("recoveryVault", recoveryVault)
         if (authVerifierHash.isNotBlank()) put("authVerifierHash", authVerifierHash)
         if (unlockVerifierHash.isNotBlank()) put("unlockVerifierHash", unlockVerifierHash)
+        if (recoveryVerifierHash.isNotBlank()) put("recoveryVerifierHash", recoveryVerifierHash)
         if (signatureBase64.isNotBlank()) put("sig", signatureBase64)
         if (spkId.isNotBlank()) put("spkId", spkId)
         if (spkPublicKeyBase64.isNotBlank()) put("spkPub", spkPublicKeyBase64)
@@ -172,6 +176,7 @@ data class UsernameClaimRecord(
                 recoveryVault = obj.optString("recoveryVault", ""),
                 authVerifierHash = obj.optString("authVerifierHash", ""),
                 unlockVerifierHash = obj.optString("unlockVerifierHash", ""),
+                recoveryVerifierHash = obj.optString("recoveryVerifierHash", ""),
                 signatureBase64 = obj.optString("sig", obj.optString("signatureB64", "")),
                 spkId = obj.optString("spkId", ""),
                 spkPublicKeyBase64 = obj.optString("spkPub", obj.optString("spkPublicKeyBase64", "")),

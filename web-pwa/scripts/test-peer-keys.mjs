@@ -708,7 +708,7 @@ export const PEER_KEY_TESTS = {
     const receipt = await packet({ ...bob, id: madeUp }, "CHAT_READ", { payload: copy.packetId });
     assert.equal(await applyReceipt(messages, receipt, bob.pub), false, "without the proof it is another contact");
     assert.equal(await applyReceipt(messages, receipt, bob.pub, bob.id), true);
-    assert.equal(messages[0].deliveryStatus, "READ");
+    assert.equal(messages[0].deliveryStatus, "RECEIVED", "no proof: delivered at most");
     const theirs = [{ packetId: "m1", threadId: `dm_${bob.id}`, isSelf: false, fromKey: bob.pub }];
     assert.equal((await applyDelete(theirs, await packet({ ...bob, id: madeUp }, "CHAT_DELETE", { payload: "m1" }), bob.id)).length, 0);
   },
@@ -1026,8 +1026,8 @@ export const PEER_KEY_TESTS = {
     assert.equal(await applyReceipt(messages, await packet(alice, "CHAT_ACK", { payload: "m2", sign: false }), alice.pub), true,
       "2.4.9 and phones do not sign receipts");
     assert.equal(messages[0].deliveryStatus, "RECEIVED");
-    assert.equal(await applyReceipt(messages, await packet(alice, "CHAT_READ", { payload: "m2" }), alice.pub), true);
-    assert.equal(messages[0].deliveryStatus, "READ");
+    assert.equal(await applyReceipt(messages, await packet(alice, "CHAT_READ", { payload: "m2" }), alice.pub), false);
+    assert.equal(messages[0].deliveryStatus, "RECEIVED", "a read receipt without proof shows delivered at most");
   },
 
   async replacingAnIdNeedsBothKeys() {

@@ -117,7 +117,17 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         // Anyone can use up the allowance of a source ID, so an SOS is limited by who signed it instead (below).
         if (!isSosFamily && received.type != "VOICE" && received.type != "CALL_AUDIO" && received.type != "VOICE_STREAM") {
             val isCall = SignedMeshPacketGuard.isCallSignal(received.type)
-            if (!(if (isCall) callFloodController else floodController).allowFromSource(normSrc)) return null
+            val claim = if (received.type != ChunkedFileTransferManager.TYPE_FILE_CHUNK) null
+            else chunkedFileTransferManager.claim(received.payload, normSrc, ::normalizeId)
+            if (claim == ChunkedFileTransferManager.ChunkClaim.REPEAT) return null
+            val allowance = when (claim) {
+                ChunkedFileTransferManager.ChunkClaim.EXPECTED -> fileLink.chunkAllowance
+                ChunkedFileTransferManager.ChunkClaim.UNMATCHED -> fileLink.unmatchedAllowance
+                else -> floodController
+            }
+            val isAllowed = if (isCall) callFloodController.allowFromSource(normSrc)
+            else allowance.allowFromSource(normSrc, fileLink.floodClock())
+            if (!isAllowed) return null
         }
         if (received.headerSig.isBlank() && SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {
             if (SignedMeshPacketGuard.requiresCallSignature(received.type)) {
@@ -248,8 +258,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         }
 
         // Universal Multi-Hop Flood Relay Rule (TTL = 7) for eligible user packets only
-        // The room ("HYBRID CELL") or this phone's own inbox ("HYBRID USERNAME").
-        val isFromInternet = packet.sourceTransport.startsWith("HYBRID")
+        // From the relay channel or from this phone's relay inbox: it is never posted back.
+        val isFromInternet = packet.sourceTransport == "HYBRID CELL" || packet.sourceTransport == "HYBRID USERNAME"
         val isActiveGateway = state.isInternetEnabled && hasValidatedOsInternet()
         (if (isRepeat) null else buildRelayedPacketIfEligible(packet, state.localNodeId))?.let { relayed ->
             viewModelScope.launch(Dispatchers.IO) {

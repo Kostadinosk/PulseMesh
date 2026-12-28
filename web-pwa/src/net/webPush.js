@@ -4,6 +4,16 @@
 import { t } from "../i18n.js";
 import { DEFAULT_CLOUDFLARE_RELAY } from "./cloudflareRealtime.js";
 
+// Packets that are news to their recipient. Android has the same list (service/PushWake.kt).
+const PUSH_WAKE_TYPES = new Set([
+  "CHAT", "E2EE_DM", "GROUP_CHAT", "SOS", "CALL_RING", "CALL_INVITE", "GROUP_CALL_INVITE"
+]);
+
+/** Added to the inbox post. The relay sends no web push for a receipt or another packet that is not a message. */
+export function inboxPostQuery(type) {
+  return PUSH_WAKE_TYPES.has(type) ? "" : "?wake=0";
+}
+
 export function isPushSupported() {
   return (
     typeof window !== "undefined" &&

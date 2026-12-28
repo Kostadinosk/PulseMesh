@@ -223,14 +223,17 @@ class SecurityController(
                 )
             }
             val norm = normalizePeer(peerId)
+            // A first message that waited while the keys changed was made for an earlier one.
             val plainV3 = try {
-                DoubleRatchetEngine.decryptV3(
-                    peerId = norm,
-                    payload = trimmed,
-                    localIdentityPrivB64 = prefs.ecPrivateKey,
-                    acceptedPeerIdentityPubs = candidateKeys,
-                    resolveLocalSignedPreKey = { spkId -> prefs.resolveLocalSignedPreKeyPair(spkId) }
-                )
+                (sequenceOf(prefs.ecPrivateKey) + sequence { yieldAll(prefs.previousPrivateKeys()) }).firstNotNullOfOrNull { key ->
+                    DoubleRatchetEngine.decryptV3(
+                        peerId = norm,
+                        payload = trimmed,
+                        localIdentityPrivB64 = key,
+                        acceptedPeerIdentityPubs = candidateKeys,
+                        resolveLocalSignedPreKey = { spkId -> prefs.resolveLocalSignedPreKeyPair(spkId) }
+                    )
+                }
             } catch (e: Throwable) {
                 Log.w(TAG, "Double Ratchet PMDR3 decrypt failed: ${e.javaClass.name}")
                 null

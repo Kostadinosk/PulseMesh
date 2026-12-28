@@ -6,14 +6,22 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
 
 ## What It Gives You
 - **Permanent Atomic First-Come-First-Serve `@username` Locks** via SQLite `UNIQUE` constraint (never expires after 12 hours).
-- **Zero-Knowledge Security**: Your 4–6 digit PIN, Recovery Key (`PMRK-...`), and EC P-256 private key **never leave your phone unencrypted**. Only PBKDF2-HMAC-SHA256 + AES-256-GCM encrypted account vaults and ECDSA-signed public identities are stored.
-- **Encrypted Full-Device Migration**: Chats, contacts, trusted peer public keys, mesh groups, and app settings are GZIP-compressed and AES-256-GCM encrypted client-side (`PMB1:`) so logging in on a new phone with your PIN **or** Recovery Key moves all of your data seamlessly.
-- **End-to-End Encrypted Async Inbox (`PMU2`)**: Distant messages use Ephemeral-Static ECDH + AES-256-GCM and stay queued for up to 30 days until your phone acknowledges delivery (`ACK`). A full inbox (2,000 waiting messages, or 400 from one network) refuses new ones; it never deletes waiting ones.
+- **Encrypted vaults**: the passphrase, the Recovery Key (`PMRK-...`) and the private key **never leave the phone unencrypted**. The relay stores encrypted account vaults, signed public identities and hashes of verifiers. A weak passphrase can still be guessed by whoever holds the database.
+- **Encrypted account backup**: contacts, groups, settings and as much chat history as fits are compressed and encrypted on the phone (`PMB1:`) before upload.
+- **Encrypted inbox**: envelopes wait up to 30 days until the phone acknowledges them. A full inbox (2,000 waiting messages, or 400 from one network) refuses new ones; it never deletes waiting ones.
+- **Rate data**: rate limit counters are removed after a day.
 - **No Stored IP Addresses**: Rate limits, lockouts and waiting messages keep only an HMAC of the sender's network (an IPv4 address or an IPv6 /64) under `IP_HASH_SECRET`.
 - **Deletion and Cleanup**: Deleting an account removes every row that names it. A daily cron removes rate limit rows older than a day, expired challenges, finished lockouts (30 days after the end for an old short-PIN vault), messages older than 30 days and push rows with no account.
 - **Limits**: 16,384 characters for each account vault, 512 for other account fields, 64 KB for a whole claim or update; the display name is cut to 48; 30 account updates an hour, 30 failed tries to update, delete or acknowledge in 15 minutes per network, 50 new accounts and 240 MB of stored messages per network in 24 hours.
 - **Deleted names**: with `IP_HASH_SECRET` set, deleting an account keeps only a keyed hash of the name for 400 days, so that the old public record cannot claim it again; a new sign-up can.
 - **Free Tier Limits**: 100,000 requests/day & 5 GB D1 storage at `$0/month`.
+
+## Releasing 2.5.0 (order matters)
+1. Upgrade the relay first (see "Upgrading an existing deployment" below): back up, run the three migrations, set `IP_HASH_SECRET`, deploy, check `/v1/health`. It still serves 2.4.9 clients.
+2. Set the two VAPID secrets (see "Web Push").
+3. Only then release the app, and publish the website and web app (`docs/`), which describe 2.5.0.
+4. Copy `ci/github-actions-ci-release.yml` into `.github/workflows/`.
+5. Before tagging: bump `versionCode` and `versionName`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and check with `node ci/check-docs.mjs`.
 
 ## Free Deployment
 1. Install / run Wrangler and log in to a free Cloudflare account:
@@ -37,15 +45,25 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
    ```
 5. Open `/v1/health` on the deployed Worker: it must show `"schemaOk":true` and `"ipHashSecretSet":true`.
 
+## Web Push (optional)
+Push is off until both secrets are set. Generate one pair, keep it out of git, and do not change it later (browsers would have to subscribe again):
+```bash
+npx web-push generate-vapid-keys
+npx wrangler secret put VAPID_PUBLIC_KEY
+npx wrangler secret put VAPID_PRIVATE_KEY
+```
+A push has no body. It goes only to the push services of Apple, Google, Mozilla and Microsoft.
+
 ## Upgrading an existing deployment
 In this order:
 1. Back up the database: `npx wrangler d1 export pulsemesh_registry --remote --output=backup.sql` (keep the file private).
-2. Run each migration file that this database has not had yet, once, in this order. One that already has the `sender_tag` column needs only the second:
+2. Run each migration file that this database has not had yet, once, in this order. One that already has the `sender_tag` column does not need the first:
    ```bash
    npx wrangler d1 execute pulsemesh_registry --remote --file=./migrations/2026-12-inbox-sender-tag.sql
    npx wrangler d1 execute pulsemesh_registry --remote --file=./migrations/2026-12-deleted-names.sql
+   npx wrangler d1 execute pulsemesh_registry --remote --file=./migrations/2026-12-recovery-verifier.sql
    ```
 3. Set `IP_HASH_SECRET` as above, if it is not set yet.
 4. `npx wrangler deploy`, then check `/v1/health` as above.
 
-The old Worker keeps working after the migration. Without the first migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the second it does not remember deleted names and `/v1/health` says `"ok":false`. Without the secret it keeps only a 16-bit tag, which cannot name an address, and `/v1/health` says `"ok":false`.
+The old Worker keeps working after the migration. Without the first migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the second it does not remember deleted names and `/v1/health` says `"ok":false`. Without the third a new device cannot sign in with the Recovery Key alone. Without the secret it keeps only a 16-bit tag, which cannot name an address, and `/v1/health` says `"ok":false`.

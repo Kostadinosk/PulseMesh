@@ -1,0 +1,4 @@
+• A getting-started card for new people.
+• Safety number QR codes can be scanned.
+• Show or hide your trail on the map, and add your own map addresses.
+• Call signals are sealed and signed, and messages show where they are.

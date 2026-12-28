@@ -41,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,6 +62,9 @@ import java.net.URL
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class V155MapQrAndPermissionsTest {
+
+    @After
+    fun stopPhones() = stopTestPhones()
 
     @get:Rule
     val composeTestRule = createComposeRule()
@@ -110,7 +114,7 @@ class V155MapQrAndPermissionsTest {
 
         // Partial permission map on MeshViewModel must not crash and updates capability flags accurately
         shadowApp.denyPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
         vm.onPermissionsResult(
             mapOf(
                 Manifest.permission.BLUETOOTH_SCAN to true,

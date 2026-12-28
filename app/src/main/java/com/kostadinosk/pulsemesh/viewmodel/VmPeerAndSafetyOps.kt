@@ -66,6 +66,8 @@ internal fun MeshViewModel.registerOrUpdatePeerInstantImpl(
         )
     } else existingPeer?.distanceMeters
 
+    noteHeardNearby(fullId, sourceTransport, hopCount, nowMs)
+
     val mergedTransports = (existingPeer?.transports ?: emptySet()) +
         listOfNotNull(sourceTransport.takeIf { it.isNotBlank() })
 
