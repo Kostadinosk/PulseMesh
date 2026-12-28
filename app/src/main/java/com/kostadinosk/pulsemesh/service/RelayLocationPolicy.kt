@@ -21,6 +21,8 @@ object RelayLocationPolicy {
         // A position that somebody typed on this phone is theirs to send; one typed elsewhere was for the mesh.
         if (isPublicRoom) {
             val bare = packet.withoutPosition()
+            // A beacon names the phone's address on the local network, for neighbours to connect to.
+            if (packet.type in BEACONS && IPV4.matches(packet.payload.trim())) return bare.copy(payload = "MESH_HEARTBEAT")
             if (packet.type != "CHAT") return bare
             val text = withoutCheckInPosition(packet.payload)
             return bare.copy(payload = if (isOwnPacket) text else text.replace(COORDINATE_PAIR, NOT_SHARED))
@@ -53,6 +55,8 @@ object RelayLocationPolicy {
         if (!CHECK_IN_STARTS.any { text.startsWith(it) }) text else text.replace(CHECK_IN_GPS, NOT_SHARED)
 
     private const val NOT_SHARED = "Location not shared"
+    private val BEACONS = setOf("GPS_BEACON", "HEARTBEAT")
+    private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
     private val CHECK_IN_STARTS = listOf("[CHECK-IN: I AM SAFE]", "AUTO CHECK-IN (")
     private val CHECK_IN_GPS = Regex("""GPS -?\d{1,3}\.\d+, -?\d{1,3}\.\d+""")
 

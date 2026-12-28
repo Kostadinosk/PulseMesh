@@ -518,13 +518,18 @@ class LiveMeshNetworkService(
 
     /** Applies [RelayLocationPolicy] for the room that [passphrase] leads to. A room we cannot vouch for is public. */
     private fun applyRelayLocationPolicy(packet: WireMeshPacket, passphrase: String): WireMeshPacket {
-        return RelayLocationPolicy.filter(
+        val isOwn = OffGridBleMeshEngine.normalizeId(packet.srcNodeId) ==
+            OffGridBleMeshEngine.normalizeId(localNodeId())
+        val out = RelayLocationPolicy.filter(
             packet = packet,
             mode = getLocationShareMode(),
-            isOwnPacket = OffGridBleMeshEngine.normalizeId(packet.srcNodeId) ==
-                OffGridBleMeshEngine.normalizeId(localNodeId()),
+            isOwnPacket = isOwn,
             isPublicRoom = RelayLocationPolicy.isPublicRoom(passphrase)
         )
+        // The signature covers the text. This phone signs its own again; another's goes unsigned.
+        if (out.payload == packet.payload || out.headerSig.isBlank()) return out
+        val key = myPrivateKeyBase64()
+        return if (isOwn && key.isNotBlank()) SignedMeshPacketGuard.signPacketHeader(out, key) else out.copy(headerSig = "")
     }
 
     /**

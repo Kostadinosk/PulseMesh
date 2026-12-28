@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.service.RelayLocationPolicy
+import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
@@ -107,6 +108,29 @@ class RelayLocationPolicyTest {
         assertEquals(text, out())
         vm._uiState.update { it.copy(meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY) }
         assertFalse(out().contains("37.98"))
+    }
+
+    @Test
+    fun `a beacon does not take the local IP into the public room`() {
+        for (type in listOf("GPS_BEACON", "HEARTBEAT")) for (own in listOf(true, false)) {
+            val beacon = gps.copy(type = type, payload = "192.168.1.23")
+            val out = RelayLocationPolicy.filter(beacon, LocationShareMode.EXACT, own, isPublicRoom = true)
+            assertEquals("MESH_HEARTBEAT", out.payload)
+            assertEquals("192.168.1.23", RelayLocationPolicy.filter(beacon, LocationShareMode.EXACT, own, false).payload)
+        }
+    }
+
+    @Test
+    fun `this phone signs its beacon again after the IP is taken out`() {
+        val vm = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
+        vm._uiState.update { it.copy(meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY) }
+        val own = SignedMeshPacketGuard.signPacketHeader(
+            gps.copy(srcNodeId = vm.uiState.value.localNodeId, payload = "10.0.0.7"), vm.prefs.ecPrivateKey
+        )
+        val json = vm.meshNetworkService.buildChannelJson(own)
+        assertEquals("MESH_HEARTBEAT", json.getString("payload"))
+        val sent = own.copy(payload = json.getString("payload"), headerSig = json.getString("sig"))
+        assertTrue(SignedMeshPacketGuard.verifyPacketHeader(sent, vm.prefs.ecPublicKey))
     }
 
     @Test
