@@ -42,8 +42,7 @@ class MediaBlobStore(context: Context) {
     /**
      * Encrypts and stores `plainBytes` under its SHA-256 digest name; returns Pair(relativePath, sha256).
      */
-    fun storeEncryptedBlob(plainBytes: ByteArray): Pair<String, String> {
-        val digestHex = sha256Hex(plainBytes)
+    fun storeEncryptedBlob(plainBytes: ByteArray, digestHex: String = sha256Hex(plainBytes)): Pair<String, String> {
         val relPath = "media_blobs/$digestHex.enc"
         val outFile = File(appContext.filesDir, relPath)
         outFile.parentFile?.mkdirs()
@@ -55,10 +54,11 @@ class MediaBlobStore(context: Context) {
         cipher.updateAAD(digestHex.toByteArray(Charsets.UTF_8))
         val ct = cipher.doFinal(plainBytes)
 
-        val combined = ByteArray(iv.size + ct.size)
-        System.arraycopy(iv, 0, combined, 0, iv.size)
-        System.arraycopy(ct, 0, combined, iv.size, ct.size)
-        outFile.writeBytes(combined)
+        // Written one after the other: a joined copy of a large file is not needed.
+        outFile.outputStream().use {
+            it.write(iv)
+            it.write(ct)
+        }
         return relPath to digestHex
     }
 
@@ -71,12 +71,11 @@ class MediaBlobStore(context: Context) {
             val combined = file.readBytes()
             if (combined.size <= 12) return@runCatching null
             val iv = combined.copyOfRange(0, 12)
-            val ct = combined.copyOfRange(12, combined.size)
             val key = deriveMediaAesKey()
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             cipher.updateAAD(expectedHash.toByteArray(Charsets.UTF_8))
-            cipher.doFinal(ct)
+            cipher.doFinal(combined, 12, combined.size - 12)
         }.getOrNull()
     }
 

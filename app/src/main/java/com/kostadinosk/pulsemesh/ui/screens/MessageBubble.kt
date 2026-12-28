@@ -58,7 +58,8 @@ internal fun MessageBubble(
     onUnsendMessage: (String) -> Unit = {},
     onDeleteMessageForMe: (String) -> Unit = {},
     /** An edit or unsend of this message has not left the phone yet. */
-    isChangeWaiting: Boolean = false
+    isChangeWaiting: Boolean = false,
+    onSaveFile: () -> Unit = {}
 ) {
     val p = LocalPulsePalette.current
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
@@ -633,6 +634,7 @@ internal fun MessageBubble(
                 }
 
                 FileNoticeLine(packet, appLanguage)
+                com.kostadinosk.pulsemesh.ui.components.SaveFileButton(packet, appLanguage, onSaveFile)
 
                 Spacer(modifier = Modifier.height(6.dp))
 

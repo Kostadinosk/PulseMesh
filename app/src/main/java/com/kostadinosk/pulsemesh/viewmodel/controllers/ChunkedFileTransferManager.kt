@@ -68,14 +68,35 @@ class ChunkedFileTransferManager(context: Context) {
 
         const val MAX_OPEN_PER_SENDER = 4
         const val MAX_OPEN_TOTAL = 16
-        const val MAX_POOL_BYTES = 2 * FileCrypto.MAX_FILE_BYTES
 
-        /** What all unfinished incoming files together may hold in memory. */
-        const val MAX_BUFFERED_BYTES = 2 * FileCrypto.MAX_FILE_BYTES
+        /** The largest files that are sent, and over Bluetooth alone. A larger one is not taken either. */
+        const val MAX_WIFI_BYTES = 32L * 1024 * 1024
+        const val MAX_BLUETOOTH_BYTES = 2L * 1024 * 1024
+
+        /** How far apart the sender puts its chunks. The receiver's allowance for chunks is above this pace. */
+        const val WIFI_PAUSE_MS = 40L
+        const val BLUETOOTH_PAUSE_MS = 75L
+
+        /** What all unfinished incoming files together may hold in memory, on a phone with a large heap. */
+        const val MAX_BUFFERED_BYTES = 3 * MAX_WIFI_BYTES
+
+        /** Files up to this size are hashed and encrypted on the calling thread, larger ones are not. */
+        const val INLINE_BYTES = 256 * 1024
+
+        private const val MAX_FINISHED_SHOWN = 16
+        private const val MAX_REMEMBERED_DONE = 64
+        private const val MAX_NAME_CHARS = 120
+        private const val MAX_TYPE_CHARS = 100
         const val EXPIRY_MS = 30 * 60_000L
 
         /** A transfer that got no new chunk for this long, or none at all, makes room for another of its rank. */
         const val STALL_MS = 60_000L
+
+        /**
+         * The same for a plain offer, which anyone can have written under another's ID. A real one gets chunks all the
+         * time, so one chunk now and then does not hold a place.
+         */
+        const val PLAIN_STALL_MS = 5_000L
         const val VOICE_NOTE_MIME = "audio/pulsemesh-voicenote"
 
         /** Chunks that came before their offer: this many at most, from one sender and in total. */
@@ -91,18 +112,16 @@ class ChunkedFileTransferManager(context: Context) {
     /** Tests move time with this, for the expiry of unfinished transfers. */
     internal var clock: () -> Long = System::currentTimeMillis
 
-    /** Tests set this. */
-    internal var maxBufferedBytes = MAX_BUFFERED_BYTES
+    /** Bounded by the heap: the chunks are held in memory until the file is complete. Tests set this. */
+    internal var maxBufferedBytes = minOf(MAX_BUFFERED_BYTES, Runtime.getRuntime().maxMemory() / 4)
+
+    /** Transfers that are complete here. Their chunks still arrive, over another radio or sent again. */
+    private val done = LinkedHashSet<String>()
 
     private val _transfers = MutableStateFlow<Map<String, FileTransferProgress>>(emptyMap())
     val transfers: StateFlow<Map<String, FileTransferProgress>> = _transfers.asStateFlow()
 
-    private class OutboundSession(
-        val progress: FileTransferProgress,
-        val rawBytes: ByteArray,
-        val targetNodeId: String,
-        val key: ByteArray?
-    )
+    private class OutboundSession(val progress: FileTransferProgress, val key: ByteArray?)
 
     /** [key] is null for a plain offer: anyone can have written it. [isKnown]: the user has dealt with the sender. */
     private class InboundSession(
@@ -163,10 +182,14 @@ class ChunkedFileTransferManager(context: Context) {
         chunkSize: Int = CHUNK_SIZE_BYTES,
         /** With a key the chunks are encrypted and there is no plain offer: it goes in an encrypted message. */
         key: ByteArray? = null,
-        entryId: String = ""
+        entryId: String = "",
+        /** Where the file is stored already, and its hash, so that neither is done twice. */
+        storedBlobPath: String = "",
+        storedSha256: String = ""
     ): List<WireMeshPacket> {
-        val sha256 = sha256Hex(rawBytes)
-        val (blobPath, _) = blobStore.storeEncryptedBlob(rawBytes)
+        // Only a plain offer names a hash.
+        val sha256 = if (key != null) "" else storedSha256.ifBlank { sha256Hex(rawBytes) }
+        val blobPath = storedBlobPath.ifBlank { blobStore.storeEncryptedBlob(rawBytes).first }
         val effectiveChunkSize = chunkSize.coerceIn(512, CHUNK_SIZE_BYTES)
         val totalChunks = ((rawBytes.size + effectiveChunkSize - 1) / effectiveChunkSize).coerceAtLeast(1)
 
@@ -184,53 +207,45 @@ class ChunkedFileTransferManager(context: Context) {
             blobPath = blobPath,
             entryId = entryId
         )
-        outboundMap[transferId] = OutboundSession(progress, rawBytes, targetNodeId, key)
+        outboundMap[transferId] = OutboundSession(progress, key)
         updateUiTransfer(progress)
 
-        val packets = mutableListOf<WireMeshPacket>()
-        val offerPayload = JSONObject().apply {
-            put("tid", transferId)
-            put("threadId", threadId)
-            put("name", fileName)
-            put("mime", mimeType)
-            put("size", rawBytes.size.toLong())
-            put("chunks", totalChunks)
-            put("chunkSize", effectiveChunkSize)
-            put("sha256", sha256)
-        }.toString()
-        if (key == null) packets.add(
-            WireMeshPacket(
-                packetId = "foff_${transferId}",
-                srcNodeId = "",
-                srcCallsign = "",
-                dstNodeId = targetNodeId,
-                type = TYPE_FILE_OFFER,
-                payload = offerPayload
-            )
+        fun packet(id: String, type: String, payload: String) = WireMeshPacket(
+            packetId = id, srcNodeId = "", srcCallsign = "", dstNodeId = targetNodeId, type = type, payload = payload
         )
-        for (idx in 0 until totalChunks) {
-            val start = idx * effectiveChunkSize
-            val end = minOf(rawBytes.size, start + effectiveChunkSize)
-            val plain = rawBytes.copyOfRange(start, end)
-            val slice = if (key == null) plain else FileCrypto.seal(key, transferId, idx, totalChunks, plain)
-            val chunkPayload = JSONObject().apply {
-                put("tid", transferId)
-                put("idx", idx)
-                put("total", totalChunks)
-                put("data", Base64.encodeToString(slice, Base64.NO_WRAP))
-            }.toString()
-            packets.add(
-                WireMeshPacket(
-                    packetId = "fchk_${transferId}_$idx",
-                    srcNodeId = "",
-                    srcCallsign = "",
-                    dstNodeId = targetNodeId,
-                    type = TYPE_FILE_CHUNK,
-                    payload = chunkPayload
-                )
-            )
+        val offers = if (key != null) 0 else 1
+        // Each packet is made when it is asked for: a file is never in memory a second time as packets, and the
+        // chunks are encrypted by whoever sends them.
+        return object : AbstractList<WireMeshPacket>() {
+            override val size = offers + totalChunks
+
+            override fun get(index: Int): WireMeshPacket {
+                if (index < offers) {
+                    val offerPayload = JSONObject().apply {
+                        put("tid", transferId)
+                        put("threadId", threadId)
+                        put("name", fileName)
+                        put("mime", mimeType)
+                        put("size", rawBytes.size.toLong())
+                        put("chunks", totalChunks)
+                        put("chunkSize", effectiveChunkSize)
+                        put("sha256", sha256)
+                    }.toString()
+                    return packet("foff_$transferId", TYPE_FILE_OFFER, offerPayload)
+                }
+                val idx = index - offers
+                val start = idx * effectiveChunkSize
+                val plain = rawBytes.copyOfRange(start, minOf(rawBytes.size, start + effectiveChunkSize))
+                val slice = if (key == null) plain else FileCrypto.seal(key, transferId, idx, totalChunks, plain)
+                val chunkPayload = JSONObject().apply {
+                    put("tid", transferId)
+                    put("idx", idx)
+                    put("total", totalChunks)
+                    put("data", Base64.encodeToString(slice, Base64.NO_WRAP))
+                }.toString()
+                return packet("fchk_${transferId}_$idx", TYPE_FILE_CHUNK, chunkPayload)
+            }
         }
-        return packets
     }
 
     fun pauseTransfer(transferId: String) {
@@ -275,7 +290,9 @@ class ChunkedFileTransferManager(context: Context) {
         val totalChunks = obj.optInt("chunks", 0)
         val chunkSize = obj.optInt("chunkSize", 0)
         val sha256 = obj.optString("sha256")
-        if (tid.isBlank() || !SHA256_HEX.matches(sha256) || !FileCrypto.isPlausible(totalBytes, totalChunks, chunkSize)) {
+        if (tid.isBlank() || !SHA256_HEX.matches(sha256) || totalBytes > MAX_WIFI_BYTES ||
+            !FileCrypto.isPlausible(totalBytes, totalChunks, chunkSize)
+        ) {
             return null
         }
 
@@ -295,6 +312,7 @@ class ChunkedFileTransferManager(context: Context) {
     fun openEncryptedTransfer(
         offer: FileOffer, threadId: String, sender: String, entryId: String, isKnown: Boolean
     ): FileTransferProgress? {
+        if (offer.size > MAX_WIFI_BYTES) return null
         // No hash: every chunk is authenticated with its number and the count, and its length is checked.
         val progress = inboundProgress(
             offer.transferId, threadId, offer.name, offer.mime, offer.size, offer.chunks, sha256 = ""
@@ -308,8 +326,8 @@ class ChunkedFileTransferManager(context: Context) {
     ) = FileTransferProgress(
         transferId = tid,
         threadId = threadId,
-        fileName = name,
-        mimeType = mime,
+        fileName = cutName(name),
+        mimeType = mime.take(MAX_TYPE_CHARS),
         totalBytes = totalBytes,
         totalChunks = totalChunks,
         completedChunks = 0,
@@ -317,6 +335,13 @@ class ChunkedFileTransferManager(context: Context) {
         direction = FileTransferDirection.INBOUND,
         state = FileTransferState.ACTIVE
     )
+
+    /** A name of any length from a sender, cut to one that keeps its ending. */
+    private fun cutName(name: String): String {
+        if (name.length <= MAX_NAME_CHARS) return name
+        val ending = name.substring(name.lastIndexOf('.').coerceAtLeast(0)).takeIf { it.length in 2..10 }.orEmpty()
+        return name.take(MAX_NAME_CHARS - ending.length) + ending
+    }
 
     private fun drop(session: InboundSession) {
         inboundMap.remove(session.progress.transferId)
@@ -330,7 +355,8 @@ class ChunkedFileTransferManager(context: Context) {
     }
 
     /** A transfer that gets chunks. Without any yet, or none for a while, it is not one. */
-    private fun isActive(session: InboundSession) = session.bufferedBytes > 0 && clock() - session.lastChunkAt <= STALL_MS
+    private fun isActive(session: InboundSession) = session.bufferedBytes > 0 &&
+        clock() - session.lastChunkAt <= if (session.key == null) PLAIN_STALL_MS else STALL_MS
 
     /** The order in which transfers make room: the least trusted, then the least advanced, then the longest idle. */
     private val firstToGo = compareBy<InboundSession>({ it.rank }, { it.fraction }, { it.lastChunkAt })
@@ -348,24 +374,35 @@ class ChunkedFileTransferManager(context: Context) {
         val current = inboundMap[tid]
         if (current != null && (session.key == null || current.rank >= session.rank)) return false
 
+        // The same entry's file, offered again: what is left of the older try goes.
+        val entryId = session.progress.entryId
+        if (entryId.isNotBlank()) {
+            val older = inboundMap.values.filter {
+                it.progress.entryId == entryId && it.progress.threadId == session.progress.threadId &&
+                    it.sender == session.sender && it.progress.transferId != tid
+            }
+            older.forEach { inboundMap.remove(it.progress.transferId) }
+            _transfers.update { cur -> cur - older.map { it.progress.transferId }.toSet() }
+        }
+
+        // Only what has arrived takes memory, so what an offer declares keeps nobody out.
         fun peers() = inboundMap.values.filter { it.rank == session.rank && it.progress.transferId != tid }
         fun ofSender() = peers().filter { it.sender == session.sender }
-        fun fits(others: List<InboundSession>, maxCount: Int, maxBytes: Long) = others.size < maxCount &&
-            others.sumOf { it.progress.totalBytes } + session.progress.totalBytes <= maxBytes
 
-        if (!fits(ofSender().filter { isActive(it) }, MAX_OPEN_PER_SENDER, FileCrypto.MAX_FILE_BYTES) ||
-            !fits(peers().filter { isActive(it) }, MAX_OPEN_TOTAL, MAX_POOL_BYTES)
-        ) return false
+        if (ofSender().count { isActive(it) } >= MAX_OPEN_PER_SENDER || peers().count { isActive(it) } >= MAX_OPEN_TOTAL) {
+            return false
+        }
 
-        fun makeRoom(others: () -> List<InboundSession>, maxCount: Int, maxBytes: Long) {
-            while (!fits(others(), maxCount, maxBytes)) {
+        fun makeRoom(others: () -> List<InboundSession>, maxCount: Int) {
+            while (others().size >= maxCount) {
                 drop(others().filterNot { isActive(it) }.minWithOrNull(firstToGo) ?: return)
             }
         }
-        makeRoom(::ofSender, MAX_OPEN_PER_SENDER, FileCrypto.MAX_FILE_BYTES)
-        makeRoom(::peers, MAX_OPEN_TOTAL, MAX_POOL_BYTES)
+        makeRoom(::ofSender, MAX_OPEN_PER_SENDER)
+        makeRoom(::peers, MAX_OPEN_TOTAL)
 
         inboundMap[tid] = session
+        done.remove(tid)
         updateUiTransfer(session.progress)
         return true
     }
@@ -405,15 +442,58 @@ class ChunkedFileTransferManager(context: Context) {
         return done
     }
 
+    /** What a chunk is to this phone, before anything else looks at it. */
+    enum class ChunkClaim {
+        /** A chunk of a file that was offered, not here yet: it has its own allowance. */
+        EXPECTED,
+        /** A chunk that is here already. */
+        REPEAT,
+        OTHER
+    }
+
+    @Synchronized
+    fun claim(payloadJson: String, normSender: String, normalize: (String) -> String): ChunkClaim {
+        val obj = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return ChunkClaim.OTHER
+        val tid = obj.optString("tid")
+        val idx = obj.optInt("idx", -1)
+        if (tid in done) return ChunkClaim.REPEAT
+        val session = inboundMap[tid] ?: return ChunkClaim.OTHER
+        if (session.key == null && normalize(session.sender) != normSender) return ChunkClaim.OTHER
+        if (idx !in session.chunks.indices) return ChunkClaim.OTHER
+        return if (session.chunks[idx] == null) ChunkClaim.EXPECTED else ChunkClaim.REPEAT
+    }
+
+    /** No chunk of this transfer is wanted any more: the file is here. */
+    @Synchronized
+    fun markDone(transferId: String) {
+        done.add(transferId)
+        while (done.size > MAX_REMEMBERED_DONE) done.remove(done.first())
+    }
+
     /**
      * Stores an incoming chunk. When all chunks arrive and match, writes the reassembled payload encrypted to
      * [MediaBlobStore] and returns completed [FileTransferProgress]. [onRefused] is called for a chunk that is not
-     * taken. With [mayHold], one without an offer is kept for a while.
+     * taken. With [mayHold], one without an offer is kept for a while. A large file is put together by [onLater], which
+     * runs the work it is given off the calling thread; then this returns null.
      */
-    @Synchronized
     fun handleIncomingChunk(
-        payloadJson: String, sender: String = "", mayHold: Boolean = false, onRefused: () -> Unit = {}
+        payloadJson: String,
+        sender: String = "",
+        mayHold: Boolean = false,
+        onLater: ((() -> FileTransferProgress) -> Unit)? = null,
+        onRefused: () -> Unit = {}
     ): FileTransferProgress? {
+        val complete = takeChunk(payloadJson, sender, mayHold, onRefused) ?: return null
+        if (onLater != null && complete.progress.totalBytes > INLINE_BYTES) {
+            onLater { assemble(complete) }
+            return null
+        }
+        return assemble(complete)
+    }
+
+    /** The session of the file that this chunk completes, or null. */
+    @Synchronized
+    private fun takeChunk(payloadJson: String, sender: String, mayHold: Boolean, onRefused: () -> Unit): InboundSession? {
         dropExpired()
         val obj = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return null
         val tid = obj.optString("tid")
@@ -436,21 +516,29 @@ class ChunkedFileTransferManager(context: Context) {
         }
         val receivedCount = session.chunks.count { it != null }
         if (receivedCount < session.chunks.size) {
-            val updated = session.progress.copy(completedChunks = receivedCount, state = FileTransferState.ACTIVE)
-            updateUiTransfer(updated)
+            updateUiTransfer(session.progress.copy(completedChunks = receivedCount, state = FileTransferState.ACTIVE))
             return null
         }
-
-        val baos = ByteArrayOutputStream()
-        for (slice in session.chunks) {
-            if (slice == null) return null
-            baos.write(slice)
-        }
         inboundMap.remove(tid)
-        val fullBytes = baos.toByteArray()
+        markDone(tid)
+        return session
+    }
+
+    private fun assemble(session: InboundSession): FileTransferProgress {
+        val tid = session.progress.transferId
+        // Each chunk goes as it is copied, so that the file is not in memory twice.
+        val fullBytes = ByteArray(session.progress.totalBytes.toInt())
+        var offset = 0
+        for (i in session.chunks.indices) {
+            val slice = session.chunks[i] ?: continue
+            slice.copyInto(fullBytes, offset)
+            offset += slice.size
+            session.chunks[i] = null
+        }
         val actualHash = sha256Hex(fullBytes)
         // Only a plain offer names a hash. Chunks with a key are authenticated one by one.
         if (session.key == null && !actualHash.equals(session.progress.sha256, ignoreCase = true)) {
+            synchronized(this) { done.remove(tid) }
             val failed = session.progress.copy(state = FileTransferState.FAILED)
             updateUiTransfer(failed)
             return failed
@@ -464,7 +552,7 @@ class ChunkedFileTransferManager(context: Context) {
             // Of the bytes that arrived: what a sender wrote goes into no badge.
             sha256 = actualHash,
             state = FileTransferState.COMPLETED,
-            blobPath = if (isVoiceNote) "" else blobStore.storeEncryptedBlob(fullBytes).first,
+            blobPath = if (isVoiceNote) "" else blobStore.storeEncryptedBlob(fullBytes, actualHash).first,
             ackProof = session.key?.let { FileCrypto.ackProof(it, tid) }.orEmpty()
         )
         updateUiTransfer(completed)
@@ -526,7 +614,15 @@ class ChunkedFileTransferManager(context: Context) {
     fun storeAttachment(bytes: ByteArray): String = blobStore.storeEncryptedBlob(bytes).first
 
     private fun updateUiTransfer(progress: FileTransferProgress) {
-        _transfers.update { cur -> cur + (progress.transferId to progress) }
+        _transfers.update { cur ->
+            val next = cur + (progress.transferId to progress)
+            val finished = next.values.filter {
+                it.state == FileTransferState.COMPLETED || it.state == FileTransferState.FAILED
+            }
+            // The oldest of the finished ones go, so that the list does not grow with every file.
+            if (finished.size <= MAX_FINISHED_SHOWN) next
+            else next - finished.take(finished.size - MAX_FINISHED_SHOWN).map { it.transferId }.toSet()
+        }
     }
 
     private fun sha256Hex(bytes: ByteArray): String {

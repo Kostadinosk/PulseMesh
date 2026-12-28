@@ -656,6 +656,12 @@ class OffGridBleMeshEngine(
     val gattTxChannel = Channel<String>(capacity = 30, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     // 1-slot latest-frame buffer for VOICE packets over BLE GATT 0000CAFF
     val bleVoiceTxChannel = Channel<String>(capacity = 3, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    // File chunks wait in their own queue: they neither push out messages nor are pushed out by newer chunks.
+    private val bulkTxChannel = Channel<String>(capacity = Channel.UNLIMITED)
+    private val bulkTxPending = java.util.concurrent.atomic.AtomicInteger()
+
+    /** File chunks that have not gone out yet. Who sends a file waits while there are some. */
+    fun pendingFileFrames(): Int = bulkTxPending.get()
     private var gattTxConsumerJob: Job? = null
     private val clientDescriptorAckMap = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val clientCharWriteAckMap = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
@@ -753,6 +759,15 @@ class OffGridBleMeshEngine(
                         isBleVoiceSendingNow = false
                     }
                     logVoiceStatsIfDue()
+                    continue
+                }
+                val fileChunkJson = bulkTxChannel.tryReceive().getOrNull()
+                if (fileChunkJson != null) {
+                    try {
+                        if (!l2capTransport.sendJsonLine(fileChunkJson)) sendGattPacketSerialized(fileChunkJson)
+                    } finally {
+                        bulkTxPending.decrementAndGet()
+                    }
                     continue
                 }
                 delay(8L)
@@ -2563,6 +2578,11 @@ class OffGridBleMeshEngine(
         startGattTxChannelConsumer()
         if (pktType == "VOICE" || pktType == "VOICE_STREAM" || pktType == "VOICE_PTT") {
             bleVoiceTxChannel.trySend(trimmed)
+        } else if (pktType == "FILE_CHUNK") {
+            if (bulkTxPending.get() < 64) {
+                bulkTxPending.incrementAndGet()
+                bulkTxChannel.trySend(trimmed)
+            }
         } else {
             gattTxChannel.trySend(trimmed)
         }

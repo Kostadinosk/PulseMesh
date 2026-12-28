@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Handles `DtnController.TYPE_DTN_BLOOM_SYNC`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleDtnBloomSync(c: IncomingPacketContext): Boolean {
@@ -76,8 +77,10 @@ internal fun MeshViewModel.takeFileOffer(c: IncomingPacketContext, offer: FileOf
         val isSameFile = offer.size == known.attachmentSizeBytes && offer.name == known.attachmentName
         when {
             known.isUnsent || !isSameFile -> Unit
-            known.attachmentPath.isNotBlank() ->
+            known.attachmentPath.isNotBlank() -> {
+                chunkedFileTransferManager.markDone(offer.transferId)
                 sendFileAck(c, offer.transferId, FileCrypto.ackProof(offer.key, offer.transferId))
+            }
             else -> openFile(c, offer, thread, known.id)
         }
         return false
@@ -157,12 +160,30 @@ internal fun MeshViewModel.handleFileChunk(c: IncomingPacketContext): Boolean {
         val isForMe = normalizeId(dst) == normSelf || dst.equals("ALL", ignoreCase = true) ||
             dst.equals("BROADCAST", ignoreCase = true) || isMyGroup(c, dst)
         // A refused chunk must not use up the packet ID of the real one.
-        val done = chunkedFileTransferManager.handleIncomingChunk(packet.payload, canonicalSrcId, mayHold = isForMe) {
-            forgetSeenPacketId(packet.packetId)
-        } ?: return true
+        val later: (((() -> FileTransferProgress)) -> Unit) = { assemble ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val file = assemble()
+                withContext(Dispatchers.Main) { finishLargeFile(c, file) }
+            }
+        }
+        val done = chunkedFileTransferManager.handleIncomingChunk(
+            packet.payload, canonicalSrcId, mayHold = isForMe, onLater = later
+        ) { forgetSeenPacketId(packet.packetId) } ?: return true
         finishFile(c, done)
     }
     return true
+}
+
+/** As [finishFile], some time after the last chunk: the message can have been unsent meanwhile. */
+private fun MeshViewModel.finishLargeFile(c: IncomingPacketContext, done: FileTransferProgress) {
+    if (done.entryId.isNotBlank() && persistentChatManager.getPacket(done.threadId, done.entryId)?.isUnsent != false) {
+        if (done.blobPath.isNotBlank() && !persistentChatManager.isAttachmentInUse(done.blobPath)) {
+            chunkedFileTransferManager.deleteAttachment(done.blobPath)
+        }
+        return
+    }
+    finishFile(c, done)
+    pulseMeshWebServer.notifyStateChanged()
 }
 
 /** Puts a complete file into its chat and tells its sender. */

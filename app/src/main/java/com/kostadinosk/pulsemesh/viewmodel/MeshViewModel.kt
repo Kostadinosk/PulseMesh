@@ -491,6 +491,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal val lastDuplicateAckSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     val linkCostRouter = com.kostadinosk.pulsemesh.service.LinkCostRouter()
     val floodController = com.kostadinosk.pulsemesh.service.MeshFloodController()
+    internal val fileLink = FileTransferLink()
     internal val pendingAckFailoverJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     internal val packetPrimaryTierMap = java.util.concurrent.ConcurrentHashMap<String, com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>()
     @Volatile

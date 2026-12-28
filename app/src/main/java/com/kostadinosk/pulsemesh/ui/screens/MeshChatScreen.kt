@@ -1200,6 +1200,8 @@ private fun ConversationThreadView(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    val saveFile = com.kostadinosk.pulsemesh.ui.components.rememberFileSaver(state.appLanguage)
+
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
@@ -1207,7 +1209,8 @@ private fun ConversationThreadView(
             runCatching {
                 val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
                 val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "attachment.bin" } ?: "attachment.bin"
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val bytes = context.contentResolver.openInputStream(uri)
+                    ?.use { com.kostadinosk.pulsemesh.ui.components.readForSending(it) }
                 if (bytes != null && bytes.isNotEmpty()) {
                     onSendFileBytes(name, mime, bytes)
                 }
@@ -1766,7 +1769,8 @@ private fun ConversationThreadView(
                         onStartEdit = onStartEdit,
                         onUnsendMessage = onUnsendMessage,
                         onDeleteMessageForMe = onDeleteMessageForMe,
-                        isChangeWaiting = packet.id in state.pendingChangeIds
+                        isChangeWaiting = packet.id in state.pendingChangeIds,
+                        onSaveFile = { saveFile(packet) }
                     )
                 }
             }

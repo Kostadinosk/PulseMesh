@@ -933,6 +933,8 @@ class MessageChangeAuthTest : PeerIdentityTestBase() {
     fun unsendingAFileStopsItAndRemovesIt() {
         val vm = tapped()
         val (_, thread) = knownContact(vm)
+        // A file goes only to someone nearby, and this contact's packets name no radio.
+        vm.toggleInternetEnabled(false)
         vm.sendFileAttachment(thread, "plan.pdf", "application/pdf", ByteArray(60_000) { (it % 251).toByte() })
         settle(ms = 300)
         val file = vm.persistentChatManager.getPacketsForThread(thread).single()
