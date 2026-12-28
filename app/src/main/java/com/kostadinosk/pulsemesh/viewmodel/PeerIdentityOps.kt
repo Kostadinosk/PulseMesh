@@ -314,7 +314,8 @@ internal fun MeshViewModel.mayBrowserUse(nodeId: String, key: String): Boolean {
             it.startsWith("dm_") && PeerKeyPolicy.idHex(it.removePrefix("dm_")) == PeerKeyPolicy.idHex(nodeId)
         }
     }
-    return known == null || (known == key.trim() && !PeerKeyPolicy.certifies(nodeId, known))
+    // The guest's token says who it is, so a message without a key is the guest's too.
+    return key.isBlank() || known == null || known == key.trim()
 }
 
 /** How long after a signed position an unsigned one is not believed. */

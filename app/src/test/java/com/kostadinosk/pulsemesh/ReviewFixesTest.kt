@@ -127,6 +127,22 @@ class ReviewFixesTest : PeerIdentityTestBase() {
     }
 
     @Test
+    fun `a guest comes back after the host app restarted`() {
+        // The web page's ID is made from its key, so it certifies it.
+        val guest = phone()
+        ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("pm_portal_guests", Context.MODE_PRIVATE)
+            .edit().putString(guest.id.removePrefix("0x").uppercase(), "x").commit()
+        newViewModel().prefs.offerPeerPublicKey(guest.id, guest.pk)
+        val vm = newViewModel()
+        assertTrue(vm.mayBrowserUse(guest.id, guest.pk))
+        // The page does not send its key with a message: its token already said who it is.
+        vm.handleWebSubmittedPacket(web("CHAT", "1", "back").copy(clientNodeId = guest.id))
+        idle()
+        assertEquals(listOf("help"), vm.chat("back"))
+        assertFalse(vm.mayBrowserUse(guest.id, phone().pk))
+    }
+
+    @Test
     fun `a guest ID belongs to whoever took it first`() {
         val submitted = java.util.concurrent.CopyOnWriteArrayList<WebSubmittedPacket>()
         val server = PulseMeshWebServer(
