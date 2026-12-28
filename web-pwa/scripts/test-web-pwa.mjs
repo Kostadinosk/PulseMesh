@@ -68,6 +68,7 @@ import { testPeerKeyRules } from "./test-peer-keys.mjs";
 import { testCalls } from "./test-calls.mjs";
 import { testWalkieAndChannel } from "./test-walkie.mjs";
 import { testPortalState } from "./test-portal-state.mjs";
+import { testRepeatedChat } from "./test-repeated-chat.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -749,6 +750,7 @@ await testAccountClaimFitsRelayLimits();
 await testCalls();
 await testWalkieAndChannel();
 testPortalState();
+testRepeatedChat();
 await testPeerKeyRules();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");

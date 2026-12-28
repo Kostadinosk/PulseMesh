@@ -51,6 +51,7 @@ import { createOwnSos, createSosBook, ends, previewSos } from "./emergency/sosBo
 import { createPortalSync } from "./net/portalState.js";
 import { createVoicePlayer, createWalkie, takesVoice } from "./voice/walkie.js";
 import { takesFromChannel } from "./net/channelFilter.js";
+import { isRepeatedChat } from "./net/repeatedChat.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
 import { canonicalId, certifies, idHex, isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
 import { checkReplacement } from "./crypto/nodeReplacement.js";
@@ -864,9 +865,11 @@ async function boot() {
     sosAt = 0,
     sosConfirmed = false,
     sosKey = "",
-    sosId = ""
+    sosId = "",
+    from = ""
   }) {
     const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
+    if (from) msg.from = from;
     if (fromKey) msg.fromKey = fromKey;
     if (wire) msg.wire = wire;
     if (system) msg.system = true;
@@ -1257,7 +1260,10 @@ async function boot() {
         if (!sosBook.receive({ srcId, packetId: pkt.packetId, payload: pkt.payload || "", confirmed: gate.confirmed, timestamp: sentAt })) return;
         raiseSosAlert({ from: srcId, key: gate.proofKey || "", proven: gate.confirmed, at: sentAt }, pkt.srcCallsign || srcId, text);
       }
+      const sender = pkt.srcCallsign || srcId;
+      if (pkt.type === "CHAT" && isRepeatedChat(state.messages, { packetId: pkt.packetId, threadId, from: srcId, sender }, normId)) return;
       if (!again) appendMessage({
+        from: srcId,
         sos: pkt.type === "SOS",
         sosFrom: srcId,
         sosAt: sentAt,
@@ -1266,7 +1272,7 @@ async function boot() {
         sosId: pkt.packetId || "",
         packetId: inPktId,
         threadId,
-        sender: pkt.srcCallsign || srcId,
+        sender,
         text,
         transport: transportHint,
         isSelf: false,
