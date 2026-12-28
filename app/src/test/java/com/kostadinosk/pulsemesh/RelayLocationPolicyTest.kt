@@ -153,6 +153,20 @@ class RelayLocationPolicyTest {
     }
 
     @Test
+    fun `this phone's sharing mode does not change a position it passes on`() {
+        val vm = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
+        for (mode in listOf(LocationShareMode.OFF, LocationShareMode.COARSE)) {
+            vm._uiState.update { it.copy(locationShareMode = mode) }
+            for (other in listOf(gps.copy(hops = 1), gps.copy(hops = 1, sourceTransport = "WEB PORTAL"))) {
+                val out = vm.buildOutgoingPacket(other)
+                assertEquals(listOf(other.lat, other.lng, other.accuracy, other.altitude), listOf(out.lat, out.lng, out.accuracy, out.altitude))
+            }
+        }
+        val own = vm.buildOutgoingPacket(gps.copy(srcNodeId = vm.uiState.value.localNodeId))
+        assertEquals(37.98, own.lat!!, 1e-9)
+    }
+
+    @Test
     fun `own packet without a GPS fix has null position`() {
         val noFix = gps.copy(lat = 0.0, lng = 0.0)
         val out = RelayLocationPolicy.filter(noFix, LocationShareMode.EXACT, isOwnPacket = true, isPublicRoom = false)

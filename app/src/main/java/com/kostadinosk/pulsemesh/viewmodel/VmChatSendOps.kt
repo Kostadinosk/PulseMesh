@@ -793,12 +793,16 @@ internal fun MeshViewModel.buildOutgoingPacket(
     // An SOS that is signed already is one for a browser or one sent again: our readings of now do not belong to it.
     val addsReadings = isOwn && !(packet.type == "SOS" && packet.headerSig.isNotBlank())
     val gpsAcc = packet.accuracy ?: if (addsReadings) gpsService.gpsState.value.accuracy else null
+    // What this phone shares is about where it is. A packet it passes on keeps what its sender chose.
+    val isPassedOn = !isOwn && (packet.hops > 0 || packet.sourceTransport == "WEB PORTAL")
+    val mode = if (isPassedOn) LocationShareMode.EXACT else state.locationShareMode
     val (outLat, outLng) = if (sosPosition != null) {
         sosPosition
-    } else if (state.locationShareMode == LocationShareMode.OFF) {
+    } else if (mode == LocationShareMode.OFF) {
         Pair(0.0, 0.0)
     } else if (packet.lat != null && packet.lng != null) {
-        com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.applyLocationShareMode(packet.lat, packet.lng, state.locationShareMode)
+        if (isPassedOn) Pair(packet.lat, packet.lng)
+        else com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.applyLocationShareMode(packet.lat, packet.lng, mode)
     } else {
         Pair(null, null)
     }
@@ -814,8 +818,8 @@ internal fun MeshViewModel.buildOutgoingPacket(
         payload = payload,
         lat = outLat,
         lng = outLng,
-        accuracy = if (state.locationShareMode == LocationShareMode.OFF) null else gpsAcc,
-        altitude = if (state.locationShareMode == LocationShareMode.OFF) null else packet.altitude ?: state.barometricAltitudeMeters.takeIf { addsReadings },
+        accuracy = if (mode == LocationShareMode.OFF) null else gpsAcc,
+        altitude = if (mode == LocationShareMode.OFF) null else packet.altitude ?: state.barometricAltitudeMeters.takeIf { addsReadings },
         isGateway = effectiveIsGateway,
         senderPubKey = if (
             packet.senderPubKey.isBlank() &&
