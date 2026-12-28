@@ -1,7 +1,7 @@
 // The open walkie-talkie, what is taken from the channel room, and what channel traffic may push out.
 import assert from "node:assert/strict";
 
-import { createWalkie, decodeVoice, downsample, encodeVoice, takesVoice } from "../src/voice/walkie.js";
+import { createVoicePlayer, createWalkie, decodeVoice, downsample, encodeVoice, recordMicrophone, takesVoice } from "../src/voice/walkie.js";
 import { takesFromChannel } from "../src/net/channelFilter.js";
 import { trimMessages } from "../src/net/chatChanges.js";
 
@@ -79,6 +79,74 @@ async function testWalkie() {
   console.log("PASS testWalkie");
 }
 
+function testPlayer() {
+  const sources = [];
+  const context = {
+    currentTime: 0,
+    createBuffer: (channels, length) => ({ duration: length / 8000, getChannelData: () => new Float32Array(length) }),
+    createBufferSource: () => {
+      const source = { stopped: false, connect() {}, start(at) { this.at = at; }, stop() { this.stopped = true; } };
+      sources.push(source);
+      return source;
+    }
+  };
+  let now = 0;
+  const player = createVoicePlayer({ newContext: () => context, now: () => now });
+  const frame = (n) => encodeVoice(new Float32Array(1280).fill(n / 100));
+  for (let i = 0; i < 100; i++) player.play("0xA", frame(i % 50), "room");
+  assert.ok(sources.length <= 20, `at most a few seconds wait, not ${sources.length} frames`);
+  player.stop();
+  assert.ok(sources.every((s) => s.stopped), "nothing goes on into a call");
+  player.play("0xA", frame(60), "room");
+  assert.ok(sources.at(-1).at < 1, "the queue starts afresh");
+  // The same sound over the hotspot and the relay is heard once; a sender may repeat their own.
+  const n = sources.length;
+  player.play("0xA", frame(70), "hotspot");
+  player.play("0xa", frame(70), "room");
+  assert.equal(sources.length, n + 1);
+  player.play("0xA", frame(70), "hotspot");
+  assert.equal(sources.length, n + 2);
+  now += 20_000;
+  player.play("0xA", frame(70), "room");
+  assert.equal(sources.length, n + 3);
+  console.log("PASS testPlayer");
+}
+
+async function testMicrophoneIsClosedWhenSetupFails() {
+  let stopped = 0;
+  const before = { window: globalThis.window, navigator: globalThis.navigator };
+  Object.defineProperty(globalThis, "navigator", {
+    value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => { stopped += 1; } }] }) } },
+    configurable: true
+  });
+  globalThis.window = { AudioContext: class { constructor() { throw new Error("no audio"); } } };
+  try {
+    await assert.rejects(recordMicrophone(() => {}));
+    assert.equal(stopped, 1);
+  } finally {
+    globalThis.window = before.window;
+    Object.defineProperty(globalThis, "navigator", { value: before.navigator, configurable: true });
+  }
+  console.log("PASS testMicrophoneIsClosedWhenSetupFails");
+}
+
+async function testClip() {
+  const sent = [];
+  const states = [];
+  const walkie = createWalkie({
+    nodeId: () => "0xAB", send: async (pkt) => { sent.push(pkt); return true; }, isInCall: () => false,
+    onNotice: () => {}, onTalking: () => {}, onClip: (on) => states.push(on)
+  });
+  const saying = walkie.say(new Float32Array(8000 * 5), 8000);
+  await tick();
+  assert.deepEqual(states, [true]);
+  walkie.stopClip();
+  await saying;
+  assert.deepEqual(states, [true, false]);
+  assert.equal(sent.length, 1, "nothing is sent after stopping");
+  console.log("PASS testClip");
+}
+
 function testChannelFilterAndTrim() {
   for (const type of ["SOS", "SOS_CLEAR"]) {
     assert.ok(takesFromChannel(type, "ALL", false), `${type} to everyone`);
@@ -110,5 +178,8 @@ function testChannelFilterAndTrim() {
 export async function testWalkieAndChannel() {
   testVoiceCodec();
   await testWalkie();
+  testPlayer();
+  await testMicrophoneIsClosedWhenSetupFails();
+  await testClip();
   testChannelFilterAndTrim();
 }

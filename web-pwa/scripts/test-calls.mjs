@@ -370,14 +370,30 @@ function testSosBook() {
   book.clear([], { srcId: "0xB", timestamp: 5, confirmed: true });
   assert.equal(book.receive(bare), true);
 
-  const rows = [
-    { sos: true, sosFrom: "0xA", sosAt: 10, sosConfirmed: true },
-    { sos: true, sosFrom: "0xA", sosAt: 99, sosConfirmed: true },
-    { sos: true, sosFrom: "0xC", sosAt: 10, sosConfirmed: true }
-  ];
-  assert.equal(book.clear(rows, { srcId: "0xA", timestamp: 50, confirmed: false }).length, 0, "an unproven clear silences nothing");
-  assert.equal(book.clear(rows, { srcId: "0xA", timestamp: 50, confirmed: true }).length, 1);
+  const victim = "0x1122334455661234";
+  const row = (from, key, at, id) => ({ sos: true, sosConfirmed: true, sosFrom: from, sosKey: key, sosAt: at, sosId: id });
+  const rows = [row(victim, "K1", 10, "a"), row(victim, "K1", 99, "b"), row("0xC", "K3", 10, "c")];
+  const by = (srcId, key, extra = {}) => ({ srcId, key, timestamp: 50, confirmed: true, certified: false, ...extra });
+  assert.equal(book.clear(rows, by(victim, "K1", { confirmed: false })).length, 0, "an unproven clear silences nothing");
+  // The four character form of the ID, signed with any other key, ends nothing. Nor does the full ID with one.
+  assert.equal(book.clear(rows, by("0x1234", "K2")).length, 0);
+  assert.equal(book.clear(rows, by(victim, "K2")).length, 0);
+  assert.equal(book.clear(rows, by(victim, "")).length, 0);
+  assert.equal(book.clear(rows, by(victim, "K1")).length, 1);
   assert.deepEqual(rows.map((r) => r.sos), [false, true, true], "a newer SOS and another person's stay");
+  // The key that the full ID is made from ends what was sent under exactly that ID.
+  assert.equal(book.clear(rows, by(victim, "K4", { certified: true, timestamp: 100 })).length, 1);
+  assert.equal(rows[2].sos, true);
+
+  // A cleared SOS that is sent again after a reload stays quiet; a new one does not.
+  let stored = null;
+  const keep = { load: () => stored, save: (v) => { stored = v; } };
+  const before = createSosBook(keep);
+  before.clear([row(victim, "K1", 10, "p1")], by(victim, "K1"));
+  const afterReload = createSosBook(keep);
+  const again = { srcId: victim, key: "K1", packetId: "p1", payload: "help", confirmed: true, timestamp: 10 };
+  assert.equal(afterReload.receive(again), false);
+  assert.equal(afterReload.receive({ ...again, packetId: "p2", timestamp: 5 }), true, "even with a clock that went back");
 
   // Somebody else's unproven SOS under a sender's ID does not take the place of theirs on the row.
   const real = { sosFrom: "0xA", sosConfirmed: true, text: "real" };

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 /** A contact's key must match its ID: the rules of the Android app (PeerKeyPolicy.kt) in the web app. */
+import { createSosBook } from "../src/emergency/sosBook.js";
 import assert from "node:assert/strict";
 
 import * as dr from "../src/crypto/doubleRatchet.js";
@@ -544,6 +545,20 @@ export const PEER_KEY_TESTS = {
     assert.equal(stale.book.get(stale.bob.id), undefined, "nor does an old one");
   },
 
+  async aStrangerCannotClearSomeonesSosFromTheShortId() {
+    const victim = await person();
+    const mallory = await person(`0x${victim.id.slice(-4)}`);
+    const book = await bookWith(victim);
+    const sos = await admitPacket(await packet(victim, "SOS", { payload: "help" }), book);
+    const clear = await admitPacket(await packet(mallory, "SOS_CLEAR"), book);
+    const rows = [{ sos: true, sosConfirmed: sos.confirmed, sosFrom: victim.id, sosKey: sos.proofKey, sosAt: 1 }];
+    const ended = createSosBook().clear(rows, {
+      srcId: mallory.id, key: clear.proofKey || "", confirmed: clear.confirmed, certified: false, timestamp: 2
+    });
+    assert.equal(ended.length, 0);
+    assert.equal(rows[0].sos, true);
+  },
+
   async anOldAddressClearsItsSosAsItRaisedIt() {
     const { contacts, receive, atOld, bob } = await bobUnderHisOldAddress();
     await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
@@ -551,6 +566,7 @@ export const PEER_KEY_TESTS = {
       const got = await contacts.receive(await packet(atOld, type, { su: "bob", payload: "help" }));
       assert.equal(got.id, bob.id, type);
       assert.equal(got.gate.confirmed, true, type);
+      assert.equal(got.gate.proofKey, atOld.pub, type);
     }
   },
 

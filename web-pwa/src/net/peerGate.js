@@ -38,6 +38,7 @@ export function isFresh(pkt, now = Date.now()) {
  *  trusted       it may update the contact's name, username and position
  *  signed        it is signed, for this source ID, with the key now in use for the contact
  *  confirmed     for an SOS: it is from who it says
+ *  proofKey      the key that verified a confirmed SOS or its clear
  *  notice        "changed", "waiting", "refused" or ""
  */
 export async function admitPacket(pkt, book, now = Date.now()) {
@@ -63,6 +64,7 @@ export async function admitPacket(pkt, book, now = Date.now()) {
         result.confirmed = offered.decision === "ACCEPT";
       }
     }
+    if (result.confirmed) result.proofKey = signedByKnown ? known : attached;
   } else {
     if (SIGNED_CALL_TYPES.has(pkt.type) && !signedByKnown &&
         !(signedByAttached && (covers || (await certifies(src, attached))))) {

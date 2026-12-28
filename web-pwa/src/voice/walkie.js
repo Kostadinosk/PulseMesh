@@ -96,68 +96,120 @@ export function decodeVoice(payload) {
   return up;
 }
 
+const SAME_VOICE_MS = 15_000;
+const MAX_HEARD = 500;
+const MAX_WAIT_S = 3;
+const MAX_SOURCES = 100;
+
 /** Records the microphone into `onSamples(samples, rate)` until the returned function is called. */
 export async function recordMicrophone(onSamples) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   });
-  const Context = window.AudioContext || window.webkitAudioContext;
-  const context = new Context();
-  await context.resume();
-  const source = context.createMediaStreamSource(stream);
+  const closeMicrophone = () => stream.getTracks().forEach((track) => track.stop());
+  let context;
+  let source;
   let node;
   try {
-    const worklet = "registerProcessor('pm-tap', class extends AudioWorkletProcessor {"
-      + " process(inputs) { if (inputs[0][0]) this.port.postMessage(inputs[0][0].slice()); return true; } });";
-    const url = URL.createObjectURL(new Blob([worklet], { type: "text/javascript" }));
-    await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-    node = new AudioWorkletNode(context, "pm-tap");
-    node.port.onmessage = (ev) => onSamples(ev.data, context.sampleRate);
-  } catch {
-    node = context.createScriptProcessor(4096, 1, 1);
-    node.onaudioprocess = (ev) => onSamples(ev.inputBuffer.getChannelData(0).slice(), context.sampleRate);
+    const Context = window.AudioContext || window.webkitAudioContext;
+    context = new Context();
+    await context.resume();
+    source = context.createMediaStreamSource(stream);
+    try {
+      const worklet = "registerProcessor('pm-tap', class extends AudioWorkletProcessor {"
+        + " process(inputs) { if (inputs[0][0]) this.port.postMessage(inputs[0][0].slice()); return true; } });";
+      const url = URL.createObjectURL(new Blob([worklet], { type: "text/javascript" }));
+      await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      node = new AudioWorkletNode(context, "pm-tap");
+      node.port.onmessage = (ev) => onSamples(ev.data, context.sampleRate);
+    } catch {
+      node = context.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = (ev) => onSamples(ev.inputBuffer.getChannelData(0).slice(), context.sampleRate);
+    }
+    source.connect(node);
+    node.connect(context.destination);
+  } catch (err) {
+    closeMicrophone();
+    context?.close();
+    throw err;
   }
-  source.connect(node);
-  node.connect(context.destination);
   return () => {
     source.disconnect();
     node.disconnect();
-    stream.getTracks().forEach((track) => track.stop());
+    closeMicrophone();
     context.close();
   };
 }
 
 /** Plays frames one after the other, per sender. */
-export function createVoicePlayer() {
+export function createVoicePlayer({
+  newContext = () => {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    return Context ? new Context() : null;
+  },
+  now = () => Date.now()
+} = {}) {
   let context = null;
   const next = new Map();
+  const scheduled = new Set();
+  const heard = new Map();
   const open = () => {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!context && Context) context = new Context();
+    context ||= newContext();
     if (context?.state === "suspended") context.resume();
     return context;
   };
+
+  /**
+   * The same frame can come both over the hotspot and over the relay, and the hotspot gives no packet ID. It is
+   * played as often as the way that brought it most often.
+   */
+  function isCopy(from, payload, via) {
+    const key = `${from}|${payload}`;
+    let entry = heard.get(key);
+    if (!entry || now() - entry.at > SAME_VOICE_MS) entry = { played: 0, ways: {} };
+    entry.at = now();
+    entry.ways[via] = (entry.ways[via] || 0) + 1;
+    heard.delete(key);
+    heard.set(key, entry);
+    if (heard.size > MAX_HEARD) heard.delete(heard.keys().next().value);
+    if (entry.ways[via] <= entry.played) return true;
+    entry.played = entry.ways[via];
+    return false;
+  }
+
   return {
     /** Browsers let a page make sound only after a touch: call this on one. */
     unlock: open,
-    play(from, payload) {
+    play(from, payload, via) {
+      const sender = String(from).toUpperCase();
       const samples = decodeVoice(payload);
-      if (!samples.length || !open()) return;
+      if (!samples.length || isCopy(sender, payload, via) || !open()) return;
+      const at = Math.max(context.currentTime + 0.05, next.get(sender) || 0);
+      // A flood must not become minutes of sound.
+      if (at - context.currentTime > MAX_WAIT_S || scheduled.size >= MAX_SOURCES) return;
       const buffer = context.createBuffer(1, samples.length, RATE);
       buffer.getChannelData(0).set(samples);
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);
-      const at = Math.max(context.currentTime + 0.05, next.get(from) || 0);
+      source.onended = () => scheduled.delete(source);
+      scheduled.add(source);
       source.start(at);
-      next.set(from, at + buffer.duration);
+      next.set(sender, at + buffer.duration);
+    },
+    /** Silences what is playing and what waits: a private call has started. */
+    stop() {
+      for (const source of scheduled) source.stop();
+      scheduled.clear();
+      next.clear();
     }
   };
 }
 
 /** Push to talk: `press` and `release`, or `say` for a sound clip. */
-export function createWalkie({ nodeId, send, isInCall, onNotice, onTalking, record = recordMicrophone }) {
+export function createWalkie({ nodeId, send, isInCall, onNotice, onTalking, onClip = () => {}, record = recordMicrophone }) {
   let talk = null;
+  let clip = null;
   let seq = 0;
 
   function sendFrame(samples) {
@@ -215,14 +267,25 @@ export function createWalkie({ nodeId, send, isInCall, onNotice, onTalking, reco
   /** A recorded clip, for a page that may not use the microphone. */
   async function say(samples, rate) {
     if (isInCall()) return onNotice("walkieEndCall");
+    if (clip) return;
+    const current = { stopped: false };
+    clip = current;
+    onClip(true);
     const frames = framer();
     const step = Math.round(rate * (FRAME / RATE));
-    for (let at = 0; at < samples.length && !isInCall(); at += step) {
+    const goesOn = () => !current.stopped && !isInCall();
+    for (let at = 0; at < samples.length && goesOn(); at += step) {
       frames.add(samples.subarray(at, at + step), rate);
       await new Promise((done) => setTimeout(done, (FRAME / RATE) * 1000));
     }
-    frames.flush();
+    if (goesOn()) frames.flush();
+    clip = null;
+    onClip(false);
   }
 
-  return { press, release, say };
+  function stopClip() {
+    if (clip) clip.stopped = true;
+  }
+
+  return { press, release, say, stopClip };
 }

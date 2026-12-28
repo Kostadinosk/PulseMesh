@@ -286,6 +286,7 @@ export function createContacts({
     gate.decision = (await book.offer(id, key)).decision;
     const isSos = pkt.type === "SOS" || pkt.type === "SOS_CLEAR";
     gate.confirmed = isSos && signed && (!known?.key || known.key === key);
+    if (gate.confirmed) gate.proofKey = key;
     gate.trusted = !isSos || gate.confirmed;
     if (gate.trusted) view(id, describePeer(peers.get(idHex(id)) || { callsign: rec?.callsign }, pkt, { ...gate, src: id }));
     let confirming;

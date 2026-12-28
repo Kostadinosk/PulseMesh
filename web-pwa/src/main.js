@@ -47,11 +47,11 @@ import { flushOutbox, noteSent, requeue, statusFromOutcome } from "./net/outbox.
 import { copiesTo, inboxForm, senderFirst } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
-import { createOwnSos, createSosBook, previewSos } from "./emergency/sosBook.js";
+import { createOwnSos, createSosBook, ends, previewSos } from "./emergency/sosBook.js";
 import { createVoicePlayer, createWalkie, takesVoice } from "./voice/walkie.js";
 import { takesFromChannel } from "./net/channelFilter.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
-import { canonicalId, idHex, isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
+import { canonicalId, certifies, idHex, isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
 import { checkReplacement } from "./crypto/nodeReplacement.js";
 import { createSessionResetLimiter, takeSignedPreKey } from "./net/peerGate.js";
 import { createContacts } from "./net/contacts.js";
@@ -514,7 +514,20 @@ async function boot() {
 
   const sosAlert = document.getElementById("sosAlertDialog");
   const sosAlertList = document.getElementById("sosAlertList");
-  const sosBook = createSosBook();
+  const sosBook = createSosBook({
+    load: () => {
+      try {
+        return JSON.parse(localStorage.getItem("pm_sos_cleared"));
+      } catch {
+        return null;
+      }
+    },
+    save: (list) => {
+      try {
+        localStorage.setItem("pm_sos_cleared", JSON.stringify(list));
+      } catch { /* full or blocked storage: it is kept until the page closes */ }
+    }
+  });
   const callSosNote = document.getElementById("callSosNote");
 
   /**
@@ -523,9 +536,9 @@ async function boot() {
    */
   function raiseSosAlert(sos, sender, text) {
     const item = [...sosAlertList.children]
-      .find((li) => li.dataset.from === sos.from && li.dataset.proven === String(sos.proven))
+      .find((li) => li.dataset.from === sos.from && li.dataset.proven === String(sos.proven) && li.dataset.key === sos.key)
       || document.createElement("li");
-    Object.assign(item.dataset, { from: sos.from, proven: String(sos.proven), at: String(sos.at) });
+    Object.assign(item.dataset, { from: sos.from, key: sos.key, proven: String(sos.proven), at: String(sos.at) });
     const who = document.createElement("b");
     who.textContent = sender;
     const what = document.createElement("div");
@@ -848,14 +861,16 @@ async function boot() {
     sos = false,
     sosFrom = "",
     sosAt = 0,
-    sosConfirmed = false
+    sosConfirmed = false,
+    sosKey = "",
+    sosId = ""
   }) {
     const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
     if (fromKey) msg.fromKey = fromKey;
     if (wire) msg.wire = wire;
     if (system) msg.system = true;
     if (unread) msg.unread = true;
-    if (sos) Object.assign(msg, { sos: true, sosFrom, sosAt, sosConfirmed });
+    if (sos) Object.assign(msg, { sos: true, sosFrom, sosAt, sosConfirmed, sosKey, sosId });
     state.messages.push(msg);
     trimMessages(state.messages);
     renderMessages();
@@ -1106,12 +1121,15 @@ async function boot() {
     }
 
     if (pkt.type === "SOS_CLEAR") {
-      const clear = { srcId, timestamp: Number(pkt.timestamp ?? pkt.ts) || Date.now(), confirmed: gate.confirmed };
+      const clear = {
+        srcId, timestamp: Number(pkt.timestamp ?? pkt.ts) || Date.now(), confirmed: gate.confirmed,
+        key: gate.proofKey || "", certified: Boolean(gate.proofKey) && (await certifies(srcId, gate.proofKey))
+      };
       const ended = sosBook.clear(state.messages, clear);
-      if (!ended.length) return;
-      for (const li of [...sosAlertList.children]) {
-        if (li.dataset.from === srcId && !(Number(li.dataset.at) > clear.timestamp)) li.remove();
-      }
+      const shown = [...sosAlertList.children].filter((li) =>
+        ends(clear, { from: li.dataset.from, key: li.dataset.key, at: Number(li.dataset.at) }));
+      if (!ended.length && !shown.length) return;
+      for (const li of shown) li.remove();
       if (!sosAlertList.children.length && sosAlert.open) sosAlert.close("cleared");
       showSosAlert();
       appendMessage({
@@ -1235,14 +1253,16 @@ async function boot() {
       const inPktId = pkt.packetId || `rx_${Date.now()}`;
       const sentAt = Number(pkt.timestamp ?? pkt.ts) || Date.now();
       if (pkt.type === "SOS") {
-        if (!sosBook.receive({ srcId, packetId: pkt.packetId, payload: pkt.payload || "", confirmed: gate.confirmed })) return;
-        raiseSosAlert({ from: srcId, proven: gate.confirmed, at: sentAt }, pkt.srcCallsign || srcId, text);
+        if (!sosBook.receive({ srcId, packetId: pkt.packetId, payload: pkt.payload || "", confirmed: gate.confirmed, timestamp: sentAt })) return;
+        raiseSosAlert({ from: srcId, key: gate.proofKey || "", proven: gate.confirmed, at: sentAt }, pkt.srcCallsign || srcId, text);
       }
       if (!again) appendMessage({
         sos: pkt.type === "SOS",
         sosFrom: srcId,
         sosAt: sentAt,
         sosConfirmed: gate.confirmed,
+        sosKey: gate.proofKey || "",
+        sosId: pkt.packetId || "",
         packetId: inPktId,
         threadId,
         sender: pkt.srcCallsign || srcId,
@@ -1342,7 +1362,7 @@ async function boot() {
         }
         if (msg?.event === "voice") {
           if (!msg.isCallAudio && !isInCall() && !sameId(msg.srcNodeId, state.nodeId)) {
-            voicePlayer.play(msg.srcNodeId, msg.payload);
+            voicePlayer.play(msg.srcNodeId, msg.payload, "hotspot");
           }
           return;
         }
@@ -1620,7 +1640,7 @@ async function boot() {
       const dst = inner.dstNodeId || inner.dstId || inner.dst || "";
       const from = inner.srcNodeId || inner.srcId || inner.src || "";
       if (takesVoice({ type, dstNodeId: dst || "ALL" }, isInCall())) {
-        if (!sameId(from, state.nodeId)) voicePlayer.play(from, inner.payload || inner.p);
+        if (!sameId(from, state.nodeId)) voicePlayer.play(from, inner.payload || inner.p, "relay");
         return;
       }
       if (!takesFromChannel(type, dst, isForMe(dst))) return;
@@ -1714,6 +1734,10 @@ async function boot() {
       return Boolean(envelope) && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope });
     },
     isInCall,
+    onClip: (sending) => {
+      document.getElementById("clipStopBtn").hidden = !sending;
+      document.getElementById("clipSpeakLabel").hidden = sending;
+    },
     onNotice: (key) => { voiceStatusNote(t(key)); },
     onTalking: (talking) => {
       pttBtn.setAttribute("aria-pressed", String(talking));
@@ -1736,6 +1760,7 @@ async function boot() {
   // A long press on a phone must not open the browser's menu and end the talking.
   pttBtn.addEventListener("contextmenu", (e) => e.preventDefault());
   document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") walkie.release(); });
+  document.getElementById("clipStopBtn").addEventListener("click", () => walkie.stopClip());
   document.getElementById("httpMicFileInput").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -1815,7 +1840,11 @@ async function boot() {
     },
     onStateChange: (cs) => {
       inCall = cs.status !== "idle";
-      if (inCall) walkie.release();
+      if (inCall) {
+        walkie.release();
+        walkie.stopClip();
+        voicePlayer.stop();
+      }
       const mm = String(Math.floor((cs.elapsedSec || 0) / 60)).padStart(2, "0");
       const ss = String((cs.elapsedSec || 0) % 60).padStart(2, "0");
       callTimerLabel.textContent = `${mm}:${ss}`;

@@ -19,7 +19,8 @@ All notable changes to PulseMesh are documented in this file.
 - **Web app:** calls with 2.5.0 phones are encrypted and work over the relay again (call signals were never sent there). The web app never rings for a stranger it has not heard before.
 - **Web app:** the walkie-talkie button works. It is open to everyone on the channel, and the page says so.
 - **Web app:** an SOS and its cancellation from a phone now arrive over the internet relay.
-- **Web app:** you can cancel your SOS, and it follows when someone cancels theirs. An SOS no longer covers the buttons of a call, and a copy of one does not alert twice. An unsigned SOS cannot replace a signed one.
+- **Web app:** you can cancel your SOS, and it follows when someone cancels theirs. An SOS no longer covers the buttons of a call, and a copy of one does not alert twice. An unsigned SOS cannot replace a signed one, only the sender can cancel their SOS, and a cancelled one does not return.
+- **Web app:** the walkie-talkie goes quiet when a private call starts, plays a voice once when it arrives both ways, and a clip being sent can be stopped.
 
 ## [2.4.9] - 2026-12-15
 
