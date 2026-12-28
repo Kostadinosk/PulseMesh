@@ -24,3 +24,6 @@ web-pwa/dist/
 .projectmem/watch.pid
 .projectmem/watch.log
 .projectmem/structure.json
+
+# Local Cloudflare Wrangler state holds the account email and ID.
+.wrangler/
