@@ -4,7 +4,8 @@
 /**
  * Contacts whose app still runs under an ID made from its username: a phone up to 2.4.9 between sign-up and its next
  * start, or a 2.4.9 web app logged into such an account. Their chat is under the ID of their key. The old address is
- * only where packets to them go, once they proved that they use it and their username record names it.
+ * only where packets to them go, if their username record names it and either they proved that they use it or they
+ * were not heard under the ID of their key.
  *
  * Kept in the key book for a contact, all about the ID of its key:
  *   madeUp    the old address that its username record names
@@ -17,8 +18,9 @@ import { idHex } from "../crypto/peerKeyPolicy.js";
 /** `confirmed`: its username is confirmed now, so the record behind `madeUp` is still its own. */
 export function deliveryState(id, rec, confirmed) {
   const proven = rec?.provenAs || "";
-  const wire = confirmed && proven && proven === rec.madeUp ? proven : "";
   const heardHere = rec?.heardAs === "key";
+  // Until the contact is heard, the address that its own signed record names counts as well.
+  const wire = confirmed && rec?.madeUp && (proven ? proven === rec.madeUp : !heardHere) ? rec.madeUp : "";
   const blocked = Boolean(proven) && !wire && !heardHere;
   return {
     // Unsigned packets can be forged or repeated, so both are used unless its own signature shows where it is.
@@ -62,6 +64,22 @@ export function addressedTo(pkt, destination) {
  */
 export function unreadUnder(pkt, oldId) {
   return { ...pkt, srcId: pkt.srcNodeId, srcNodeId: oldId };
+}
+
+/**
+ * The copies of [pkt] for the addresses of its contact. `beside`: the old address that another copy goes to. It is
+ * decided once for all copies, because the contact can be heard elsewhere while the first one is on its way.
+ */
+export function copiesTo(pkt, destinations) {
+  return destinations.map((destination, i) => ({ copy: addressedTo(pkt, destination), beside: i ? destinations[0] : "" }));
+}
+
+/**
+ * A signed copy as it goes into the inbox. An old web app may have a message under the ID of either copy, so it reads
+ * both copies of an unsend.
+ */
+export function inboxForm(pkt, beside) {
+  return beside && pkt.type !== "CHAT_DELETE" ? unreadUnder(pkt, beside) : pkt;
 }
 
 /** An inbox packet with its source ID read as phones do. */

@@ -44,7 +44,7 @@ import { createTacticalMapController, exportWaypointsToGpx } from "./map/tactica
 import { compute60DigitSafetyNumber } from "./crypto/safetyNumber.js";
 import { exportEncryptedBackup, importEncryptedBackup } from "./crypto/encryptedBackup.js";
 import { flushOutbox, noteSent, requeue, statusFromOutcome } from "./net/outbox.js";
-import { addressedTo, senderFirst, unreadUnder } from "./net/oldAddress.js";
+import { copiesTo, inboxForm, senderFirst } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
@@ -106,9 +106,8 @@ function setupDialogFallbacks() {
     }
   }
   for (const dialog of document.querySelectorAll("dialog")) {
-    dialog.addEventListener("close", () => {
-      dialog.returnValue = "";
-    });
+    // Later, so that every other listener can still read which button closed it.
+    dialog.addEventListener("close", () => setTimeout(() => { dialog.returnValue = ""; }));
   }
 }
 
@@ -371,7 +370,6 @@ async function boot() {
 
   confirmDialog?.addEventListener("close", () => {
     const choice = confirmDialog.returnValue;
-    confirmDialog.returnValue = "";
     const fn = pendingConfirmHandler;
     pendingConfirmHandler = null;
     if (fn && choice && choice !== "cancel") {
@@ -658,14 +656,14 @@ async function boot() {
   /** The packet, addressed to each ID that the contact it is for may run under. */
   function copiesOf(pkt) {
     const dst = String(pkt.dstNodeId || "ALL");
-    if (/^(ALL|BROADCAST)$/i.test(dst)) return [pkt];
-    return contacts.delivery(dst).destinations.map((destination) => addressedTo(pkt, destination));
+    if (/^(ALL|BROADCAST)$/i.test(dst)) return [{ copy: pkt, beside: "" }];
+    return copiesTo(pkt, contacts.delivery(dst).destinations);
   }
 
   async function sendLocalHostPacket(pkt) {
     if (!state.isLocalHost || !portalAuthToken || !(await contacts.mayWrite(pkt.dstNodeId))) return false;
     const sent = [];
-    for (const copy of copiesOf(pkt)) sent.push(await sendToPortal(copy));
+    for (const { copy } of copiesOf(pkt)) sent.push(await sendToPortal(copy));
     return sent.some(Boolean);
   }
 
@@ -1170,14 +1168,14 @@ async function boot() {
     if (!isBroadcast) await contacts.routeWhenChecked(dst, { written: WRITTEN_TYPES.has(pkt.type) });
     if (!(await contacts.mayWrite(dst))) return "none";
     const outcomes = [];
-    for (const copy of copiesOf(pkt)) outcomes.push(await routeCopy(copy, dst, isBroadcast));
+    for (const { copy, beside } of copiesOf(pkt)) outcomes.push(await routeCopy(copy, dst, isBroadcast, beside));
     // The username was theirs no more: where the packet goes is decided again.
     if (outcomes.includes("again")) return routeRelayPacket(pkt);
     return ["inbox", "room"].find((o) => outcomes.includes(o)) || "none";
   }
 
   /** Sends one copy for the contact [contactId]. Also "again": the username turned out not to be theirs any more. */
-  async function routeCopy(pkt, contactId, isBroadcast) {
+  async function routeCopy(pkt, contactId, isBroadcast, beside) {
     // Every packet is signed over its source ID, so a relay cannot pass it on under another one.
     const out = await signPacket(state.privKeyB64, {
       ...pkt,
@@ -1210,10 +1208,7 @@ async function boot() {
       return chEnvelope && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope: chEnvelope }) ? "room" : "none";
     }
     out.du = username;
-    const { destinations } = contacts.delivery(contactId);
-    const second = destinations.length > 1 && idHex(out.dstNodeId) === idHex(contactId);
-    const copy = second ? unreadUnder(out, destinations[0]) : out;
-    const envelope = await encryptInboxEnvelope(JSON.stringify(copy), key, username);
+    const envelope = await encryptInboxEnvelope(JSON.stringify(inboxForm(out, beside)), key, username);
     if (!envelope) return "none";
     try {
       const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(username)}`, {
@@ -1230,7 +1225,7 @@ async function boot() {
       return "none";
     }
   }
-  const sendRawIfAllowed = async (pkt) => { if (await contacts.mayWrite(pkt?.dstNodeId)) copiesOf(pkt).forEach((copy) => cfSendRaw(copy)); };
+  const sendRawIfAllowed = async (pkt) => { if (await contacts.mayWrite(pkt?.dstNodeId)) copiesOf(pkt).forEach(({ copy }) => cfSendRaw(copy)); };
   cfRealtime.send = (pkt) => {
     routeRelayPacket(pkt);
     sendRawIfAllowed(pkt);
@@ -1620,8 +1615,13 @@ async function boot() {
       appended.tries = 1;
       appended.lastTry = Date.now();
     }
-    if (wireType === "E2EE_DM") await announcer.before(dstNodeId);
+    if (wireType === "E2EE_DM") {
+      await contacts.routeWhenChecked(dstNodeId, { written: true });
+      await announcer.before(dstNodeId);
+    }
     const delivery = contacts.delivery(dstNodeId);
+    // Already now: an answer that arrives during the send must not make it go out again to the same addresses.
+    if (appended && wireType === "E2EE_DM") appended.sentTo = delivery.destinations.map(idHex);
     const sentLocal = await sendLocalHostPacket(outPkt);
     const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(outPkt);
     if (appended) {

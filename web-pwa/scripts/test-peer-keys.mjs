@@ -111,7 +111,135 @@ async function bobUnderHisOldAddress(extra = {}) {
   return { ...all, bob, madeUp, dir, changes, atOld: { ...bob, id: madeUp } };
 }
 
+/**
+ * Me, writing by @username with Bob's 2.4.9 web app, which reads its inbox like that version does: it takes srcNodeId
+ * first, ignores its own ID, opens everything else whatever its address, and a message that does not open jams it for
+ * good. `write` leaves the copies in his inbox; `reads` lets him read it.
+ */
+async function meAndAnOldWebApp() {
+  const me = await person();
+  const side = await bobUnderHisOldAddress();
+  const { contacts, book, bob, madeUp, dir } = side;
+  await contacts.startByName(dir.records.get("bob"));
+  const sessions = new Map();
+  const inbox = [];
+  const his = { shown: [], session: null, jammed: false };
+  const messages = [];
+  const post = async (pkt, duringFirst = async () => {}) => {
+    const copies = oldAddress.copiesTo({ srcNodeId: me.id, dstNodeId: bob.id, ...pkt }, contacts.delivery(bob.id).destinations);
+    for (const { copy, beside } of copies) {
+      inbox.push(oldAddress.inboxForm(await signPacket(me.priv, { ...copy, pk: me.pub }), beside));
+      if (copy === copies[0].copy) await duringFirst();
+    }
+  };
+  const send = async (m, duringFirst) => {
+    const before = contacts.delivery(bob.id);
+    await post(m.outPkt, duringFirst);
+    outbox.noteSent(m, "inbox", before, contacts.delivery(bob.id));
+  };
+  return {
+    ...side, me, his, messages, inbox, sessions, post,
+    async write(text, duringFirst) {
+      const slot = contacts.sessionId(bob.id);
+      const enc = await sealTo(me, bob, text, sessions.get(slot));
+      sessions.set(slot, enc.session);
+      const packetId = `web_${messages.length}`;
+      const m = { packetId, isSelf: true, ts: Date.now(), tries: 1, threadId: `dm_${bob.id}`,
+        outPkt: { packetId, dstNodeId: bob.id, type: "E2EE_DM", payload: enc.payload } };
+      messages.push(m);
+      await send(m, duringFirst);
+    },
+    async reads() {
+      while (inbox.length && !his.jammed) {
+        const pkt = inbox[0];
+        if (idHex(pkt.srcNodeId || pkt.srcId) !== idHex(madeUp)) {
+          if (pkt.type === "CHAT_DELETE") his.shown = his.shown.filter((m) => m.id !== pkt.payload);
+          else {
+            const session = his.session ||
+              (await dr.initDoubleRatchetResponder("me", await dr.ecdhSharedBits(bob.priv, me.pub), bob.priv, bob.pub));
+            const opened = (await dr.doubleRatchetDecrypt(session, pkt.payload)) ||
+              (await dr.tryHealResponderAndDecrypt("me", pkt.payload, bob.priv, bob.pub, me.pub));
+            his.jammed = !opened;
+            if (!opened) return;
+            his.session = opened.session;
+            his.shown.push({ id: pkt.packetId, text: opened.plaintext });
+          }
+        }
+        inbox.shift();
+      }
+    },
+    /** He answers, and I read it: what has to go out again then goes out again. */
+    async answers(text) {
+      const enc = await sealTo(bob, me, text, his.session);
+      his.session = enc.session;
+      const got = await openAt(contacts, book, me,
+        await packet({ ...bob, id: madeUp }, "E2EE_DM", { payload: enc.payload, su: "bob", sign: false }), sessions);
+      assert.equal(got.opened.text, text);
+      outbox.requeue(messages, bob.id, contacts.delivery(bob.id));
+      for (const m of messages.filter((x) => x.deliveryStatus === "WAITING")) await send(m);
+    },
+    texts: () => his.shown.map((m) => m.text)
+  };
+}
+
 export const PEER_KEY_TESTS = {
+  async firstMessagesThatCrossDoNotJamAnOldWebApp() {
+    for (const crossing of [["one"], ["one", "two"]]) {
+      const chat = await meAndAnOldWebApp();
+      await chat.write("zero");
+      await chat.reads();
+      // He answers before he has read what I wrote next.
+      for (const text of crossing) await chat.write(text);
+      await chat.answers("answer");
+      await chat.reads();
+      for (const text of ["three", "four"]) {
+        await chat.write(text);
+        await chat.reads();
+      }
+      assert.equal(chat.his.jammed, false, `${crossing}`);
+      assert.deepEqual(chat.texts(), ["zero", ...crossing, "three", "four"], "each once");
+    }
+  },
+
+  async anAddressSettledBetweenTwoCopiesDoesNotJamAnOldWebApp() {
+    const chat = await meAndAnOldWebApp();
+    await chat.write("m0");
+    await chat.reads();
+    await chat.answers("answer");
+    // A signed call signal from him arrives while the first copy is being sent.
+    await chat.write("m1", async () => {
+      await chat.receive(await packet(chat.atOld, "CALL_END", { payload: "{}", su: "bob" }));
+      assert.deepEqual(chat.contacts.delivery(chat.bob.id).destinations, [chat.madeUp]);
+    });
+    await chat.reads();
+    for (const text of ["m2", "m3"]) {
+      await chat.write(text);
+      await chat.reads();
+    }
+    assert.equal(chat.his.jammed, false);
+    assert.deepEqual(chat.texts(), ["m0", "m1", "m2", "m3"]);
+  },
+
+  async anUnsendReachesBothCopiesOfAMessage() {
+    const chat = await meAndAnOldWebApp();
+    await chat.write("secret");
+    await chat.reads();
+    await chat.answers("answer");
+    await chat.write("secret2");
+    await chat.reads();
+    await chat.post({ type: "CHAT_DELETE", payload: "web_1" });
+    await chat.reads();
+    assert.deepEqual(chat.texts(), ["secret"], "after his answer");
+    await chat.post({ type: "CHAT_DELETE", payload: "web_0" });
+    await chat.reads();
+    assert.deepEqual(chat.texts(), []);
+    // One he has under the ID of the copy for his real address, from before both were used.
+    chat.his.shown.push({ id: "web_7", text: "early" });
+    await chat.post({ type: "CHAT_DELETE", payload: "web_7" });
+    await chat.reads();
+    assert.deepEqual(chat.texts(), []);
+  },
+
   async aStrangerCannotTakeAChatFromAMadeUpId() {
     const me = await person();
     const mallory = await person();
@@ -313,14 +441,15 @@ export const PEER_KEY_TESTS = {
     assert.equal(contacts.sessionId(bob.id), idHex(bob.id));
   },
 
-  async aChatByNameSaysWhenTheAddressIsNotSure() {
+  async aChatByNameUsesBothAddressesUntilTheContactIsHeard() {
     const { contacts, receive, bob, madeUp, atOld, dir } = await bobUnderHisOldAddress();
     await contacts.startByName(dir.records.get("bob"));
-    assert.deepEqual(contacts.delivery(bob.id), { destinations: [bob.id], blocked: false, sure: false });
+    const both = { destinations: [madeUp, bob.id], blocked: false, sure: true };
+    assert.deepEqual(contacts.delivery(bob.id), both, "his record names the old address, and he was not heard yet");
     await receive(await heartbeat(bob, "bob", { sign: false }));
-    assert.equal(contacts.delivery(bob.id).sure, true, "heard under the ID of the key");
+    assert.deepEqual(contacts.delivery(bob.id), { destinations: [bob.id], blocked: false, sure: true }, "heard under the ID of the key");
     await receive(await heartbeat(atOld, "bob", { sign: false }));
-    assert.deepEqual(contacts.delivery(bob.id), { destinations: [bob.id], blocked: false, sure: false });
+    assert.deepEqual(contacts.delivery(bob.id), both);
     await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
     assert.deepEqual(contacts.delivery(bob.id), { destinations: [madeUp], blocked: false, sure: true });
     // A record with the real ID settles it.
@@ -475,7 +604,7 @@ export const PEER_KEY_TESTS = {
   async theChatSaysWhyNothingIsSent() {
     const { contacts, receive, bob, atOld, dir } = await bobUnderHisOldAddress();
     await contacts.startByName(dir.records.get("bob"));
-    assert.equal(await contacts.addressLine(bob.id), "addressUnsure");
+    assert.equal(await contacts.addressLine(bob.id), "", "both addresses are used");
     await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
     assert.equal(await contacts.addressLine(bob.id), "");
     const lost = await bobUnderHisOldAddress();
