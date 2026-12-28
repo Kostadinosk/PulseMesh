@@ -27,6 +27,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 object DoubleRatchetEngine {
     private const val MAX_ANSWERED_HANDSHAKES = 16
+    private const val MAX_OPENED_FIRST = 2000
 
     const val ENVELOPE_PREFIX_V3 = "PMDR3:"
     const val ENVELOPE_PREFIX = "PMDR2:"
@@ -415,11 +416,44 @@ object DoubleRatchetEngine {
     @Synchronized
     fun hasSession(peerId: String): Boolean = sessions.containsKey(normPeer(peerId))
 
+    /**
+     * The first messages of a session that were opened, as hashes. A session that is dropped or healed forgets what
+     * it answered, and such a message sent again could start it over.
+     */
+    private val openedFirst = LinkedHashSet<String>()
+
+    /** Called with all of [openedFirst] when one is added, so that it survives a restart. */
+    var onFirstMessageOpened: ((List<String>) -> Unit)? = null
+
+    @Synchronized
+    fun restoreOpenedFirst(marks: List<String>) {
+        openedFirst.addAll(marks.filter { it.isNotBlank() })
+    }
+
+    /** [start] is the handshake's ephemeral key, or for PMDR2 the ratchet key of the first chain. */
+    private fun markOf(start: String, n: Int): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest("$start|$n".toByteArray(Charsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
+
+    @Synchronized
+    private fun wasOpened(start: String, n: Int): Boolean = markOf(start, n) in openedFirst
+
+    /** A probe only proves a key; the message is opened for real afterwards. */
+    private fun noteOpened(norm: String, start: String, n: Int) {
+        if (norm.startsWith("PROBE-") || !openedFirst.add(markOf(start, n))) return
+        while (openedFirst.size > MAX_OPENED_FIRST) openedFirst.remove(openedFirst.first())
+        onFirstMessageOpened?.invoke(openedFirst.toList())
+    }
+
     /** True if [payload] carries a handshake that this side has answered already. */
     fun isAnsweredHandshake(peerId: String, payload: String): Boolean = runCatching {
-        val raw = Base64.decode(payload.trim().removePrefix(ENVELOPE_PREFIX_V3), Base64.DEFAULT)
-        val ek = JSONObject(String(raw, Charsets.UTF_8)).optString("ek").trim()
-        ek in sessions[normPeer(peerId)]?.answeredHandshakes.orEmpty()
+        val trimmed = payload.trim()
+        val isV3 = trimmed.startsWith(ENVELOPE_PREFIX_V3)
+        val raw = Base64.decode(trimmed.removePrefix(if (isV3) ENVELOPE_PREFIX_V3 else ENVELOPE_PREFIX), Base64.DEFAULT)
+        val env = JSONObject(String(raw, Charsets.UTF_8))
+        val ek = env.optString("ek").trim()
+        val start = if (isV3) ek else env.optString("dh").trim()
+        (start.isNotBlank() && wasOpened(start, env.optInt("n", -1))) ||
+            ek.isNotBlank() && ek in sessions[normPeer(peerId)]?.answeredHandshakes.orEmpty()
     }.getOrDefault(false)
 
     @Synchronized
@@ -575,6 +609,7 @@ object DoubleRatchetEngine {
         if (existing != null && existing.protocolVersion >= 3) {
             val plainFromExisting = tryDecryptAgainstSessionState(existing, headerDh, n, pn, ctB64, headerAad, clearPendingHandshake = hsIk.isBlank())
             if (plainFromExisting != null) {
+                if (hsEk.isNotBlank()) noteOpened(norm, hsEk, n)
                 sessions[norm] = plainFromExisting.second
                 onSessionUpdated?.invoke(norm, plainFromExisting.second.toJsonString())
                 return plainFromExisting.first
@@ -585,7 +620,7 @@ object DoubleRatchetEngine {
         if (hsIk.isBlank() || hsEk.isBlank() || hsSpkId.isBlank()) return null
         // A first message sent again would start the session over and throw the current one away.
         val answered = existing?.answeredHandshakes.orEmpty()
-        if (hsEk in answered) return null
+        if (hsEk in answered || wasOpened(hsEk, n)) return null
         if (!TacticalE2eeManager.isValidEcPublicKeyBase64(hsIk) ||
             !TacticalE2eeManager.isValidEcPublicKeyBase64(hsEk) ||
             !TacticalE2eeManager.isValidEcPrivateKeyBase64(localIdentityPrivB64)
@@ -625,6 +660,7 @@ object DoubleRatchetEngine {
 
         val bootstrapped = tryDecryptAgainstSessionState(candidate, headerDh, n, pn, ctB64, headerAad, clearPendingHandshake = true)
             ?: return null
+        noteOpened(norm, hsEk, n)
         sessions[norm] = bootstrapped.second
         onSessionUpdated?.invoke(norm, bootstrapped.second.toJsonString())
         return bootstrapped.first
@@ -699,9 +735,12 @@ object DoubleRatchetEngine {
         val ctB64 = envJson.optString("ct", "")
         if (headerDh.isBlank() || n < 0 || ctB64.isBlank()) return null
         val headerAad = buildHeaderAad(headerDh, n, pn, aad)
+        // Only a chain that the session does not know can be an old first message.
+        if (pn == 0 && headerDh != state.dhRemotePubB64 && wasOpened(headerDh, n)) return null
 
         val res = tryDecryptAgainstSessionState(state, headerDh, n, pn, ctB64, headerAad, clearPendingHandshake = false)
             ?: return null
+        if (pn == 0) noteOpened(norm, headerDh, n)
         sessions[norm] = res.second
         onSessionUpdated?.invoke(norm, res.second.toJsonString())
         return res.first
@@ -737,6 +776,7 @@ object DoubleRatchetEngine {
         val pn = envJson.optInt("pn", 0)
         val ctB64 = envJson.optString("ct", "")
         if (headerDh.isBlank() || n < 0 || ctB64.isBlank()) return null
+        if (wasOpened(headerDh, n)) return null
         val headerAad = buildHeaderAad(headerDh, n, pn, aad)
 
         val initialRk = hkdfDeriveKey(rootSharedSecret, info = "PM_DR_INIT_RK".toByteArray(Charsets.UTF_8), length = 32)
@@ -769,6 +809,7 @@ object DoubleRatchetEngine {
             recvN = candidate.recvN + 1,
             skippedKeys = preservedSkipped
         )
+        noteOpened(norm, headerDh, n)
         sessions[norm] = healed
         onSessionUpdated?.invoke(norm, healed.toJsonString())
         return plain

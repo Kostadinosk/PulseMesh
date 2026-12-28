@@ -61,7 +61,13 @@ class SecurityController(
         resetPeerRatchetSession(shortId)
     }
 
+    private fun openedPrefs() = appContext.getSharedPreferences("pm_dr_opened", android.content.Context.MODE_PRIVATE)
+
     fun hydrateRatchetSessions() {
+        DoubleRatchetEngine.restoreOpenedFirst(openedPrefs().getString("marks", "").orEmpty().split(','))
+        DoubleRatchetEngine.onFirstMessageOpened = { marks ->
+            openedPrefs().edit().putString("marks", marks.joinToString(",")).apply()
+        }
         runCatching {
             val all = ratchetDao.getAllSessions()
             for (row in all) {
@@ -352,6 +358,7 @@ class SecurityController(
     }
 
     fun clearAllRatchetSessions() {
+        // What was opened stays noted: a restore can bring the same keys back.
         DoubleRatchetEngine.clearAllSessions()
         runCatching { ratchetDao.deleteAll() }
     }
