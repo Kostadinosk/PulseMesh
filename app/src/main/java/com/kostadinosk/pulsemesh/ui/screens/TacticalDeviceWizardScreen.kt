@@ -474,7 +474,7 @@ fun TacticalDeviceWizardScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = AppStrings.tr(lang, "OPTIONAL: PRE-CACHE OFFLINE MAP", "ΠΡΟΑΙΡΕΤΙΚΟ: ΠΡΟΛΗΨΗ ΧΑΡΤΗ ΕΚΤΟΣ ΔΙΚΤΥΟΥ"),
+                                    text = AppStrings.tr(lang, "OPTIONAL: PRE-CACHE OFFLINE MAP", "ΛΗΨΗ ΧΑΡΤΗ ΕΚ ΤΩΝ ΠΡΟΤΕΡΩΝ"),
                                     color = p.textSecondary,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,

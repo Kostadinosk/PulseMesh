@@ -616,11 +616,11 @@ fun InteractiveMapAreaSelectorDialog(
                             onClick = {
                                 val region = TacticalRegion(
                                     id = "custom_selection",
-                                    name = AppStrings.tr(lang, "Selected Area (%.2f, %.2f)", "Επιλεγμένη περιοχή (%.2f, %.2f)").format(centerLat, centerLon),
+                                    name = "Selected Area (%.2f, %.2f)".format(centerLat, centerLon),
                                     centerLat = centerLat,
                                     centerLon = centerLon,
                                     radiusKm = selectedRadiusKm,
-                                    description = AppStrings.tr(lang, "Custom user-selected offline area", "Περιοχή εκτός δικτύου επιλεγμένη από τον χρήστη")
+                                    description = "Custom user-selected offline area"
                                 )
                                 OfflineRegionDownloader.startDownload(
                                     context = context,

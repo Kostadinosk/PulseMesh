@@ -46,8 +46,8 @@ class GreekTextsTest {
         "ECDH P-256 E2EE + TOFU", "~3.5 MB", "~110 MB", "PBKDF2 600,000 + AES-256-GCM • 100% Offline",
         "Double Ratchet (PMDR3 Signed Prekeys) + ECDH P-256 + AES-256-GCM", "@username",
         "L1 BLE 1M • L2 BLE Coded LR • L3 BLE 2M • L4 Wi-Fi P2P DNS-SD • L5 NAN • L6 IPv6/mDNS • L7 USB/Eth • L8 eSIM Hybrid",
-        // Stored default callsign, not a label.
-        "Operator",
+        // Stored default callsign and offline area, not labels; stored data stays English.
+        "Operator", "Selected Area (%.2f, %.2f)", "Custom user-selected offline area",
         // Keys of the chart's data and other values that never reach the screen.
         "UTF-8", "UNUSED_VARIABLE", "LOCAL_RF", "SetJavaScriptEnabled", "robolectric", "isLight", "bg", "grid",
         "text", "label", "id", "name", "color", "rssi", "snr", "hops", "values", "series"

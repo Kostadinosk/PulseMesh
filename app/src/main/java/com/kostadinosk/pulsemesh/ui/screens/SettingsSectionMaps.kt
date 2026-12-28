@@ -78,7 +78,7 @@ internal fun ColumnScope.SettingsMaps(
                         text = if (state.isStormAlertActive) {
                             AppStrings.tr(lang, "STORM ALERT: Rapid pressure drop detected (<= -3.0 hPa / 3h). Weather warning broadcast to nearby mesh peers.", "ΣΥΝΑΓΕΡΜΟΣ ΚΑΤΑΙΓΙΔΑΣ: Ταχεία πτώση πίεσης (<= -3.0 hPa / 3h). Η προειδοποίηση μεταδόθηκε στο mesh.")
                         } else {
-                            AppStrings.tr(lang, "Hardware barometer active. Automatically monitors 3-hour pressure trends offline and alerts your team before incoming storms.", "Το βαρόμετρο υλικού είναι ενεργό. Παρακολουθεί αυτόματα τις μεταβολές πίεσης εκτός δικτύου.")
+                            AppStrings.tr(lang, "Hardware barometer active. Automatically monitors 3-hour pressure trends offline and alerts your team before incoming storms.", "Το βαρόμετρο υλικού είναι ενεργό. Παρακολουθεί αυτόματα τις μεταβολές πίεσης 3 ωρών εκτός δικτύου και ειδοποιεί την ομάδα σας πριν από καταιγίδες.")
                         },
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )

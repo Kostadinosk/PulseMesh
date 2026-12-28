@@ -407,7 +407,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                 )
                                             }
                                             Text(
-                                                text = AppStrings.tr(lang, "Connect the other phone to this Hotspot Wi-Fi, open HTTPS :${state.webPortalStatus.httpsPort} for mic calling (or HTTP :${state.webPortalStatus.port} / 2-step QR). Pause mobile data on the other phone if it stays on 4G/5G.", "Συνδέστε το άλλο τηλέφωνο στο Hotspot Wi-Fi, ανοίξτε το HTTPS :8443 για κλήσεις μικροφώνου (ή HTTP :8080 / QR 2 βημάτων). Απενεργοποιήστε προσωρινά τα δεδομένα 4G/5G στο άλλο κινητό."),
+                                                text = AppStrings.tr(lang, "Connect the other phone to this Hotspot Wi-Fi, open HTTPS :${state.webPortalStatus.httpsPort} for mic calling (or HTTP :${state.webPortalStatus.port} / 2-step QR). Pause mobile data on the other phone if it stays on 4G/5G.", "Συνδέστε το άλλο τηλέφωνο στο Hotspot Wi-Fi, ανοίξτε το HTTPS :${state.webPortalStatus.httpsPort} για κλήσεις μικροφώνου (ή HTTP :${state.webPortalStatus.port} / QR 2 βημάτων). Απενεργοποιήστε προσωρινά τα δεδομένα 4G/5G στο άλλο κινητό."),
                                                 style = MaterialTheme.typography.bodySmall.copy(
                                                     color = p.textSecondary,
                                                     fontSize = 10.sp
@@ -680,7 +680,7 @@ internal fun ColumnScope.SettingsHotspot(
                                     text = if (qrStep == 1 && wifiQrBmp != null) {
                                         AppStrings.tr(lang, "Step 1: Point iPhone Camera here to join Wi-Fi \"${state.hotspotState.ssid}\" (Pass: ${state.hotspotState.passphrase.ifBlank { "Open" }}), then tap Step 2.", "Βήμα 1: Στρέψτε την κάμερα για σύνδεση στο Wi-Fi \"${state.hotspotState.ssid}\" (Κωδικός: ${state.hotspotState.passphrase.ifBlank { "Open" }}) και πατήστε Επόμενο.")
                                     } else {
-                                        AppStrings.tr(lang, "Step 2: Point iPhone Camera here to open $activeQrUrl with zero SSL warning (inside the portal, use Native Voice Call or tap 1-Tap Root CA for trusted HTTPS :${state.webPortalStatus.httpsPort}).", "Βήμα 2: Στρέψτε την κάμερα για να ανοίξετε το $activeQrUrl χωρίς προειδοποίηση SSL (ή εγκαταστήστε με 1 πάτημα το Root CA για HTTPS :${state.webPortalStatus.httpsPort}).")
+                                        AppStrings.tr(lang, "Step 2: Point iPhone Camera here to open $activeQrUrl with zero SSL warning (inside the portal, use Native Voice Call or tap 1-Tap Root CA for trusted HTTPS :${state.webPortalStatus.httpsPort}).", "Βήμα 2: Στρέψτε την κάμερα για να ανοίξετε το $activeQrUrl χωρίς καμία προειδοποίηση SSL (μέσα στην πύλη, χρησιμοποιήστε το Native Voice Call ή πατήστε 1-Tap Root CA για αξιόπιστο HTTPS :${state.webPortalStatus.httpsPort}).")
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = p.textSecondary,

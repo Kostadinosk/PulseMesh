@@ -196,7 +196,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                             style = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary, fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = AppStrings.tr(lang, "Estimates movement via compass + steps when GPS is jammed", "Εκτιμά την κίνηση με πυξίδα και βήματα όταν το GPS παρεμβάλλεται"),
+                            text = AppStrings.tr(lang, "Estimates movement via compass + steps when GPS is jammed", "Εκτιμά την κίνηση με πυξίδα και βήματα όταν το GPS δέχεται παρεμβολές"),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }

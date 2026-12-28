@@ -252,7 +252,7 @@ fun RadioLabDiagnosticsScreen(
                 ) {
                     Icon(Icons.Default.Terminal, contentDescription = null, tint = if (state.isRootGranted) tokens.statusOnline else p.textMuted, modifier = Modifier.size(16.dp))
                     Text(
-                        text = if (state.isRootGranted) AppStrings.tr(lang, "Root Wi-Fi Power-Save Active", "Ενεργή εξοικονόμηση Wi-Fi απενεργοποιημένη με root") else AppStrings.tr(lang, "Optional Root Diagnostics", "Προαιρετικά διαγνωστικά root"),
+                        text = if (state.isRootGranted) AppStrings.tr(lang, "Root Wi-Fi Power-Save Active", "Η εξοικονόμηση ενέργειας Wi-Fi απενεργοποιήθηκε με root") else AppStrings.tr(lang, "Optional Root Diagnostics", "Προαιρετικά διαγνωστικά root"),
                         color = p.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
