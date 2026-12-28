@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -28,6 +29,7 @@ internal fun SettingsManualGpsDialog(
     manualLatTextState: MutableState<String>,
     manualLonTextState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var manualGpsDialog by manualGpsDialogState
     var manualLatText by manualLatTextState
@@ -36,20 +38,20 @@ internal fun SettingsManualGpsDialog(
         AlertDialog(
             onDismissRequest = { manualGpsDialog = false },
             containerColor = p.card,
-            title = { Text("Set Manual Location Pin", color = p.amber) },
+            title = { Text(AppStrings.tr(lang, "Set Manual Location Pin", "Ορισμός χειροκίνητης θέσης"), color = p.amber) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Enter coordinates manually for testing or indoor zero-GPS scenarios.",
+                        AppStrings.tr(lang, "Enter coordinates manually for testing or indoor zero-GPS scenarios.", "Εισαγάγετε συντεταγμένες χειροκίνητα για δοκιμές ή εσωτερικούς χώρους χωρίς GPS."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )
                     OutlinedTextField(
                         value = manualLatText,
                         onValueChange = { manualLatText = it },
-                        label = { Text("Latitude (e.g. 37.7749)", color = p.textSecondary) },
+                        label = { Text(AppStrings.tr(lang, "Latitude (e.g. 37.7749)", "Γεωγραφικό πλάτος (π.χ. 37.7749)"), color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.amber,
@@ -62,7 +64,7 @@ internal fun SettingsManualGpsDialog(
                     OutlinedTextField(
                         value = manualLonText,
                         onValueChange = { manualLonText = it },
-                        label = { Text("Longitude (e.g. -122.4194)", color = p.textSecondary) },
+                        label = { Text(AppStrings.tr(lang, "Longitude (e.g. -122.4194)", "Γεωγραφικό μήκος (π.χ. -122.4194)"), color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.amber,
@@ -86,12 +88,12 @@ internal fun SettingsManualGpsDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.amber)
                 ) {
-                    Text("Set Location", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(lang, "Set Location", "Ορισμός θέσης"), color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { manualGpsDialog = false }) {
-                    Text("Cancel", color = p.textSecondary)
+                    Text(AppStrings.tr(lang, "Cancel", "Ακύρωση"), color = p.textSecondary)
                 }
             }
         )

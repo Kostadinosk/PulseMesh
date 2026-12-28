@@ -63,6 +63,7 @@ internal fun ColumnScope.SettingsRelayAudio(
     selectedLaneState: MutableState<String>,
     showInstantJoinQrDialogState: MutableState<Boolean>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
@@ -100,13 +101,13 @@ internal fun ColumnScope.SettingsRelayAudio(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.RocketLaunch,
-                        contentDescription = "Field Upgrades",
+                        contentDescription = AppStrings.tr(lang, "Field Upgrades", "Αναβαθμίσεις πεδίου"),
                         tint = p.cyan,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "v1.1 Field Relay, Audio & Security",
+                        text = AppStrings.tr(lang, "v1.1 Field Relay, Audio & Security", "v1.1 Αναμετάδοση πεδίου, ήχος και ασφάλεια"),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = p.cyan
@@ -122,11 +123,11 @@ internal fun ColumnScope.SettingsRelayAudio(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "24/7 Background Mesh Relay Service",
+                            text = AppStrings.tr(lang, "24/7 Background Mesh Relay Service", "Υπηρεσία αναμετάδοσης mesh 24/7 στο παρασκήνιο"),
                             style = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary, fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "Holds WakeLock & MulticastLock while screen is off",
+                            text = AppStrings.tr(lang, "Holds WakeLock & MulticastLock while screen is off", "Κρατά WakeLock και MulticastLock με σβηστή οθόνη"),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }
@@ -145,11 +146,11 @@ internal fun ColumnScope.SettingsRelayAudio(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Hardware Volume-Down PTT",
+                            text = AppStrings.tr(lang, "Hardware Volume-Down PTT", "PTT με το πλήκτρο μείωσης έντασης"),
                             style = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary, fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "Hold Volume Down or Headset button to talk",
+                            text = AppStrings.tr(lang, "Hold Volume Down or Headset button to talk", "Κρατήστε το πλήκτρο μείωσης έντασης ή του ακουστικού για να μιλήσετε"),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }
@@ -168,11 +169,11 @@ internal fun ColumnScope.SettingsRelayAudio(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Wired Radio VOX Pre-Key Pilot",
+                            text = AppStrings.tr(lang, "Wired Radio VOX Pre-Key Pilot", "Πρόθεμα VOX για ενσύρματο ασύρματο"),
                             style = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary, fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "Prepends 180ms 1kHz tone for Baofeng K1 / UHF VOX",
+                            text = AppStrings.tr(lang, "Prepends 180ms 1kHz tone for Baofeng K1 / UHF VOX", "Προσθέτει τόνο 1kHz 180ms για VOX Baofeng K1 / UHF"),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }
@@ -191,11 +192,11 @@ internal fun ColumnScope.SettingsRelayAudio(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Step Dead-Reckoning (${state.stepCount} steps)",
+                            text = AppStrings.tr(lang, "Step Dead-Reckoning (${state.stepCount} steps)", "Υπολογισμός θέσης με βήματα (${state.stepCount} βήματα)"),
                             style = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary, fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "Estimates movement via compass + steps when GPS is jammed",
+                            text = AppStrings.tr(lang, "Estimates movement via compass + steps when GPS is jammed", "Εκτιμά την κίνηση με πυξίδα και βήματα όταν το GPS παρεμβάλλεται"),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }
@@ -214,11 +215,11 @@ internal fun ColumnScope.SettingsRelayAudio(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Offline Breadcrumb Trail (${state.breadcrumbs.size} pts)",
+                            text = AppStrings.tr(lang, "Offline Breadcrumb Trail (${state.breadcrumbs.size} pts)", "Διαδρομή ψίχουλων εκτός δικτύου (${state.breadcrumbs.size} σημεία)"),
                             style = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary, fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "Records local track + GPX import/export",
+                            text = AppStrings.tr(lang, "Records local track + GPX import/export", "Καταγράφει τοπική διαδρομή + εισαγωγή/εξαγωγή GPX"),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }
@@ -238,25 +239,25 @@ internal fun ColumnScope.SettingsRelayAudio(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Broadcast Trail", fontSize = 11.sp, maxLines = 1)
+                        Text(AppStrings.tr(lang, "Broadcast Trail", "Μετάδοση διαδρομής"), fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
                             gpxTextInput = onExportGpx()
-                            gpxFeedback = "Exported ${state.breadcrumbs.size} track points to GPX."
+                            gpxFeedback = AppStrings.tr(lang, "Exported ${state.breadcrumbs.size} track points to GPX.", "Εξήχθησαν ${state.breadcrumbs.size} σημεία διαδρομής σε GPX.")
                             showGpxDialog = true
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("GPX I/O", fontSize = 11.sp, maxLines = 1)
+                        Text(AppStrings.tr(lang, "GPX I/O", "GPX Ε/Ε"), fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onClearBreadcrumbTrail,
                         modifier = Modifier.weight(0.8f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Clear", fontSize = 11.sp, color = p.red, maxLines = 1)
+                        Text(AppStrings.tr(lang, "Clear", "Διαγραφή"), fontSize = 11.sp, color = p.red, maxLines = 1)
                     }
                 }
 
@@ -275,24 +276,24 @@ internal fun ColumnScope.SettingsRelayAudio(
                         colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Beam Map Tiles P2P", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                        Text(AppStrings.tr(lang, "Beam Map Tiles P2P", "Αποστολή πλακιδίων χάρτη P2P"), fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onTransmitKeyVerifyChirp,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("50-baud FSK Key Chirp (Exp.)", fontSize = 11.sp, maxLines = 1)
+                        Text(AppStrings.tr(lang, "50-baud FSK Key Chirp (Exp.)", "Ηχητικό σήμα κλειδιού FSK 50 baud (πειρ.)"), fontSize = 11.sp, maxLines = 1)
                     }
                 }
 
                 // 7. Auto-Burn TTL & Duress PIN Wipe
                 val burnLabel = when (state.messageBurnTtlSeconds) {
-                    60 -> "1 MIN"
-                    300 -> "5 MIN"
-                    3600 -> "1 HOUR"
-                    86400 -> "24 HOURS"
-                    else -> "OFF"
+                    60 -> AppStrings.tr(lang, "1 MIN", "1 ΛΕΠ")
+                    300 -> AppStrings.tr(lang, "5 MIN", "5 ΛΕΠ")
+                    3600 -> AppStrings.tr(lang, "1 HOUR", "1 ΩΡΑ")
+                    86400 -> AppStrings.tr(lang, "24 HOURS", "24 ΩΡΕΣ")
+                    else -> AppStrings.tr(lang, "OFF", "ΚΛΕΙΣΤΟ")
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -303,7 +304,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Burn TTL: $burnLabel", fontSize = 11.sp, maxLines = 1)
+                        Text(AppStrings.tr(lang, "Burn TTL: $burnLabel", "Αυτοκαταστροφή: $burnLabel"), fontSize = 11.sp, maxLines = 1)
                     }
                     Button(
                         onClick = {
@@ -319,7 +320,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            if (state.hasDuressPin) "Duress PIN (Armed)" else "Set Duress Wipe PIN",
+                            if (state.hasDuressPin) AppStrings.tr(lang, "Duress PIN (Armed)", "PIN εξαναγκασμού (ενεργό)") else AppStrings.tr(lang, "Set Duress Wipe PIN", "Ορισμός PIN διαγραφής εξαναγκασμού"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
                             maxLines = 1
@@ -347,7 +348,7 @@ internal fun ColumnScope.SettingsRelayAudio(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "DELETE ACCOUNT INFORMATION",
+                        text = AppStrings.tr(lang, "DELETE ACCOUNT INFORMATION", "ΔΙΑΓΡΑΦΗ ΣΤΟΙΧΕΙΩΝ ΛΟΓΑΡΙΑΣΜΟΥ"),
                         style = MaterialTheme.typography.labelMedium.copy(
                             color = p.red,
                             fontWeight = FontWeight.Bold,
@@ -355,7 +356,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         )
                     )
                     Text(
-                        text = "Permanently erase a username's saved credentials, keys, claims, and local chat history from this device.",
+                        text = AppStrings.tr(lang, "Permanently erase a username's saved credentials, keys, claims, and local chat history from this device.", "Διαγράφει οριστικά από αυτή τη συσκευή τα αποθηκευμένα διαπιστευτήρια, κλειδιά, δεσμεύσεις και το τοπικό ιστορικό συνομιλιών ενός ονόματος χρήστη."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontSize = 11.sp)
                     )
                 }
@@ -373,7 +374,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.testTag("delete_account_info_button")
                 ) {
-                    Text("DELETE", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Text(AppStrings.tr(lang, "DELETE", "ΔΙΑΓΡΑΦΗ"), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                 }
             }
             if (deleteAccountFeedback.isNotBlank()) {
@@ -400,7 +401,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                 containerColor = p.card,
                 title = {
                     Text(
-                        text = "INSTANT CONTACT & GROUP JOIN QR",
+                        text = AppStrings.tr(lang, "INSTANT CONTACT & GROUP JOIN QR", "QR ΑΜΕΣΗΣ ΣΥΝΔΕΣΗΣ ΕΠΑΦΗΣ ΚΑΙ ΟΜΑΔΑΣ"),
                         color = p.emerald,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
@@ -421,7 +422,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                             ) {
                                 androidx.compose.foundation.Image(
                                     bitmap = joinBmp,
-                                    contentDescription = "Instant Join QR",
+                                    contentDescription = AppStrings.tr(lang, "Instant Join QR", "QR άμεσης σύνδεσης"),
                                     modifier = Modifier.fillMaxSize().padding(8.dp)
                                 )
                             }
@@ -439,7 +440,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         onClick = { showInstantJoinQrDialog = false },
                         colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black)
                     ) {
-                        Text("DONE", fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(lang, "DONE", "ΤΕΛΟΣ"), fontWeight = FontWeight.Bold)
                     }
                 }
             )
@@ -455,7 +456,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                 containerColor = p.card,
                 title = {
                     Text(
-                        text = "DELETE ACCOUNT DATA",
+                        text = AppStrings.tr(lang, "DELETE ACCOUNT DATA", "ΔΙΑΓΡΑΦΗ ΔΕΔΟΜΕΝΩΝ ΛΟΓΑΡΙΑΣΜΟΥ"),
                         color = p.red,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
@@ -465,9 +466,9 @@ internal fun ColumnScope.SettingsRelayAudio(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = if (isAuthenticatedBySession) {
-                                "Signed in as @$activeNormUser. Confirm below to permanently erase your account credentials, keys, claims, and local chat history."
+                                AppStrings.tr(lang, "Signed in as @$activeNormUser. Confirm below to permanently erase your account credentials, keys, claims, and local chat history.", "Συνδεδεμένοι ως @$activeNormUser. Επιβεβαιώστε παρακάτω για να διαγράψετε οριστικά τα διαπιστευτήρια, τα κλειδιά, τις δεσμεύσεις και το τοπικό ιστορικό συνομιλιών του λογαριασμού σας.")
                             } else {
-                                "Not signed in to this account. To delete without an active session, enter the @username AND BOTH its PIN and Recovery Key."
+                                AppStrings.tr(lang, "Not signed in to this account. To delete without an active session, enter the @username AND BOTH its PIN and Recovery Key.", "Δεν είστε συνδεδεμένοι σε αυτόν τον λογαριασμό. Για διαγραφή χωρίς ενεργή συνεδρία, πληκτρολογήστε το @username ΚΑΙ ΤΟ PIN ΚΑΙ το Κλειδί Ανάκτησης.")
                             },
                             color = if (isAuthenticatedBySession) p.emerald else p.amber,
                             fontSize = 11.5.sp
@@ -478,7 +479,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                                 deleteAccountUsernameInput = it
                                 deleteAccountError = ""
                             },
-                            label = { Text("Account @username") },
+                            label = { Text(AppStrings.tr(lang, "Account @username", "@username λογαριασμού")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -489,7 +490,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                                     deleteAccountPinInput = it
                                     deleteAccountError = ""
                                 },
-                                label = { Text("Account PIN (required)") },
+                                label = { Text(AppStrings.tr(lang, "Account PIN (required)", "PIN λογαριασμού (απαιτείται)")) },
                                 singleLine = true,
                                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth()
@@ -500,7 +501,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                                     deleteAccountRecoveryInput = it
                                     deleteAccountError = ""
                                 },
-                                label = { Text("Recovery Key PMRK-... (required)") },
+                                label = { Text(AppStrings.tr(lang, "Recovery Key PMRK-... (required)", "Κλειδί Ανάκτησης PMRK-... (απαιτείται)")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -538,12 +539,12 @@ internal fun ColumnScope.SettingsRelayAudio(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White)
                     ) {
-                        Text("ERASE PERMANENTLY", fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(lang, "ERASE PERMANENTLY", "ΟΡΙΣΤΙΚΗ ΔΙΑΓΡΑΦΗ"), fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showDeleteAccountDialog = false }) {
-                        Text("Cancel", color = p.textSecondary)
+                        Text(AppStrings.tr(lang, "Cancel", "Ακύρωση"), color = p.textSecondary)
                     }
                 }
             )
@@ -566,7 +567,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "SMART TRANSPORT ROUTER & APP UPDATES",
+                    text = AppStrings.tr(lang, "SMART TRANSPORT ROUTER & APP UPDATES", "ΕΞΥΠΝΟΣ ΔΡΟΜΟΛΟΓΗΤΗΣ ΚΑΙ ΕΝΗΜΕΡΩΣΕΙΣ"),
                     color = p.cyan,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
@@ -578,7 +579,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                     fontSize = 12.sp
                 )
                 Text(
-                    text = "PMB2 Compact Savings: ${state.binaryBytesSaved} B • PMB2 Peers: ${state.pmb2PeerCount} • ACK Failovers: ${state.routerFailoverCount} • WebSocket Clients: ${state.webPortalStatus.wsClientCount}",
+                    text = AppStrings.tr(lang, "PMB2 Compact Savings: ${state.binaryBytesSaved} B • PMB2 Peers: ${state.pmb2PeerCount} • ACK Failovers: ${state.routerFailoverCount} • WebSocket Clients: ${state.webPortalStatus.wsClientCount}", "Εξοικονόμηση PMB2: ${state.binaryBytesSaved} B • Κόμβοι PMB2: ${state.pmb2PeerCount} • Εναλλαγές ACK: ${state.routerFailoverCount} • Πελάτες WebSocket: ${state.webPortalStatus.wsClientCount}"),
                     color = p.textSecondary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp
@@ -675,7 +676,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         modifier = Modifier.testTag("bell202_toggle_btn")
                     ) {
                         Text(
-                            text = if (state.bell202ModemEnabled) "BELL 202 AFSK RX: ON" else "BELL 202 AFSK RX: OFF",
+                            text = if (state.bell202ModemEnabled) AppStrings.tr(lang, "BELL 202 AFSK RX: ON", "BELL 202 AFSK RX: ΝΑΙ") else AppStrings.tr(lang, "BELL 202 AFSK RX: OFF", "BELL 202 AFSK RX: ΟΧΙ"),
                             color = if (state.bell202ModemEnabled) p.emerald else p.textSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -688,7 +689,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         modifier = Modifier.testTag("bell202_chirp_btn")
                     ) {
                         Text(
-                            text = "CHIRP BELL 202",
+                            text = AppStrings.tr(lang, "CHIRP BELL 202", "ΣΗΜΑ BELL 202"),
                             color = p.cyan,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -707,7 +708,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                         modifier = Modifier.testTag("purge_phantom_peers_btn")
                     ) {
                         Text(
-                            text = "PURGE CACHED / PHANTOM PEERS",
+                            text = AppStrings.tr(lang, "PURGE CACHED / PHANTOM PEERS", "ΕΚΚΑΘΑΡΙΣΗ ΠΑΛΙΩΝ / ΦΑΝΤΑΣΜΑΤΩΝ ΚΟΜΒΩΝ"),
                             color = p.amber,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold

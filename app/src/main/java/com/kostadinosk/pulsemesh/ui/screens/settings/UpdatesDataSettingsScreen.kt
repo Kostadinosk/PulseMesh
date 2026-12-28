@@ -100,7 +100,7 @@ fun UpdatesDataSettingsScreen(
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "Installed: v${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR_TIER.uppercase()})",
+                        text = AppStrings.tr(lang, "Installed: v${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR_TIER.uppercase()})", "Εγκατεστημένη: v${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR_TIER.uppercase()})"),
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
@@ -147,8 +147,8 @@ fun UpdatesDataSettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
-                    Triple("lite", "Lite ($liteSizeText)", AppStrings.tr(lang, "Chats + Map (no Calls/PTT)", "Συνομιλίες + Χάρτης")),
-                    Triple("full", "Full ($fullSizeText)", AppStrings.tr(lang, "Calls + PTT + MapLibre + CameraX", "Κλήσεις + PTT + Χάρτες + Κάμερα"))
+                    Triple("lite", AppStrings.tr(lang, "Lite ($liteSizeText)", "Lite ($liteSizeText)"), AppStrings.tr(lang, "Chats + Map (no Calls/PTT)", "Συνομιλίες + Χάρτης")),
+                    Triple("full", AppStrings.tr(lang, "Full ($fullSizeText)", "Full ($fullSizeText)"), AppStrings.tr(lang, "Calls + PTT + MapLibre + CameraX", "Κλήσεις + PTT + Χάρτες + Κάμερα"))
                 ).forEach { (flavorKey, titleLabel, subLabel) ->
                     val selected = activeFlavor == flavorKey
                     Surface(
@@ -211,7 +211,7 @@ fun UpdatesDataSettingsScreen(
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Install v${state.availableUpdate.latestVersion} (${activeFlavor.uppercase()})",
+                            text = AppStrings.tr(lang, "Install v${state.availableUpdate.latestVersion} (${activeFlavor.uppercase()})", "Εγκατάσταση v${state.availableUpdate.latestVersion} (${activeFlavor.uppercase()})"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         )

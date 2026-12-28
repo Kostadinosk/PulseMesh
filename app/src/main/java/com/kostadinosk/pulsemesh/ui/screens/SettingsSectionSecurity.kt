@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +43,7 @@ internal fun ColumnScope.SettingsSecurity(
     decoyPinInputState: MutableState<String>,
     decoyFeedbackState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
     val isGreek = state.appLanguage == "el"
@@ -66,17 +68,17 @@ internal fun ColumnScope.SettingsSecurity(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = if (isGreek) "Προφίλ Δολώματος / Πανικού (Decoy PIN)" else "Decoy / Panic Mode Profile",
+                        text = AppStrings.tr(lang, "Decoy / Panic Mode Profile", "Προφίλ Δολώματος / Πανικού (Decoy PIN)"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.cyan)
                     )
                     Text(
-                        text = if (isGreek) "Ορίστε ξεχωριστό Decoy PIN (4-8 ψηφία). Με την εισαγωγή του εμφανίζεται ένα απλό ημερολόγιο πεζοπορίας χωρίς διαγραφή του κρυπτογραφημένου θησαυροφυλακίου." else "Set a separate Decoy PIN (4-8 digits). Entering it switches the screen into a benign Hiking Trail Log without erasing your encrypted vault.",
+                        text = AppStrings.tr(lang, "Set a separate Decoy PIN (4-8 digits). Entering it switches the screen into a benign Hiking Trail Log without erasing your encrypted vault.", "Ορίστε ξεχωριστό Decoy PIN (4-8 ψηφία). Με την εισαγωγή του εμφανίζεται ένα απλό ημερολόγιο πεζοπορίας χωρίς διαγραφή του κρυπτογραφημένου θησαυροφυλακίου."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )
                     OutlinedTextField(
                         value = decoyPinInput,
                         onValueChange = { decoyPinInput = it },
-                        label = { Text(if (isGreek) "Decoy PIN (4-8 ψηφία)" else "Decoy PIN (4-8 digits)") },
+                        label = { Text(AppStrings.tr(lang, "Decoy PIN (4-8 digits)", "Decoy PIN (4-8 ψηφία)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -87,23 +89,23 @@ internal fun ColumnScope.SettingsSecurity(
                         Button(
                             onClick = {
                                 val ok = onSetDecoyPin(decoyPinInput)
-                                decoyFeedback = if (ok) (if (isGreek) "Το Decoy PIN ενεργοποιήθηκε." else "Decoy PIN armed.") else (if (isGreek) "Εισάγετε 4 έως 8 ψηφία." else "Enter 4 to 8 digits.")
+                                decoyFeedback = if (ok) (AppStrings.tr(lang, "Decoy PIN armed.", "Το Decoy PIN ενεργοποιήθηκε.")) else (AppStrings.tr(lang, "Enter 4 to 8 digits.", "Εισάγετε 4 έως 8 ψηφία."))
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (state.hasDecoyPin) (if (isGreek) "ΕΝΗΜΕΡΩΣΗ DECOY PIN" else "UPDATE DECOY PIN") else (if (isGreek) "ΟΠΛΙΣΜΟΣ DECOY PIN" else "ARM DECOY PIN"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(if (state.hasDecoyPin) (AppStrings.tr(lang, "UPDATE DECOY PIN", "ΕΝΗΜΕΡΩΣΗ DECOY PIN")) else (AppStrings.tr(lang, "ARM DECOY PIN", "ΟΠΛΙΣΜΟΣ DECOY PIN")), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                         if (state.hasDecoyPin) {
                             OutlinedButton(
                                 onClick = {
                                     val triggered = onTriggerDecoyMode(decoyPinInput)
-                                    decoyFeedback = if (triggered) (if (isGreek) "Λειτουργία Decoy ενεργή." else "Decoy Mode active.") else (if (isGreek) "Πληκτρολογήστε το Decoy PIN για ενεργοποίηση." else "Enter your armed Decoy PIN to activate.")
+                                    decoyFeedback = if (triggered) (AppStrings.tr(lang, "Decoy Mode active.", "Λειτουργία Decoy ενεργή.")) else (AppStrings.tr(lang, "Enter your armed Decoy PIN to activate.", "Πληκτρολογήστε το Decoy PIN για ενεργοποίηση."))
                                 },
                                 border = androidx.compose.foundation.BorderStroke(1.dp, p.amber),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("ENTER DECOY", color = p.amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(lang, "ENTER DECOY", "ΕΙΣΟΔΟΣ ΣΕ ΔΟΛΩΜΑ"), color = p.amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -134,14 +136,14 @@ internal fun ColumnScope.SettingsSecurity(
                                 AeroGlossBadgeIcon(
                                     imageVector = Icons.Default.Key,
                                     accentColor = p.amber,
-                                    contentDescription = "ECDH Key Security",
+                                    contentDescription = AppStrings.tr(lang, "ECDH Key Security", "Ασφάλεια κλειδιών ECDH"),
                                     badgeSize = 28.dp,
                                     iconSize = 15.dp,
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Key,
-                                    contentDescription = "ECDH Key Security",
+                                    contentDescription = AppStrings.tr(lang, "ECDH Key Security", "Ασφάλεια κλειδιών ECDH"),
                                     tint = p.amber,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -176,7 +178,7 @@ internal fun ColumnScope.SettingsSecurity(
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Real secp256r1 ECDH + AES-256-GCM protects 1-on-1 DMs with Trust-On-First-Use (TOFU) safety fingerprints. Group chats use random 256-bit keys wrapped per member via ECDH.",
+                        text = AppStrings.tr(lang, "Real secp256r1 ECDH + AES-256-GCM protects 1-on-1 DMs with Trust-On-First-Use (TOFU) safety fingerprints. Group chats use random 256-bit keys wrapped per member via ECDH.", "Πραγματικό secp256r1 ECDH + AES-256-GCM προστατεύει τα προσωπικά μηνύματα με αποτυπώματα ασφαλείας Trust-On-First-Use (TOFU). Οι ομάδες χρησιμοποιούν τυχαία κλειδιά 256-bit, τυλιγμένα για κάθε μέλος μέσω ECDH."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )
 
@@ -188,7 +190,7 @@ internal fun ColumnScope.SettingsSecurity(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Local Key Fingerprint (Epoch ${state.encryptionKeyEpoch})",
+                                text = AppStrings.tr(lang, "Local Key Fingerprint (Epoch ${state.encryptionKeyEpoch})", "Αποτύπωμα τοπικού κλειδιού (εποχή ${state.encryptionKeyEpoch})"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = p.textMuted
                             )
@@ -206,7 +208,7 @@ internal fun ColumnScope.SettingsSecurity(
                             shape = RoundedCornerShape(8.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, p.amber)
                         ) {
-                            Text("Rotate EC Keys", color = p.amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(lang, "Rotate EC Keys", "Ανανέωση κλειδιών EC"), color = p.amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -222,12 +224,12 @@ internal fun ColumnScope.SettingsSecurity(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Encrypted Hybrid Passphrase",
+                                text = AppStrings.tr(lang, "Encrypted Hybrid Passphrase", "Κρυπτογραφημένη υβριδική φράση πρόσβασης"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = p.textMuted
                             )
                             Text(
-                                text = if (state.meshPassphrase.isBlank()) "Default Passphrase" else "•••••• (${state.meshPassphrase.length} chars • AES-256-GCM)",
+                                text = if (state.meshPassphrase.isBlank()) AppStrings.tr(lang, "Default Passphrase", "Προεπιλεγμένη φράση πρόσβασης") else AppStrings.tr(lang, "•••••• (${state.meshPassphrase.length} chars • AES-256-GCM)", "•••••• (${state.meshPassphrase.length} χαρακτήρες • AES-256-GCM)"),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = p.cyan,
                                     fontFamily = FontFamily.Monospace,
@@ -239,7 +241,7 @@ internal fun ColumnScope.SettingsSecurity(
                             tempPassphrase = state.meshPassphrase
                             editPassphraseDialog = true
                         }) {
-                            Text("Edit", color = p.cyan)
+                            Text(AppStrings.tr(lang, "Edit", "Επεξεργασία"), color = p.cyan)
                         }
                     }
 
@@ -254,7 +256,7 @@ internal fun ColumnScope.SettingsSecurity(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Location Sharing Privacy (BLE Beacon & Mesh Packets)",
+                        text = AppStrings.tr(lang, "Location Sharing Privacy (BLE Beacon & Mesh Packets)", "Ιδιωτικότητα κοινοποίησης θέσης (φάρος BLE και πακέτα mesh)"),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = p.textPrimary
@@ -262,9 +264,9 @@ internal fun ColumnScope.SettingsSecurity(
                     )
                     Text(
                         text = when (state.locationShareMode) {
-                            LocationShareMode.OFF -> "OFF: Sends 0.0, 0.0 (all zero bytes) in BLE beacons and outgoing packets."
-                            LocationShareMode.COARSE -> "COARSE: Rounds coordinates to 2 decimal places (~1.1 km neighborhood grid)."
-                            LocationShareMode.EXACT -> "EXACT: Broadcasts full 6-decimal-place GPS precision to peers."
+                            LocationShareMode.OFF -> AppStrings.tr(lang, "OFF: Sends 0.0, 0.0 (all zero bytes) in BLE beacons and outgoing packets.", "ΚΛΕΙΣΤΟ: Στέλνει 0.0, 0.0 (όλα μηδενικά bytes) στους φάρους BLE και στα εξερχόμενα πακέτα.")
+                            LocationShareMode.COARSE -> AppStrings.tr(lang, "COARSE: Rounds coordinates to 2 decimal places (~1.1 km neighborhood grid).", "ΚΑΤΑ ΠΡΟΣΕΓΓΙΣΗ: Στρογγυλοποιεί τις συντεταγμένες σε 2 δεκαδικά (πλέγμα γειτονιάς ~1,1 km).")
+                            LocationShareMode.EXACT -> AppStrings.tr(lang, "EXACT: Broadcasts full 6-decimal-place GPS precision to peers.", "ΑΚΡΙΒΗΣ: Μεταδίδει στους κόμβους τη θέση GPS με πλήρη ακρίβεια 6 δεκαδικών.")
                         },
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )
@@ -295,7 +297,7 @@ internal fun ColumnScope.SettingsSecurity(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = mode.label,
+                                    text = AppStrings.option(lang, mode.label),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.ExtraBold,
                                         fontFamily = FontFamily.Monospace,

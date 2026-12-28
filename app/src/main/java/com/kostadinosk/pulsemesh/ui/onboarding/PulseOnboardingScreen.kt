@@ -229,7 +229,7 @@ fun PulseOnboardingScreen(
 
                     // Compact auto-detected hardware preview right on Step 0
                     state.hardwareReport?.let { hw ->
-                        HardwareSummaryCard(hw = hw, onOpenBatterySettings = {
+                        HardwareSummaryCard(lang = state.appLanguage, hw = hw, onOpenBatterySettings = {
                             HardwareCapabilityDetector.launchOemBatterySettings(context, hw.batteryBypassGuide)
                         })
                     }
@@ -418,7 +418,7 @@ fun PulseOnboardingScreen(
                                     androidx.compose.material3.IconButton(onClick = { showPassphrase = !showPassphrase }) {
                                         Icon(
                                             imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase"
+                                            contentDescription = if (showPassphrase) AppStrings.tr(lang, "Hide passphrase", "Απόκρυψη φράσης πρόσβασης") else AppStrings.tr(lang, "Show passphrase", "Εμφάνιση φράσης πρόσβασης")
                                         )
                                     }
                                 },
@@ -516,7 +516,7 @@ fun PulseOnboardingScreen(
                                 ) {
                                     Icon(
                                         Icons.Default.CheckCircle,
-                                        contentDescription = "Permissions granted",
+                                        contentDescription = AppStrings.tr(lang, "Permissions granted", "Οι άδειες δόθηκαν"),
                                         tint = tokens.statusOnline,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -551,7 +551,7 @@ fun PulseOnboardingScreen(
                     }
 
                     state.hardwareReport?.let { hw ->
-                        HardwareSummaryCard(hw = hw, onOpenBatterySettings = {
+                        HardwareSummaryCard(lang = state.appLanguage, hw = hw, onOpenBatterySettings = {
                             HardwareCapabilityDetector.launchOemBatterySettings(context, hw.batteryBypassGuide)
                         })
                     }
@@ -781,6 +781,7 @@ fun PulseOnboardingScreen(
 
     if (showMapSelector) {
         InteractiveMapAreaSelectorDialog(
+            lang = state.appLanguage,
             initialLat = (state.userLatitude ?: 0.0).takeIf { it != 0.0 } ?: 37.9838,
             initialLon = (state.userLongitude ?: 0.0).takeIf { it != 0.0 } ?: 23.7275,
             onDismissRequest = { showMapSelector = false },
@@ -790,7 +791,7 @@ fun PulseOnboardingScreen(
                     (state.userLatitude ?: 0.0).takeIf { it != 0.0 } ?: 37.9838,
                     (state.userLongitude ?: 0.0).takeIf { it != 0.0 } ?: 23.7275,
                     10.0,
-                    "Offline Area"
+                    AppStrings.tr(lang, "Offline Area", "Περιοχή εκτός δικτύου")
                 )
             }
         )
@@ -851,6 +852,7 @@ private fun OnboardingTrackCard(
 
 @Composable
 fun HardwareSummaryCard(
+    lang: String = "en",
     hw: HardwareCapabilityReport,
     onOpenBatterySettings: () -> Unit
 ) {
@@ -884,7 +886,7 @@ fun HardwareSummaryCard(
                     )
                     if (showHardwareDetails) {
                         Text(
-                            text = "${hw.resolvedSocFamily} • ${hw.resolvedRegion} • codename: ${hw.deviceCodename.ifBlank { hw.model }}",
+                            text = AppStrings.tr(lang, "${hw.resolvedSocFamily} • ${hw.resolvedRegion} • codename: ${hw.deviceCodename.ifBlank { hw.model }}", "${hw.resolvedSocFamily} • ${hw.resolvedRegion} • κωδική ονομασία: ${hw.deviceCodename.ifBlank { hw.model }}"),
                             color = p.textSecondary,
                             fontSize = 11.sp
                         )
@@ -893,23 +895,23 @@ fun HardwareSummaryCard(
             }
             TextButton(onClick = { showHardwareDetails = !showHardwareDetails }) {
                 Text(
-                    text = if (showHardwareDetails) "Hide" else "Details",
+                    text = if (showHardwareDetails) AppStrings.tr(lang, "Hide", "Απόκρυψη") else AppStrings.tr(lang, "Details", "Λεπτομέρειες"),
                     color = tokens.accentPrimary,
                     fontSize = 11.sp
                 )
             }
         }
         Text(
-            text = "Radios: ${hw.activeHardwareSummary}",
+            text = AppStrings.tr(lang, "Radios: ${hw.activeHardwareSummary}", "Ραδιόφωνα: ${hw.activeHardwareSummary}"),
             color = tokens.statusOnline,
             fontFamily = tokens.labelFontFamily,
             fontSize = 11.sp
         )
         Text(
             text = if (hw.batteryBypassGuide.isIgnoringBatteryOptimizations) {
-                "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (Unrestricted / Bypass Active)"
+                AppStrings.tr(lang, "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (Unrestricted / Bypass Active)", "Πολιτική παρασκηνίου κατασκευαστή: ${hw.batteryBypassGuide.backgroundKillerName} (Χωρίς περιορισμούς / παράκαμψη ενεργή)")
             } else {
-                "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (${hw.batteryBypassGuide.severityLabel})"
+                AppStrings.tr(lang, "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (${hw.batteryBypassGuide.severityLabel})", "Πολιτική παρασκηνίου κατασκευαστή: ${hw.batteryBypassGuide.backgroundKillerName} (${hw.batteryBypassGuide.severityLabel})")
             },
             color = if (hw.batteryBypassGuide.isIgnoringBatteryOptimizations) tokens.statusOnline else tokens.statusWarning,
             fontSize = 11.sp
@@ -923,9 +925,9 @@ fun HardwareSummaryCard(
         ) {
             Text(
                 text = if (hw.batteryBypassGuide.isIgnoringBatteryOptimizations) {
-                    "Manage ${hw.batteryBypassGuide.oemName} Battery & Autostart Settings"
+                    AppStrings.tr(lang, "Manage ${hw.batteryBypassGuide.oemName} Battery & Autostart Settings", "Ρυθμίσεις μπαταρίας και αυτόματης εκκίνησης ${hw.batteryBypassGuide.oemName}")
                 } else {
-                    "Open ${hw.batteryBypassGuide.oemName} Battery Bypass Settings"
+                    AppStrings.tr(lang, "Open ${hw.batteryBypassGuide.oemName} Battery Bypass Settings", "Άνοιγμα ρυθμίσεων παράκαμψης μπαταρίας ${hw.batteryBypassGuide.oemName}")
                 },
                 fontSize = 11.sp
             )

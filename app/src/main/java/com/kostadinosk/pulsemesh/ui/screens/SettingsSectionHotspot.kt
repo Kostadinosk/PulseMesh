@@ -48,6 +48,7 @@ internal fun ColumnScope.SettingsHotspot(
     modifier: Modifier,
     selectedLaneState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
@@ -77,21 +78,21 @@ internal fun ColumnScope.SettingsHotspot(
                             AeroGlossBadgeIcon(
                                 imageVector = Icons.Default.Sensors,
                                 accentColor = if (state.isPureOffGridTransport) p.emerald else p.cyan,
-                                contentDescription = "Transport",
+                                contentDescription = AppStrings.tr(lang, "Transport", "Μεταφορά"),
                                 badgeSize = 30.dp,
                                 iconSize = 16.dp,
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Sensors,
-                                contentDescription = "Transport",
+                                contentDescription = AppStrings.tr(lang, "Transport", "Μεταφορά"),
                                 tint = if (state.isPureOffGridTransport) p.emerald else p.cyan,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Transport Network Posture",
+                            text = AppStrings.tr(lang, "Transport Network Posture", "Διαμόρφωση δικτύου μεταφοράς"),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = p.textPrimary
@@ -107,7 +108,7 @@ internal fun ColumnScope.SettingsHotspot(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = if (state.isPureOffGridTransport) "100% PURE BLUETOOTH" else "HYBRID RELAY",
+                            text = if (state.isPureOffGridTransport) AppStrings.tr(lang, "100% PURE BLUETOOTH", "100% ΚΑΘΑΡΟ BLUETOOTH") else AppStrings.tr(lang, "HYBRID RELAY", "ΥΒΡΙΔΙΚΟΣ ΑΝΑΜΕΤΑΔΟΤΗΣ"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = if (state.isPureOffGridTransport) p.emerald else p.cyan,
                                 fontWeight = FontWeight.Bold,
@@ -120,9 +121,9 @@ internal fun ColumnScope.SettingsHotspot(
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = if (state.isPureOffGridTransport)
-                        "Operating in 100% Pure Bluetooth & Wi-Fi Off-Grid Mode (Zero Internet touched). Communicates via 0xCAFE 12B BLE Beacons, Bidirectional BLE GATT (0xCAFF), and Wi-Fi Direct / Swarm Hotspot."
+                        AppStrings.tr(lang, "Operating in 100% Pure Bluetooth & Wi-Fi Off-Grid Mode (Zero Internet touched). Communicates via 0xCAFE 12B BLE Beacons, Bidirectional BLE GATT (0xCAFF), and Wi-Fi Direct / Swarm Hotspot.", "Λειτουργία 100% εκτός δικτύου με Bluetooth και Wi-Fi (καμία χρήση Internet). Επικοινωνεί με φάρους BLE 0xCAFE 12B, αμφίδρομο BLE GATT (0xCAFF) και Wi-Fi Direct / Hotspot σμήνους.")
                     else
-                        "Operating in Hybrid Mode: Combines BLE 1M/Coded/2M + GATT + Wi-Fi Direct/Hotspot alongside the AES-256-GCM encrypted ntfy.sh HTTPS cloud relay stream.",
+                        AppStrings.tr(lang, "Operating in Hybrid Mode: Combines BLE 1M/Coded/2M + GATT + Wi-Fi Direct/Hotspot alongside the AES-256-GCM encrypted ntfy.sh HTTPS cloud relay stream.", "Υβριδική λειτουργία: συνδυάζει BLE 1M/Coded/2M + GATT + Wi-Fi Direct/Hotspot με την κρυπτογραφημένη (AES-256-GCM) ροή αναμετάδοσης cloud ntfy.sh μέσω HTTPS."),
                     style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                 )
 
@@ -143,7 +144,7 @@ internal fun ColumnScope.SettingsHotspot(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "AIR-GAPPED OFF-GRID",
+                            text = AppStrings.tr(lang, "AIR-GAPPED OFF-GRID", "ΕΚΤΟΣ ΔΙΚΤΥΟΥ (ΑΠΟΜΟΝΩΜΕΝΟ)"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = if (!state.isInternetEnabled) Color.Black else p.textSecondary
@@ -161,7 +162,7 @@ internal fun ColumnScope.SettingsHotspot(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "HYBRID (+INTERNET)",
+                            text = AppStrings.tr(lang, "HYBRID (+INTERNET)", "ΥΒΡΙΔΙΚΟ (+INTERNET)"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = if (state.isInternetEnabled) Color.Black else p.textSecondary
@@ -188,7 +189,7 @@ internal fun ColumnScope.SettingsHotspot(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable Internet Capabilities",
+                                text = AppStrings.tr(lang, "Enable Internet Capabilities", "Ενεργοποίηση λειτουργιών Internet"),
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (state.isInternetEnabled) p.amber else p.textPrimary
@@ -196,7 +197,7 @@ internal fun ColumnScope.SettingsHotspot(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Allows HTTP/HTTPS hybrid relay and online OpenStreetMap tile downloads. OFF by default for 100% air-gapped radio privacy.",
+                                text = AppStrings.tr(lang, "Allows HTTP/HTTPS hybrid relay and online OpenStreetMap tile downloads. OFF by default for 100% air-gapped radio privacy.", "Επιτρέπει υβριδική αναμετάδοση HTTP/HTTPS και λήψη πλακιδίων OpenStreetMap. ΚΛΕΙΣΤΟ από προεπιλογή για 100% απομονωμένη ραδιο-ιδιωτικότητα."),
                                 style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                             )
                         }
@@ -235,7 +236,7 @@ internal fun ColumnScope.SettingsHotspot(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Auto-Hotspot Connection Popup",
+                                text = AppStrings.tr(lang, "Auto-Hotspot Connection Popup", "Αναδυόμενο αυτόματης σύνδεσης Hotspot"),
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (state.isHotspotAutoPopupEnabled) p.cyan else p.textPrimary
@@ -244,9 +245,9 @@ internal fun ColumnScope.SettingsHotspot(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (state.isHotspotAutoPopupEnabled) {
-                                    "Prompts to auto-join nearby peer Wi-Fi Direct / Swarm Hotspots. Turn OFF to disable hotspot popups and stay on silent BLE."
+                                    AppStrings.tr(lang, "Prompts to auto-join nearby peer Wi-Fi Direct / Swarm Hotspots. Turn OFF to disable hotspot popups and stay on silent BLE.", "Προτείνει αυτόματη σύνδεση σε κοντινά Wi-Fi Direct / Hotspot σμήνους. Κλείστε το για να απενεργοποιηθούν τα αναδυόμενα και να μείνετε σε αθόρυβο BLE.")
                                 } else {
-                                    "Hotspot popups DISABLED. Operating silently on BLE until you manually tap Host or Join Hotspot."
+                                    AppStrings.tr(lang, "Hotspot popups DISABLED. Operating silently on BLE until you manually tap Host or Join Hotspot.", "Τα αναδυόμενα Hotspot είναι ΑΠΕΝΕΡΓΟΠΟΙΗΜΕΝΑ. Λειτουργία αθόρυβα με BLE μέχρι να πατήσετε χειροκίνητα Δημιουργία ή Σύνδεση Hotspot.")
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                             )
@@ -291,7 +292,7 @@ internal fun ColumnScope.SettingsHotspot(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isGreek) "HOTSPOT ΠΥΛΗ WEB (HTTP + HTTPS SSL) & QR" else "HOTSPOT WEB PORTAL (HTTP + HTTPS SSL) & QR",
+                                    text = AppStrings.tr(lang, "HOTSPOT WEB PORTAL (HTTP + HTTPS SSL) & QR", "HOTSPOT ΠΥΛΗ WEB (HTTP + HTTPS SSL) & QR"),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         color = if (state.webPortalStatus.isRunning) p.emerald else p.cyan,
                                         fontWeight = FontWeight.Bold,
@@ -301,20 +302,20 @@ internal fun ColumnScope.SettingsHotspot(
                                 Text(
                                     text = if (state.webPortalStatus.isRunning) {
                                         val verifiedStr = when {
-                                            state.webPortalStatus.lanSelfTestPassed -> "LAN + LOCAL HTTP 200 OK"
-                                            state.webPortalStatus.selfTestPassed -> "LOCAL HTTP 200 OK"
-                                            else -> "STARTING"
+                                            state.webPortalStatus.lanSelfTestPassed -> AppStrings.tr(lang, "LAN + LOCAL HTTP 200 OK", "LAN + ΤΟΠΙΚΟ HTTP 200 OK")
+                                            state.webPortalStatus.selfTestPassed -> AppStrings.tr(lang, "LOCAL HTTP 200 OK", "ΤΟΠΙΚΟ HTTP 200 OK")
+                                            else -> AppStrings.tr(lang, "STARTING", "ΕΚΚΙΝΗΣΗ")
                                         }
                                         val sslStr = if (state.webPortalStatus.sslEnabled) {
                                             val verified = if (state.webPortalStatus.httpsSelfTestPassed) " ✓" else ""
                                             val err = if (state.webPortalStatus.sslError.isNotBlank()) " [${state.webPortalStatus.sslError}]" else ""
-                                            " • SSL :${state.webPortalStatus.httpsPort}$verified$err"
+                                            AppStrings.tr(lang, " • SSL :${state.webPortalStatus.httpsPort}$verified$err", " • SSL :${state.webPortalStatus.httpsPort}$verified$err")
                                         } else ""
-                                        "$verifiedStr$sslStr • ${state.webPortalStatus.activeClientCount} linked • ${state.webPortalStatus.requestsServed} hits"
+                                        AppStrings.tr(lang, "$verifiedStr$sslStr • ${state.webPortalStatus.activeClientCount} linked • ${state.webPortalStatus.requestsServed} hits", "$verifiedStr$sslStr • ${state.webPortalStatus.activeClientCount} συνδεδεμένοι • ${state.webPortalStatus.requestsServed} αιτήματα")
                                     } else if (state.webPortalStatus.bindError.isNotBlank()) {
-                                        "Bind error: ${state.webPortalStatus.bindError}"
+                                        AppStrings.tr(lang, "Bind error: ${state.webPortalStatus.bindError}", "Σφάλμα θύρας: ${state.webPortalStatus.bindError}")
                                     } else {
-                                        "Auto-hosts the PulseMesh Web/iPhone PWA when Local or System Hotspot is active"
+                                        AppStrings.tr(lang, "Auto-hosts the PulseMesh Web/iPhone PWA when Local or System Hotspot is active", "Φιλοξενεί αυτόματα το PulseMesh Web/iPhone PWA όταν είναι ενεργό το τοπικό ή το συστημικό Hotspot")
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = p.textSecondary,
@@ -397,7 +398,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             val altLabeled = state.webPortalStatus.labeledReachableUrls.filter { it.first != state.webPortalStatus.portalUrl }
                                             if (altLabeled.isNotEmpty()) {
                                                 Text(
-                                                    text = "${if (isGreek) "Εναλλ." else "Alt"}: ${altLabeled.joinToString(" • ") { "${it.first} (${it.second})" }}",
+                                                    text = "${AppStrings.tr(lang, "Alt", "Εναλλ.")}: ${altLabeled.joinToString(" • ") { "${it.first} (${it.second})" }}",
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         color = p.cyan,
                                                         fontFamily = FontFamily.Monospace,
@@ -406,11 +407,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                 )
                                             }
                                             Text(
-                                                text = if (isGreek) {
-                                                    "Συνδέστε το άλλο τηλέφωνο στο Hotspot Wi-Fi, ανοίξτε το HTTPS :8443 για κλήσεις μικροφώνου (ή HTTP :8080 / QR 2 βημάτων). Απενεργοποιήστε προσωρινά τα δεδομένα 4G/5G στο άλλο κινητό."
-                                                } else {
-                                                    "Connect the other phone to this Hotspot Wi-Fi, open HTTPS :${state.webPortalStatus.httpsPort} for mic calling (or HTTP :${state.webPortalStatus.port} / 2-step QR). Pause mobile data on the other phone if it stays on 4G/5G."
-                                                },
+                                                text = AppStrings.tr(lang, "Connect the other phone to this Hotspot Wi-Fi, open HTTPS :${state.webPortalStatus.httpsPort} for mic calling (or HTTP :${state.webPortalStatus.port} / 2-step QR). Pause mobile data on the other phone if it stays on 4G/5G.", "Συνδέστε το άλλο τηλέφωνο στο Hotspot Wi-Fi, ανοίξτε το HTTPS :8443 για κλήσεις μικροφώνου (ή HTTP :8080 / QR 2 βημάτων). Απενεργοποιήστε προσωρινά τα δεδομένα 4G/5G στο άλλο κινητό."),
                                                 style = MaterialTheme.typography.bodySmall.copy(
                                                     color = p.textSecondary,
                                                     fontSize = 10.sp
@@ -425,13 +422,13 @@ internal fun ColumnScope.SettingsHotspot(
                                                         val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                                         cm?.setPrimaryClip(
                                                             android.content.ClipData.newPlainText(
-                                                                "PulseMesh HTTPS Portal URL",
+                                                                AppStrings.tr(lang, "PulseMesh HTTPS Portal URL", "Διεύθυνση πύλης HTTPS PulseMesh"),
                                                                 state.webPortalStatus.httpsPortalUrl
                                                             )
                                                         )
                                                     }
                                                 ) {
-                                                    Text(if (isGreek) "ΑΝΤΙΓΡ. HTTPS" else "COPY HTTPS", color = p.amber, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                                    Text(AppStrings.tr(lang, "COPY HTTPS", "ΑΝΤΙΓΡ. HTTPS"), color = p.amber, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                                                 }
                                                 TextButton(
                                                     onClick = {
@@ -444,7 +441,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                         }
                                                     }
                                                 ) {
-                                                    Text(if (isGreek) "ΑΝΟΙΓΜΑ HTTPS" else "OPEN HTTPS", color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                                    Text(AppStrings.tr(lang, "OPEN HTTPS", "ΑΝΟΙΓΜΑ HTTPS"), color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                                                 }
                                             }
                                             TextButton(
@@ -452,13 +449,13 @@ internal fun ColumnScope.SettingsHotspot(
                                                     val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                                     cm?.setPrimaryClip(
                                                         android.content.ClipData.newPlainText(
-                                                            "PulseMesh Web Portal URL",
+                                                            AppStrings.tr(lang, "PulseMesh Web Portal URL", "Διεύθυνση διαδικτυακής πύλης PulseMesh"),
                                                             state.webPortalStatus.portalUrl
                                                         )
                                                     )
                                                 }
                                             ) {
-                                                Text(if (isGreek) "ΑΝΤΙΓΡ. HTTP" else "COPY", color = p.cyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                                Text(AppStrings.tr(lang, "COPY", "ΑΝΤΙΓΡ. HTTP"), color = p.cyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                                             }
                                             TextButton(
                                                 onClick = {
@@ -471,7 +468,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                     }
                                                 }
                                             ) {
-                                                Text(if (isGreek) "ΔΟΚΙΜΗ" else "TEST", color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                                Text(AppStrings.tr(lang, "TEST", "ΔΟΚΙΜΗ"), color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                                             }
                                         }
                                     }
@@ -494,7 +491,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                "2-STEP QR CODES",
+                                                AppStrings.tr(lang, "2-STEP QR CODES", "QR ΣΕ 2 ΒΗΜΑΤΑ"),
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 10.sp,
@@ -520,7 +517,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(
-                                                "HOTSPOT SETTINGS",
+                                                AppStrings.tr(lang, "HOTSPOT SETTINGS", "ΡΥΘΜΙΣΕΙΣ HOTSPOT"),
                                                 color = p.cyan,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = FontFamily.Monospace,
@@ -563,7 +560,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             OutlinedButton(
                                                 onClick = {
                                                     val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("PulseMesh APK Beam URL", apkBeamUrl))
+                                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText(AppStrings.tr(lang, "PulseMesh APK Beam URL", "Διεύθυνση μεταφοράς APK PulseMesh"), apkBeamUrl))
                                                 },
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                                 modifier = Modifier.testTag("apk_beam_copy_btn")
@@ -620,7 +617,7 @@ internal fun ColumnScope.SettingsHotspot(
                         containerColor = p.card,
                         title = {
                             Text(
-                                text = "iPHONE & BROWSER QR JOIN",
+                                text = AppStrings.tr(lang, "iPHONE & BROWSER QR JOIN", "ΣΥΝΔΕΣΗ iPHONE & BROWSER ΜΕ QR"),
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     color = p.emerald,
                                     fontWeight = FontWeight.Bold,
@@ -647,7 +644,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             ),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("1. JOIN WI-FI", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (qrStep == 1) p.emerald else p.textSecondary)
+                                            Text(AppStrings.tr(lang, "1. JOIN WI-FI", "1. ΣΥΝΔΕΣΗ WI-FI"), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (qrStep == 1) p.emerald else p.textSecondary)
                                         }
                                     }
                                     OutlinedButton(
@@ -658,7 +655,7 @@ internal fun ColumnScope.SettingsHotspot(
                                         ),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("2. OPEN APP", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (qrStep == 2) p.cyan else p.textSecondary)
+                                        Text(AppStrings.tr(lang, "2. OPEN APP", "2. ΑΝΟΙΓΜΑ ΕΦΑΡΜΟΓΗΣ"), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (qrStep == 2) p.cyan else p.textSecondary)
                                     }
                                 }
 
@@ -671,7 +668,7 @@ internal fun ColumnScope.SettingsHotspot(
                                     ) {
                                         androidx.compose.foundation.Image(
                                             bitmap = activeBmp,
-                                            contentDescription = "PulseMesh QR Code",
+                                            contentDescription = AppStrings.tr(lang, "PulseMesh QR Code", "Κωδικός QR PulseMesh"),
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .padding(8.dp)
@@ -681,17 +678,9 @@ internal fun ColumnScope.SettingsHotspot(
 
                                 Text(
                                     text = if (qrStep == 1 && wifiQrBmp != null) {
-                                        if (isGreek) {
-                                            "Βήμα 1: Στρέψτε την κάμερα για σύνδεση στο Wi-Fi \"${state.hotspotState.ssid}\" (Κωδικός: ${state.hotspotState.passphrase.ifBlank { "Open" }}) και πατήστε Επόμενο."
-                                        } else {
-                                            "Step 1: Point iPhone Camera here to join Wi-Fi \"${state.hotspotState.ssid}\" (Pass: ${state.hotspotState.passphrase.ifBlank { "Open" }}), then tap Step 2."
-                                        }
+                                        AppStrings.tr(lang, "Step 1: Point iPhone Camera here to join Wi-Fi \"${state.hotspotState.ssid}\" (Pass: ${state.hotspotState.passphrase.ifBlank { "Open" }}), then tap Step 2.", "Βήμα 1: Στρέψτε την κάμερα για σύνδεση στο Wi-Fi \"${state.hotspotState.ssid}\" (Κωδικός: ${state.hotspotState.passphrase.ifBlank { "Open" }}) και πατήστε Επόμενο.")
                                     } else {
-                                        if (isGreek) {
-                                            "Βήμα 2: Στρέψτε την κάμερα για να ανοίξετε το $activeQrUrl χωρίς προειδοποίηση SSL (ή εγκαταστήστε με 1 πάτημα το Root CA για HTTPS :${state.webPortalStatus.httpsPort})."
-                                        } else {
-                                            "Step 2: Point iPhone Camera here to open $activeQrUrl with zero SSL warning (inside the portal, use Native Voice Call or tap 1-Tap Root CA for trusted HTTPS :${state.webPortalStatus.httpsPort})."
-                                        }
+                                        AppStrings.tr(lang, "Step 2: Point iPhone Camera here to open $activeQrUrl with zero SSL warning (inside the portal, use Native Voice Call or tap 1-Tap Root CA for trusted HTTPS :${state.webPortalStatus.httpsPort}).", "Βήμα 2: Στρέψτε την κάμερα για να ανοίξετε το $activeQrUrl χωρίς προειδοποίηση SSL (ή εγκαταστήστε με 1 πάτημα το Root CA για HTTPS :${state.webPortalStatus.httpsPort}).")
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = p.textSecondary,
@@ -709,7 +698,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(
-                                                text = "HTTP :${state.webPortalStatus.port} (No Warning)",
+                                                text = AppStrings.tr(lang, "HTTP :${state.webPortalStatus.port} (No Warning)", "HTTP :${state.webPortalStatus.port} (χωρίς προειδοποίηση)"),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (!useHttpsForQr) p.emerald else p.textSecondary
@@ -737,20 +726,20 @@ internal fun ColumnScope.SettingsHotspot(
                                     onClick = { qrStep = 2 },
                                     colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black)
                                 ) {
-                                    Text(if (isGreek) "Επόμενο: QR Πύλης" else "Next: Portal QR", fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(lang, "Next: Portal QR", "Επόμενο: QR Πύλης"), fontWeight = FontWeight.Bold)
                                 }
                             } else {
                                 Button(
                                     onClick = { showIphoneQrDialog = false },
                                     colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black)
                                 ) {
-                                    Text(if (isGreek) "Τέλος" else "Done", fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(lang, "Done", "Τέλος"), fontWeight = FontWeight.Bold)
                                 }
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { showIphoneQrDialog = false }) {
-                                Text(if (isGreek) "Κλείσιμο" else "Close", color = p.textSecondary)
+                                Text(AppStrings.tr(lang, "Close", "Κλείσιμο"), color = p.textSecondary)
                             }
                         }
                     )
@@ -778,7 +767,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "AUTOMATIC MULTI-RADIO MESH",
+                                    text = AppStrings.tr(lang, "AUTOMATIC MULTI-RADIO MESH", "ΑΥΤΟΜΑΤΟ MESH ΠΟΛΛΩΝ ΡΑΔΙΟΦΩΝΩΝ"),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         color = p.emerald,
                                         fontWeight = FontWeight.Bold,
@@ -786,7 +775,7 @@ internal fun ColumnScope.SettingsHotspot(
                                     )
                                 )
                                 Text(
-                                    text = "ACTIVE PEERS: ${state.activePeerCount}",
+                                    text = AppStrings.tr(lang, "ACTIVE PEERS: ${state.activePeerCount}", "ΕΝΕΡΓΟΙ ΚΟΜΒΟΙ: ${state.activePeerCount}"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = p.cyan,
                                         fontWeight = FontWeight.Bold,
@@ -795,7 +784,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 )
                             }
                             Text(
-                                text = "BLE 1M/Coded/2M, Wi-Fi Direct DNS-SD, Swarm Hotspot, and LAN UDP/mDNS are managing connections automatically in the background.",
+                                text = AppStrings.tr(lang, "BLE 1M/Coded/2M, Wi-Fi Direct DNS-SD, Swarm Hotspot, and LAN UDP/mDNS are managing connections automatically in the background.", "Τα BLE 1M/Coded/2M, Wi-Fi Direct DNS-SD, Hotspot σμήνους και LAN UDP/mDNS διαχειρίζονται αυτόματα τις συνδέσεις στο παρασκήνιο."),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = p.textSecondary,
                                     fontSize = 11.sp
@@ -817,7 +806,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 TextButton(onClick = { onPingMeshNow() }) {
                                     Icon(Icons.Default.Sensors, contentDescription = null, tint = p.emerald, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ping Peers Now", color = p.emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(lang, "Ping Peers Now", "Ping κόμβων τώρα"), color = p.emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -854,7 +843,7 @@ internal fun ColumnScope.SettingsHotspot(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "PRO HOTSPOT & WI-FI DIRECT CONTROL",
+                                            text = AppStrings.tr(lang, "PRO HOTSPOT & WI-FI DIRECT CONTROL", "ΕΛΕΓΧΟΣ PRO HOTSPOT ΚΑΙ WI-FI DIRECT"),
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 color = if (state.hotspotState.isActive) p.emerald else p.cyan,
                                                 fontWeight = FontWeight.Bold,
@@ -895,7 +884,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 ) {
                                     Icon(Icons.Default.WifiTethering, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("HOST HOTSPOT", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    Text(AppStrings.tr(lang, "HOST HOTSPOT", "ΔΗΜΙΟΥΡΓΙΑ HOTSPOT"), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                 }
 
                                 Button(
@@ -914,7 +903,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 ) {
                                     Icon(Icons.Default.WifiFind, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("JOIN HOTSPOT", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    Text(AppStrings.tr(lang, "JOIN HOTSPOT", "ΣΥΝΔΕΣΗ ΣΕ HOTSPOT"), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                 }
 
                                 if (state.hotspotState.isActive || state.hotspotButtonText != "HOTSPOT: OFF") {
@@ -927,7 +916,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             .heightIn(min = 44.dp)
                                             .testTag("pro_stop_hotspot_button")
                                     ) {
-                                        Text("STOP", color = p.red, fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                        Text(AppStrings.tr(lang, "STOP", "ΔΙΑΚΟΠΗ"), color = p.red, fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                     }
                                 }
                             }
@@ -946,7 +935,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "SSID: ${state.hotspotState.ssid.ifBlank { "Auto" }}",
+                                                text = AppStrings.tr(lang, "SSID: ${state.hotspotState.ssid.ifBlank { "Auto" }}", "SSID: ${state.hotspotState.ssid.ifBlank { "Αυτόματο" }}"),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = p.emerald,
                                                     fontWeight = FontWeight.Bold,
@@ -954,7 +943,7 @@ internal fun ColumnScope.SettingsHotspot(
                                                 )
                                             )
                                             Text(
-                                                text = "PASS: ${state.hotspotState.passphrase.ifBlank { "Auto" }}",
+                                                text = AppStrings.tr(lang, "PASS: ${state.hotspotState.passphrase.ifBlank { "Auto" }}", "ΚΩΔ: ${state.hotspotState.passphrase.ifBlank { "Αυτόματο" }}"),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = p.cyan,
                                                     fontWeight = FontWeight.Bold,
@@ -979,6 +968,7 @@ internal fun ColumnScope.SettingsHotspot(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     com.kostadinosk.pulsemesh.ui.components.GattTwoWayLinkDiagnosticCard(
+                        lang = lang,
                         connectedServerDevices = state.connectedServerDeviceAddresses,
                         connectedGattClients = state.connectedGattClientAddresses,
                         isTwoWaySymmetric = state.isTwoWayGattSymmetric,
@@ -1004,7 +994,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "TX FRAMES: ${state.txFramesCount}",
+                                    text = AppStrings.tr(lang, "TX FRAMES: ${state.txFramesCount}", "ΠΛΑΙΣΙΑ TX: ${state.txFramesCount}"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = p.emerald,
                                         fontFamily = FontFamily.Monospace,
@@ -1012,7 +1002,7 @@ internal fun ColumnScope.SettingsHotspot(
                                     )
                                 )
                                 Text(
-                                    text = "RX FRAMES: ${state.rxFramesCount}",
+                                    text = AppStrings.tr(lang, "RX FRAMES: ${state.rxFramesCount}", "ΠΛΑΙΣΙΑ RX: ${state.rxFramesCount}"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = p.cyan,
                                         fontFamily = FontFamily.Monospace,

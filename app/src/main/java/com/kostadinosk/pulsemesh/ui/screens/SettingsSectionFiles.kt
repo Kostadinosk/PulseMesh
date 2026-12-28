@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -35,6 +36,7 @@ internal fun ColumnScope.SettingsFiles(
     shareFileNoticeState: MutableState<String>,
     tripExportNoticeState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
@@ -58,24 +60,24 @@ internal fun ColumnScope.SettingsFiles(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = if (isGreek) "Μεταφορά Αρχείων & Εγγράφων εκτός Δικτύου" else "Offline File & Document Transfer",
+                    text = AppStrings.tr(lang, "Offline File & Document Transfer", "Μεταφορά Αρχείων & Εγγράφων εκτός Δικτύου"),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.emerald)
                 )
                 Text(
-                    text = if (isGreek) "Μοιραστείτε σημειώσεις, διαδρομές GPX ή λίστες μέσω της πύλης Hotspot HTTP/HTTPS με έλεγχο SHA-256 (έως 5 MB)." else "Share notes, GPX routes, or field checklists over the Hotspot HTTP/HTTPS portal with SHA-256 checksum verification (up to 5 MB per file).",
+                    text = AppStrings.tr(lang, "Share notes, GPX routes, or field checklists over the Hotspot HTTP/HTTPS portal with SHA-256 checksum verification (up to 5 MB per file).", "Μοιραστείτε σημειώσεις, διαδρομές GPX ή λίστες μέσω της πύλης Hotspot HTTP/HTTPS με έλεγχο SHA-256 (έως 5 MB)."),
                     style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                 )
                 OutlinedTextField(
                     value = shareFileNameInput,
                     onValueChange = { shareFileNameInput = it },
-                    label = { Text(if (isGreek) "Όνομα Αρχείου (π.χ. rally-plan.txt)" else "File Name (e.g. rally-plan.txt)") },
+                    label = { Text(AppStrings.tr(lang, "File Name (e.g. rally-plan.txt)", "Όνομα Αρχείου (π.χ. rally-plan.txt)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = shareFileTextInput,
                     onValueChange = { shareFileTextInput = it },
-                    label = { Text(if (isGreek) "Περιεχόμενο / Λίστα Ελέγχου" else "Document Content / Checklist") },
+                    label = { Text(AppStrings.tr(lang, "Document Content / Checklist", "Περιεχόμενο / Λίστα Ελέγχου")) },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
@@ -88,25 +90,25 @@ internal fun ColumnScope.SettingsFiles(
                                 "text/plain",
                                 shareFileTextInput.toByteArray(Charsets.UTF_8)
                             )
-                            shareFileNotice = if (ok) (if (isGreek) "Κοινοποιήθηκε στην Πύλη Hotspot με SHA-256!" else "Shared over Hotspot Portal with SHA-256!") else (if (isGreek) "Αποτυχία κοινοποίησης αρχείου." else "Failed to share file.")
+                            shareFileNotice = if (ok) (AppStrings.tr(lang, "Shared over Hotspot Portal with SHA-256!", "Κοινοποιήθηκε στην Πύλη Hotspot με SHA-256!")) else (AppStrings.tr(lang, "Failed to share file.", "Αποτυχία κοινοποίησης αρχείου."))
                             if (ok) shareFileTextInput = ""
                         },
                         enabled = shareFileTextInput.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (isGreek) "ΚΟΙΝΟΠΟΙΗΣΗ ΣΤΗΝ ΠΥΛΗ" else "SHARE TO PORTAL", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(AppStrings.tr(lang, "SHARE TO PORTAL", "ΚΟΙΝΟΠΟΙΗΣΗ ΣΤΗΝ ΠΥΛΗ"), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                     OutlinedButton(
                         onClick = {
                             val gpx = onExportGpx()
                             val ok = onShareLocalFile("pulsemesh-trail.gpx", "application/gpx+xml", gpx.toByteArray(Charsets.UTF_8))
-                            shareFileNotice = if (ok) (if (isGreek) "Η διαδρομή GPX δημοσιεύθηκε!" else "GPX trail published to Hotspot Portal!") else (if (isGreek) "Αποτυχία δημοσίευσης GPX." else "Could not publish GPX.")
+                            shareFileNotice = if (ok) (AppStrings.tr(lang, "GPX trail published to Hotspot Portal!", "Η διαδρομή GPX δημοσιεύθηκε!")) else (AppStrings.tr(lang, "Could not publish GPX.", "Αποτυχία δημοσίευσης GPX."))
                         },
                         border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (isGreek) "ΔΗΜΟΣΙΕΥΣΗ GPX" else "SHARE GPX TRAIL", color = p.cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(AppStrings.tr(lang, "SHARE GPX TRAIL", "ΔΗΜΟΣΙΕΥΣΗ GPX"), color = p.cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                 }
                 if (shareFileNotice.isNotBlank()) {
@@ -115,7 +117,7 @@ internal fun ColumnScope.SettingsFiles(
                 if (state.sharedFiles.isNotEmpty()) {
                     HorizontalDivider(color = p.border)
                     Text(
-                        text = "SHARED FILES ON HOTSPOT PORTAL (${state.sharedFiles.size}):",
+                        text = AppStrings.tr(lang, "SHARED FILES ON HOTSPOT PORTAL (${state.sharedFiles.size}):", "ΚΟΙΝΑ ΑΡΧΕΙΑ ΣΤΗΝ ΠΥΛΗ HOTSPOT (${state.sharedFiles.size}):"),
                         style = MaterialTheme.typography.labelSmall.copy(color = p.cyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     )
                     for (file in state.sharedFiles) {
@@ -140,7 +142,7 @@ internal fun ColumnScope.SettingsFiles(
                                     )
                                 }
                                 TextButton(onClick = { onDeleteSharedFile(file.id) }) {
-                                    Text("REMOVE", color = p.red, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(lang, "REMOVE", "ΑΦΑΙΡΕΣΗ"), color = p.red, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -160,25 +162,25 @@ internal fun ColumnScope.SettingsFiles(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (isGreek) "Εξαγωγή Ημερολογίου Ταξιδιού & Αρχείου Συνομιλιών" else "Trip Log & Chat Archive Export",
+                    text = AppStrings.tr(lang, "Trip Log & Chat Archive Export", "Εξαγωγή Ημερολογίου Ταξιδιού & Αρχείου Συνομιλιών"),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.cyan)
                 )
                 Text(
-                    text = if (isGreek) "Πακετάρετε συνομιλίες, καρφιτσωμένα μηνύματα, σημεία διαδρομής και συντεταγμένες σε φορητό αρχείο JSON." else "Bundle your chats, pinned messages, waypoints, and breadcrumb coordinates into a portable JSON archive.",
+                    text = AppStrings.tr(lang, "Bundle your chats, pinned messages, waypoints, and breadcrumb coordinates into a portable JSON archive.", "Πακετάρετε συνομιλίες, καρφιτσωμένα μηνύματα, σημεία διαδρομής και συντεταγμένες σε φορητό αρχείο JSON."),
                     style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                 )
                 Button(
                     onClick = {
                         val json = onExportTripArchive()
                         val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("PulseMesh Trip Archive JSON", json))
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText(AppStrings.tr(lang, "PulseMesh Trip Archive JSON", "Αρχείο ταξιδιού PulseMesh (JSON)"), json))
                         onShareLocalFile("pulsemesh-trip-archive.json", "application/json", json.toByteArray(Charsets.UTF_8))
-                        tripExportNotice = if (isGreek) "Το αρχείο ταξιδιού (${json.length} χαρακτήρες) αντιγράφηκε & δημοσιεύθηκε!" else "Trip archive (${json.length} chars) copied & published to Hotspot Files!"
+                        tripExportNotice = AppStrings.tr(lang, "Trip archive (${json.length} chars) copied & published to Hotspot Files!", "Το αρχείο ταξιδιού (${json.length} χαρακτήρες) αντιγράφηκε & δημοσιεύθηκε!")
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isGreek) "ΕΞΑΓΩΓΗ ΑΡΧΕΙΟΥ ΤΑΞΙΔΙΟΥ (ΠΡΟΧΕΙΡΟ + ΠΥΛΗ)" else "EXPORT TRIP ARCHIVE (CLIPBOARD + PORTAL)", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text(AppStrings.tr(lang, "EXPORT TRIP ARCHIVE (CLIPBOARD + PORTAL)", "ΕΞΑΓΩΓΗ ΑΡΧΕΙΟΥ ΤΑΞΙΔΙΟΥ (ΠΡΟΧΕΙΡΟ + ΠΥΛΗ)"), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 }
                 if (tripExportNotice.isNotBlank()) {
                     Text(tripExportNotice, color = p.emerald, fontSize = 10.sp, fontFamily = FontFamily.Monospace)

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { getLanguage, setLanguage, t } from "./i18n.js";
+import { getLanguage, label, setLanguage, t } from "./i18n.js";
 import {
   buildKeyAnnouncePayload,
   decryptChannelPayload,
@@ -313,7 +313,7 @@ async function boot() {
         lon: coords.lon
       };
       state.waypoints.push(wp);
-      mapStatusPill.textContent = `Dropped ${wp.title} @ ${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}`;
+      mapStatusPill.textContent = t("droppedPin", { title: wp.title, lat: coords.lat.toFixed(4), lon: coords.lon.toFixed(4) });
       mapCtrl.render();
       sendLocalHostPacket({
         type: "WAYPOINT",
@@ -344,7 +344,7 @@ async function boot() {
     a.download = "pulsemesh_tactical.gpx";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    mapStatusPill.textContent = `Exported GPX (${state.waypoints.length} pins)`;
+    mapStatusPill.textContent = t("exportedGpx", { n: state.waypoints.length });
   });
 
   if (navigator.geolocation) {
@@ -398,11 +398,9 @@ async function boot() {
   function promptDeleteThread(threadId, label) {
     const isPrimary = threadId === "channel_primary";
     openConfirmModal({
-      title: isPrimary ? "Clear Channel Messages?" : "Delete Chat?",
-      body: isPrimary
-        ? `Clear all local messages in ${label}?`
-        : `Delete conversation with ${label} from this device?`,
-      localLabel: isPrimary ? "Clear Messages" : "Delete Chat",
+      title: t(isPrimary ? "clearChannelTitle" : "deleteChatTitle"),
+      body: t(isPrimary ? "clearBody" : "deleteBody", { label }),
+      localLabel: t(isPrimary ? "clearMessages" : "deleteChat"),
       showUnsend: false,
       onConfirm: () => {
         state.messages = state.messages.filter((m) => m.threadId !== threadId);
@@ -471,7 +469,7 @@ async function boot() {
     if (!voicePeerSelect.options.length) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "No peers discovered yet";
+      opt.textContent = t("noPeers");
       voicePeerSelect.appendChild(opt);
     }
 
@@ -757,27 +755,25 @@ async function boot() {
       // A private chat needs no names on its bubbles. Notices, and what was not sent forward secret, still say so.
       const isNotice = m.system || m.sender === "System" || m.sender === "Security";
       const named = isNotice || (!m.isSelf && m.threadId === "channel_primary");
-      const note = isNotice || /legacy/i.test(m.transport) ? m.transport : "";
+      const note = isNotice || /legacy/i.test(m.transport) ? label(m.transport) : "";
       const meta = document.createElement("div");
       meta.className = "msg-meta";
-      meta.title = m.transport;
-      meta.textContent = [timeOfDay(m.ts), note, m.isSelf && m.deliveryStatus ? m.deliveryStatus.toLowerCase() : ""].filter(Boolean).join(" \u00b7 ");
+      meta.title = label(m.transport);
+      meta.textContent = [timeOfDay(m.ts), note, m.isSelf && m.deliveryStatus ? label(m.deliveryStatus.toLowerCase()) : ""].filter(Boolean).join(" \u00b7 ");
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn msg-del";
-      delBtn.setAttribute("aria-label", "Delete or unsend message");
+      delBtn.setAttribute("aria-label", t("delOrUnsend"));
       const trashIcon = document.createElement("span");
       trashIcon.setAttribute("aria-hidden", "true");
       trashIcon.textContent = "🗑";
       delBtn.appendChild(trashIcon);
       delBtn.addEventListener("click", () => {
         openConfirmModal({
-          title: "Delete Message?",
-          body: m.isSelf
-            ? "Remove this message just on your device, or unsend it for everyone?"
-            : "Remove this message from your device?",
-          localLabel: "Delete for me",
+          title: t("delMsgTitle"),
+          body: t(m.isSelf ? "delMsgSelf" : "delMsgOther"),
+          localLabel: t("deleteForMe"),
           // Others only take an unsend in a private chat, where the signature shows who wrote the message.
           showUnsend: Boolean(m.isSelf && m.packetId && m.threadId.startsWith("dm_")),
           onConfirm: (choice) => {
@@ -802,7 +798,7 @@ async function boot() {
       if (named) {
         const sender = document.createElement("div");
         sender.className = "msg-sender";
-        sender.textContent = m.sender;
+        sender.textContent = label(m.sender);
         bubble.appendChild(sender);
       }
       const body = document.createElement("div");
@@ -1219,9 +1215,9 @@ async function boot() {
     if (!state.isLocalHost) return;
     const tokenStatusEl = document.getElementById("portalTokenStatus");
     if (!portalAuthToken) {
-      transportPill.textContent = "HOTSPOT PORTAL (TOKEN REQUIRED)";
+      transportPill.textContent = t("pillTokenReq");
       if (tokenStatusEl) {
-        tokenStatusEl.textContent = "Scan the host Portal QR or paste the session token below to unlock local API & WebSocket.";
+        tokenStatusEl.textContent = t("portalScan");
       }
       return;
     }
@@ -1237,9 +1233,9 @@ async function boot() {
         })
       });
       if (regRes.status === 401 || regRes.status === 403) {
-        transportPill.textContent = "HOTSPOT PORTAL (INVALID TOKEN)";
+        transportPill.textContent = t("pillTokenBad");
         if (tokenStatusEl) {
-          tokenStatusEl.textContent = "Session token rejected (401). Rescan the Android host's Portal QR code.";
+          tokenStatusEl.textContent = t("tokenRejected");
         }
         return;
       }
@@ -1252,7 +1248,7 @@ async function boot() {
           } catch {}
         }
         if (tokenStatusEl) {
-          tokenStatusEl.textContent = `Session authenticated and bound to ${state.nodeId}.`;
+          tokenStatusEl.textContent = t("sessionBound", { id: state.nodeId });
         }
       }
     } catch {}
@@ -1300,15 +1296,13 @@ async function boot() {
       const info = await infoRes.json();
       if (!info || !info.pulsemeshHost) return;
       state.isLocalHost = true;
-      transportPill.textContent = `HOTSPOT HOST (${info.callsign || "Android"})`;
+      transportPill.textContent = t("pillHost", { name: info.callsign || "Android" });
 
       const tlsFpEl = document.getElementById("portalTlsFpBox");
       if (tlsFpEl && info.tlsFingerprintSha256) {
         const hostFp = String(info.tlsFingerprintSha256).trim();
         const matchesExpected = !expectedPortalTlsFp || hostFp.toUpperCase() === expectedPortalTlsFp.toUpperCase();
-        tlsFpEl.textContent = matchesExpected
-          ? `30-Day Leaf TLS SHA-256: ${hostFp}`
-          : `WARNING: Host TLS fingerprint mismatch! Host=${hostFp}`;
+        tlsFpEl.textContent = t(matchesExpected ? "fpOk" : "fpMismatch", { fp: hostFp });
       }
 
       // Probe Offline P2P APK Beaming metadata
@@ -1318,7 +1312,7 @@ async function boot() {
         .then((apk) => {
           if (apk && apk.available) {
             const mb = (Number(apk.sizeBytes || 0) / (1024 * 1024)).toFixed(2);
-            apkBox.textContent = `Ready: ${apk.fileName || "pulsemesh.apk"} (${mb} MB) • SHA-256: ${String(apk.sha256 || "").slice(0, 16)}...`;
+            apkBox.textContent = t("apkReady", { file: apk.fileName || "pulsemesh.apk", mb, sha: String(apk.sha256 || "").slice(0, 16) });
           }
         })
         .catch(() => {});
@@ -1448,7 +1442,7 @@ async function boot() {
         roomPacket = key ? await sealSignalForChannelRoom(out, key) : null;
         if (!roomPacket) {
           const st = document.getElementById("qrScannerStatus");
-          if (st) st.textContent = "No key for this contact yet, so the call was not sent. Wait for them to appear or scan their QR.";
+          if (st) st.textContent = t("callNoKey");
           return "none";
         }
       }
@@ -1526,7 +1520,7 @@ async function boot() {
   let channelStatus = "idle";
   function updateTransportPill() {
     if (state.isLocalHost) return;
-    transportPill.textContent = `CF REALTIME: ${String(cfStatus).toUpperCase()} \u00b7 CHANNEL: ${String(channelStatus).toUpperCase()}`;
+    transportPill.textContent = t("cfPill", { a: label(cfStatus).toUpperCase(), b: label(channelStatus).toUpperCase() });
   }
 
   const CHANNEL_PRESENCE_TYPES = new Set(["HEARTBEAT", "GPS_BEACON", "KEY_ANNOUNCE", "NODE_REPLACED"]);
@@ -1657,16 +1651,16 @@ async function boot() {
       const ringingBtns = document.getElementById("callRingButtons");
       if (ringingBtns) ringingBtns.style.display = cs.status === "ringing" ? "flex" : "none";
       if (cs.status === "ringing") {
-        callPeerLabel.textContent = (state.peers.get(normId(cs.peerId))?.callsign) || cs.peerId || "Peer";
+        callPeerLabel.textContent = (state.peers.get(normId(cs.peerId))?.callsign) || cs.peerId || t("peer");
         if (!callDialog.open) callDialog.showModal();
-        voiceStatusBox.textContent = "Incoming call";
+        voiceStatusBox.textContent = t("incomingCall");
       } else if (cs.status === "calling" || cs.status === "connecting" || cs.status === "connected") {
-        callPeerLabel.textContent = cs.peerId || "Peer";
+        callPeerLabel.textContent = cs.peerId || t("peer");
         if (!callDialog.open) callDialog.showModal();
-        voiceStatusBox.textContent = `Call ${cs.status.toUpperCase()} (${mm}:${ss})`;
+        voiceStatusBox.textContent = t("callStatus", { status: label(cs.status).toUpperCase(), time: `${mm}:${ss}` });
       } else {
         if (callDialog.open) callDialog.close();
-        voiceStatusBox.textContent = cs.error || "Voice Hub ready (WebRTC Opus + TURN).";
+        voiceStatusBox.textContent = cs.error || t("hubReady");
       }
     }
   });
@@ -1674,14 +1668,14 @@ async function boot() {
   document.getElementById("startWebRtcCallBtn").addEventListener("click", () => {
     const target = voicePeerSelect.value;
     if (!target) {
-      voiceStatusBox.textContent = "Discover or add a peer before placing a WebRTC call.";
+      voiceStatusBox.textContent = t("needPeer");
       return;
     }
     voiceHub.startCall(target);
   });
   document.getElementById("callMuteBtn").addEventListener("click", (e) => {
     const muted = voiceHub.toggleMute();
-    e.currentTarget.textContent = muted ? "Unmute" : "Mute";
+    e.currentTarget.textContent = t(muted ? "unmute" : "mute");
   });
   document.getElementById("callHangupBtn").addEventListener("click", () => voiceHub.endCall(true));
   document.getElementById("callAcceptBtn")?.addEventListener("click", () => voiceHub.acceptIncoming());
@@ -1715,13 +1709,13 @@ async function boot() {
         sel.textContent = "";
         const defOpt = document.createElement("option");
         defOpt.value = "default";
-        defOpt.textContent = "Headset / System Default";
+        defOpt.textContent = t("headsetDefault");
         sel.appendChild(defOpt);
         for (const out of outputs) {
           if (!out.deviceId || out.deviceId === "default") continue;
           const opt = document.createElement("option");
           opt.value = out.deviceId;
-          opt.textContent = out.label || `Audio Output (${out.deviceId.slice(0, 6)})`;
+          opt.textContent = out.label || t("audioOutput", { id: out.deviceId.slice(0, 6) });
           sel.appendChild(opt);
         }
         if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
@@ -1772,7 +1766,7 @@ async function boot() {
         appendMessage({
           threadId: here(),
           sender: "System",
-          text: "Requested peer public key (KEY_REQ). Retry once key exchange completes.",
+          text: t("keyRequested"),
           transport: "ZERO-TRUST",
           isSelf: false,
           system: true
@@ -1821,7 +1815,7 @@ async function boot() {
         appendMessage({
           threadId: here(),
           sender: "Security",
-          text: `secure session could not be established (${errName})`,
+          text: t("sessionFailed", { err: errName }),
           transport: "SESSION FAILED",
           isSelf: false
         });
@@ -1835,7 +1829,7 @@ async function boot() {
         appendMessage({
           threadId: here(),
           sender: "Security",
-          text: "Set a team channel passphrase (8+ chars) or scan a PMCK3 channel key QR in Settings before sending encrypted channel broadcasts.",
+          text: t("needChannelKey"),
           transport: "KEY REQUIRED",
           isSelf: false
         });
@@ -1918,7 +1912,7 @@ async function boot() {
   // Top PING & SOS buttons
   document.getElementById("topPingBtn").addEventListener("click", () => {
     sendLocalHostPacket({ type: "HEARTBEAT", dstNodeId: "ALL", payload: "PING" });
-    mapStatusPill.textContent = "Mesh ping transmitted.";
+    mapStatusPill.textContent = t("pingSent");
   });
   // v2.0.0 Theme Preset & 3-State Color Scheme Override (per modern-web-guidance dark-mode-toggle)
   const colorSchemeMeta = document.querySelector("meta[name=\"color-scheme\"]");
@@ -1972,7 +1966,7 @@ async function boot() {
   });
   document.getElementById("sosSirenBtn")?.addEventListener("click", (e) => {
     webSiren.toggle();
-    e.currentTarget.textContent = webSiren.isActive() ? "STOP RESCUE SIREN" : "Toggle Rescue Siren (Web Audio)";
+    e.currentTarget.textContent = t(webSiren.isActive() ? "sirenStop" : "sirenToggle");
   });
   document.getElementById("sosImSafeBtn")?.addEventListener("click", () => {
     webSiren.stop();
@@ -2023,12 +2017,12 @@ async function boot() {
       renderMessages();
       selectTab("chats");
       openChat();
-      qrStatus.textContent = `Connected to ${parsed.callsign} (${peer.nodeId})`;
+      qrStatus.textContent = t("connectedTo", { name: parsed.callsign, id: peer.nodeId });
       qrDialog?.close();
     } else if (parsed.kind === "verify") {
-      qrStatus.textContent = `Safety Number QR scanned for ${parsed.peer} (${parsed.safetyNumber.slice(0, 10)}...)`;
+      qrStatus.textContent = t("safetyScanned", { peer: parsed.peer, num: parsed.safetyNumber.slice(0, 10) });
     } else {
-      qrStatus.textContent = "Unrecognized QR format. Expected pulsemesh://join?... or @username.";
+      qrStatus.textContent = t("qrUnknown");
     }
   };
   const camScanner = createCameraQrScanner(qrVideo, applyParsedQr, (msg) => {
@@ -2054,10 +2048,10 @@ async function boot() {
     const uri = `pulsemesh://join?id=${encodeURIComponent(state.nodeId)}&name=${encodeURIComponent(state.callsign)}${u}${k}${spkPart}${wsPart}`;
     try {
       await navigator.clipboard.writeText(uri);
-      qrStatus.textContent = "Copied your PulseMesh invite URI to clipboard.";
+      qrStatus.textContent = t("inviteCopied");
     } catch {
       if (qrManualInput) qrManualInput.value = uri;
-      qrStatus.textContent = "Invite URI placed in the input box below.";
+      qrStatus.textContent = t("invitePlaced");
     }
   });
   document.getElementById("applyQrUriBtn")?.addEventListener("click", () => {
@@ -2078,7 +2072,7 @@ async function boot() {
     const peerPub = peer?.publicKeyBase64 || peerId;
     const sn = await compute60DigitSafetyNumber(state.nodeId, state.pubKeyB64 || state.nodeId, peerId, peerPub);
     if (safetySub) {
-      safetySub.textContent = `Compare these 12 five-digit blocks with ${peer?.callsign || peerId} (matches Android PulseMesh v2.0).`;
+      safetySub.textContent = t("safetyCompare", { name: peer?.callsign || peerId });
     }
     if (safetyGrid) {
       safetyGrid.innerHTML = "";
@@ -2119,7 +2113,7 @@ async function boot() {
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      appendMessage({ threadId: state.activeThreadId, sender: "System", text: "Voice note recording requires HTTPS or iOS Root CA trust.", transport: "AUDIO", isSelf: false });
+      appendMessage({ threadId: state.activeThreadId, sender: "System", text: t("voiceNoteHttps"), transport: "AUDIO", isSelf: false });
       return;
     }
     const noteThread = state.activeThreadId;
@@ -2132,7 +2126,7 @@ async function boot() {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(recordedChunks, { type: activeRecorder.mimeType || "audio/webm" });
         const url = URL.createObjectURL(blob);
-        appendMessage({ threadId: movedThreads.get(noteThread) || noteThread, sender: state.callsign, text: `[Voice Note ${(blob.size / 1024).toFixed(1)} KB]`, transport: "VOICE NOTE", isSelf: true });
+        appendMessage({ threadId: movedThreads.get(noteThread) || noteThread, sender: state.callsign, text: t("voiceNoteMsg", { kb: (blob.size / 1024).toFixed(1) }), transport: "VOICE NOTE", isSelf: true });
         const log = document.getElementById("messageLogContainer");
         if (log && state.activeThreadId === (movedThreads.get(noteThread) || noteThread)) {
           const audioEl = document.createElement("audio");
@@ -2146,7 +2140,7 @@ async function boot() {
       activeRecorder.start();
       voiceNoteBtn.textContent = "⏹";
     } catch (err) {
-      appendMessage({ threadId: noteThread, sender: "System", text: `Mic error: ${err.message || err}`, transport: "AUDIO", isSelf: false });
+      appendMessage({ threadId: noteThread, sender: "System", text: t("micError", { err: err.message || err }), transport: "AUDIO", isSelf: false });
     }
   });
 
@@ -2157,7 +2151,7 @@ async function boot() {
     appendMessage({
       threadId: state.activeThreadId,
       sender: state.callsign,
-      text: `[Attachment: ${file.name} (${(file.size / 1024).toFixed(1)} KB)]`,
+      text: t("attachment", { name: file.name, kb: (file.size / 1024).toFixed(1) }),
       transport: "FILE",
       isSelf: true
     });
@@ -2193,7 +2187,7 @@ async function boot() {
       }
     }
     mapCtrl.render();
-    mapStatusPill.textContent = `Imported ${imported} GPX points from ${file.name}.`;
+    mapStatusPill.textContent = t("gpxImported", { n: imported, name: file.name });
   });
 
   // v2.0.0 Encrypted Offline .pmbackup Export & Import
@@ -2215,9 +2209,9 @@ async function boot() {
       a.href = URL.createObjectURL(blob);
       a.download = `pulsemesh_${state.callsign.replace(/[^a-zA-Z0-9_-]/g, "") || "node"}.pmbackup`;
       a.click();
-      if (backupStatusNote) backupStatusNote.textContent = "Exported AES-256-GCM encrypted .pmbackup.";
+      if (backupStatusNote) backupStatusNote.textContent = t("backupExported");
     } catch (err) {
-      if (backupStatusNote) backupStatusNote.textContent = err.message || "Export failed.";
+      if (backupStatusNote) backupStatusNote.textContent = err.message || t("exportFailed");
     }
   });
   document.getElementById("importBackupFileInput")?.addEventListener("change", async (e) => {
@@ -2255,9 +2249,9 @@ async function boot() {
         privKeyB64: state.privKeyB64
       });
       refreshHeaderIdentity();
-      if (backupStatusNote) backupStatusNote.textContent = `Restored ${state.callsign} (${state.nodeId}) from .pmbackup.`;
+      if (backupStatusNote) backupStatusNote.textContent = t("restored", { name: state.callsign, id: state.nodeId });
     } catch (err) {
-      if (backupStatusNote) backupStatusNote.textContent = `Restore failed: ${err.message || err}`;
+      if (backupStatusNote) backupStatusNote.textContent = t("restoreFailed", { err: err.message || err });
     }
   });
 
@@ -2315,14 +2309,10 @@ async function boot() {
     accountSecretInput.setAttribute("minlength", accountRecoverMode ? "4" : "12");
     accountSecretInput.setAttribute("pattern", accountRecoverMode ? "^.{4,128}$" : "^(?!\\d+$).{12,128}$");
     if (accountSecretHint) {
-      accountSecretHint.textContent = accountRecoverMode
-        ? "Enter your 12+ character passphrase, legacy secret, or PMRK-... Recovery Key."
-        : "Create a 12+ character non-numeric passphrase (short PINs are never used for vaults).";
+      accountSecretHint.textContent = t(accountRecoverMode ? "secretHintLogin" : "secretHintSignup");
     }
     accountSubmitBtn.textContent = accountRecoverMode ? t("signInSubmitBtn") : t("claimSubmitBtn");
-    accountStatusBox.textContent = accountRecoverMode
-      ? "Mode: Log In to an existing @username account"
-      : "Mode: Sign Up for a new @username account";
+    accountStatusBox.textContent = t(accountRecoverMode ? "modeLoginStatusExisting" : "modeSignupStatusNew");
   }
 
   function openAccountDialog() {
@@ -2330,7 +2320,7 @@ async function boot() {
     accountUsernameInput.value = state.claimedUsername || "";
     accountSecretInput.value = "";
     accountSecretInput.type = "password";
-    if (toggleAccountSecretBtn) toggleAccountSecretBtn.textContent = "Show";
+    if (toggleAccountSecretBtn) toggleAccountSecretBtn.textContent = t("show");
     accountDialog.showModal();
   }
 
@@ -2383,9 +2373,9 @@ async function boot() {
     toggleAccountSecretBtn.addEventListener("click", () => {
       const showing = accountSecretInput.type === "text";
       accountSecretInput.type = showing ? "password" : "text";
-      toggleAccountSecretBtn.textContent = showing ? "Show" : "Hide";
+      toggleAccountSecretBtn.textContent = t(showing ? "show" : "hide");
       toggleAccountSecretBtn.setAttribute("aria-pressed", showing ? "false" : "true");
-      toggleAccountSecretBtn.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+      toggleAccountSecretBtn.setAttribute("aria-label", t(showing ? "showPassword" : "hidePassword"));
     });
   }
   if (closeAccountDialogBtn) {
@@ -2406,7 +2396,7 @@ async function boot() {
     const uname = normalizeUsername(accountUsernameInput.value);
     const secret = accountSecretInput.value.trim();
     accountSubmitBtn.disabled = true;
-    accountStatusBox.textContent = accountRecoverMode ? `Logging in as @${uname}...` : `Signing up @${uname}...`;
+    accountStatusBox.textContent = t(accountRecoverMode ? "loggingIn" : "signingUp", { name: uname });
     try {
       if (accountRecoverMode) {
         const previous = { nodeId: state.nodeId, privKeyB64: state.privKeyB64, pubKeyB64: state.pubKeyB64 };
@@ -2440,7 +2430,7 @@ async function boot() {
           pubKeyB64: state.pubKeyB64,
           vaultPassphraseV3Upgraded: secret.length >= 12 && !/^\d+$/.test(secret)
         });
-        accountStatusBox.textContent = `Logged in as @${username}!`;
+        accountStatusBox.textContent = t("loggedIn", { name: username });
       } else {
         const res = await claimUsernameAccount({
           username: uname,
@@ -2453,14 +2443,14 @@ async function boot() {
         state.claimedUsername = res.username;
         state.authToken = res.authToken;
         saveConfig({ claimedUsername: state.claimedUsername, authToken: state.authToken, vaultPassphraseV3Upgraded: true });
-        accountStatusBox.textContent = `Signed up @${res.username}! Save Recovery Key: ${res.recoveryKey}`;
+        accountStatusBox.textContent = t("signedUp", { name: res.username, key: res.recoveryKey });
       }
       refreshHeaderIdentity();
       refreshRelayRecord();
       cfRealtime.connect();
       startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
     } catch (err) {
-      accountStatusBox.textContent = `Error: ${err?.message || "Request failed"}`;
+      accountStatusBox.textContent = t("errorMsg", { err: err?.message || t("requestFailed") });
     } finally {
       accountSubmitBtn.disabled = false;
     }
@@ -2475,9 +2465,9 @@ async function boot() {
         username: state.claimedUsername,
         authToken: state.authToken
       });
-      pushStatusNote.textContent = `Web Push enabled for @${state.claimedUsername} (${isStandalonePwa() ? "Standalone PWA" : "Browser"}).`;
+      pushStatusNote.textContent = t("pushEnabled", { name: state.claimedUsername, kind: isStandalonePwa() ? t("standalonePwa") : t("browser") });
     } catch (err) {
-      pushStatusNote.textContent = err?.message || "Failed to enable Web Push.";
+      pushStatusNote.textContent = err?.message || t("pushFailed");
     }
   });
   document.getElementById("disablePushBtn").addEventListener("click", async () => {
@@ -2486,7 +2476,7 @@ async function boot() {
       username: state.claimedUsername,
       authToken: state.authToken
     });
-    pushStatusNote.textContent = "Web Push disabled.";
+    pushStatusNote.textContent = t("pushDisabled");
   });
 
   renderPeersAndThreads();
@@ -2505,7 +2495,7 @@ async function boot() {
     vaultUpgradeForm?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const nextPass = String(vaultUpgradeInput?.value || "").trim();
-      if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = "Re-encrypting PV3 vault...";
+      if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("reencrypting");
       try {
         const upRes = await updateAccountVaultPassphrase({
           relayBase: DEFAULT_CLOUDFLARE_RELAY,
@@ -2518,10 +2508,10 @@ async function boot() {
           newPassphrase: nextPass
         });
         saveConfig({ vaultPassphraseV3Upgraded: true });
-        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = `Upgraded @${upRes.username}! New Recovery Key: ${upRes.recoveryKey}`;
+        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("upgraded", { name: upRes.username, key: upRes.recoveryKey });
         setTimeout(() => vaultUpgradeDialog?.close(), 1200);
       } catch (err) {
-        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = `Error: ${err?.message || "Update failed"}`;
+        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("errorMsg", { err: err?.message || t("updateFailed") });
       }
     });
     // The upgrade popup is retired: existing accounts keep unlocking with their current passphrase.

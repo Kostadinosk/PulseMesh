@@ -205,7 +205,7 @@ fun ConnectShareSheetContent(
                 )
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = p.textSecondary)
+                Icon(Icons.Default.Close, contentDescription = AppStrings.tr(lang, "Close", "Κλείσιμο"), tint = p.textSecondary)
             }
         }
 
@@ -268,7 +268,7 @@ fun ConnectShareSheetContent(
                         ) {
                             Image(
                                 bitmap = inviteQrBitmap.asImageBitmap(),
-                                contentDescription = "PulseMesh Identity QR",
+                                contentDescription = AppStrings.tr(lang, "PulseMesh Identity QR", "QR ταυτότητας PulseMesh"),
                                 modifier = Modifier.size(196.dp)
                             )
                         }
@@ -280,7 +280,7 @@ fun ConnectShareSheetContent(
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "${state.localNodeId} • Key ${state.ecFingerprint.take(17)}",
+                        text = AppStrings.tr(lang, "${state.localNodeId} • Key ${state.ecFingerprint.take(17)}", "${state.localNodeId} • Κλειδί ${state.ecFingerprint.take(17)}"),
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
@@ -423,7 +423,7 @@ fun ConnectShareSheetContent(
                         ) {
                             Image(
                                 bitmap = portalQrBitmap.asImageBitmap(),
-                                contentDescription = "Hotspot Web Portal QR",
+                                contentDescription = AppStrings.tr(lang, "Hotspot Web Portal QR", "QR διαδικτυακής πύλης Hotspot"),
                                 modifier = Modifier.size(156.dp)
                             )
                         }
@@ -442,16 +442,16 @@ fun ConnectShareSheetContent(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = if (leafTlsFpShort.isNotBlank()) {
-                                    "30-Day TLS Leaf SHA-256: $leafTlsFpShort..."
+                                    AppStrings.tr(lang, "30-Day TLS Leaf SHA-256: $leafTlsFpShort...", "SHA-256 πιστοποιητικού TLS (30 ημερών): $leafTlsFpShort...")
                                 } else {
-                                    "Session Token Required (Scan QR above)"
+                                    AppStrings.tr(lang, "Session Token Required (Scan QR above)", "Απαιτείται διακριτικό συνεδρίας (σαρώστε το QR παραπάνω)")
                                 },
                                 color = p.textPrimary,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp
                             )
                             Text(
-                                text = "Offline Android APK Beam: $apkDownloadUrl",
+                                text = AppStrings.tr(lang, "Offline Android APK Beam: $apkDownloadUrl", "Μεταφορά Android APK εκτός δικτύου: $apkDownloadUrl"),
                                 color = tokens.statusOnline,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp
@@ -481,9 +481,9 @@ fun ConnectShareSheetContent(
                         ) {
                             Icon(Icons.Default.Router, contentDescription = null, tint = tokens.accentSecondary)
                             Column {
-                                Text("LoRa Companion Bridge", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(AppStrings.tr(lang, "LoRa Companion Bridge", "Γέφυρα συσκευής LoRa"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text(
-                                    text = state.loraBridgeState.statusText.ifBlank { "USB-OTG & BLE Meshtastic / MeshCore" },
+                                    text = state.loraBridgeState.statusText.ifBlank { AppStrings.tr(lang, "USB-OTG & BLE Meshtastic / MeshCore", "Meshtastic / MeshCore μέσω USB-OTG και BLE") },
                                     color = p.textSecondary,
                                     fontSize = 11.sp
                                 )

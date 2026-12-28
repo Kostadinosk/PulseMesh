@@ -56,6 +56,7 @@ fun AppearanceSettingsScreen(
     onSelectLanguage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = appLanguage
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
 
@@ -117,7 +118,7 @@ fun AppearanceSettingsScreen(
                                 fontSize = 14.sp
                             )
                             Text(
-                                text = preset.subtitle,
+                                text = AppStrings.option(lang, preset.subtitle),
                                 color = previewTokens.palette.textSecondary,
                                 fontSize = 11.sp
                             )
@@ -125,7 +126,7 @@ fun AppearanceSettingsScreen(
                         if (isSelected) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Selected",
+                                contentDescription = AppStrings.tr(lang, "Selected", "Επιλεγμένο"),
                                 tint = previewTokens.accentPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -166,7 +167,7 @@ fun AppearanceSettingsScreen(
                             .testTag("theme_brightness_${mode.name.lowercase()}")
                     ) {
                         Text(
-                            text = mode.displayName,
+                            text = AppStrings.option(lang, mode.displayName),
                             color = if (active) (if (tokens.isDark) Color.Black else Color.White) else p.textSecondary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,

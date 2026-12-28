@@ -32,6 +32,7 @@ internal fun ColumnScope.SettingsMaps(
     manualGpsDialogState: MutableState<Boolean>,
     selectedLaneState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
     val isGreek = state.appLanguage == "el"
@@ -53,7 +54,7 @@ internal fun ColumnScope.SettingsMaps(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (isGreek) "Βαρομετρικός Καιρός & Προειδοποίηση Καταιγίδας" else "Barometric Weather & Storm Alert",
+                        text = AppStrings.tr(lang, "Barometric Weather & Storm Alert", "Βαρομετρικός Καιρός & Προειδοποίηση Καταιγίδας"),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = if (state.isStormAlertActive) p.red else p.cyan
@@ -61,9 +62,9 @@ internal fun ColumnScope.SettingsMaps(
                     )
                     Text(
                         text = buildString {
-                            append(if (isGreek) "Πίεση: " else "Pressure: ")
-                            append(state.barometricPressureHpa?.let { "%.1f hPa".format(it) } ?: if (isGreek) "Βαθμονόμηση..." else "Calibrating...")
-                            append(if (isGreek) " • Τάση: " else " • Trend: ")
+                            append(AppStrings.tr(lang, "Pressure: ", "Πίεση: "))
+                            append(state.barometricPressureHpa?.let { "%.1f hPa".format(it) } ?: AppStrings.tr(lang, "Calibrating...", "Βαθμονόμηση..."))
+                            append(AppStrings.tr(lang, " • Trend: ", " • Τάση: "))
                             append(com.kostadinosk.pulsemesh.util.AppStrings.weatherTrendLabel(state.appLanguage, state.weatherTrendLabel))
                             state.pressureTrendHpaPer3h?.let { append(" (%+.1f hPa/3h)".format(it)) }
                         },
@@ -75,17 +76,9 @@ internal fun ColumnScope.SettingsMaps(
                     )
                     Text(
                         text = if (state.isStormAlertActive) {
-                            if (isGreek) {
-                                "ΣΥΝΑΓΕΡΜΟΣ ΚΑΤΑΙΓΙΔΑΣ: Ταχεία πτώση πίεσης (<= -3.0 hPa / 3h). Η προειδοποίηση μεταδόθηκε στο mesh."
-                            } else {
-                                "STORM ALERT: Rapid pressure drop detected (<= -3.0 hPa / 3h). Weather warning broadcast to nearby mesh peers."
-                            }
+                            AppStrings.tr(lang, "STORM ALERT: Rapid pressure drop detected (<= -3.0 hPa / 3h). Weather warning broadcast to nearby mesh peers.", "ΣΥΝΑΓΕΡΜΟΣ ΚΑΤΑΙΓΙΔΑΣ: Ταχεία πτώση πίεσης (<= -3.0 hPa / 3h). Η προειδοποίηση μεταδόθηκε στο mesh.")
                         } else {
-                            if (isGreek) {
-                                "Το βαρόμετρο υλικού είναι ενεργό. Παρακολουθεί αυτόματα τις μεταβολές πίεσης εκτός δικτύου."
-                            } else {
-                                "Hardware barometer active. Automatically monitors 3-hour pressure trends offline and alerts your team before incoming storms."
-                            }
+                            AppStrings.tr(lang, "Hardware barometer active. Automatically monitors 3-hour pressure trends offline and alerts your team before incoming storms.", "Το βαρόμετρο υλικού είναι ενεργό. Παρακολουθεί αυτόματα τις μεταβολές πίεσης εκτός δικτύου.")
                         },
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )
@@ -99,7 +92,7 @@ internal fun ColumnScope.SettingsMaps(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = if (isGreek) "Βαρομετρικός Καιρός εκτός δικτύου: Μη διαθέσιμος σε αυτή τη συσκευή (δεν ανιχνεύθηκε αισθητήρας βαρομέτρου)." else "Offline Barometric Weather: Not available on this phone (no hardware barometer sensor detected).",
+                    text = AppStrings.tr(lang, "Offline Barometric Weather: Not available on this phone (no hardware barometer sensor detected).", "Βαρομετρικός Καιρός εκτός δικτύου: Μη διαθέσιμος σε αυτή τη συσκευή (δεν ανιχνεύθηκε αισθητήρας βαρομέτρου)."),
                     style = MaterialTheme.typography.bodySmall.copy(color = p.textMuted, fontSize = 11.sp),
                     modifier = Modifier.padding(12.dp)
                 )
@@ -135,7 +128,7 @@ internal fun ColumnScope.SettingsMaps(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "GPS & Location Telemetry",
+                        text = AppStrings.tr(lang, "GPS & Location Telemetry", "GPS και τηλεμετρία θέσης"),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = p.textPrimary
@@ -152,7 +145,7 @@ internal fun ColumnScope.SettingsMaps(
                 if (state.userLatitude != null && state.userLongitude != null) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Current Coords: %.5f, %.5f".format(state.userLatitude, state.userLongitude),
+                        text = AppStrings.tr(lang, "Current Coords: %.5f, %.5f", "Τρέχουσες συντεταγμένες: %.5f, %.5f").format(state.userLatitude, state.userLongitude),
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                         color = p.textMuted
                     )
@@ -174,7 +167,7 @@ internal fun ColumnScope.SettingsMaps(
                     ) {
                         Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Request GPS", fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(lang, "Request GPS", "Αίτημα GPS"), fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(
@@ -185,7 +178,7 @@ internal fun ColumnScope.SettingsMaps(
                     ) {
                         Icon(Icons.Default.EditLocation, contentDescription = null, tint = p.cyan, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Set Map Pin", color = p.cyan)
+                        Text(AppStrings.tr(lang, "Set Map Pin", "Ορισμός σημείου στον χάρτη"), color = p.cyan)
                     }
                 }
             }

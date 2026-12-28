@@ -32,18 +32,34 @@ import com.kostadinosk.pulsemesh.util.AppTheme
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 
 enum class SettingsCategory(
-    val title: String,
     val titleResId: Int,
-    val subtitle: String,
     val keywords: String,
     val icon: ImageVector
 ) {
-    IDENTITY("Identity & Account", R.string.settings_cat_identity, "Callsign, optional @username (recommended), cloud backup", "identity callsign username backup pin recovery", Icons.Default.Badge),
-    SECURITY("Security & Privacy", R.string.settings_cat_security, "App Lock, biometric, E2EE keys, Double Ratchet, duress", "security lock biometric pin e2ee ratchet key duress wipe", Icons.Default.Lock),
-    VOICE("Voice & Audio", R.string.settings_cat_voice, "Hardware PTT, audio route, clarity DSP", "voice ptt bluetooth audio mic clarity", Icons.Default.RecordVoiceOver),
-    NETWORK("Network & Mesh", R.string.settings_cat_network, "Battery profile, hotspot web portal, relay", "network mesh battery hotspot portal relay ble wifi", Icons.Default.Hub),
-    APPEARANCE("Appearance & Layout", R.string.settings_cat_appearance, "Material 3 Dynamic Color, themes, Tactical HUD", "theme material3 aero dark light hud layout simple pro", Icons.Default.Palette),
-    DIAGNOSTICS("Diagnostics & Storage", R.string.settings_cat_diagnostics, "Room DB, DTN store-and-forward, updates", "diagnostics storage dtn room updates logs", Icons.Default.Tune)
+    IDENTITY(R.string.settings_cat_identity, "identity callsign username backup pin recovery ταυτότητα διακριτικό αντίγραφο ανάκτηση", Icons.Default.Badge),
+    SECURITY(R.string.settings_cat_security, "security lock biometric pin e2ee ratchet key duress wipe ασφάλεια κλείδωμα βιομετρικά κλειδί διαγραφή", Icons.Default.Lock),
+    VOICE(R.string.settings_cat_voice, "voice ptt bluetooth audio mic clarity φωνή ήχος μικρόφωνο", Icons.Default.RecordVoiceOver),
+    NETWORK(R.string.settings_cat_network, "network mesh battery hotspot portal relay ble wifi δίκτυο μπαταρία πύλη αναμεταδότης", Icons.Default.Hub),
+    APPEARANCE(R.string.settings_cat_appearance, "theme material3 aero dark light hud layout simple pro θέμα διάταξη απλή", Icons.Default.Palette),
+    DIAGNOSTICS(R.string.settings_cat_diagnostics, "diagnostics storage dtn room updates logs διαγνωστικά αποθήκευση ενημερώσεις", Icons.Default.Tune);
+
+    fun title(lang: String): String = when (this) {
+        IDENTITY -> AppStrings.tr(lang, "Identity & Account", "Ταυτότητα και λογαριασμός")
+        SECURITY -> AppStrings.tr(lang, "Security & Privacy", "Ασφάλεια και ιδιωτικότητα")
+        VOICE -> AppStrings.tr(lang, "Voice & Audio", "Φωνή και ήχος")
+        NETWORK -> AppStrings.tr(lang, "Network & Mesh", "Δίκτυο και mesh")
+        APPEARANCE -> AppStrings.tr(lang, "Appearance & Layout", "Εμφάνιση και διάταξη")
+        DIAGNOSTICS -> AppStrings.tr(lang, "Diagnostics & Storage", "Διαγνωστικά και αποθήκευση")
+    }
+
+    fun subtitle(lang: String): String = when (this) {
+        IDENTITY -> AppStrings.tr(lang, "Callsign, optional @username (recommended), cloud backup", "Διακριτικό, προαιρετικό @username (προτείνεται), αντίγραφο στο cloud")
+        SECURITY -> AppStrings.tr(lang, "App Lock, biometric, E2EE keys, Double Ratchet, duress", "Κλείδωμα εφαρμογής, βιομετρικά, κλειδιά E2EE, Double Ratchet, εξαναγκασμός")
+        VOICE -> AppStrings.tr(lang, "Hardware PTT, audio route, clarity DSP", "PTT υλικού, έξοδος ήχου, βελτίωση καθαρότητας")
+        NETWORK -> AppStrings.tr(lang, "Battery profile, hotspot web portal, relay", "Προφίλ μπαταρίας, διαδικτυακή πύλη hotspot, αναμεταδότης")
+        APPEARANCE -> AppStrings.tr(lang, "Material 3 Dynamic Color, themes, Tactical HUD", "Δυναμικό χρώμα Material 3, θέματα, Tactical HUD")
+        DIAGNOSTICS -> AppStrings.tr(lang, "Room DB, DTN store-and-forward, updates", "Βάση Room, αποθήκευση και προώθηση DTN, ενημερώσεις")
+    }
 }
 
 /**
@@ -66,6 +82,7 @@ fun SettingsHomeScreen(
     onRotateKeys: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -77,9 +94,9 @@ fun SettingsHomeScreen(
         if (q.isBlank()) SettingsCategory.entries
         else SettingsCategory.entries.filter {
             val localizedTitle = AppStrings.resolve(context, state.appLanguage, it.titleResId).lowercase()
-            it.title.lowercase().contains(q) ||
+            it.title(state.appLanguage).lowercase().contains(q) ||
                 localizedTitle.contains(q) ||
-                it.subtitle.lowercase().contains(q) ||
+                it.subtitle(state.appLanguage).lowercase().contains(q) ||
                 it.keywords.contains(q)
         }
     }
@@ -104,7 +121,7 @@ fun SettingsHomeScreen(
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                        Icon(Icons.Default.Clear, contentDescription = AppStrings.tr(lang, "Clear search", "Καθαρισμός αναζήτησης"))
                     }
                 }
             },
@@ -166,7 +183,7 @@ fun SettingsHomeScreen(
                 ) {
                     Text(
                         text = selectedCategory?.let { AppStrings.resolve(context, state.appLanguage, it.titleResId).uppercase() }
-                            ?: "PULSEMESH v1.5 CONTROLS",
+                            ?: AppStrings.tr(lang, "PULSEMESH v1.5 CONTROLS", "ΧΕΙΡΙΣΤΗΡΙΑ PULSEMESH v1.5"),
                         color = p.cyan,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -180,8 +197,8 @@ fun SettingsHomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Tactical RF HUD", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("Show RSSI, bitrate, codec, jitter & hop badges", color = p.textMuted, fontSize = 11.sp)
+                                Text(AppStrings.tr(lang, "Tactical RF HUD", "Tactical RF HUD"), color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(AppStrings.tr(lang, "Show RSSI, bitrate, codec, jitter & hop badges", "Εμφάνιση ενδείξεων RSSI, ρυθμού, codec, jitter και αλμάτων"), color = p.textMuted, fontSize = 11.sp)
                             }
                             Switch(
                                 checked = state.showTacticalHud,
@@ -204,7 +221,7 @@ fun SettingsHomeScreen(
                             Icon(Icons.Default.Palette, contentDescription = null, tint = p.emerald, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (state.appTheme == AppTheme.MATERIAL3) "MATERIAL 3 DYNAMIC COLOR (ACTIVE)" else "USE MATERIAL 3 DYNAMIC COLOR",
+                                text = if (state.appTheme == AppTheme.MATERIAL3) AppStrings.tr(lang, "MATERIAL 3 DYNAMIC COLOR (ACTIVE)", "ΔΥΝΑΜΙΚΟ ΧΡΩΜΑ MATERIAL 3 (ΕΝΕΡΓΟ)") else AppStrings.tr(lang, "USE MATERIAL 3 DYNAMIC COLOR", "ΧΡΗΣΗ ΔΥΝΑΜΙΚΟΥ ΧΡΩΜΑΤΟΣ MATERIAL 3"),
                                 color = p.textPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -214,7 +231,7 @@ fun SettingsHomeScreen(
 
                     if (selectedCategory == null || showNetwork) {
                         Text(
-                            text = "BATTERY & RADIO DUTY CYCLE",
+                            text = AppStrings.tr(lang, "BATTERY & RADIO DUTY CYCLE", "ΚΥΚΛΟΣ ΜΠΑΤΑΡΙΑΣ ΚΑΙ ΡΑΔΙΟΦΩΝΟΥ"),
                             color = p.textSecondary,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
@@ -236,7 +253,7 @@ fun SettingsHomeScreen(
                                         .testTag("settings_battery_profile_${profile.name.lowercase()}")
                                 ) {
                                     Text(
-                                        text = profile.label,
+                                        text = AppStrings.option(lang, profile.label),
                                         color = if (selected) p.emerald else p.textSecondary,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -249,7 +266,7 @@ fun SettingsHomeScreen(
 
                     if (selectedCategory == null || showSecurity) {
                         Text(
-                            text = "ZERO-TRUST APP LOCK",
+                            text = AppStrings.tr(lang, "ZERO-TRUST APP LOCK", "ΚΛΕΙΔΩΜΑ ΕΦΑΡΜΟΓΗΣ ZERO-TRUST"),
                             color = p.textSecondary,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
@@ -272,7 +289,7 @@ fun SettingsHomeScreen(
                                         .testTag("settings_applock_timeout_${t.name.lowercase()}")
                                 ) {
                                     Text(
-                                        text = t.label,
+                                        text = AppStrings.option(lang, t.label),
                                         color = if (selected) p.cyan else p.textSecondary,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -286,7 +303,7 @@ fun SettingsHomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Biometric Unlock", color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(AppStrings.tr(lang, "Biometric Unlock", "Βιομετρικό ξεκλείδωμα"), color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Switch(
                                 checked = state.isBiometricUnlockEnabled,
                                 onCheckedChange = onSetBiometricUnlock,
@@ -301,7 +318,7 @@ fun SettingsHomeScreen(
                             OutlinedTextField(
                                 value = newLockPin,
                                 onValueChange = { if (it.length <= 16) newLockPin = it },
-                                placeholder = { Text("App Lock PIN (4+)") },
+                                placeholder = { Text(AppStrings.tr(lang, "App Lock PIN (4+)", "PIN κλειδώματος (4+)")) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
@@ -316,11 +333,11 @@ fun SettingsHomeScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
                                 modifier = Modifier.testTag("settings_applock_pin_save")
                             ) {
-                                Text("SET", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(lang, "SET", "ΟΡΙΣΜΟΣ"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             if (state.hasAppLockPin) {
                                 TextButton(onClick = onClearAppLock) {
-                                    Text("CLEAR", color = p.red, fontSize = 10.sp)
+                                    Text(AppStrings.tr(lang, "CLEAR", "ΕΚΚΑΘΑΡΙΣΗ"), color = p.red, fontSize = 10.sp)
                                 }
                             }
                         }
@@ -332,7 +349,7 @@ fun SettingsHomeScreen(
                         ) {
                             Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("ROTATE EC P-256 & RATCHET KEYS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(lang, "ROTATE EC P-256 & RATCHET KEYS", "ΑΝΑΝΕΩΣΗ ΚΛΕΙΔΙΩΝ EC P-256 & RATCHET"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -343,8 +360,8 @@ fun SettingsHomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Hardware Volume/Headset PTT", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("Hold Volume Down or headset button to transmit", color = p.textMuted, fontSize = 11.sp)
+                                Text(AppStrings.tr(lang, "Hardware Volume/Headset PTT", "PTT με πλήκτρο έντασης/ακουστικού"), color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(AppStrings.tr(lang, "Hold Volume Down or headset button to transmit", "Κρατήστε το πλήκτρο μείωσης έντασης ή του ακουστικού για εκπομπή"), color = p.textMuted, fontSize = 11.sp)
                             }
                             Switch(
                                 checked = state.isVolumeButtonPttEnabled,

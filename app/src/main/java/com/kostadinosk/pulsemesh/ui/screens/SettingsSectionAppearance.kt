@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -42,6 +43,7 @@ internal fun ColumnScope.SettingsAppearance(
     modifier: Modifier,
     selectedLaneState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
     val btnShape = tacticalButtonShape(state.isSimpleMode, p.isOriginal, p.isAero)
@@ -88,7 +90,7 @@ internal fun ColumnScope.SettingsAppearance(
                             AeroGlossBadgeIcon(
                                 imageVector = if (isDarkAeroTheme) Icons.Default.NightsStay else Icons.Default.WaterDrop,
                                 accentColor = p.cyan,
-                                contentDescription = "Appearance Theme",
+                                contentDescription = AppStrings.tr(lang, "Appearance Theme", "Θέμα εμφάνισης"),
                                 badgeSize = 32.dp,
                                 iconSize = 17.dp,
                             )
@@ -101,7 +103,7 @@ internal fun ColumnScope.SettingsAppearance(
                                     isOriginalTheme -> Icons.Default.Restore
                                     else -> Icons.Default.DarkMode
                                 },
-                                contentDescription = "Appearance Theme",
+                                contentDescription = AppStrings.tr(lang, "Appearance Theme", "Θέμα εμφάνισης"),
                                 tint = when {
                                     isAeroTheme -> p.cyan
                                     isLightMode -> p.amber
@@ -115,11 +117,11 @@ internal fun ColumnScope.SettingsAppearance(
                         Column {
                             Text(
                                 text = when (state.appTheme) {
-                                    AppTheme.FRUTIGER_AERO -> "Theme: Frutiger Aero"
-                                    AppTheme.FRUTIGER_AERO_DARK -> "Theme: Frutiger Aero Dark"
-                                    AppTheme.TACTICAL_LIGHT -> "Theme: Daylight Light"
-                                    AppTheme.ORIGINAL -> "Theme: Original Classic"
-                                    else -> "Theme: Tactical HUD Dark"
+                                    AppTheme.FRUTIGER_AERO -> AppStrings.tr(lang, "Theme: Frutiger Aero", "Θέμα: Frutiger Aero")
+                                    AppTheme.FRUTIGER_AERO_DARK -> AppStrings.tr(lang, "Theme: Frutiger Aero Dark", "Θέμα: Frutiger Aero σκούρο")
+                                    AppTheme.TACTICAL_LIGHT -> AppStrings.tr(lang, "Theme: Daylight Light", "Θέμα: Φωτεινό ημέρας")
+                                    AppTheme.ORIGINAL -> AppStrings.tr(lang, "Theme: Original Classic", "Θέμα: Αρχικό κλασικό")
+                                    else -> AppStrings.tr(lang, "Theme: Tactical HUD Dark", "Θέμα: Tactical HUD σκούρο")
                                 },
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
@@ -127,7 +129,7 @@ internal fun ColumnScope.SettingsAppearance(
                                 )
                             )
                             Text(
-                                text = "Original, Tactical HUD, Daylight, Light Aero, or Dark Aero glass",
+                                text = AppStrings.tr(lang, "Original, Tactical HUD, Daylight, Light Aero, or Dark Aero glass", "Αρχικό, Tactical HUD, Ημέρας, φωτεινό ή σκούρο γυαλί Aero"),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = p.textSecondary,
                                     fontSize = 11.sp
@@ -151,13 +153,13 @@ internal fun ColumnScope.SettingsAppearance(
 
                 val themeRows = listOf(
                     listOf(
-                        Triple(AppTheme.ORIGINAL, "ORIGINAL", "settings_theme_original_button"),
-                        Triple(AppTheme.TACTICAL_DARK, "HUD DARK", "settings_theme_hud_dark_button"),
-                        Triple(AppTheme.TACTICAL_LIGHT, "DAYLIGHT", "settings_theme_light_button")
+                        Triple(AppTheme.ORIGINAL, AppStrings.tr(lang, "ORIGINAL", "ΑΡΧΙΚΟ"), "settings_theme_original_button"),
+                        Triple(AppTheme.TACTICAL_DARK, AppStrings.tr(lang, "HUD DARK", "HUD ΣΚΟΥΡΟ"), "settings_theme_hud_dark_button"),
+                        Triple(AppTheme.TACTICAL_LIGHT, AppStrings.tr(lang, "DAYLIGHT", "ΗΜΕΡΑΣ"), "settings_theme_light_button")
                     ),
                     listOf(
                         Triple(AppTheme.FRUTIGER_AERO, "FRUTIGER AERO", "settings_theme_aero_button"),
-                        Triple(AppTheme.FRUTIGER_AERO_DARK, "DARK AERO", "settings_theme_dark_aero_button")
+                        Triple(AppTheme.FRUTIGER_AERO_DARK, AppStrings.tr(lang, "DARK AERO", "ΣΚΟΥΡΟ AERO"), "settings_theme_dark_aero_button")
                     )
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,11 +250,11 @@ internal fun ColumnScope.SettingsAppearance(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isGreek) "Γλώσσα Εφαρμογής & Φωνητικών" else "App & Voice Language",
+                        text = AppStrings.tr(lang, "App & Voice Language", "Γλώσσα Εφαρμογής & Φωνητικών"),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = p.textPrimary)
                     )
                     Text(
-                        text = if (isGreek) "English ή Ελληνικά για κείμενο & φωνητικές καταστάσεις" else "Switch UI & Quick-Status voice TTS between English and Greek",
+                        text = AppStrings.tr(lang, "Switch UI & Quick-Status voice TTS between English and Greek", "English ή Ελληνικά για κείμενο & φωνητικές καταστάσεις"),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontSize = 11.sp)
                     )
                 }

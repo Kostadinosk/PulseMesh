@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { t } from "../i18n.js";
 import { DEFAULT_CLOUDFLARE_RELAY } from "./cloudflareRealtime.js";
 
 export function isPushSupported() {
@@ -39,23 +40,23 @@ export async function enableWebPush({
 }) {
   if (!isPushSupported()) {
     if (isIosDevice() && !isStandalonePwa()) {
-      throw new Error("On iPhone/iPad (iOS 16.4+), tap Share -> Add to Home Screen first, then open PulseMesh from the Home Screen to enable Web Push.");
+      throw new Error(t("pushIos"));
     }
-    throw new Error("Web Push is not supported in this browser context (requires HTTPS).");
+    throw new Error(t("pushUnsupported"));
   }
   if (!username || !authToken) {
-    throw new Error("Reserve or sign in to an optional @username first to link background Web Push.");
+    throw new Error(t("pushNeedUser"));
   }
 
   const keyRes = await fetch(`${relayBase}/v1/push/vapid-public-key`);
   const keyData = await keyRes.json().catch(() => ({}));
   if (!keyRes.ok || !keyData.enabled || !keyData.vapidPublicKey) {
-    throw new Error("VAPID Web Push public key is not configured on this relay yet.");
+    throw new Error(t("pushNoVapid"));
   }
 
   const perm = await Notification.requestPermission();
   if (perm !== "granted") {
-    throw new Error("Notification permission was not granted.");
+    throw new Error(t("pushDenied"));
   }
 
   const reg = await navigator.serviceWorker.ready;
@@ -80,7 +81,7 @@ export async function enableWebPush({
   });
   if (!subRes.ok) {
     const err = await subRes.json().catch(() => ({}));
-    throw new Error(err.error || `Push subscribe failed (HTTP ${subRes.status})`);
+    throw new Error(err.error || t("pushSubFailed", { s: subRes.status }));
   }
   return sub;
 }

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import android.annotation.SuppressLint
 import android.os.Build
 import android.webkit.WebSettings
@@ -67,6 +68,7 @@ fun ProMeshRssiChartCard(
     state: MeshUiState,
     modifier: Modifier = Modifier,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val isInspectionOrRobolectric = LocalInspectionMode.current ||
         Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
@@ -126,13 +128,13 @@ fun ProMeshRssiChartCard(
         historyRevision++
     }
 
-    val activeSeries = remember(historyRevision, remotePeers, state.lastRssiDbm, seriesPalette) {
+    val activeSeries = remember(historyRevision, remotePeers, state.lastRssiDbm, seriesPalette, lang) {
         if (remotePeers.isEmpty()) {
             val samples = historyMap["LOCAL_RF"] ?: listOf(state.lastRssiDbm)
             listOf(
                 RssiNodeSeries(
                     id = state.localNodeId,
-                    callsign = "${state.operatorCallsign} (Noise Floor)",
+                    callsign = AppStrings.tr(lang, "${state.operatorCallsign} (Noise Floor)", "${state.operatorCallsign} (στάθμη θορύβου)"),
                     samples = samples,
                     latestRssi = samples.lastOrNull() ?: state.lastRssiDbm,
                     snrDb = 12.0,
@@ -205,14 +207,14 @@ fun ProMeshRssiChartCard(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ShowChart,
-                        contentDescription = "Real-Time RSSI Chart",
+                        contentDescription = AppStrings.tr(lang, "Real-Time RSSI Chart", "Διάγραμμα RSSI σε πραγματικό χρόνο"),
                         tint = p.cyan,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "REAL-TIME MESH RSSI TELEMETRY",
+                            text = AppStrings.tr(lang, "REAL-TIME MESH RSSI TELEMETRY", "ΤΗΛΕΜΕΤΡΙΑ RSSI ΤΟΥ MESH ΣΕ ΠΡΑΓΜΑΤΙΚΟ ΧΡΟΝΟ"),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 color = p.textPrimary,
                                 fontWeight = FontWeight.ExtraBold,
@@ -223,7 +225,7 @@ fun ProMeshRssiChartCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "D3 / Recharts SVG Stream • -30 to -110 dBm • Pro Only",
+                            text = AppStrings.tr(lang, "D3 / Recharts SVG Stream • -30 to -110 dBm • Pro Only", "Ροή SVG D3 / Recharts • -30 έως -110 dBm • Μόνο Pro"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = p.textSecondary,
                                 fontFamily = FontFamily.Monospace,
@@ -241,7 +243,7 @@ fun ProMeshRssiChartCard(
                     border = BorderStroke(1.dp, p.cyan),
                 ) {
                     Text(
-                        text = if (remotePeers.isEmpty()) "RF BASELINE" else "${remotePeers.size} NODES LIVE",
+                        text = if (remotePeers.isEmpty()) AppStrings.tr(lang, "RF BASELINE", "ΒΑΣΗ RF") else AppStrings.tr(lang, "${remotePeers.size} NODES LIVE", "${remotePeers.size} ΚΟΜΒΟΙ"),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = p.cyan,
@@ -285,10 +287,10 @@ fun ProMeshRssiChartCard(
             ) {
                 activeSeries.forEach { s ->
                     val tier = when {
-                        s.latestRssi >= -65 -> "EXCELLENT"
-                        s.latestRssi >= -80 -> "GOOD"
-                        s.latestRssi >= -92 -> "WEAK"
-                        else -> "CRIT"
+                        s.latestRssi >= -65 -> AppStrings.tr(lang, "EXCELLENT", "ΑΡΙΣΤΟ")
+                        s.latestRssi >= -80 -> AppStrings.tr(lang, "GOOD", "ΚΑΛΟ")
+                        s.latestRssi >= -92 -> AppStrings.tr(lang, "WEAK", "ΑΔΥΝΑΜΟ")
+                        else -> AppStrings.tr(lang, "CRIT", "ΚΡΙΣΙΜΟ")
                     }
                     Surface(
                         color = p.surfaceVariant,

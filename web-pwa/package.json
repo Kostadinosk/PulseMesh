@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:sync": "vite build && node scripts/sync-targets.mjs",
-    "test": "node scripts/test-web-pwa.mjs"
+    "test": "node scripts/test-i18n.mjs && node scripts/test-web-pwa.mjs"
   },
   "devDependencies": {
     "vite": "^6.2.0",

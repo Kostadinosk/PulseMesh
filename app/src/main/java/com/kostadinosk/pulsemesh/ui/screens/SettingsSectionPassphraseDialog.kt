@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -27,6 +28,7 @@ internal fun SettingsPassphraseDialog(
     editPassphraseDialogState: MutableState<Boolean>,
     tempPassphraseState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var editPassphraseDialog by editPassphraseDialogState
     var tempPassphrase by tempPassphraseState
@@ -34,20 +36,20 @@ internal fun SettingsPassphraseDialog(
         AlertDialog(
             onDismissRequest = { editPassphraseDialog = false },
             containerColor = p.card,
-            title = { Text("Hybrid Relay Passphrase", color = p.cyan) },
+            title = { Text(AppStrings.tr(lang, "Hybrid Relay Passphrase", "Φράση πρόσβασης υβριδικού αναμεταδότη"), color = p.cyan) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Set the same shared passphrase on your team's devices to derive the private hashed ntfy.sh topic and AES-256-GCM payload encryption key.",
+                        AppStrings.tr(lang, "Set the same shared passphrase on your team's devices to derive the private hashed ntfy.sh topic and AES-256-GCM payload encryption key.", "Ορίστε την ίδια κοινή φράση πρόσβασης στις συσκευές της ομάδας για να παραχθούν το ιδιωτικό θέμα ntfy.sh και το κλειδί κρυπτογράφησης AES-256-GCM."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )
                     OutlinedTextField(
                         value = tempPassphrase,
                         onValueChange = { tempPassphrase = it },
-                        label = { Text("Team Passphrase", color = p.textSecondary) },
+                        label = { Text(AppStrings.tr(lang, "Team Passphrase", "Φράση πρόσβασης ομάδας"), color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.cyan,
@@ -69,12 +71,12 @@ internal fun SettingsPassphraseDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.cyan)
                 ) {
-                    Text("Apply", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(lang, "Apply", "Εφαρμογή"), color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editPassphraseDialog = false }) {
-                    Text("Cancel", color = p.textSecondary)
+                    Text(AppStrings.tr(lang, "Cancel", "Ακύρωση"), color = p.textSecondary)
                 }
             }
         )

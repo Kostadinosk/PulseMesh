@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { t } from "../i18n.js";
 import { fetchTurnIceServers } from "../net/cloudflareRealtime.js";
 
 /**
@@ -125,7 +126,7 @@ export function createVoiceHub({
       sendSignal?.(peerId, "WEBRTC_SIGNAL", JSON.stringify({ kind: "offer", callId: `web_${Date.now()}`, sdp: offer.sdp }));
       emit("connecting", { peerId });
     } catch (err) {
-      emit("error", { error: err?.message || "WebRTC call requires HTTPS microphone access" });
+      emit("error", { error: err?.message || t("callHttps") });
     }
   }
 
@@ -175,7 +176,7 @@ export function createVoiceHub({
         sendSignal?.(peerId, "RTC_ANSWER", JSON.stringify(answer));
         emit("connecting", { peerId });
       } catch (err) {
-        emit("error", { error: err?.message || "Failed to accept WebRTC offer" });
+        emit("error", { error: err?.message || t("offerFailed") });
       }
     } else if (type === "RTC_ANSWER" && pc) {
       try { await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(payload))); } catch {}

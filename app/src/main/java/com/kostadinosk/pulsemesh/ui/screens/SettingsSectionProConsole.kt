@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -31,6 +32,7 @@ internal fun ColumnScope.SettingsProConsole(
     tempChannelState: MutableState<String>,
     selectedLaneState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
     val btnShape = tacticalButtonShape(state.isSimpleMode, p.isOriginal, p.isAero)
@@ -65,7 +67,7 @@ internal fun ColumnScope.SettingsProConsole(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "PRO ENGINEERING TELEMETRY & QUICK ACTIONS",
+                                text = AppStrings.tr(lang, "PRO ENGINEERING TELEMETRY & QUICK ACTIONS", "ΤΗΛΕΜΕΤΡΙΑ PRO ΚΑΙ ΓΡΗΓΟΡΕΣ ΕΝΕΡΓΕΙΕΣ"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = p.amber,
                                     fontWeight = FontWeight.ExtraBold,
@@ -75,7 +77,7 @@ internal fun ColumnScope.SettingsProConsole(
                             )
                         }
                         Text(
-                            text = "CH: ${state.meshChannel}",
+                            text = AppStrings.tr(lang, "CH: ${state.meshChannel}", "ΚΑΝΑΛΙ: ${state.meshChannel}"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = p.cyan,
                                 fontWeight = FontWeight.Bold,
@@ -97,19 +99,19 @@ internal fun ColumnScope.SettingsProConsole(
                             modifier = Modifier.weight(1f)
                         )
                         ProMetricTile(
-                            label = "GATT 2-WAY",
-                            value = if (state.isTwoWayGattSymmetric) "SYMMETRIC" else "${state.connectedServerDeviceAddresses.size + state.connectedGattClientAddresses.size} LINK",
+                            label = AppStrings.tr(lang, "GATT 2-WAY", "ΑΜΦΙΔΡΟΜΟ GATT"),
+                            value = if (state.isTwoWayGattSymmetric) AppStrings.tr(lang, "SYMMETRIC", "ΣΥΜΜΕΤΡΙΚΟ") else AppStrings.tr(lang, "${state.connectedServerDeviceAddresses.size + state.connectedGattClientAddresses.size} LINK", "${state.connectedServerDeviceAddresses.size + state.connectedGattClientAddresses.size} ΣΥΝΔ."),
                             accent = if (state.isTwoWayGattSymmetric) p.emerald else p.cyan,
                             modifier = Modifier.weight(1f)
                         )
                         ProMetricTile(
-                            label = "DTN QUEUE",
+                            label = AppStrings.tr(lang, "DTN QUEUE", "ΟΥΡΑ DTN"),
                             value = "${state.pendingDtnCount}/50",
                             accent = p.amber,
                             modifier = Modifier.weight(1f)
                         )
                         ProMetricTile(
-                            label = "EC EPOCH",
+                            label = AppStrings.tr(lang, "EC EPOCH", "ΕΠΟΧΗ EC"),
                             value = "v${state.encryptionKeyEpoch}",
                             accent = p.cyan,
                             modifier = Modifier.weight(0.85f)
@@ -134,7 +136,7 @@ internal fun ColumnScope.SettingsProConsole(
                         ) {
                             Icon(Icons.Default.Shield, contentDescription = null, tint = p.emerald, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("SETUP WIZARD", color = p.emerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text(AppStrings.tr(lang, "SETUP WIZARD", "ΟΔΗΓΟΣ ΡΥΘΜΙΣΗΣ"), color = p.emerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         }
 
                         OutlinedButton(
@@ -152,7 +154,7 @@ internal fun ColumnScope.SettingsProConsole(
                         ) {
                             Icon(Icons.Default.Tag, contentDescription = null, tint = p.cyan, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("SET CHANNEL", color = p.cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text(AppStrings.tr(lang, "SET CHANNEL", "ΟΡΙΣΜΟΣ ΚΑΝΑΛΙΟΥ"), color = p.cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         }
 
                         OutlinedButton(
@@ -176,7 +178,7 @@ internal fun ColumnScope.SettingsProConsole(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (state.isSpokenCallerIdEnabled) "TTS ID: ON" else "TTS ID: OFF",
+                                text = if (state.isSpokenCallerIdEnabled) AppStrings.tr(lang, "TTS ID: ON", "ΕΚΦΩΝΗΣΗ ID: ΝΑΙ") else AppStrings.tr(lang, "TTS ID: OFF", "ΕΚΦΩΝΗΣΗ ID: ΟΧΙ"),
                                 color = if (state.isSpokenCallerIdEnabled) p.amber else p.textSecondary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -197,7 +199,7 @@ internal fun ColumnScope.SettingsProConsole(
                             ) {
                                 Icon(Icons.Default.Sync, contentDescription = null, tint = p.cyan, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("SYNC RELAY", color = p.cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                Text(AppStrings.tr(lang, "SYNC RELAY", "ΣΥΓΧΡ. ΑΝΑΜΕΤΑΔΟΤΗ"), color = p.cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                             }
                         }
                     }

@@ -126,7 +126,7 @@ fun ProfileSettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                text = "64-bit Node ID: ${state.localNodeId}",
+                text = AppStrings.tr(lang, "64-bit Node ID: ${state.localNodeId}", "Node ID 64-bit: ${state.localNodeId}"),
                 color = p.textSecondary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp
@@ -168,7 +168,7 @@ fun ProfileSettingsScreen(
             )
             Text(
                 text = if (state.claimedUsername.isNotBlank()) {
-                    "Active handle: @${state.claimedUsername}"
+                    AppStrings.tr(lang, "Active handle: @${state.claimedUsername}", "Ενεργό όνομα: @${state.claimedUsername}")
                 } else {
                     AppStrings.tr(lang, "Reserve a permanent @username for cross-device recovery and Internet Hybrid Relay.", "Κρατήστε ένα μόνιμο @username για ανάκτηση και υβριδικό δίκτυο.")
                 },
@@ -211,7 +211,7 @@ fun ProfileSettingsScreen(
                     usernameDraft = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '-' }.take(24)
                     statusFeedback = ""
                 },
-                label = { Text("@username") },
+                label = { Text(AppStrings.tr(lang, "@username", "@username")) },
                 prefix = { Text("@") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -222,7 +222,7 @@ fun ProfileSettingsScreen(
                     pinDraft = it.take(128)
                     statusFeedback = ""
                 },
-                label = { Text(if (isRecoverMode) "Passphrase, Legacy Secret, or PMRK-... Key" else "Strong Passphrase (12+ chars, non-numeric)") },
+                label = { Text(if (isRecoverMode) AppStrings.tr(lang, "Passphrase, Legacy Secret, or PMRK-... Key", "Φράση πρόσβασης, παλιό μυστικό ή κλειδί PMRK-...") else AppStrings.tr(lang, "Strong Passphrase (12+ chars, non-numeric)", "Ισχυρή φράση πρόσβασης (12+ χαρακτήρες, όχι μόνο αριθμοί)")) },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("profile_username_secret_input")
@@ -273,10 +273,10 @@ fun ProfileSettingsScreen(
             OutlinedButton(onClick = onOpenConnectHub, shape = tokens.buttonShape, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("My QR & NFC", fontSize = 12.sp)
+                Text(AppStrings.tr(lang, "My QR & NFC", "Το QR και NFC μου"), fontSize = 12.sp)
             }
             OutlinedButton(onClick = onOpenOnboarding, shape = tokens.buttonShape, modifier = Modifier.weight(1f)) {
-                Text("Run Setup Guide", fontSize = 12.sp)
+                Text(AppStrings.tr(lang, "Run Setup Guide", "Εκτέλεση οδηγού ρύθμισης"), fontSize = 12.sp)
             }
         }
     }
@@ -315,7 +315,7 @@ fun RadiosSettingsScreen(
         if (url.isBlank()) return
         runCatching {
             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            cm?.setPrimaryClip(android.content.ClipData.newPlainText("PulseMesh Host Link", url))
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText(AppStrings.tr(lang, "PulseMesh Host Link", "Σύνδεσμος host PulseMesh"), url))
             copiedHostNotice = AppStrings.tr(lang, "Copied: $url", "Αντιγράφηκε: $url")
         }
     }
@@ -410,7 +410,7 @@ fun RadiosSettingsScreen(
                             shape = tokens.pillShape,
                             modifier = Modifier.testTag("settings_hotspot_copy_btn")
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy Host Link", modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.ContentCopy, contentDescription = AppStrings.tr(lang, "Copy Host Link", "Αντιγραφή συνδέσμου"), modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(AppStrings.tr(lang, "Copy", "Αντιγραφή"), fontSize = 11.sp)
                         }
@@ -511,7 +511,7 @@ fun RadiosSettingsScreen(
                             .clickable { onSetBatteryPowerProfile(profile) }
                     ) {
                         Text(
-                            text = profile.label,
+                            text = AppStrings.option(lang, profile.label),
                             color = if (active) (if (tokens.isDark) Color.Black else Color.White) else p.textSecondary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -521,7 +521,7 @@ fun RadiosSettingsScreen(
                     }
                 }
             }
-            Text(state.batteryPowerProfile.description, color = p.textSecondary, fontSize = 11.sp)
+            Text(AppStrings.option(lang, state.batteryPowerProfile.description), color = p.textSecondary, fontSize = 11.sp)
         }
 
         // Core Radio Toggles (everyday links first; the rest sits under "Advanced radios")
@@ -535,14 +535,14 @@ fun RadiosSettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.WifiTethering, contentDescription = null, tint = tokens.accentSecondary)
-                Text("Transport & Radio Stack", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(AppStrings.tr(lang, "Transport & Radio Stack", "Στοίβα μεταφοράς και ραδιοφώνου"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             val wifiDirectActive = state.isWifiDirectOn
-            SettingsToggleRow("Wi-Fi Direct / P2P Group", if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ") else "High-speed local Wi-Fi Direct group", wifiDirectActive, onToggleWifiDirect)
-            SettingsToggleRow("Background Mesh Relay Service", "Keep store-and-forward DTN relay alive", state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)
-            AdvancedRadiosHeader(expanded = showAdvancedRadios, onToggle = { showAdvancedRadios = !showAdvancedRadios })
+            SettingsToggleRow(AppStrings.tr(lang, "Wi-Fi Direct / P2P Group", "Wi-Fi Direct / ομάδα P2P"), if (wifiDirectActive) state.hotspotButtonText.removePrefix(AppStrings.tr(lang, "HOTSPOT: ", "HOTSPOT: ")) else AppStrings.tr(lang, "High-speed local Wi-Fi Direct group", "Τοπική ομάδα Wi-Fi Direct υψηλής ταχύτητας"), wifiDirectActive, onToggleWifiDirect)
+            SettingsToggleRow(AppStrings.tr(lang, "Background Mesh Relay Service", "Υπηρεσία αναμετάδοσης mesh στο παρασκήνιο"), AppStrings.tr(lang, "Keep store-and-forward DTN relay alive", "Διατηρεί ενεργή την αναμετάδοση DTN"), state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)
+            AdvancedRadiosHeader(lang = lang, expanded = showAdvancedRadios, onToggle = { showAdvancedRadios = !showAdvancedRadios })
             if (showAdvancedRadios) {
-                SettingsToggleRow("Hybrid Internet Relay (Cloudflare)", if (state.hybridAutoOffGrid) "No internet: running off-grid, Hybrid resumes when it returns" else if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) "Internet relay: not configured (tap setup below)" else state.usernameRelayUrl.ifBlank { "Extends local mesh globally when configured" }, state.isInternetEnabled || state.hybridAutoOffGrid, onToggleInternetMode)
+                SettingsToggleRow(AppStrings.tr(lang, "Hybrid Internet Relay (Cloudflare)", "Υβριδικός αναμεταδότης Internet (Cloudflare)"), if (state.hybridAutoOffGrid) AppStrings.tr(lang, "No internet: running off-grid, Hybrid resumes when it returns", "Χωρίς Internet: λειτουργία εκτός δικτύου, το υβριδικό συνεχίζει όταν επιστρέψει") else if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) AppStrings.tr(lang, "Internet relay: not configured (tap setup below)", "Αναμεταδότης Internet: μη ρυθμισμένος (πατήστε ρύθμιση παρακάτω)") else state.usernameRelayUrl.ifBlank { AppStrings.tr(lang, "Extends local mesh globally when configured", "Επεκτείνει το τοπικό mesh παγκοσμίως όταν ρυθμιστεί") }, state.isInternetEnabled || state.hybridAutoOffGrid, onToggleInternetMode)
                 if (state.isInternetEnabled && state.usernameRelayUrl.isBlank()) {
                     val relayPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
                     var quickRelaySaved by remember { mutableStateOf("") }
@@ -554,25 +554,25 @@ fun RadiosSettingsScreen(
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Internet relay: not configured",
+                                text = AppStrings.tr(lang, "Internet relay: not configured", "Αναμεταδότης Internet: μη ρυθμισμένος"),
                                 color = tokens.statusWarning,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
                             Text(
-                                text = "The relay is off. PulseMesh still works over Bluetooth and Wi-Fi. Turn it on to reach people over the internet; messages stay end-to-end encrypted.",
+                                text = AppStrings.tr(lang, "The relay is off. PulseMesh still works over Bluetooth and Wi-Fi. Turn it on to reach people over the internet; messages stay end-to-end encrypted.", "Ο αναμεταδότης είναι κλειστός. Το PulseMesh εξακολουθεί να λειτουργεί με Bluetooth και Wi-Fi. Ενεργοποιήστε τον για να φτάνετε σε ανθρώπους μέσω Internet· τα μηνύματα μένουν κρυπτογραφημένα από άκρο σε άκρο."),
                                 color = p.textSecondary,
                                 fontSize = 11.sp
                             )
                             Button(
                                 onClick = {
                                     relayPrefs.usernameRelayUrl = com.kostadinosk.pulsemesh.util.DevicePreferences.LEGACY_CLOUDFLARE_RELAY_URL
-                                    quickRelaySaved = "Relay turned on"
+                                    quickRelaySaved = AppStrings.tr(lang, "Relay turned on", "Ο αναμεταδότης ενεργοποιήθηκε")
                                 },
                                 shape = tokens.pillShape,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Turn on the PulseMesh relay", fontSize = 11.sp)
+                                Text(AppStrings.tr(lang, "Turn on the PulseMesh relay", "Ενεργοποίηση αναμεταδότη PulseMesh"), fontSize = 11.sp)
                             }
                             if (quickRelaySaved.isNotBlank()) {
                                 Text(quickRelaySaved, color = tokens.statusOnline, fontSize = 11.sp)
@@ -580,24 +580,24 @@ fun RadiosSettingsScreen(
                         }
                     }
                 }
-                SettingsToggleRow("Hotspot Web Portal & APK Beaming", state.webPortalStatus.portalUrl.ifBlank { "Serve iPhone PWA & Android APK over LAN" }, state.webPortalStatus.isRunning, onToggleWebPortal)
+                SettingsToggleRow(AppStrings.tr(lang, "Hotspot Web Portal & APK Beaming", "Διαδικτυακή πύλη Hotspot και μεταφορά APK"), state.webPortalStatus.portalUrl.ifBlank { AppStrings.tr(lang, "Serve iPhone PWA & Android APK over LAN", "Διανέμει το iPhone PWA και το Android APK μέσω LAN") }, state.webPortalStatus.isRunning, onToggleWebPortal)
                 val wifiPrefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
                 var autoJoinVerifiedWifi by remember { mutableStateOf(wifiPrefs.autoJoinVerifiedWifiEnabled) }
                 SettingsToggleRow(
-                    "Auto-join Wi-Fi (Verified contacts only)",
-                    "Skip Join popup only when a Safety-Number or QR-verified contact shares encrypted Wi-Fi credentials",
+                    AppStrings.tr(lang, "Auto-join Wi-Fi (Verified contacts only)", "Αυτόματη σύνδεση Wi-Fi (μόνο επαληθευμένες επαφές)"),
+                    AppStrings.tr(lang, "Skip Join popup only when a Safety-Number or QR-verified contact shares encrypted Wi-Fi credentials", "Παραλείπει το αναδυόμενο σύνδεσης μόνο όταν επαφή επαληθευμένη με Αριθμό Ασφαλείας ή QR μοιράζεται κρυπτογραφημένα στοιχεία Wi-Fi"),
                     autoJoinVerifiedWifi
                 ) {
                     autoJoinVerifiedWifi = !autoJoinVerifiedWifi
                     wifiPrefs.autoJoinVerifiedWifiEnabled = autoJoinVerifiedWifi
                 }
-                SettingsToggleRow("BLE 5 Coded PHY (Long Range)", "Extended Bluetooth range on supported chipsets", state.bleCodedPhyEnabled, onToggleBleCodedPhy)
+                SettingsToggleRow(AppStrings.tr(lang, "BLE 5 Coded PHY (Long Range)", "BLE 5 Coded PHY (μεγάλη εμβέλεια)"), AppStrings.tr(lang, "Extended Bluetooth range on supported chipsets", "Μεγαλύτερη εμβέλεια Bluetooth σε υποστηριζόμενα chipset"), state.bleCodedPhyEnabled, onToggleBleCodedPhy)
                 val prefs = remember(context) { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }
                 var compatModeTx by remember { mutableStateOf(prefs.compatibilityModeAdvertiseLegacy) }
                 var legacyCafeRx by remember { mutableStateOf(prefs.legacyBleCafeBeaconEnabled) }
                 SettingsToggleRow(
-                    "2.1.x BLE Compatibility Mode",
-                    "Alternates V2 + legacy 0xCAFE beacons so 2.1.x phones can discover you. Broadcasts a static 2.1.x ID until turned off (planned default OFF in 2.3.0).",
+                    AppStrings.tr(lang, "2.1.x BLE Compatibility Mode", "Λειτουργία συμβατότητας BLE 2.1.x"),
+                    AppStrings.tr(lang, "Alternates V2 + legacy 0xCAFE beacons so 2.1.x phones can discover you. Broadcasts a static 2.1.x ID until turned off (planned default OFF in 2.3.0).", "Εναλλάσσει φάρους V2 και παλαιού τύπου 0xCAFE ώστε τηλέφωνα 2.1.x να σας βρίσκουν. Εκπέμπει στατικό ID 2.1.x μέχρι να απενεργοποιηθεί (προγραμματισμένη προεπιλογή ΚΛΕΙΣΤΟ στην 2.3.0)."),
                     compatModeTx
                 ) {
                     compatModeTx = !compatModeTx
@@ -605,8 +605,8 @@ fun RadiosSettingsScreen(
                     prefs.compatibilityModeNoticeAcked = true
                 }
                 SettingsToggleRow(
-                    "Receive 2.1.x Legacy Beacons",
-                    "Shows 2.1.x phones as Legacy peer (unauthenticated). Never triggers SOS alarms or cleartext Wi-Fi auto-join.",
+                    AppStrings.tr(lang, "Receive 2.1.x Legacy Beacons", "Λήψη παλαιών φάρων 2.1.x"),
+                    AppStrings.tr(lang, "Shows 2.1.x phones as Legacy peer (unauthenticated). Never triggers SOS alarms or cleartext Wi-Fi auto-join.", "Εμφανίζει τηλέφωνα 2.1.x ως κόμβο παλαιού τύπου (χωρίς πιστοποίηση). Δεν ενεργοποιεί ποτέ συναγερμούς SOS ούτε αυτόματη σύνδεση σε μη κρυπτογραφημένο Wi-Fi."),
                     legacyCafeRx
                 ) {
                     legacyCafeRx = !legacyCafeRx
@@ -616,11 +616,11 @@ fun RadiosSettingsScreen(
                     ?: (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
                 SettingsToggleRow(
                     "Wi-Fi Aware (NAN) P2P",
-                    if (!wifiAwareSupported) "Not Supported" else "Zero-AP peer discovery on Android 10+",
+                    if (!wifiAwareSupported) AppStrings.tr(lang, "Not Supported", "Δεν υποστηρίζεται") else AppStrings.tr(lang, "Zero-AP peer discovery on Android 10+", "Εύρεση κόμβων χωρίς σημείο πρόσβασης σε Android 10+"),
                     wifiAwareSupported && state.wifiAwareEnabled,
                     { if (wifiAwareSupported) onToggleWifiAware() }
                 )
-                SettingsToggleRow("ATAK / WinTAK CoT UDP Bridge", "Multicast 239.2.3.1:6969 interoperability", state.isCotBridgeEnabled) { onToggleCotBridge(!state.isCotBridgeEnabled) }
+                SettingsToggleRow(AppStrings.tr(lang, "ATAK / WinTAK CoT UDP Bridge", "Γέφυρα ATAK / WinTAK CoT UDP"), AppStrings.tr(lang, "Multicast 239.2.3.1:6969 interoperability", "Διαλειτουργικότητα multicast 239.2.3.1:6969"), state.isCotBridgeEnabled) { onToggleCotBridge(!state.isCotBridgeEnabled) }
             }
         }
 
@@ -635,9 +635,9 @@ fun RadiosSettingsScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Router, contentDescription = null, tint = tokens.accentSecondary)
-                    Text("LoRa Hardware Companion", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(AppStrings.tr(lang, "LoRa Hardware Companion", "Συνοδευτικό υλικό LoRa"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
-                SettingsToggleRow("LoRa USB-OTG / BLE Bridge", state.loraBridgeState.statusText.ifBlank { "Meshtastic / MeshCore hardware companion" }, state.loraBridgeState.isConnected, onToggleLoraBridge)
+                SettingsToggleRow(AppStrings.tr(lang, "LoRa USB-OTG / BLE Bridge", "Γέφυρα LoRa USB-OTG / BLE"), state.loraBridgeState.statusText.ifBlank { AppStrings.tr(lang, "Meshtastic / MeshCore hardware companion", "Συνοδευτική συσκευή Meshtastic / MeshCore") }, state.loraBridgeState.isConnected, onToggleLoraBridge)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LoraProtocol.entries.forEach { proto ->
                         val selected = state.loraBridgeState.protocol == proto
@@ -654,7 +654,7 @@ fun RadiosSettingsScreen(
                         }
                     }
                     OutlinedButton(onClick = onScanLoraDevices, shape = tokens.pillShape) {
-                        Text("Scan", fontSize = 11.sp)
+                        Text(AppStrings.tr(lang, "Scan", "Σάρωση"), fontSize = 11.sp)
                     }
                 }
             }
@@ -679,6 +679,7 @@ fun SecuritySettingsScreen(
     onPurgeStalePeers: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = state.appLanguage
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
     var lockPinDraft by remember { mutableStateOf("") }
@@ -702,18 +703,18 @@ fun SecuritySettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Key, contentDescription = null, tint = tokens.statusOnline)
-                Text("End-to-End Encryption Keys", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(AppStrings.tr(lang, "End-to-End Encryption Keys", "Κλειδιά κρυπτογράφησης από άκρο σε άκρο"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             Text("Double Ratchet (PMDR3 Signed Prekeys) + ECDH P-256 + AES-256-GCM", color = tokens.statusOnline, fontSize = 11.sp)
-            Text("Not independently audited (uses standard Android JCA / WebCrypto primitives)", color = p.amber, fontSize = 10.sp)
-            Text("Fingerprint: ${state.ecFingerprint}", color = p.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            Text(AppStrings.tr(lang, "Not independently audited (uses standard Android JCA / WebCrypto primitives)", "Χωρίς ανεξάρτητο έλεγχο ασφαλείας (χρησιμοποιεί τα τυπικά Android JCA / WebCrypto)"), color = p.amber, fontSize = 10.sp)
+            Text(AppStrings.tr(lang, "Fingerprint: ${state.ecFingerprint}", "Αποτύπωμα: ${state.ecFingerprint}"), color = p.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRotateKeys, shape = tokens.buttonShape, modifier = Modifier.weight(1f)) {
-                    Text("Rotate Keys", fontSize = 12.sp)
+                    Text(AppStrings.tr(lang, "Rotate Keys", "Ανανέωση κλειδιών"), fontSize = 12.sp)
                 }
                 OutlinedButton(onClick = onCycleBurnTtl, shape = tokens.buttonShape, modifier = Modifier.weight(1f)) {
-                    val burn = if (state.messageBurnTtlSeconds <= 0) "Off" else "${state.messageBurnTtlSeconds}s"
-                    Text("Burn TTL: $burn", fontSize = 12.sp)
+                    val burn = if (state.messageBurnTtlSeconds <= 0) AppStrings.tr(lang, "Off", "Κλειστό") else "${state.messageBurnTtlSeconds}s"
+                    Text(AppStrings.tr(lang, "Burn TTL: $burn", "Αυτοκαταστροφή: $burn"), fontSize = 12.sp)
                 }
             }
         }
@@ -728,7 +729,7 @@ fun SecuritySettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.LocationOn, contentDescription = null, tint = tokens.accentSecondary)
-                Text("Location Sharing Privacy", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(AppStrings.tr(lang, "Location Sharing Privacy", "Ιδιωτικότητα κοινοποίησης θέσης"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LocationShareMode.entries.forEach { mode ->
@@ -743,7 +744,7 @@ fun SecuritySettingsScreen(
                             .clickable { onSelectLocationShareMode(mode) }
                     ) {
                         Text(
-                            text = mode.name,
+                            text = AppStrings.option(lang, mode.name),
                             color = if (active) Color.White else p.textSecondary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -765,16 +766,16 @@ fun SecuritySettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = tokens.accentPrimary)
-                Text("App Lock & Duress Protection", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(AppStrings.tr(lang, "App Lock & Duress Protection", "Κλείδωμα εφαρμογής και προστασία εξαναγκασμού"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            SettingsToggleRow("Biometric Unlock", "Use fingerprint / face unlock when App Lock is set", state.isBiometricUnlockEnabled) {
+            SettingsToggleRow(AppStrings.tr(lang, "Biometric Unlock", "Βιομετρικό ξεκλείδωμα"), AppStrings.tr(lang, "Use fingerprint / face unlock when App Lock is set", "Ξεκλείδωμα με δακτυλικό αποτύπωμα / πρόσωπο όταν υπάρχει κλείδωμα εφαρμογής"), state.isBiometricUnlockEnabled) {
                 onSetBiometricUnlock(!state.isBiometricUnlockEnabled)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = lockPinDraft,
                     onValueChange = { lockPinDraft = it.filter(Char::isDigit).take(8) },
-                    label = { Text("App Lock PIN (4-8 digits)") },
+                    label = { Text(AppStrings.tr(lang, "App Lock PIN (4-8 digits)", "PIN κλειδώματος (4-8 ψηφία)")) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -790,19 +791,19 @@ fun SecuritySettingsScreen(
                     enabled = lockPinDraft.length >= 4,
                     shape = tokens.buttonShape
                 ) {
-                    Text("Set")
+                    Text(AppStrings.tr(lang, "Set", "Ορισμός"))
                 }
             }
             if (state.hasAppLockPin) {
                 OutlinedButton(onClick = onClearAppLock, shape = tokens.buttonShape, modifier = Modifier.fillMaxWidth()) {
-                    Text("Disable App Lock")
+                    Text(AppStrings.tr(lang, "Disable App Lock", "Απενεργοποίηση κλειδώματος"))
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = duressPinDraft,
                     onValueChange = { duressPinDraft = it.filter(Char::isDigit).take(8) },
-                    label = { Text("Duress Wipe PIN (Optional)") },
+                    label = { Text(AppStrings.tr(lang, "Duress Wipe PIN (Optional)", "PIN διαγραφής εξαναγκασμού (προαιρετικό)")) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -817,7 +818,7 @@ fun SecuritySettingsScreen(
                     enabled = duressPinDraft.length >= 4,
                     shape = tokens.buttonShape
                 ) {
-                    Text("Save")
+                    Text(AppStrings.tr(lang, "Save", "Αποθήκευση"))
                 }
             }
         }
@@ -826,7 +827,7 @@ fun SecuritySettingsScreen(
         OutlinedButton(onClick = onPurgeStalePeers, shape = tokens.buttonShape, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Purge Stale / Offline Cached Peers")
+            Text(AppStrings.tr(lang, "Purge Stale / Offline Cached Peers", "Εκκαθάριση παλιών / εκτός σύνδεσης κόμβων"))
         }
     }
 }
@@ -846,6 +847,7 @@ fun SafetySettingsScreen(
     onToggleBreadcrumbRecording: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val lang = state.appLanguage
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
 
@@ -870,16 +872,16 @@ fun SafetySettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Map trail", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(AppStrings.tr(lang, "Map trail", "Διαδρομή στον χάρτη"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             SettingsToggleRow(
-                "Show my trail on the map",
-                "Turn off to hide the line. The trail is still recorded if recording is on.",
+                AppStrings.tr(lang, "Show my trail on the map", "Εμφάνιση της διαδρομής μου στον χάρτη"),
+                AppStrings.tr(lang, "Turn off to hide the line. The trail is still recorded if recording is on.", "Κλείστε το για να κρυφτεί η γραμμή. Η διαδρομή συνεχίζει να καταγράφεται αν είναι ενεργή η καταγραφή."),
                 state.showMapTrail,
                 onToggleMapTrailVisible
             )
             SettingsToggleRow(
-                "Record my trail",
-                "${state.breadcrumbs.size} points saved on this phone",
+                AppStrings.tr(lang, "Record my trail", "Καταγραφή της διαδρομής μου"),
+                AppStrings.tr(lang, "${state.breadcrumbs.size} points saved on this phone", "${state.breadcrumbs.size} σημεία αποθηκευμένα στο τηλέφωνο"),
                 state.isBreadcrumbRecording,
                 onToggleBreadcrumbRecording
             )
@@ -894,7 +896,7 @@ fun SafetySettingsScreen(
         ) {
             Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Open Offline Emergency Kit (SOS / Morse / Siren)", fontWeight = FontWeight.Bold)
+            Text(AppStrings.tr(lang, "Open Offline Emergency Kit (SOS / Morse / Siren)", "Άνοιγμα κιτ έκτακτης ανάγκης (SOS / Morse / Σειρήνα)"), fontWeight = FontWeight.Bold)
         }
 
         // ICE Medical Card
@@ -907,21 +909,21 @@ fun SafetySettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.HealthAndSafety, contentDescription = null, tint = tokens.statusDanger)
-                Text("ICE Emergency Medical Card", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(AppStrings.tr(lang, "ICE Emergency Medical Card", "Κάρτα ιατρικών στοιχείων ICE"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = blood, onValueChange = { blood = it.take(10) }, label = { Text("Blood Type") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = contact, onValueChange = { contact = it.take(36) }, label = { Text("ICE Contact") }, singleLine = true, modifier = Modifier.weight(1.4f))
+                OutlinedTextField(value = blood, onValueChange = { blood = it.take(10) }, label = { Text(AppStrings.tr(lang, "Blood Type", "Ομάδα αίματος")) }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = contact, onValueChange = { contact = it.take(36) }, label = { Text(AppStrings.tr(lang, "ICE Contact", "Επαφή ICE")) }, singleLine = true, modifier = Modifier.weight(1.4f))
             }
-            OutlinedTextField(value = allergies, onValueChange = { allergies = it.take(80) }, label = { Text("Allergies / Conditions") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = notes, onValueChange = { notes = it.take(160) }, label = { Text("Medical Notes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = allergies, onValueChange = { allergies = it.take(80) }, label = { Text(AppStrings.tr(lang, "Allergies / Conditions", "Αλλεργίες / Παθήσεις")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = notes, onValueChange = { notes = it.take(160) }, label = { Text(AppStrings.tr(lang, "Medical Notes", "Ιατρικές σημειώσεις")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Button(
                 onClick = { onSaveIceCard(blood.trim(), allergies.trim(), notes.trim(), contact.trim()) },
                 shape = tokens.buttonShape,
                 colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = if (tokens.isDark) Color.Black else Color.White),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Save ICE Medical Card", fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(lang, "Save ICE Medical Card", "Αποθήκευση κάρτας ICE"), fontWeight = FontWeight.Bold)
             }
         }
 
@@ -935,10 +937,10 @@ fun SafetySettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Security, contentDescription = null, tint = tokens.statusWarning)
-                Text("Dead-Man Check-In Timer", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(AppStrings.tr(lang, "Dead-Man Check-In Timer", "Χρονοδιακόπτης check-in Dead-Man"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Off", 30 to "30m", 60 to "1h", 180 to "3h").forEach { (mins, label) ->
+                listOf(0 to AppStrings.tr(lang, "Off", "Κλειστό"), 30 to "30m", 60 to "1h", 180 to "3h").forEach { (mins, label) ->
                     val active = state.deadManSwitchMinutes == mins
                     Surface(
                         color = if (active) tokens.statusWarning else p.surfaceVariant,
@@ -955,13 +957,13 @@ fun SafetySettingsScreen(
             }
             if (state.deadManSwitchMinutes > 0) {
                 OutlinedButton(onClick = onCheckInDeadMan, shape = tokens.buttonShape, modifier = Modifier.fillMaxWidth()) {
-                    Text("Check In Now (Reset Countdown)")
+                    Text(AppStrings.tr(lang, "Check In Now (Reset Countdown)", "Check-in τώρα (μηδενισμός αντίστροφης)"))
                 }
             }
 
             SettingsToggleRow(
-                title = "Geofence Perimeter Alert",
-                subtitle = if (state.geofenceEnabled) "Active (${state.geofenceRadiusMeters}m radius)" else "Alert if you drift outside a set perimeter",
+                title = AppStrings.tr(lang, "Geofence Perimeter Alert", "Ειδοποίηση Περιμέτρου (Geofence)"),
+                subtitle = if (state.geofenceEnabled) AppStrings.tr(lang, "Active (${state.geofenceRadiusMeters}m radius)", "Ενεργό (ακτίνα ${state.geofenceRadiusMeters}m)") else AppStrings.tr(lang, "Alert if you drift outside a set perimeter", "Ειδοποίηση αν βγείτε από την καθορισμένη περίμετρο"),
                 checked = state.geofenceEnabled
             ) {
                 onConfigureGeofence(!state.geofenceEnabled, state.geofenceRadiusMeters.coerceAtLeast(250))
@@ -971,7 +973,7 @@ fun SafetySettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Radar, contentDescription = null, tint = tokens.accentSecondary, modifier = Modifier.size(16.dp))
                     Text(
-                        text = "Barometer: ${"%.1f".format(state.barometricPressureHpa)} hPa • ${state.weatherTrendLabel}",
+                        text = AppStrings.tr(lang, "Barometer: ${"%.1f".format(state.barometricPressureHpa)} hPa • ${state.weatherTrendLabel}", "Βαρόμετρο: ${"%.1f".format(state.barometricPressureHpa)} hPa • ${com.kostadinosk.pulsemesh.util.AppStrings.weatherTrendLabel(state.appLanguage, state.weatherTrendLabel)}"),
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
@@ -1023,7 +1025,7 @@ fun PreviewProfileSettings() {
 
 /** Collapsible header that hides the less common radio options by default. */
 @Composable
-internal fun AdvancedRadiosHeader(expanded: Boolean, onToggle: () -> Unit) {
+internal fun AdvancedRadiosHeader(lang: String, expanded: Boolean, onToggle: () -> Unit) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
     Row(
@@ -1037,14 +1039,14 @@ internal fun AdvancedRadiosHeader(expanded: Boolean, onToggle: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("Advanced radios", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(AppStrings.tr(lang, "Advanced radios", "Προηγμένα ραδιόφωνα"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(
-                "Internet relay, long range Bluetooth, Wi-Fi Aware, hotspot portal, ATAK, LoRa and compatibility modes",
+                AppStrings.tr(lang, "Internet relay, long range Bluetooth, Wi-Fi Aware, hotspot portal, ATAK, LoRa and compatibility modes", "Αναμεταδότης Internet, Bluetooth μεγάλης εμβέλειας, Wi-Fi Aware, πύλη hotspot, ATAK, LoRa και λειτουργίες συμβατότητας"),
                 color = p.textSecondary,
                 fontSize = 11.sp
             )
         }
-        Text(if (expanded) "Hide" else "Show", color = tokens.accentSecondary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text(if (expanded) AppStrings.tr(lang, "Hide", "Απόκρυψη") else AppStrings.tr(lang, "Show", "Εμφάνιση"), color = tokens.accentSecondary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
 }
 
@@ -1056,7 +1058,7 @@ private fun PreviewAdvancedRadiosCollapsed() {
         themeBrightness = com.kostadinosk.pulsemesh.util.ThemeBrightness.DARK
     ) {
         androidx.compose.material3.Surface(color = LocalPulseTokens.current.palette.surface) {
-            AdvancedRadiosHeader(expanded = false, onToggle = {})
+            AdvancedRadiosHeader(lang = "en", expanded = false, onToggle = {})
         }
     }
 }
@@ -1069,7 +1071,7 @@ private fun PreviewAdvancedRadiosExpanded() {
         themeBrightness = com.kostadinosk.pulsemesh.util.ThemeBrightness.DARK
     ) {
         androidx.compose.material3.Surface(color = LocalPulseTokens.current.palette.surface) {
-            AdvancedRadiosHeader(expanded = true, onToggle = {})
+            AdvancedRadiosHeader(lang = "en", expanded = true, onToggle = {})
         }
     }
 }
