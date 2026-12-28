@@ -309,6 +309,13 @@ internal fun MeshViewModel.handleFileAck(c: IncomingPacketContext): Boolean {
             forgetSeenPacketId(packet.packetId)
             return true
         }
+        // A file of a group is delivered when every member has it, not when one does.
+        if (done.threadId.startsWith("group_")) {
+            val confirmed = fileLink.groupConfirmations.merge(done.entryId, setOf(identityId)) { a, b -> a + b }.orEmpty()
+            val others = myGroup(done.threadId.removePrefix("group_"))?.memberIds.orEmpty()
+                .filter { normalizeId(it) != normSelf }
+            if (others.any { member -> confirmed.none { isSameContact(it, member) } }) return true
+        }
         if (done.entryId.isBlank() ||
             !persistentChatManager.markPacketDelivered(done.entryId, effectiveCallsign, isFileAck = true)
         ) return true

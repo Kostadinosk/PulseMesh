@@ -66,11 +66,14 @@ internal fun suggestedFileName(name: String): String = name.substringAfterLast('
     .takeLast(MAX_SUGGESTED_CHARS)
     .ifBlank { "file" }
 
-/** Decrypts a stored file into [out]. False if it is not there any more. */
-internal fun writeAttachment(context: Context, blobPath: String, out: OutputStream): Boolean {
+/**
+ * Decrypts a stored file and writes it where [open] leads. The place is opened, and so emptied, only when there is
+ * something to write. False if the file is not there any more.
+ */
+internal fun writeAttachment(context: Context, blobPath: String, open: () -> OutputStream?): Boolean {
     val bytes = MediaBlobStore(context).readDecryptedBlob(blobPath) ?: return false
-    out.write(bytes)
-    out.flush()
+    val out = open() ?: return false
+    out.use { it.write(bytes) }
     return true
 }
 
@@ -100,7 +103,7 @@ internal fun rememberFileSaver(language: String): (MeshPacket) -> Unit {
         if (uri != null && path.isNotBlank()) scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { writeAttachment(context, path, it) } == true
+                    writeAttachment(context, path) { context.contentResolver.openOutputStream(uri, "wt") }
                 }.getOrDefault(false)
             }
             val text = if (saved) AppStrings.tr(language, "File saved", "Το αρχείο αποθηκεύτηκε")

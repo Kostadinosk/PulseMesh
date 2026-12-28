@@ -118,7 +118,11 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             val claim = if (received.type != ChunkedFileTransferManager.TYPE_FILE_CHUNK) null
             else chunkedFileTransferManager.claim(received.payload, normSrc, ::normalizeId)
             if (claim == ChunkedFileTransferManager.ChunkClaim.REPEAT) return null
-            val allowance = if (claim == ChunkedFileTransferManager.ChunkClaim.EXPECTED) fileLink.chunkAllowance else floodController
+            val allowance = when (claim) {
+                ChunkedFileTransferManager.ChunkClaim.EXPECTED -> fileLink.chunkAllowance
+                ChunkedFileTransferManager.ChunkClaim.UNMATCHED -> fileLink.unmatchedAllowance
+                else -> floodController
+            }
             if (!allowance.allowFromSource(normSrc, fileLink.floodClock())) return null
         }
         if (received.headerSig.isBlank() && SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {

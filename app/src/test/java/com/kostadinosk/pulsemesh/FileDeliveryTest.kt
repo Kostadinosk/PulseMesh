@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.MeshGroup
+import com.kostadinosk.pulsemesh.service.SendProbe
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
 import com.kostadinosk.pulsemesh.service.FileCrypto
@@ -30,6 +33,7 @@ import java.security.MessageDigest
 import java.util.Collections
 import java.util.Random
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,7 +121,7 @@ class FileDeliveryTest : PeerIdentityTestBase() {
 
         val entry = entries(vm, chat).single()
         val saved = ByteArrayOutputStream()
-        assertTrue(writeAttachment(app, entry.attachmentPath, saved))
+        assertTrue(writeAttachment(app, entry.attachmentPath) { saved })
         assertArrayEquals(content, saved.toByteArray())
     }
 
@@ -181,6 +185,184 @@ class FileDeliveryTest : PeerIdentityTestBase() {
         settle(3_000) { chunks().isNotEmpty() }
 
         assertEquals(1, chunks().size)
+    }
+
+    // --- The recipient's own radios -------------------------------------------------------------
+
+    private val probed = Collections.synchronizedList(mutableListOf<SendProbe.Sent>())
+
+    @After
+    fun stopProbing() {
+        SendProbe.listener = null
+    }
+
+    private fun radioChunks(link: SendProbe.Link) = probed.toList()
+        .count { it.link == link && it.text.contains("\"FILE_CHUNK\"") }
+
+    private fun probe() {
+        probed.clear()
+        SendProbe.listener = { probed += it }
+    }
+
+    @Test
+    fun aWifiLinkToSomeoneElseDoesNotCarryAFileForAnInternetOnlyContact() {
+        val vm = tapped()
+        vm.fileLink.hasWifiLink = { true }
+        knownContact(vm, over = "HOTSPOT WIFI")
+        val (_, far) = knownContact(vm, over = "HYBRID CELL")
+        vm.toggleInternetEnabled(true)
+        wire.clear()
+
+        vm.sendFileAttachment(far, "a.txt", "text/plain", "hello".toByteArray())
+        idle()
+
+        assertTrue(entries(vm, far).isEmpty())
+        assertTrue(vm.uiState.value.dmSecurityErrorBanner.contains("nearby"))
+    }
+
+    @Test
+    fun aBluetoothContactGetsTheBluetoothLimitAndRadioAlsoWhenWifiLinksSomeoneElse() {
+        val vm = tapped()
+        vm.fileLink.hasWifiLink = { true }
+        knownContact(vm, over = "HOTSPOT WIFI")
+        val (_, thread) = knownContact(vm)
+        vm.toggleInternetEnabled(false)
+        wire.clear()
+
+        vm.sendFileAttachment(thread, "big.bin", "application/octet-stream", ByteArray(3 * 1024 * 1024))
+        idle()
+        assertTrue(entries(vm, thread).isEmpty())
+        assertTrue(vm.uiState.value.dmSecurityErrorBanner.contains("2 MB"))
+
+        probe()
+        vm.sendFileAttachment(thread, "a.bin", "application/octet-stream", bytes(5_000))
+        settle(5_000) { radioChunks(SendProbe.Link.BLUETOOTH) >= 3 }
+
+        assertEquals("2 KB chunks", 3, chunks().size)
+        assertEquals(3, radioChunks(SendProbe.Link.BLUETOOTH))
+        assertEquals(0, radioChunks(SendProbe.Link.WIFI))
+    }
+
+    @Test
+    fun aWifiContactGetsLargeChunksAndTheLargerLimit() {
+        val vm = tapped()
+        vm.fileLink.hasWifiLink = { true }
+        val (_, thread) = knownContact(vm, over = "HOTSPOT WIFI")
+        vm.toggleInternetEnabled(true)
+        wire.clear()
+        probe()
+
+        vm.sendFileAttachment(thread, "big.bin", "application/octet-stream", bytes(3 * 1024 * 1024))
+        settle { chunks().size >= 96 }
+
+        assertEquals(96, chunks().size)
+        assertEquals(0, radioChunks(SendProbe.Link.BLUETOOTH))
+    }
+
+    // --- A lost offer ---------------------------------------------------------------------------
+
+    @Test
+    fun aFileWhoseFirstOfferWasLostArrivesWithTheRetryAndTheSenderIsNotRateLimited() {
+        var vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.toggleInternetEnabled(false)
+        val content = bytes(200_000)
+        wire.clear()
+        vm.sendFileAttachment(thread, "a.bin", "application/octet-stream", content)
+        settle { chunks().size >= 98 }
+        val sent = chunks()
+        val offerText = opens(vm, b, wire.first { it.type == "E2EE_DM" })!!
+        vm = anotherPhone(vm)
+        vm.receive(announce(b))
+        var now = 30_000_000L
+        vm.fileLink.floodClock = { now }
+
+        // The offer is lost: the chunks come first, then another message, then the offer again.
+        for (chunk in sent) {
+            now += ChunkedFileTransferManager.BLUETOOTH_PAUSE_MS
+            vm.receive(chunk.copy(srcNodeId = b.id, dstNodeId = vm.uiState.value.localNodeId, senderPubKey = ""))
+        }
+        vm.receive(packet(b, "CHAT", "still heard", pk = ""))
+        assertTrue(vm.persistentChatManager.getPacketsForThread("channel_primary").any { it.content == "still heard" })
+        vm.receive(dm(vm, b, offerText))
+
+        val chat = "dm_" + vm.prefs.peerIds.uiIdOf(b.id)
+        settle(5_000) { entries(vm, chat).any { it.attachmentPath.isNotBlank() } }
+        assertArrayEquals(content, vm.chunkedFileTransferManager.readEncryptedAttachment(entries(vm, chat).single().attachmentPath))
+    }
+
+    // --- Waiting, groups, photos ----------------------------------------------------------------
+
+    @Test
+    fun aWaitingFileRefusedWhenTheKeyArrivesGoesWhenTheContactIsNearby() {
+        val vm = tapped()
+        val b = phone()
+        val thread = "dm_${b.id}"
+        vm.sendFileAttachment(thread, "a.txt", "text/plain", "hello".toByteArray())
+        idle()
+        wire.clear()
+        vm.toggleInternetEnabled(true)
+
+        vm.receive(announce(b).copy(sourceTransport = "HYBRID CELL"))
+        assertTrue(wire.none { it.type.startsWith("FILE_") || it.type == "E2EE_DM" })
+
+        vm.receive(packet(b, "HEARTBEAT", "here").copy(sourceTransport = "BLE GATT"))
+        settle(5_000) { chunks().isNotEmpty() }
+
+        assertEquals(1, chunks().size)
+        assertEquals(1, wire.count { it.type == "E2EE_DM" })
+    }
+
+    @Test
+    fun aGroupFileIsDeliveredOnlyWhenEveryMemberHasIt() {
+        val vm = tapped()
+        val b = phone()
+        val c = phone()
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        val me = vm.uiState.value.localNodeId
+        vm.prefs.saveGroupAesKey("g1", key)
+        vm.prefs.saveMeshGroups(listOf(MeshGroup("g1", "Team", listOf(b.id, c.id, me), groupKeyBase64 = key)))
+        vm.toggleInternetEnabled(false)
+        wire.clear()
+        vm.sendFileAttachment("group_g1", "a.txt", "text/plain", "hello".toByteArray())
+        settle(3_000) { chunks().isNotEmpty() }
+        val text = TacticalE2eeManager.decryptWithGroupKey(wire.first { it.type == "GROUP_CHAT" }.payload, key)!!
+        val offer = FileCrypto.readOffer(text)!!
+        val proof = FileCrypto.ackProof(offer.key, offer.transferId)
+        val ack = JSONObject().put("tid", offer.transferId).put("p", proof).toString()
+        fun confirm(p: Phone) = vm.receive(packet(p, "FILE_ACK", ack, dst = me, pk = "", id = "fack_${offer.transferId}"))
+
+        confirm(b)
+        confirm(b)
+        assertFalse(entries(vm, "group_g1").single().isDelivered)
+        confirm(c)
+
+        assertTrue(entries(vm, "group_g1").single().isDelivered)
+    }
+
+    @Test
+    fun aPhotoOverTheLimitIsRefusedAndOneRefusedAfterShrinkingLeavesNothingStored() {
+        val vm = tapped()
+        val (_, thread) = knownContact(vm)
+        vm.toggleInternetEnabled(false)
+        fun stored() = java.io.File(app.filesDir, "media_blobs").list()?.size ?: 0
+        val before = stored()
+
+        vm.sendFileAttachment(thread, "p.jpg", "image/jpeg", ByteArray(32 * 1024 * 1024 + 1))
+        idle()
+
+        assertTrue(vm.uiState.value.dmSecurityErrorBanner.startsWith("File not sent"))
+        assertTrue(entries(vm, thread).isEmpty())
+        assertEquals(before, stored())
+    }
+
+    @Test
+    fun aFileThatCannotBeDecryptedDoesNotTouchTheChosenPlace() {
+        var opened = false
+
+        assertFalse(writeAttachment(app, "media_blobs/missing.enc") { opened = true; ByteArrayOutputStream() })
+
+        assertFalse(opened)
     }
 
     // --- Saving ---------------------------------------------------------------------------------

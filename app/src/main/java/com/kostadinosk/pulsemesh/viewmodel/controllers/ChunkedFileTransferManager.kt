@@ -99,9 +99,12 @@ class ChunkedFileTransferManager(context: Context) {
         const val PLAIN_STALL_MS = 5_000L
         const val VOICE_NOTE_MIME = "audio/pulsemesh-voicenote"
 
-        /** Chunks that came before their offer: this many at most, from one sender and in total. */
-        const val MAX_HELD_PER_SENDER = 32
-        const val MAX_HELD = 64
+        /**
+         * Chunks that came before their offer: this many at most, from one sender and in total. Enough for a whole
+         * Bluetooth file, so that one whose offer is lost arrives with the offer's retry.
+         */
+        const val MAX_HELD_PER_SENDER = 1100
+        const val MAX_HELD = 2200
         const val HELD_MS = 5 * 60_000L
         private const val MAX_HELD_CHARS = 48_000
         private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
@@ -114,6 +117,9 @@ class ChunkedFileTransferManager(context: Context) {
 
     /** Bounded by the heap: the chunks are held in memory until the file is complete. Tests set this. */
     internal var maxBufferedBytes = minOf(MAX_BUFFERED_BYTES, Runtime.getRuntime().maxMemory() / 4)
+
+    /** What the held chunks of everyone may take, in characters, and half of it those of one sender. */
+    private val maxHeldTotalChars = minOf(8_000_000L, Runtime.getRuntime().maxMemory() / 32)
 
     /** Transfers that are complete here. Their chunks still arrive, over another radio or sent again. */
     private val done = LinkedHashSet<String>()
@@ -430,7 +436,10 @@ class ChunkedFileTransferManager(context: Context) {
         if (held.count { it.sender == sender } > MAX_HELD_PER_SENDER) {
             held.removeAt(held.indexOfFirst { it.sender == sender })
         }
-        if (held.size > MAX_HELD) held.removeAt(0)
+        while (held.sumOf { if (it.sender == sender) it.payload.length else 0 } > maxHeldTotalChars / 2) {
+            held.removeAt(held.indexOfFirst { it.sender == sender })
+        }
+        while (held.size > MAX_HELD || held.sumOf { it.payload.length } > maxHeldTotalChars) held.removeAt(0)
     }
 
     private fun takeHeldChunks(transferId: String): FileTransferProgress? {
@@ -448,6 +457,8 @@ class ChunkedFileTransferManager(context: Context) {
         EXPECTED,
         /** A chunk that is here already. */
         REPEAT,
+        /** A chunk whose offer is not here: lost or late. */
+        UNMATCHED,
         OTHER
     }
 
@@ -457,7 +468,7 @@ class ChunkedFileTransferManager(context: Context) {
         val tid = obj.optString("tid")
         val idx = obj.optInt("idx", -1)
         if (tid in done) return ChunkClaim.REPEAT
-        val session = inboundMap[tid] ?: return ChunkClaim.OTHER
+        val session = inboundMap[tid] ?: return if (tid.isBlank()) ChunkClaim.OTHER else ChunkClaim.UNMATCHED
         if (session.key == null && normalize(session.sender) != normSender) return ChunkClaim.OTHER
         if (idx !in session.chunks.indices) return ChunkClaim.OTHER
         return if (session.chunks[idx] == null) ChunkClaim.EXPECTED else ChunkClaim.REPEAT

@@ -424,7 +424,7 @@ internal fun MeshViewModel.retrySendChatPacketImpl(
     val prepare = {
         chunkedFileTransferManager.readEncryptedAttachment(packet.attachmentPath)?.let {
             outgoingFile(
-                packet.attachmentName, packet.attachmentMime, it,
+                threadId, packet.attachmentName, packet.attachmentMime, it,
                 ref = if (wasSent) FileCrypto.refOf(packet.id) else ""
             )
         }
@@ -1091,13 +1091,15 @@ internal class OutgoingFile(val offer: FileOffer, val bytes: ByteArray, val blob
     val entryContent get() = "[[PM_FILE]]:${offer.name} (${offer.size}B)"
 }
 
-private fun MeshViewModel.fileChunkSize() =
-    if (autoHotspotNegotiator.hasHighSpeedLink()) ChunkedFileTransferManager.CHUNK_SIZE_BYTES else 2048
+private fun MeshViewModel.fileChunkSize(threadId: String) =
+    if (fileRoute(threadId)?.isFast == true) ChunkedFileTransferManager.CHUNK_SIZE_BYTES else 2048
 
 /** A new key and transfer ID for [bytes], and the message that offers them. */
-internal fun MeshViewModel.outgoingFile(fileName: String, mimeType: String, bytes: ByteArray, ref: String = ""): OutgoingFile {
+internal fun MeshViewModel.outgoingFile(
+    threadId: String, fileName: String, mimeType: String, bytes: ByteArray, ref: String = ""
+): OutgoingFile {
     // A large file needs larger chunks to stay within their limit.
-    val chunkSize = maxOf(fileChunkSize(), (bytes.size + FileCrypto.MAX_CHUNKS - 1) / FileCrypto.MAX_CHUNKS)
+    val chunkSize = maxOf(fileChunkSize(threadId), (bytes.size + FileCrypto.MAX_CHUNKS - 1) / FileCrypto.MAX_CHUNKS)
         .coerceAtMost(FileCrypto.MAX_CHUNK_BYTES)
     val offer = FileOffer(
         name = fileName,
@@ -1132,17 +1134,20 @@ internal fun MeshViewModel.sendFileChunks(threadId: String, dest: String, file: 
             key = offer.key,
             entryId = entryId
         ),
+        threadId,
         entryId
     )
 }
 
 private fun MeshViewModel.transmitFilePackets(
     packets: List<com.kostadinosk.pulsemesh.service.WireMeshPacket>,
+    threadId: String,
     entryId: String
 ) {
     val st = _uiState.value
-    val pause = if (autoHotspotNegotiator.hasHighSpeedLink()) ChunkedFileTransferManager.WIFI_PAUSE_MS
-    else ChunkedFileTransferManager.BLUETOOTH_PAUSE_MS
+    // Nobody heard: a file that was checked a moment ago goes over both.
+    val route = fileRoute(threadId) ?: FileRoute(wifi = true, bluetooth = true)
+    val pause = if (route.isFast) ChunkedFileTransferManager.WIFI_PAUSE_MS else ChunkedFileTransferManager.BLUETOOTH_PAUSE_MS
     val older = fileLink.jobs.remove(entryId)
     older?.cancel()
     fileLink.jobs[entryId] = viewModelScope.launch(Dispatchers.IO) {
@@ -1157,8 +1162,11 @@ private fun MeshViewModel.transmitFilePackets(
                     delay(50L)
                     waited += 50L
                 }
-                sendMeshPacket(pkt.copy(srcNodeId = st.localNodeId, srcCallsign = st.operatorCallsign))
+                val own = pkt.copy(srcNodeId = st.localNodeId, srcCallsign = st.operatorCallsign)
+                // The offer of a public file goes as every message does.
+                if (own.type == ChunkedFileTransferManager.TYPE_FILE_CHUNK) sendFileChunk(own, route) else sendMeshPacket(own)
             }
+            pulseMeshWebServer.notifyStateChanged()
         }
     }
 }
@@ -1173,12 +1181,21 @@ internal fun MeshViewModel.sendFileAttachmentImpl(threadId: String, fileName: St
         )
         return
     }
+    // A picked file is read only so far as to show that it is too large: it is not made smaller from a part of it.
+    if (rawBytes.size > ChunkedFileTransferManager.MAX_WIFI_BYTES) return refuseLargeFile()
     val isPhoto = mimeType.startsWith("image/", ignoreCase = true)
     // A photo is made smaller first.
     if (!isPhoto && !checkFileCanArrive(threadId, rawBytes.size.toLong())) return
-    val isFast = autoHotspotNegotiator.hasHighSpeedLink()
+    val isFast = fileRoute(threadId)?.isFast == true
     // Nothing of a file of a private or group chat goes out in the clear: its offer is a message of the chat.
     val isPrivate = threadId.startsWith("dm_") || threadId.startsWith("group_")
+
+    /** A photo can be refused only after it was made smaller and stored. What was stored goes then. */
+    fun arrives(size: Int, blobPath: String): Boolean {
+        if (!isPhoto || checkFileCanArrive(threadId, size.toLong())) return true
+        if (!persistentChatManager.isAttachmentInUse(blobPath)) chunkedFileTransferManager.deleteAttachment(blobPath)
+        return false
+    }
 
     // Makes the file ready, and returns what sends it.
     fun prepare(): (() -> Unit)? {
@@ -1188,19 +1205,15 @@ internal fun MeshViewModel.sendFileAttachmentImpl(threadId: String, fileName: St
             rawBytes
         }
         return if (isPrivate) {
-            val file = outgoingFile(fileName, mimeType, bytes)
+            val file = outgoingFile(threadId, fileName, mimeType, bytes)
             val send = {
-                if (!isPhoto || checkFileCanArrive(threadId, bytes.size.toLong())) {
-                    sendMessageInThreadImpl(threadId, file.text, file)
-                }
+                if (arrives(bytes.size, file.blobPath)) sendMessageInThreadImpl(threadId, file.text, file)
             }
             send
         } else {
             val blobPath = chunkedFileTransferManager.storeAttachment(bytes)
             val send = {
-                if (!isPhoto || checkFileCanArrive(threadId, bytes.size.toLong())) {
-                    sendPublicFile(threadId, fileName, mimeType, bytes, blobPath)
-                }
+                if (arrives(bytes.size, blobPath)) sendPublicFile(threadId, fileName, mimeType, bytes, blobPath)
             }
             send
         }
@@ -1228,7 +1241,7 @@ private fun MeshViewModel.sendPublicFile(threadId: String, fileName: String, mim
         fileName = fileName,
         mimeType = mimeType,
         rawBytes = bytes,
-        chunkSize = fileChunkSize(),
+        chunkSize = fileChunkSize(threadId),
         storedBlobPath = blobPath
     )
     val msgPkt = MeshPacket(
@@ -1239,7 +1252,7 @@ private fun MeshViewModel.sendPublicFile(threadId: String, fileName: String, mim
         type = PacketType.TEXT,
         content = "[[PM_FILE]]:$fileName (${bytes.size}B)",
         hops = 0,
-        transport = if (autoHotspotNegotiator.hasHighSpeedLink()) "Wi-Fi Direct / Hybrid" else "BLE Mesh",
+        transport = if (fileRoute(threadId)?.wifi == true) "Wi-Fi Direct / Hybrid" else "BLE Mesh",
         rawHexBadge = "[$tid | FILE ${bytes.size}B]",
         isIncoming = false,
         attachmentPath = blobPath,
@@ -1252,7 +1265,7 @@ private fun MeshViewModel.sendPublicFile(threadId: String, fileName: String, mim
         _uiState.update { it.copy(activeThreadPackets = persistentChatManager.getPacketsForThread(threadId)) }
     }
     refreshConversationsList()
-    transmitFilePackets(wirePackets, tid)
+    transmitFilePackets(wirePackets, threadId, tid)
 }
 
 internal fun MeshViewModel.sendQuickStatusImpl(status: QuickStatusCode, speakAloud: Boolean = _uiState.value.quickStatusVoiceEnabled) {
