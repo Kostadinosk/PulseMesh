@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import com.kostadinosk.pulsemesh.ui.screens.MessageBubble
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
@@ -1424,6 +1425,7 @@ class MessageChangeBubbleTest {
     @Test
     fun anOwnTextOffersEdit() {
         show(own("t1", "hello"))
+        compose.onNodeWithTag("bubble_t1").performClick()
         compose.onNodeWithTag("bubble_edit_btn_t1").assertExists()
         compose.onNodeWithTag("bubble_change_note_t1").assertDoesNotExist()
     }
@@ -1431,6 +1433,7 @@ class MessageChangeBubbleTest {
     @Test
     fun anOwnFileOffersNoEdit() {
         show(own("f1", "[[PM_FILE]]:plan.pdf (100B)").copy(attachmentName = "plan.pdf", attachmentSizeBytes = 100L))
+        compose.onNodeWithTag("bubble_f1").performClick()
         compose.onNodeWithTag("bubble_edit_btn_f1").assertDoesNotExist()
         compose.onNodeWithTag("bubble_unsend_btn_f1").assertExists()
     }

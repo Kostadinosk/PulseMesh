@@ -424,8 +424,7 @@ class V200UiAndFeaturesTest {
             }
         }
         composeTestRule.onNodeWithTag("chat_search_toggle_button").assertExists()
-        composeTestRule.onNodeWithTag("chat_connect_username_button").assertExists()
-        composeTestRule.onNodeWithTag("create_new_group_button").assertExists()
+        composeTestRule.onNodeWithTag("chat_new_button").assertExists()
         composeTestRule.onNodeWithTag("quick_status_expand_toggle").assertExists()
         composeTestRule.onNodeWithTag("voice_quick_route_pill").assertExists()
         composeTestRule.onNodeWithTag("phone_dialer_page").assertExists()

@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -79,6 +80,10 @@ import com.kostadinosk.pulsemesh.R
 import com.kostadinosk.pulsemesh.ui.theme.LocalGlassTokens
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.ThemeBrightness
 import com.kostadinosk.pulsemesh.util.ThemePreset
@@ -86,6 +91,15 @@ import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+
+enum class TopBarMode {
+    /** Status pill, connect hub and SOS, on the Map, Calls and Settings tabs. */
+    STANDARD,
+    /** The title of the chat list with SOS. Connect & Share is under "New chat". */
+    CHAT_LIST,
+    /** Inside a chat, which has its own header: only the SOS warning stays. */
+    WARNINGS_ONLY
+}
 
 /**
  * PulseMesh v2.0 Compact 1-Row Practical Top Bar:
@@ -106,7 +120,8 @@ fun PulseMeshTopBar(
     onOpenTelemetryDrawer: () -> Unit = onToggleTransportMode,
     onOpenConnectHub: () -> Unit = onAutoConnectHotspot,
     onOpenSosDrawer: () -> Unit = onToggleSos,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    mode: TopBarMode = TopBarMode.STANDARD
 ) {
     val tokens = LocalPulseTokens.current
     val glass = LocalGlassTokens.current
@@ -116,7 +131,9 @@ fun PulseMeshTopBar(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (p.isLiquidGlass && !glass.reduceTransparency) {
+                if (mode != TopBarMode.STANDARD) {
+                    Modifier
+                } else if (p.isLiquidGlass && !glass.reduceTransparency) {
                     val topGloss = glass.specularHighlight
                     val baseGlass = p.topBarBg
                     val rimLine = glass.glassBorderLight
@@ -205,6 +222,8 @@ fun PulseMeshTopBar(
             }
         }
 
+        if (mode == TopBarMode.WARNINGS_ONLY) return@Column
+
         // Compact 1-row main bar
         Row(
             modifier = Modifier
@@ -240,6 +259,50 @@ fun PulseMeshTopBar(
             val batterySegment = if (tokens.showHudTelemetryBadges) {
                 " • ${AppStrings.tr(state.appLanguage, "Battery", "Μπατ.")} ${state.realBatteryPercent}%"
             } else ""
+            if (mode == TopBarMode.CHAT_LIST) {
+                val look = chatLook()
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = AppStrings.tr(state.appLanguage, "Chats", "Συνομιλίες"),
+                        color = look.ink,
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 26.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable { onOpenTelemetryDrawer() }
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "$peopleText, $modeLabel$batterySegment. Tap for link details."
+                            }
+                            .testTag("top_bar_mesh_status_pill")
+                    ) {
+                        Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(statusColor))
+                        Text(
+                            text = "$peopleText • $modeLabel$batterySegment",
+                            color = look.muted,
+                            fontFamily = look.metaFont,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(Icons.Default.ExpandMore, contentDescription = null, tint = look.muted, modifier = Modifier.size(16.dp))
+                    }
+                }
+                if (!state.hasRequiredPermissions && state.showPermissionsBanner) {
+                    GrantButton(state, onRequestPermissions)
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                SosButton(state, onOpenSosDrawer, shape = look.shape)
+                return@Row
+            }
+
             Surface(
                 color = p.surface,
                 shape = tokens.pillShape,
@@ -301,24 +364,7 @@ fun PulseMeshTopBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!state.hasRequiredPermissions && state.showPermissionsBanner) {
-                    Button(
-                        onClick = onRequestPermissions,
-                        shape = tokens.pillShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = tokens.statusWarning,
-                            contentColor = Color.Black
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("top_bar_grant_perms_btn")
-                    ) {
-                        Text(
-                            text = AppStrings.tr(state.appLanguage, "Grant", "Άδειες"),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        )
-                    }
+                    GrantButton(state, onRequestPermissions)
                 }
 
                 // 1-Tap Connect & Share Hub (QR / NFC / iPhone Bridge / APK / LoRa)
@@ -343,83 +389,11 @@ fun PulseMeshTopBar(
                     }
                 }
 
-                // Single always-visible SOS trigger: fixed high-contrast red (>= 7:1) + 1.5s hold guard
-                val holdProgress = remember { Animatable(0f) }
-                val holdScope = rememberCoroutineScope()
-                val haptics = LocalHapticFeedback.current
-                val sosSolidRed = glass.emergencySolidRed
-                Surface(
-                    color = sosSolidRed,
-                    shape = tokens.pillShape,
-                    border = BorderStroke(1.5.dp, glass.emergencyOnRed.copy(alpha = 0.85f)),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(tokens.pillShape)
-                        .semantics {
-                            contentDescription = if (state.isSosActive) {
-                                "SOS active. Tap to manage or stop SOS."
-                            } else {
-                                "Emergency SOS. Press and hold for 1.5 seconds to open SOS."
-                            }
-                        }
-                        .pointerInput(state.isSosActive) {
-                            detectTapGestures(
-                                onTap = {
-                                    if (state.isSosActive) {
-                                        onOpenSosDrawer()
-                                    }
-                                },
-                                onPress = {
-                                    if (state.isSosActive) {
-                                        tryAwaitRelease()
-                                        return@detectTapGestures
-                                    }
-                                    val holdJob = holdScope.launch {
-                                        holdProgress.snapTo(0f)
-                                        try {
-                                            holdProgress.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = tween(durationMillis = 1500, easing = LinearEasing)
-                                            )
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onOpenSosDrawer()
-                                        } catch (_: CancellationException) {
-                                            // Released before 1.5s hold completed
-                                        }
-                                    }
-                                    tryAwaitRelease()
-                                    holdJob.cancel()
-                                    holdScope.launch { holdProgress.snapTo(0f) }
-                                }
-                            )
-                        }
-                        .testTag("top_bar_sos_btn")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (holdProgress.value > 0.02f) {
-                            CircularProgressIndicator(
-                                progress = { holdProgress.value },
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = 0.25f),
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.ui_sos_label),
-                            color = glass.emergencyOnRed,
-                            fontFamily = tokens.labelFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
+                SosButton(state, onOpenSosDrawer)
             }
         }
+
+        if (mode == TopBarMode.CHAT_LIST) return@Column
 
         // Subtle live RF Mesh Heartbeat Ribbon
         val packetEnergy = remember { Animatable(0.2f) }
@@ -487,6 +461,111 @@ fun PulseMeshTopBar(
     }
 }
 
+/** The always-visible SOS trigger: fixed high-contrast red (>= 7:1) and a 1.5 s hold guard. */
+@Composable
+internal fun SosButton(
+    state: MeshUiState,
+    onOpenSosDrawer: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = LocalPulseTokens.current.pillShape,
+    horizontalPadding: Dp = 16.dp
+) {
+    val tokens = LocalPulseTokens.current
+    val glass = LocalGlassTokens.current
+    // Single always-visible SOS trigger: fixed high-contrast red (>= 7:1) + 1.5s hold guard
+    val holdProgress = remember { Animatable(0f) }
+    val holdScope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val sosSolidRed = glass.emergencySolidRed
+    Surface(
+        color = sosSolidRed,
+        shape = shape,
+        border = BorderStroke(1.5.dp, glass.emergencyOnRed.copy(alpha = 0.85f)),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clip(shape)
+            .semantics {
+                contentDescription = if (state.isSosActive) {
+                    "SOS active. Tap to manage or stop SOS."
+                } else {
+                    "Emergency SOS. Press and hold for 1.5 seconds to open SOS."
+                }
+            }
+            .pointerInput(state.isSosActive) {
+                detectTapGestures(
+                    onTap = {
+                        if (state.isSosActive) {
+                            onOpenSosDrawer()
+                        }
+                    },
+                    onPress = {
+                        if (state.isSosActive) {
+                            tryAwaitRelease()
+                            return@detectTapGestures
+                        }
+                        val holdJob = holdScope.launch {
+                            holdProgress.snapTo(0f)
+                            try {
+                                holdProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 1500, easing = LinearEasing)
+                                )
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onOpenSosDrawer()
+                            } catch (_: CancellationException) {
+                                // Released before 1.5s hold completed
+                            }
+                        }
+                        tryAwaitRelease()
+                        holdJob.cancel()
+                        holdScope.launch { holdProgress.snapTo(0f) }
+                    }
+                )
+            }
+            .testTag("top_bar_sos_btn")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (holdProgress.value > 0.02f) {
+                CircularProgressIndicator(
+                    progress = { holdProgress.value },
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = stringResource(R.string.ui_sos_label),
+                color = glass.emergencyOnRed,
+                fontFamily = tokens.labelFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun GrantButton(state: MeshUiState, onRequestPermissions: () -> Unit) {
+    val tokens = LocalPulseTokens.current
+    Button(
+        onClick = onRequestPermissions,
+        shape = tokens.pillShape,
+        colors = ButtonDefaults.buttonColors(containerColor = tokens.statusWarning, contentColor = Color.Black),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag("top_bar_grant_perms_btn")
+    ) {
+        Text(text = AppStrings.tr(state.appLanguage, "Grant", "Άδειες"), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+    }
+}
+
 @Preview(name = "TopBar Practical Tactical Dark", showBackground = true)
 @Composable
 fun PreviewTopBarPracticalDark() {
@@ -529,5 +608,21 @@ fun PreviewTopBarSosActive() {
                 hasRequiredPermissions = true
             )
         )
+    }
+}
+
+@Preview(name = "Chat list bar, English", showBackground = true)
+@Composable
+fun PreviewTopBarChatList() {
+    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.LIGHT) {
+        PulseMeshTopBar(state = MeshUiState(activePeerCount = 2), mode = TopBarMode.CHAT_LIST)
+    }
+}
+
+@Preview(name = "Chat list bar, Greek", showBackground = true)
+@Composable
+fun PreviewTopBarChatListGreek() {
+    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
+        PulseMeshTopBar(state = MeshUiState(activePeerCount = 1, appLanguage = "el"), mode = TopBarMode.CHAT_LIST)
     }
 }

@@ -960,6 +960,7 @@ class VoiceCallAndResponsiveUiTest {
             }
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("chat_new_button").performClick()
         composeTestRule.onNodeWithTag("chat_connect_username_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("username_connect_input").performTextInput("charlie_far")

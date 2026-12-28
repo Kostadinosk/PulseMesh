@@ -3,7 +3,7 @@
     <string name="app_name">PulseMesh</string>
     <string name="tab_map">Χάρτης</string>
     <string name="tab_chats">Μηνύματα</string>
-    <string name="tab_voice">Φωνή</string>
+    <string name="tab_voice">Κλήσεις</string>
     <string name="tab_settings">Ρυθμίσεις</string>
 
     <string name="status_all_ok">Όλα καλά</string>

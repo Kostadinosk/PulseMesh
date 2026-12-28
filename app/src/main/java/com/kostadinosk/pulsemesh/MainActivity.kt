@@ -51,12 +51,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.kostadinosk.pulsemesh.service.CallSignalingState
 import com.kostadinosk.pulsemesh.service.TacticalNotificationManager
 import com.kostadinosk.pulsemesh.ui.components.AeroGlossBadgeIcon
-import com.kostadinosk.pulsemesh.ui.components.AeroNavOrbIcon
-import com.kostadinosk.pulsemesh.ui.components.AeroTabIconKind
 import com.kostadinosk.pulsemesh.ui.components.AppLockOverlay
 import com.kostadinosk.pulsemesh.ui.components.LockScreenCallCoverOverlay
 import com.kostadinosk.pulsemesh.ui.components.PersistentMiniCallBar
 import com.kostadinosk.pulsemesh.ui.components.PulseMeshTopBar
+import com.kostadinosk.pulsemesh.ui.components.ChatTab
+import com.kostadinosk.pulsemesh.ui.components.ChatTabBar
+import com.kostadinosk.pulsemesh.ui.components.TopBarMode
+import com.kostadinosk.pulsemesh.ui.theme.chatBackground
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Tune
 import com.kostadinosk.pulsemesh.ui.components.ConnectShareSheet
 import com.kostadinosk.pulsemesh.ui.components.EmergencySosSheet
 import com.kostadinosk.pulsemesh.ui.components.SafetyNumberSheet
@@ -348,12 +354,12 @@ class MainActivity : FragmentActivity() {
                 // Practical tab order: Full has 4 tabs (Chats, Map, Voice, Settings); Lite omits Calls & Walkie-Talkie (3 tabs: Chats, Map, Settings)
                 val tabs = remember(state.appLanguage) {
                     buildList {
-                        add(1 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_chats), Icons.AutoMirrored.Filled.Chat))
-                        add(0 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_map), Icons.Default.Map))
+                        add(1 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_chats), Icons.AutoMirrored.Outlined.Chat))
+                        add(0 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_map), Icons.Outlined.Place))
                         if (BuildConfig.IS_FULL_FLAVOR) {
-                            add(2 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_voice), Icons.Default.Radio))
+                            add(2 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_voice), Icons.Outlined.Call))
                         }
-                        add(3 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_settings), Icons.Default.Settings))
+                        add(3 to NavTabItem(AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.tab_settings), Icons.Outlined.Tune))
                     }
                 }
 
@@ -364,8 +370,14 @@ class MainActivity : FragmentActivity() {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideTablet = maxWidth >= 720.dp
 
+                // On the Chats tab the chat background reaches behind the bars.
+                val look = com.kostadinosk.pulsemesh.ui.theme.chatLook()
+                val isChatsTab = state.selectedTabIndex == 1
+                val openSos = { showEmergencySosSheet = true }
+                val openConnectHub = { showConnectHub = true }
+
                 Scaffold(
-                    containerColor = if (p.isAero || p.isLiquidGlass) Color.Transparent else p.background,
+                    containerColor = if (isChatsTab || p.isAero || p.isLiquidGlass) Color.Transparent else p.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -380,7 +392,12 @@ class MainActivity : FragmentActivity() {
                                 onAutoConnectHotspot = { viewModel.toggleOrConnectHotspot() },
                                 onOpenTelemetryDrawer = { showTelemetryDrawer = true },
                                 onOpenConnectHub = { showConnectHub = true },
-                                onOpenSosDrawer = { showEmergencySosSheet = true },
+                                onOpenSosDrawer = openSos,
+                                mode = when {
+                                    !isChatsTab -> TopBarMode.STANDARD
+                                    isInsideChatThread && !isWideTablet -> TopBarMode.WARNINGS_ONLY
+                                    else -> TopBarMode.CHAT_LIST
+                                }
                             )
                             state.availableUpdate?.let { upd ->
                                 Surface(
@@ -499,124 +516,20 @@ class MainActivity : FragmentActivity() {
                     },
                     bottomBar = {
                         if (!isWideTablet && !isImeVisible && !isInsideChatThread) {
-                            NavigationBar(
-                                containerColor = when {
-                                    p.isAero -> if (p.isDarkAero) Color(0xDF071C2E) else Color(0xDCF2FAFF)
-                                    p.isLiquidGlass -> if (p.isLight) Color(0xDCF4F8FF) else Color(0xCC0A1324)
-                                    else -> p.card
-                                },
-                                contentColor = p.textSecondary,
-                                tonalElevation = if (p.isLiquidGlass) 0.dp else 6.dp,
-                                windowInsets = WindowInsets(0, 0, 0, 0),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        when {
-                                            p.isAero -> Modifier.aeroGlassPanel(
-                                                p,
-                                                cornerRadius = 0.dp,
-                                                tint = if (p.isDarkAero) Color(0xDF071C2E) else Color(0xE6F4FBFF)
-                                            )
-                                            p.isLiquidGlass -> {
-                                                val topRim = if (p.isLight) Color(0xE0FFFFFF) else Color(0x4AE2F1FF)
-                                                Modifier.drawBehind {
-                                                    drawLine(
-                                                        color = topRim,
-                                                        start = Offset(0f, 0f),
-                                                        end = Offset(size.width, 0f),
-                                                        strokeWidth = 1.dp.toPx()
-                                                    )
-                                                }
-                                            }
-                                            else -> Modifier
-                                        }
-                                    )
-                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                                    .navigationBarsPadding(),
-                            ) {
-                                val totalUnreadChats = remember(state.conversations) {
-                                    state.conversations.sumOf { it.unreadCount }
+                            ChatTabBar(
+                                tabs = tabs.map { (tabId, item) -> ChatTab(tabId, item.title, item.icon) },
+                                selected = state.selectedTabIndex,
+                                unreadChats = state.conversations.sumOf { it.unreadCount },
+                                onSelect = { tabId ->
+                                    if (tabId == 3) activeSettingsDest = null
+                                    viewModel.setTab(tabId)
                                 }
-                                tabs.forEach { (tabId, tabItem) ->
-                                    val (title, icon) = tabItem
-                                    val isSelected = state.selectedTabIndex == tabId
-                                    val tabColor = if (isSelected) tokens.accentPrimary else p.textMuted
-                                    val aeroKind = when (tabId) {
-                                        0 -> AeroTabIconKind.MAP
-                                        1 -> AeroTabIconKind.CHATS
-                                        2 -> AeroTabIconKind.VOICE
-                                        else -> AeroTabIconKind.SETTINGS
-                                    }
-                                    NavigationBarItem(
-                                        selected = isSelected,
-                                        onClick = {
-                                            if (tabId == 3) activeSettingsDest = null
-                                            viewModel.setTab(tabId)
-                                        },
-                                        icon = {
-                                            BadgedBox(
-                                                badge = {
-                                                    if (tabId == 1 && totalUnreadChats > 0) {
-                                                        Badge(
-                                                            containerColor = p.emerald,
-                                                            contentColor = if (p.isLight || p.isAero) Color.White else Color.Black,
-                                                        ) {
-                                                            Text(
-                                                                text = if (totalUnreadChats > 99) "99+" else "$totalUnreadChats",
-                                                                fontSize = 8.sp,
-                                                                fontWeight = FontWeight.ExtraBold,
-                                                                fontFamily = FontFamily.Monospace,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            ) {
-                                                if (p.isAero) {
-                                                    AeroNavOrbIcon(
-                                                        kind = aeroKind,
-                                                        selected = isSelected,
-                                                        accentColor = tokens.accentPrimary,
-                                                        isDarkAero = p.isDarkAero,
-                                                        size = 26.dp,
-                                                    )
-                                                } else {
-                                                    Icon(
-                                                        imageVector = icon,
-                                                        contentDescription = title,
-                                                        tint = tabColor,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = title,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    fontSize = 9.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    color = tabColor,
-                                                ),
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            indicatorColor = when {
-                                                p.isAero -> p.cyanDim
-                                                p.isLiquidGlass -> p.cyan.copy(alpha = if (p.isLight) 0.16f else 0.22f)
-                                                else -> p.surfaceVariant
-                                            },
-                                        ),
-                                    )
-                                }
-                            }
+                            )
                         }
                     },
                     modifier = Modifier
                         .fillMaxSize()
-                        .aeroCanvasBackground(p),
+                        .then(if (isChatsTab) Modifier.chatBackground(look) else Modifier.aeroCanvasBackground(p)),
                 ) { innerPadding ->
                     Row(
                         modifier = Modifier
@@ -748,6 +661,8 @@ class MainActivity : FragmentActivity() {
                                         .testTag("tablet_two_pane_chats")
                                 ) {
                                     MeshChatScreen(
+                                        onOpenConnectHub = openConnectHub,
+                                        drawBackground = false,
                                         state = state.copy(selectedThreadId = null),
                                         onSendMessage = { viewModel.sendChatMessage(it) },
                                         onBroadcastGpsPin = { viewModel.pingMeshNow() },
@@ -789,6 +704,7 @@ class MainActivity : FragmentActivity() {
                                         ?: state.conversations.firstOrNull()?.threadId
                                         ?: "channel_primary"
                                     MeshChatScreen(
+                                        drawBackground = false,
                                         state = state.copy(selectedThreadId = activeSplitThread),
                                         onSendMessage = { viewModel.sendMessageInThread(activeSplitThread, it) },
                                         onBroadcastGpsPin = { viewModel.pingMeshNow() },
@@ -852,6 +768,9 @@ class MainActivity : FragmentActivity() {
                                 }
                             } else {
                                 MeshChatScreen(
+                                    onOpenSos = openSos,
+                                    onOpenConnectHub = openConnectHub,
+                                    drawBackground = false,
                                     state = state,
                                     onSendMessage = { viewModel.sendChatMessage(it) },
                                     onBroadcastGpsPin = { viewModel.pingMeshNow() },
