@@ -805,7 +805,13 @@ internal fun MeshViewModel.buildOutgoingPacket(
     val isLocalGateway = state.isInternetEnabled && state.internetGatewayBridgeEnabled && hasValidatedOsInternet()
     val effectiveIsGateway = packet.isGateway || (normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId) && isLocalGateway)
 
+    // A check-in written on a private key can be sent again after a change to the public one.
+    val payload = if (isOwn && packet.type == "CHAT" &&
+        com.kostadinosk.pulsemesh.service.RelayLocationPolicy.isPublicRoom(state.meshPassphrase)
+    ) com.kostadinosk.pulsemesh.service.RelayLocationPolicy.withoutCheckInPosition(packet.payload) else packet.payload
+
     val baseFiltered = packet.copy(
+        payload = payload,
         lat = outLat,
         lng = outLng,
         accuracy = if (state.locationShareMode == LocationShareMode.OFF) null else gpsAcc,

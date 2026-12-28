@@ -12,6 +12,7 @@ import com.kostadinosk.pulsemesh.service.RelayLocationPolicy
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.buildOutgoingPacket
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,6 +71,42 @@ class RelayLocationPolicyTest {
         for (mode in LocationShareMode.entries) {
             assertEquals(gps, RelayLocationPolicy.filter(gps, mode, isOwnPacket = false, isPublicRoom = false))
         }
+    }
+
+    private fun chat(text: String) = gps.copy(type = "CHAT", dstNodeId = "ALL", payload = text, lat = null, lng = null)
+
+    private fun publicText(text: String, own: Boolean) =
+        RelayLocationPolicy.filter(chat(text), LocationShareMode.EXACT, isOwnPacket = own, isPublicRoom = true).payload
+
+    @Test
+    fun `no check-in position goes into the public room as text`() {
+        val safe = "[CHECK-IN: I AM SAFE] Alice • GPS 37.98381, 23.72754 • Battery 80%"
+        val auto = "AUTO CHECK-IN (15m): Operator Alice OK • ⚡80% • GPS 37.98, 23.73"
+        for (own in listOf(true, false)) {
+            assertEquals("[CHECK-IN: I AM SAFE] Alice • Location not shared • Battery 80%", publicText(safe, own))
+            assertTrue(publicText(auto, own).endsWith("Location not shared"))
+        }
+        assertEquals(safe, RelayLocationPolicy.filter(chat(safe), LocationShareMode.EXACT, true, isPublicRoom = false).payload)
+    }
+
+    @Test
+    fun `a gateway takes another phone's typed coordinates out of the public room`() {
+        assertEquals("meet at Location not shared now", publicText("meet at 37.98381, 23.72754 now", own = false))
+        assertEquals("geo:Location not shared", publicText("geo:-33.868800,151.209300", own = false))
+        assertEquals("version 2.4, then 3.5", publicText("version 2.4, then 3.5", own = false))
+        // What the owner types on this phone is theirs to send.
+        assertEquals("meet at 37.98381, 23.72754", publicText("meet at 37.98381, 23.72754", own = true))
+    }
+
+    @Test
+    fun `a check-in sent again after a switch to the public key has no position`() {
+        val vm = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val text = "[CHECK-IN: I AM SAFE] Alice • GPS 37.98381, 23.72754 • Battery 80%"
+        fun out() = vm.buildOutgoingPacket(chat(text).copy(srcNodeId = vm.uiState.value.localNodeId)).payload
+        vm._uiState.update { it.copy(meshPassphrase = privateKey) }
+        assertEquals(text, out())
+        vm._uiState.update { it.copy(meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY) }
+        assertFalse(out().contains("37.98"))
     }
 
     @Test
