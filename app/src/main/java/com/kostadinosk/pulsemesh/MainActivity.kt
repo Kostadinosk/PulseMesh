@@ -777,6 +777,7 @@ class MainActivity : FragmentActivity() {
                                         onFinishVoiceNoteRecording = { viewModel.finishAndSendChatVoiceNote(activeSplitThread) },
                                         onTogglePlayVoiceNote = { pid, content, speed -> viewModel.togglePlayVoiceNote(pid, content, speed) },
                                         onSeekVoiceNote = { pid, frac -> viewModel.seekVoiceNote(pid, frac) },
+                                        onLoadOlder = { viewModel.loadOlderMessages() },
                                         onSetVoiceNoteSpeed = { spd -> viewModel.setVoiceNoteSpeed(spd) },
                                         modifier = Modifier.weight(0.58f).fillMaxHeight(),
                                     )
@@ -857,6 +858,7 @@ class MainActivity : FragmentActivity() {
                                     },
                                     onTogglePlayVoiceNote = { pid, content, speed -> viewModel.togglePlayVoiceNote(pid, content, speed) },
                                     onSeekVoiceNote = { pid, frac -> viewModel.seekVoiceNote(pid, frac) },
+                                    onLoadOlder = { viewModel.loadOlderMessages() },
                                     onSetVoiceNoteSpeed = { spd -> viewModel.setVoiceNoteSpeed(spd) },
                                     onDeleteThread = { tid -> viewModel.deleteChatThread(tid) },
                                     onLeaveAndDeleteGroup = { gid -> viewModel.leaveAndDeleteGroup(gid) },

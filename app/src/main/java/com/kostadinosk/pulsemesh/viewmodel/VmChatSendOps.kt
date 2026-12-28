@@ -698,17 +698,14 @@ internal fun MeshViewModel.refreshConversationsListImpl(
     val waitingChanges = messagesWithPendingChange()
     _uiState.update { current ->
         val activeThreadId = current.selectedThreadId?.let { mergedAwayThreads[it] ?: it }
-        val activePackets = if (activeThreadId != null) {
-            persistentChatManager.getPacketsForThread(activeThreadId)
-        } else {
-            persistentChatManager.getPacketsForThread("channel_primary")
-        }
+        val (activePackets, hasOlder) = threadWindow(activeThreadId ?: "channel_primary")
         current.copy(
             meshGroups = activeGroups,
             conversations = convos,
             selectedThreadId = activeThreadId ?: current.selectedThreadId,
             activeThreadPackets = activePackets,
             packets = activePackets,
+            hasOlderMessages = hasOlder,
             pendingChangeIds = waitingChanges
         )
     }

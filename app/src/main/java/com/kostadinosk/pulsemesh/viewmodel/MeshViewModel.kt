@@ -47,6 +47,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
+/** As many as are kept in memory for each chat. */
+private const val OLDER_PAGE = 200
+
 data class MeshUiState(
     // Top Status Bar & Operator Identity
     val localNodeId: String = "0x4F2A",
@@ -137,6 +140,8 @@ data class MeshUiState(
     val meshGroups: List<MeshGroup> = emptyList(),
     val groupRequests: List<GroupRequest> = emptyList(),
     val activeThreadPackets: List<MeshPacket> = emptyList(),
+    /** True if the open chat has messages before the ones in [activeThreadPackets]. */
+    val hasOlderMessages: Boolean = false,
     val searchQuery: String = "",
 
     // Voice & PTT
@@ -2221,7 +2226,28 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(30)
     }
 
+    /** How many messages the user loaded before the newest ones of the open chat. */
+    private var olderShown = 0
+
+    /** The newest messages of [threadId] and the older ones the user loaded, and whether there are more. */
+    internal fun threadWindow(threadId: String): Pair<List<MeshPacket>, Boolean> {
+        val newest = persistentChatManager.getPacketsForThread(threadId)
+        if (olderShown == 0) return newest to (newest.size >= OLDER_PAGE)
+        val ids = newest.mapTo(HashSet()) { it.id }
+        val older = persistentChatManager.getPacketsForThreadPaged(threadId, newest.size + olderShown + 1, 0)
+            .filterNot { it.id in ids }
+        return (newest + older.take(olderShown)) to (older.size > olderShown)
+    }
+
+    fun loadOlderMessages() {
+        val threadId = _uiState.value.selectedThreadId ?: return
+        olderShown += OLDER_PAGE
+        val (packets, more) = threadWindow(threadId)
+        _uiState.update { it.copy(activeThreadPackets = packets, packets = packets, hasOlderMessages = more) }
+    }
+
     fun selectThread(threadId: String?) {
+        if (threadId != _uiState.value.selectedThreadId) olderShown = 0
         if (threadId != null && threadId.startsWith("dm_")) {
             val peerId = threadId.removePrefix("dm_")
             val targetNorm = normalizeId(peerId)
@@ -2244,7 +2270,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         _uiState.update { current ->
-            val packets = if (threadId != null) persistentChatManager.getPacketsForThread(threadId) else emptyList()
+            val (packets, more) = if (threadId != null) threadWindow(threadId) else emptyList<MeshPacket>() to false
             val updatedConvos = if (threadId != null) {
                 current.conversations.map { c ->
                     if (c.threadId == threadId) c.copy(unreadCount = 0) else c
@@ -2256,7 +2282,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 selectedThreadId = threadId,
                 conversations = updatedConvos,
                 activeThreadPackets = packets,
-                packets = packets
+                packets = packets,
+                hasOlderMessages = more
             )
         }
         triggerHaptic(20)

@@ -119,6 +119,7 @@ fun MeshChatScreen(
     onFinishVoiceNoteRecording: () -> Unit = {},
     onTogglePlayVoiceNote: (packetId: String, content: String, speed: Float) -> Unit = { _, content, _ -> onPlayVoiceClip(content) },
     onSeekVoiceNote: (packetId: String, fraction: Float) -> Unit = { _, _ -> },
+    onLoadOlder: () -> Unit = {},
     onSetVoiceNoteSpeed: (Float) -> Unit = {},
     onOpenSafetyNumber: (String, String) -> Unit = { _, _ -> },
     onConnectPeerViaWifi: (String) -> Unit = {},
@@ -200,6 +201,7 @@ fun MeshChatScreen(
             onFinishVoiceNoteRecording = onFinishVoiceNoteRecording,
             onTogglePlayVoiceNote = onTogglePlayVoiceNote,
             onSeekVoiceNote = onSeekVoiceNote,
+            onLoadOlder = onLoadOlder,
             onSetVoiceNoteSpeed = onSetVoiceNoteSpeed,
             onOpenSafetyNumber = onOpenSafetyNumber,
             onConnectPeerViaWifi = onConnectPeerViaWifi,
@@ -1121,6 +1123,7 @@ private fun ConversationThreadView(
     onFinishVoiceNoteRecording: () -> Unit = {},
     onTogglePlayVoiceNote: (packetId: String, content: String, speed: Float) -> Unit = { _, content, _ -> onPlayVoiceClip(content) },
     onSeekVoiceNote: (packetId: String, fraction: Float) -> Unit = { _, _ -> },
+    onLoadOlder: () -> Unit = {},
     onSetVoiceNoteSpeed: (Float) -> Unit = {},
     onOpenSafetyNumber: (String, String) -> Unit = { _, _ -> },
     onConnectPeerViaWifi: (String) -> Unit = {},
@@ -1722,6 +1725,12 @@ private fun ConversationThreadView(
                         isChangeWaiting = packet.id in state.pendingChangeIds,
                         showSender = !isDm
                     )
+                }
+                // The list runs from the bottom up, so this stands above the oldest message.
+                if (state.hasOlderMessages) item(key = "load_older") {
+                    TextButton(onClick = onLoadOlder, modifier = Modifier.fillMaxWidth().testTag("chat_load_older")) {
+                        Text(tr(state.appLanguage, "Load older messages", "Φόρτωση παλαιότερων μηνυμάτων"), fontSize = 12.sp, color = p.cyan)
+                    }
                 }
             }
         }
