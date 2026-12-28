@@ -251,22 +251,26 @@ private fun MeshViewModel.openVoiceNote(c: IncomingPacketContext, thread: String
 private fun MeshViewModel.storeChunkedVoiceNote(c: IncomingPacketContext, done: FileTransferProgress, bytes: ByteArray): Boolean {
     val raw = String(bytes, Charsets.UTF_8).trim()
     // The transfer has the ID of the message itself, which can have arrived already or still arrive.
-    if (raw.isBlank() || persistentChatManager.hasPacket(done.threadId) { it.id == done.transferId && it.isIncoming }) {
-        return false
-    }
-    if (!recordPacketIdIfNew(done.transferId)) return false
+    if (raw.isBlank() || entriesFrom(c, done.threadId, done.transferId).any()) return false
+    // Senders choose IDs: another's entry under this one is not this message, and saving keeps both.
+    val isTaken = persistentChatManager.hasPacket(done.threadId) { it.id == done.transferId }
+    val seenId = if (isTaken) "${done.transferId}|${c.canonicalSrcId}" else done.transferId
+    if (!recordPacketIdIfNew(seenId)) return false
     val text = openVoiceNote(c, done.threadId, raw)
     // Only a voice note: what opens here could as well be a captured message with something secret in it.
     val note = text?.let { com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(it) }
     if (text == null || note == null) {
-        forgetSeenPacketId(done.transferId)
+        forgetSeenPacketId(seenId)
         return false
     }
     val mark = if (done.threadId.startsWith("channel_")) "VOICENOTE ${done.sha256.take(8)}" else "E2EE VOICENOTE"
     // With the note, the packet of the same message is known again without being opened: its key is used up.
     val badge = "[${badgeId(done.transferId)} | ${badgeText(c.canonicalSrcId)}${writerNote(c.identityId)}" +
         "${packetNote(raw)} | $mark]"
-    val entry = c.entryOfTransfer(done.transferId, text, badge)
+    // "id~1" is how a second message under a taken ID is kept: edits and unsends of its author still find it.
+    val entryId = if (!isTaken) done.transferId else generateSequence(1) { it + 1 }.map { "${done.transferId}~$it" }
+        .first { free -> !persistentChatManager.hasPacket(done.threadId) { it.id == free } }
+    val entry = c.entryOfTransfer(entryId, text, badge)
     persistentChatManager.savePacket(
         done.threadId,
         entry.copy(

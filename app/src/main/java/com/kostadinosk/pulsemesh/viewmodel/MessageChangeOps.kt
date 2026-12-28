@@ -122,7 +122,7 @@ internal fun MeshViewModel.isSameAuthor(a: String, b: String): Boolean =
 // --- Copies of messages that are here -----------------------------------------------------------
 
 /** The messages of [thread] that [c]'s sender wrote under [packetId]. Another's message with that ID is not one. */
-private fun MeshViewModel.entriesFrom(c: IncomingPacketContext, thread: String, packetId: String): Sequence<MeshPacket> {
+internal fun MeshViewModel.entriesFrom(c: IncomingPacketContext, thread: String, packetId: String): Sequence<MeshPacket> {
     if (packetId.isBlank()) return emptySequence()
     // A second message with an ID that was taken is saved as "id~1", and so on.
     return persistentChatManager.familyOf(thread, packetId).asSequence()

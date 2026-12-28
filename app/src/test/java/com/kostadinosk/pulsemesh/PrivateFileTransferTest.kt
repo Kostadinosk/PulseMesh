@@ -923,6 +923,20 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
     }
 
     @Test
+    fun aVoiceNoteInChunksIsNotDroppedBecauseAnotherSenderUsedItsId() {
+        val vm = tapped()
+        val (a, _) = knownContact(vm)
+        val b = phone()
+        vm.receive(announce(b))
+        val note = voiceNote(3100)
+
+        vm.receive(packet(a, "CHAT", "hello", id = "N1"))
+        plantPlain(vm, b, "N1", "ALL", "channel_primary", note.toByteArray(), "audio/pulsemesh-voicenote")
+
+        assertEquals(listOf("hello", note).sorted(), vm.contents("channel_primary").sorted())
+    }
+
+    @Test
     fun aCapturedOfferSentAsAVoiceNoteIsNotStored() {
         var vm = tapped()
         val (b, thread) = knownContact(vm)
