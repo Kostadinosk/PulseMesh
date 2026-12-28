@@ -154,6 +154,45 @@ class KeyPauseTest : CallTestBase() {
         assertEquals(KeyNotice.PAUSED, vm.notice(other))
     }
 
+    @Test
+    fun `an older claim that brings the name back does not end the pause`() {
+        val vm = newViewModel()
+        val other = phone()
+        val bob = vm.bobMovesTo(other)
+        vm.sendMessageInThread("dm_${other.short}", "for bob")
+        idle()
+        // From an old backup, or from a relay that hands out what it likes.
+        assertTrue(vm.prefs.saveUsernameClaim(claim(bob, "bob", 1_000L)))
+        vm.receive(announce(other))
+        assertEquals(KeyNotice.PAUSED, vm.notice(other))
+        assertTrue(vm.getPendingDtnPacketsSnapshot().none { it.type == "E2EE_DM" && opens(vm, other, it) == "for bob" })
+    }
+
+    @Test
+    fun `the new holder of a name stays paused after it moves on with its own proof`() {
+        val vm = newViewModel()
+        val other = phone()
+        vm.bobMovesTo(other)
+        val next = phone()
+        vm.receive(announce(next), replaced(other, next))
+        assertEquals(KeyNotice.PAUSED, vm.notice(next))
+        // The name still points here.
+        assertEquals(KeyNotice.PAUSED, vm.notice(other))
+        assertNull(vm.encryptDmWithRatchetOrEcdh(other.id, other.pk, "secret"))
+    }
+
+    @Test
+    fun `restoring a backup does not end the pause of a contact without a saved key`() {
+        val vm = newViewModel()
+        val other = phone()
+        val norm = other.id.drop(2)
+        saved().edit().putBoolean("peer_key_changed_$norm", true).putString("peer_pending_pubkey_$norm", phone().pk).commit()
+        assertEquals(KeyNotice.PAUSED, vm.notice(other))
+        vm.prefs.restorePeerPublicKeys(mapOf(norm to other.pk))
+        assertEquals(other.pk, vm.prefs.getPeerPublicKey(other.id))
+        assertEquals(KeyNotice.PAUSED, vm.notice(other))
+    }
+
     // --- Calls ---
 
     @Test

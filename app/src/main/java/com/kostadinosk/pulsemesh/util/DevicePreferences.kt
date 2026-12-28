@@ -880,7 +880,9 @@ class DevicePreferences(context: Context) {
             if (left.isEmpty()) clearPeerKeyChangeNotice(newNodeId)
             else saveNameState(newNodeId, nameState(newNodeId) ?: MOVED_FROM_VERIFIED, left)
         }
-        clearPeerKeyChangeNotice(oldNodeId)
+        // A name that came to the old ID from someone else still points there, and this proof does not speak for it.
+        if ((carried - old).isEmpty()) clearPeerKeyChangeNotice(oldNodeId)
+        else prefs.edit().remove(PeerIdBook.CHANGED_AT + normalizePeerKeyId(oldNodeId)).apply()
         val stillOpen = carried - PeerKeyPolicy.idHex(newNodeId)
         if (carriedState != null && stillOpen.isNotEmpty()) addNameMove(newNodeId, carriedState, stillOpen)
     }
@@ -910,10 +912,14 @@ class DevicePreferences(context: Context) {
         keys.forEach { (rawId, pubKey) ->
             // The mark is about the key that is here, not about the one in the backup.
             if (isPeerExplicitlyVerified(rawId)) return@forEach
-            val hadWarning = keyNotice(rawId) != KeyNotice.NONE
+            val noticeBefore = keyNotice(rawId)
+            val hadWarning = noticeBefore != KeyNotice.NONE
             val before = getPeerPublicKey(rawId)
             if (!trustAndUpdatePeerPublicKey(rawId, pubKey, settle = false, isChecked = false)) return@forEach
-            // Nobody checked anything, so no warning ends here.
+            // Nobody checked anything, so no pause and no warning ends here.
+            if (noticeBefore == KeyNotice.PAUSED && keyNotice(rawId) != KeyNotice.PAUSED) {
+                saveNameState(rawId, MOVED_FROM_VERIFIED, nameSources(rawId))
+            }
             if (before != null && (before != pubKey.trim() || (hadWarning && keyNotice(rawId) == KeyNotice.NONE))) {
                 prefs.edit().putLong(PeerIdBook.CHANGED_AT + normalizePeerKeyId(rawId), System.currentTimeMillis()).apply()
             }
@@ -1867,7 +1873,8 @@ class DevicePreferences(context: Context) {
         val passed = nameSources(before.nodeId)
         val old = PeerKeyPolicy.idHex(before.nodeId)
         val sources = if (isOldVerified || passed.isEmpty()) passed + old else passed
-        saveNameState(before.nodeId, state, passed)
+        // A name that comes back to a checked contact says nothing about this one: only a check ends its pause.
+        saveNameState(before.nodeId, if (wasPaused) MOVED_FROM_VERIFIED else state, passed)
         if (!isNewChecked) addNameMove(now.nodeId, state, sources - PeerKeyPolicy.idHex(now.nodeId))
     }
 
