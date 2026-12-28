@@ -91,6 +91,24 @@ class MessageChangeAuthTest : PeerIdentityTestBase() {
     private fun own(vm: MeshViewModel, thread: String, text: String): MeshPacket =
         vm.persistentChatManager.getPacketsForThread(thread).single { !it.isIncoming && it.content == text }
 
+    @Test
+    fun anEditReachesTheNumberedMessageAfterTheOtherOneWithItsIdWasDeleted() {
+        val vm = tapped()
+        val b = phone()
+        vm.receive(announce(b))
+        val key = TacticalE2eeManager.generateGroupAesKeyBase64()
+        group(vm, "g1", key, b)
+        vm.receive(toGroup(key, b, "go north", type = "GROUP_CHAT", id = "m1"))
+        // As after another member used the ID first and that message was deleted here.
+        val stored = entry(vm, "group_g1", "m1")
+        vm.persistentChatManager.savePacket("group_g1", stored.copy(id = "m1~1"))
+        vm.persistentChatManager.deleteOne("group_g1", "m1")
+
+        vm.receive(toGroup(key, b, marker + edit("m1", "go south").signed(b, "g1")))
+
+        assertEquals("go south", entry(vm, "group_g1", "m1~1").content)
+    }
+
     /** Everything a listener can read. */
     private fun heard(vm: MeshViewModel) =
         (wire.toList() + vm.getPendingDtnPacketsSnapshot()).joinToString("\n") { it.toString() }

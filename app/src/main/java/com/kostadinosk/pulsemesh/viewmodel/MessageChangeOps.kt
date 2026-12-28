@@ -260,8 +260,8 @@ private fun MeshViewModel.applyChange(thread: String, change: MessageChange, aut
     val targets = when (change.op) {
         // An unsend takes every message that the author sent under the ID, also the ones kept as "id~n".
         OP_UNSEND -> family.filter { isMessage(it) }
-        // The author's own, which can be kept under a number.
-        OP_EDIT -> listOfNotNull(exact?.let { family.firstOrNull { entry -> isByAuthor(entry) } })
+        // The author's own, which can be kept under a number, also after the one without a number was deleted.
+        OP_EDIT -> listOfNotNull(family.firstOrNull { isByAuthor(it) })
         else -> listOfNotNull(exact?.takeIf { isMessage(it) })
     }
     if (targets.count { changeEntry(thread, it, change, author, actor) } > 0) {
