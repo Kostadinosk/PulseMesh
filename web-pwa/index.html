@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-preset="liquid-glass">
+<html lang="en" data-preset="aero">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -26,19 +26,11 @@
   <div class="app-shell">
     <header class="top-bar">
       <div class="brand-row">
-        <img id="brandLogoImg" class="brand-logo" src="../assets/pulsemesh-logo.png" width="34" height="34" alt="PulseMesh logo" />
-        <div>
-          <h1 class="brand-title" data-i18n="appName">PulseMesh</h1>
-          <p class="brand-sub" id="topNodeIdentity" data-i18n="subtitleOffGrid">v2.4.9 Practical PWA • Self-Healing Double Ratchet • WebRTC Opus</p>
-        </div>
+        <img id="brandLogoImg" class="brand-logo" src="../assets/pulsemesh-logo.png" width="34" height="34" alt="" />
+        <p class="brand-title" data-i18n="appName">PulseMesh</p>
       </div>
-      <div class="top-actions">
-        <span class="pill emerald" id="transportStatusPill">E2EE READY</span>
-        <button type="button" class="btn" id="topQrConnectBtn">QR</button>
-        <button type="button" class="btn" id="topSetupBtn" data-i18n="settingsAccountBtn">@user</button>
-        <button type="button" class="btn btn-primary" id="topPingBtn" data-i18n="pingBtn">PING</button>
-        <button type="button" class="btn btn-danger" id="topSosBtn" data-i18n="sosBtn">SOS</button>
-      </div>
+      <h1 class="screen-title" id="screenTitle" data-i18n="tabChats">Chats</h1>
+      <button type="button" class="btn btn-sos" id="topSosBtn" data-i18n="sosBtn">SOS</button>
     </header>
 
     <div class="workspace-body">
@@ -46,35 +38,42 @@
         <!-- TAB 1 (DEFAULT START): CHATS, SEARCH, VOICE NOTES, ATTACHMENTS & SAFETY NUMBERS -->
         <section class="tab-pane active scroller" id="pane-chats" aria-label="Encrypted Chats">
           <div class="chat-layout">
-            <aside class="card thread-sidebar">
-              <h2 data-i18n="chatsTitle">Encrypted Mesh Threads</h2>
-              <input type="search" id="globalChatSearchInput" placeholder="Search threads, peers, or messages..." />
-              <div class="row-wrap">
-                <input type="text" id="newDmTargetInput" data-i18n-placeholder="newDmPlaceholder" placeholder="DM @username or 0xNodeId..." style="flex:1;" />
-                <button type="button" class="btn btn-primary" id="startDmBtn" aria-label="Start new direct message">+</button>
+            <aside class="thread-sidebar">
+              <input type="search" id="globalChatSearchInput" data-i18n-placeholder="searchChats" placeholder="Search chats and people" aria-label="Search chats and people" />
+              <div class="thread-sheet">
+                <div class="thread-list scroller" id="threadListContainer"></div>
+                <div class="peer-list" id="peerListContainer" hidden></div>
               </div>
-              <div class="thread-list scroller" id="threadListContainer"></div>
-              <h3 data-i18n="peersOnlineTitle">Live Mesh Peers</h3>
-              <div class="peer-list scroller" id="peerListContainer"></div>
+              <button type="button" class="btn btn-fab" id="newChatBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="newChat">New chat</span></button>
             </aside>
 
-            <div class="card" style="flex:1;min-height:0;">
-              <div class="row-wrap" style="justify-content:space-between;">
-                <h2 id="activeThreadTitle">#Primary Tactical Mesh (PM2 AES-256-GCM)</h2>
-                <div class="row-wrap">
-                  <button type="button" class="btn" id="openSafetyNumberBtn" title="Verify 60-digit Safety Number">Verify Key</button>
-                  <button type="button" class="btn btn-danger" id="deleteActiveThreadBtn" aria-label="Delete or clear active conversation">Delete Chat</button>
-                  <span class="pill emerald" id="activeThreadCryptoBadge" title="Cryptography uses standard WebCrypto/JCA primitives and has not been independently audited">PM3 / PMDR3 E2EE · Not independently audited</span>
+            <div class="chat-view">
+              <div class="chat-head">
+                <button type="button" class="btn btn-icon" id="chatBackBtn" aria-label="Back to chats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+                <span class="av" id="chatAvatar" aria-hidden="true"></span>
+                <div class="chat-name">
+                  <h2 id="activeThreadTitle">Everyone</h2>
+                  <p id="chatStatusLine"></p>
+                </div>
+                <button type="button" class="btn btn-icon" id="chatCallBtn" aria-label="Call" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg></button>
+                <button type="button" class="btn btn-sos" id="chatSosBtn" data-i18n="sosBtn">SOS</button>
+                <button type="button" class="btn btn-icon" id="chatMenuBtn" aria-label="Chat options" popovertarget="chatMenu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3.2"/></svg></button>
+                <div id="chatMenu" class="chat-menu" popover>
+                  <button type="button" class="btn" id="chatSearchToggleBtn" data-i18n="searchInChat">Search in this chat</button>
+                  <button type="button" class="btn" id="openSafetyNumberBtn" data-i18n="verifyKey" title="Verify 60-digit Safety Number">Verify key</button>
+                  <button type="button" class="btn" id="deleteActiveThreadBtn" data-i18n="deleteChat">Delete chat</button>
+                  <span class="pill" id="activeThreadCryptoBadge" title="Cryptography uses standard WebCrypto/JCA primitives and has not been independently audited">PM3 / PMDR3 E2EE · Not independently audited</span>
                 </div>
               </div>
-              <input type="search" id="inChatSearchInput" placeholder="Filter messages in this conversation..." />
+              <input type="search" id="inChatSearchInput" placeholder="Filter messages in this conversation..." aria-label="Filter messages in this conversation" hidden />
+              <p class="chat-note" id="chatNote"></p>
               <div class="message-log scroller" id="messageLogContainer"></div>
-              <form id="chatSendForm" class="row-wrap">
-                <label class="btn" for="chatMediaFileInput" aria-label="Share compressed photo or file" title="Share compressed photo or file"><span aria-hidden="true">📎</span></label>
+              <form id="chatSendForm" class="composer">
+                <label class="btn btn-icon" for="chatMediaFileInput" aria-label="Share compressed photo or file" title="Share compressed photo or file"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11l-7.5 7.5a4.5 4.5 0 0 1-6.4-6.4L13 4.5a3 3 0 0 1 4.2 4.2l-7.5 7.5"/></svg></label>
                 <input type="file" id="chatMediaFileInput" accept="image/*,.gpx,.kml,.txt,.json,.pmbackup" hidden />
-                <button type="button" class="btn" id="chatVoiceNoteBtn" aria-label="Record voice note" title="Record voice note"><span aria-hidden="true">🎙</span></button>
-                <input type="text" id="chatMessageInput" data-i18n-placeholder="chatInputPlaceholder" placeholder="Type E2EE message..." style="flex:1;" maxlength="500" />
-                <button type="submit" class="btn btn-emerald" data-i18n="sendBtn">Send</button>
+                <input type="text" id="chatMessageInput" data-i18n-placeholder="chatInputPlaceholder" placeholder="Message" aria-label="Message" maxlength="500" />
+                <button type="button" class="btn btn-icon" id="chatVoiceNoteBtn" aria-label="Record voice note" title="Record voice note"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+                <button type="submit" class="btn btn-send"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-7-6 15-3-6z"/></svg><span class="sr-only" data-i18n="sendBtn">Send</span></button>
               </form>
             </div>
           </div>
@@ -121,6 +120,17 @@
         <!-- TAB 4: SETTINGS, 4 THEME PRESETS, .PMBACKUP, VAPID PUSH, iOS ROOT CA & APK BEAM -->
         <section class="tab-pane scroller" id="pane-settings" aria-label="Settings">
           <div class="card">
+            <h2 data-i18n="connectionTitle">Connection</h2>
+            <p class="status-note" id="topNodeIdentity"></p>
+            <div class="row-wrap">
+              <span class="pill emerald" id="transportStatusPill">E2EE READY</span>
+              <button type="button" class="btn" id="topQrConnectBtn">QR</button>
+              <button type="button" class="btn" id="topSetupBtn" data-i18n="settingsAccountBtn">@user</button>
+              <button type="button" class="btn" id="topPingBtn" data-i18n="pingBtn">PING</button>
+            </div>
+          </div>
+
+          <div class="card">
             <h2 data-i18n="tabSettings">Identity, Appearance &amp; Language</h2>
             <div class="row-wrap">
               <div class="field" style="flex:1;">
@@ -136,11 +146,11 @@
               <div class="field" style="flex:1;">
                 <label for="setPresetSelect">Visual Style Preset</label>
                 <select id="setPresetSelect">
-                  <option value="liquid-glass">Liquid Glass (Default)</option>
+                  <option value="liquid-glass">Liquid Glass</option>
                   <option value="practical">Practical Tactical</option>
                   <option value="messenger">Clean Messenger</option>
                   <option value="field-ops">Field Ops HUD</option>
-                  <option value="aero">Frutiger Aero</option>
+                  <option value="aero">Frutiger Aero (Default)</option>
                 </select>
               </div>
               <div class="field" style="flex:1;">
@@ -220,10 +230,10 @@
       </main>
 
       <nav class="bottom-nav" aria-label="Primary Navigation">
-        <button type="button" class="nav-btn active" data-tab="chats"><span aria-hidden="true">💬</span><span data-i18n="tabChats">Chats</span></button>
-        <button type="button" class="nav-btn" data-tab="map"><span aria-hidden="true">🗺</span><span data-i18n="tabMap">Map</span></button>
-        <button type="button" class="nav-btn" data-tab="voice"><span aria-hidden="true">🎙</span><span data-i18n="tabVoice">Voice</span></button>
-        <button type="button" class="nav-btn" data-tab="settings"><span aria-hidden="true">⚙</span><span data-i18n="tabSettings">Settings</span></button>
+        <button type="button" class="nav-btn active" data-tab="chats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-i18n="tabChats">Chats</span></button>
+        <button type="button" class="nav-btn" data-tab="map"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span data-i18n="tabMap">Map</span></button>
+        <button type="button" class="nav-btn" data-tab="voice"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg><span data-i18n="tabVoice">Calls</span></button>
+        <button type="button" class="nav-btn" data-tab="settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span data-i18n="tabSettings">Settings</span></button>
       </nav>
     </div>
   </div>
@@ -243,6 +253,20 @@
     </div>
     <form method="dialog" style="margin:0;">
       <button type="submit" value="close" class="btn" style="width:100%;">Close</button>
+    </form>
+  </dialog>
+
+  <template id="groupIcon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 6a3.2 3.2 0 0 1 0 6.2M18 14.2c1.9.8 3 2.5 3 4.8"/></svg></template>
+
+  <dialog id="newChatDialog" closedby="any" aria-labelledby="newChatTitle">
+    <h1 id="newChatTitle" style="font-size:1.15rem;margin:0;" data-i18n="newChat">New chat</h1>
+    <div class="row-wrap">
+      <input type="text" id="newDmTargetInput" data-i18n-placeholder="newDmPlaceholder" placeholder="@username or 0xNodeId" aria-label="@username or 0xNodeId" autocapitalize="none" spellcheck="false" style="flex:1;" autofocus />
+      <button type="button" class="btn btn-primary" id="startDmBtn" data-i18n="startChat">Start</button>
+    </div>
+    <button type="button" class="btn" id="newChatQrBtn" data-i18n="scanInvite">Scan a QR code or paste an invite</button>
+    <form method="dialog" style="margin:0;">
+      <button type="submit" value="close" class="btn" style="width:100%;" data-i18n="close">Close</button>
     </form>
   </dialog>
 

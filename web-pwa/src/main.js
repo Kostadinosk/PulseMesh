@@ -119,6 +119,8 @@ async function boot() {
     if (!logoImg.dataset.fallbackApplied) {
       logoImg.dataset.fallbackApplied = "1";
       logoImg.src = "/api/icon.png";
+    } else {
+      logoImg.hidden = true;
     }
   });
 
@@ -274,7 +276,12 @@ async function boot() {
   const tabPanes = document.querySelectorAll(".tab-pane");
   let mapCtrl = null;
 
+  const screenTitle = document.getElementById("screenTitle");
+
   function selectTab(tabName) {
+    const titleKey = `tab${tabName[0].toUpperCase()}${tabName.slice(1)}`;
+    screenTitle.dataset.i18n = titleKey;
+    screenTitle.textContent = t(titleKey);
     navButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === tabName));
     tabPanes.forEach((pane) => pane.classList.toggle("active", pane.id === `pane-${tabName}`));
     if (tabName === "map") {
@@ -405,7 +412,7 @@ async function boot() {
           state.ratchetSessions.delete(peerKey);
           keyBook.forget(threadId.slice(3));
           state.activeThreadId = "channel_primary";
-          activeThreadTitleEl.textContent = "#Primary Tactical Mesh";
+          closeChat();
         }
         renderPeersAndThreads();
         renderMessages();
@@ -414,7 +421,7 @@ async function boot() {
   }
 
   document.getElementById("deleteActiveThreadBtn")?.addEventListener("click", () => {
-    promptDeleteThread(state.activeThreadId, activeThreadTitleEl?.textContent || state.activeThreadId);
+    promptDeleteThread(state.activeThreadId, threadName(state.activeThreadId));
   });
 
   function sendReadReceiptsForActiveDm() {
@@ -441,10 +448,7 @@ async function boot() {
     peerListEl.textContent = "";
     voicePeerSelect.textContent = "";
 
-    const threads = [{ id: "channel_primary", label: "#Primary Tactical Mesh" }];
     for (const peer of state.peers.values()) {
-      threads.push({ id: `dm_${peer.nodeId}`, label: `DM: ${peer.callsign || peer.nodeId}` });
-
       const peerRow = document.createElement("div");
       peerRow.className = "status-note";
       peerRow.textContent = `${peer.callsign || peer.nodeId} (${peer.nodeId})${peer.username ? ` @${peer.username}` : ""}`;
@@ -463,43 +467,170 @@ async function boot() {
       voicePeerSelect.appendChild(opt);
     }
 
-    for (const id of unlistedThreads(state.messages, threads.map((th) => th.id))) {
-      threads.push({ id, label: `DM: ${id.slice(3)}` });
-    }
+    renderThreadList();
+    renderChatHeader();
+  }
 
-    for (const th of threads) {
+  // Chat list and open chat: presentation only.
+  const appShell = document.querySelector(".app-shell");
+  const chatSearchInput = document.getElementById("globalChatSearchInput");
+  const inChatSearchInput = document.getElementById("inChatSearchInput");
+  const chatMenu = document.getElementById("chatMenu");
+  const newChatDialog = document.getElementById("newChatDialog");
+  const NEARBY_MS = 5 * 60 * 1000;
+  const nearbyAt = new Map();
+  const AVATAR_COLORS = ["#7a4bc2", "#0b7f72", "#b4500f", "#3b62b5", "#a83267"];
+  let pressTimer = null;
+
+  const isPhone = () => appShell.clientWidth < 760;
+  const chatVisible = () => !isPhone() || appShell.dataset.view === "chat";
+  const isNearby = (nodeId) => Date.now() - (nearbyAt.get(normId(nodeId)) || 0) < NEARBY_MS;
+
+  function threadName(id) {
+    if (id === "channel_primary") return t("everyone");
+    const nodeId = id.slice(3);
+    return state.peers.get(normId(nodeId))?.callsign || nodeId;
+  }
+
+  function paintAvatar(el, id) {
+    el.textContent = "";
+    if (id === "channel_primary") {
+      el.style.background = "#0a63c9";
+      el.appendChild(document.getElementById("groupIcon").content.cloneNode(true));
+      return;
+    }
+    let sum = 0;
+    for (const ch of id) sum += ch.charCodeAt(0);
+    el.style.background = AVATAR_COLORS[sum % AVATAR_COLORS.length];
+    el.textContent = [...threadName(id).replace(/^(0x|@)/i, "")][0]?.toUpperCase() || "?";
+    if (isNearby(id.slice(3))) el.appendChild(document.createElement("i")).title = t("nearby");
+  }
+
+  const timeOfDay = (ts) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const listTime = (ts) => new Date(ts).toDateString() === new Date().toDateString()
+    ? timeOfDay(ts)
+    : new Date(ts).toLocaleDateString([], { day: "numeric", month: "short" });
+
+  const channelNote = () => t(state.passphrase ? "everyoneKeyNote" : "everyoneNote");
+
+  function renderThreadList() {
+    clearTimeout(pressTimer);
+    threadListEl.textContent = "";
+    const last = new Map();
+    for (const m of state.messages) last.set(m.threadId, m);
+    const ids = [...state.peers.values()].map((peer) => `dm_${peer.nodeId}`);
+    ids.push(...unlistedThreads(state.messages, ["channel_primary", ...ids]));
+    ids.sort((a, b) => (last.get(b)?.ts || 0) - (last.get(a)?.ts || 0));
+
+    for (const id of ["channel_primary", ...ids]) {
+      const m = last.get(id);
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `btn thread-btn${state.activeThreadId === th.id ? " active" : ""}`;
-      btn.textContent = th.label;
-      btn.title = "Tap to open, long-press or right-click to delete";
+      btn.className = `thread-item thread-btn${state.activeThreadId === id ? " active" : ""}`;
+      btn.dataset.threadId = id;
+
+      const avatar = document.createElement("span");
+      avatar.className = "av";
+      avatar.setAttribute("aria-hidden", "true");
+      paintAvatar(avatar, id);
+      const middle = document.createElement("span");
+      middle.className = "thread-text";
+      const name = document.createElement("b");
+      name.textContent = threadName(id);
+      const preview = document.createElement("span");
+      preview.textContent = id === "channel_primary" ? channelNote() : m?.text || t("noMessages");
+      middle.append(name, preview);
+      const when = document.createElement("span");
+      when.className = "thread-time";
+      when.textContent = m && id !== "channel_primary" ? listTime(m.ts) : "";
+      btn.append(avatar, middle, when);
+
       btn.addEventListener("click", () => {
-        state.activeThreadId = th.id;
-        activeThreadTitleEl.textContent = th.label;
-        sendReadReceiptsForActiveDm();
+        state.activeThreadId = id;
         renderPeersAndThreads();
         renderMessages();
+        openChat();
       });
       btn.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
-        promptDeleteThread(th.id, th.label);
+        promptDeleteThread(id, threadName(id));
       });
-      let pressTimer = null;
       btn.addEventListener("pointerdown", () => {
-        pressTimer = setTimeout(() => promptDeleteThread(th.id, th.label), 550);
+        pressTimer = setTimeout(() => promptDeleteThread(id, threadName(id)), 550);
       });
-      const clearPress = () => {
-        if (pressTimer) {
-          clearTimeout(pressTimer);
-          pressTimer = null;
-        }
-      };
-      btn.addEventListener("pointerup", clearPress);
-      btn.addEventListener("pointercancel", clearPress);
-      btn.addEventListener("pointerleave", clearPress);
+      for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+        btn.addEventListener(type, () => clearTimeout(pressTimer));
+      }
       threadListEl.appendChild(btn);
     }
+    filterDomItems("threadListContainer", chatSearchInput.value);
   }
+
+  function renderChatHeader() {
+    const id = state.activeThreadId;
+    const isChannel = id === "channel_primary";
+    const peer = isChannel ? null : state.peers.get(normId(id.slice(3)));
+    activeThreadTitleEl.textContent = threadName(id);
+    paintAvatar(document.getElementById("chatAvatar"), id);
+    document.getElementById("chatStatusLine").textContent = isChannel
+      ? ""
+      : isNearby(id.slice(3)) ? t("nearby") : peer?.username ? `@${peer.username}` : peer?.callsign && peer.callsign !== id.slice(3) ? id.slice(3) : "";
+    document.getElementById("chatNote").textContent = isChannel
+      ? channelNote()
+      : t("onlyYouNote").replace("{name}", () => threadName(id));
+    document.getElementById("chatCallBtn").hidden = !peer;
+    document.getElementById("deleteActiveThreadBtn").textContent = t(isChannel ? "clearMessages" : "deleteChat");
+  }
+
+  function openChat() {
+    if (newChatDialog.open) newChatDialog.close();
+    sendReadReceiptsForActiveDm();
+    if (!isPhone() || appShell.dataset.view === "chat") return;
+    appShell.dataset.view = "chat";
+    if (!history.state?.pmChat) history.pushState({ pmChat: true }, "");
+    renderMessages();
+    document.getElementById("chatBackBtn").focus();
+  }
+
+  function showList() {
+    delete appShell.dataset.view;
+    if (chatMenu.matches?.(":popover-open")) chatMenu.hidePopover();
+    threadListEl.querySelector(".active")?.focus({ preventScroll: true });
+  }
+
+  function closeChat() {
+    if (history.state?.pmChat) history.back();
+    showList();
+  }
+
+  if (history.state?.pmChat) history.replaceState(null, "");
+  window.addEventListener("popstate", () => {
+    if (!history.state?.pmChat) return showList();
+    appShell.dataset.view = "chat";
+  });
+  document.getElementById("chatBackBtn").addEventListener("click", closeChat);
+  document.getElementById("newChatBtn").addEventListener("click", () => newChatDialog.showModal());
+  document.getElementById("newChatQrBtn").addEventListener("click", () => {
+    newChatDialog.close();
+    document.getElementById("qrConnectDialog").showModal();
+  });
+  document.getElementById("chatSosBtn").addEventListener("click", () => document.getElementById("topSosBtn").click());
+  document.getElementById("chatCallBtn").addEventListener("click", () => {
+    voicePeerSelect.value = state.peers.get(normId(state.activeThreadId.slice(3)))?.nodeId || "";
+    if (voicePeerSelect.value) document.getElementById("startWebRtcCallBtn").click();
+  });
+  chatMenu.addEventListener("click", (e) => {
+    if (e.target.closest("button")) chatMenu.hidePopover?.();
+  });
+  document.getElementById("chatSearchToggleBtn").addEventListener("click", () => {
+    inChatSearchInput.hidden = !inChatSearchInput.hidden;
+    if (inChatSearchInput.hidden) {
+      inChatSearchInput.value = "";
+      filterDomItems("messageLogContainer", "");
+    } else {
+      inChatSearchInput.focus();
+    }
+  });
 
   let persistTimer = 0;
   function persistMessages() {
@@ -536,21 +667,20 @@ async function boot() {
     for (const m of filtered) {
       const bubble = document.createElement("div");
       bubble.className = `msg-bubble${m.isSelf ? " self" : ""}`;
-      const metaRow = document.createElement("div");
-      metaRow.className = "row-wrap";
-      metaRow.style.justifyContent = "space-between";
-      metaRow.style.gap = "6px";
+      bubble.tabIndex = 0;
 
+      // A private chat needs no names on its bubbles. Notices, and what was not sent forward secret, still say so.
+      const isNotice = m.system || m.sender === "System" || m.sender === "Security";
+      const named = isNotice || (!m.isSelf && m.threadId === "channel_primary");
+      const note = isNotice || /legacy/i.test(m.transport) ? m.transport : "";
       const meta = document.createElement("div");
       meta.className = "msg-meta";
-      const receiptPart = m.isSelf && m.deliveryStatus ? ` • ${m.deliveryStatus}` : "";
-      meta.textContent = `${m.sender} • ${m.transport} • ${new Date(m.ts).toLocaleTimeString([], { hour12: false })}${receiptPart}`;
+      meta.title = m.transport;
+      meta.textContent = [timeOfDay(m.ts), note, m.isSelf && m.deliveryStatus ? m.deliveryStatus.toLowerCase() : ""].filter(Boolean).join(" \u00b7 ");
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "btn";
-      delBtn.style.padding = "2px 6px";
-      delBtn.style.fontSize = "0.72rem";
+      delBtn.className = "btn msg-del";
       delBtn.setAttribute("aria-label", "Delete or unsend message");
       const trashIcon = document.createElement("span");
       trashIcon.setAttribute("aria-hidden", "true");
@@ -584,16 +714,21 @@ async function boot() {
         });
       });
 
-      metaRow.appendChild(meta);
-      metaRow.appendChild(delBtn);
+      if (named) {
+        const sender = document.createElement("div");
+        sender.className = "msg-sender";
+        sender.textContent = m.sender;
+        bubble.appendChild(sender);
+      }
       const body = document.createElement("div");
       body.textContent = m.text;
-      bubble.appendChild(metaRow);
-      bubble.appendChild(body);
+      bubble.append(body, meta, delBtn);
       messageLogEl.appendChild(bubble);
     }
     messageLogEl.scrollTop = messageLogEl.scrollHeight;
     showAddressLine(state.activeThreadId);
+    renderThreadList();
+    renderChatHeader();
   }
 
   function appendMessage({
@@ -843,6 +978,8 @@ async function boot() {
       }
     }
     const refused = gate.decision === "REJECT" || gate.decision === "HOLD_PENDING";
+    // For the green dot: heard directly over the hotspot, not through the internet.
+    if (transportHint === "HOTSPOT WS" && srcId !== "0x0000" && !refused) nearbyAt.set(normId(srcId), Date.now());
 
     if (isVoice) {
       voiceHub.handleIncomingSignal(srcId, pkt.type, pkt.payload || "");
@@ -973,7 +1110,8 @@ async function boot() {
 
   /** The receipts for a direct message, also for one that arrives again: its first receipt may be lost. */
   function confirmDirectMessage(packetId, threadId) {
-    for (const type of state.activeThreadId === threadId ? ["CHAT_ACK", "CHAT_READ"] : ["CHAT_ACK"]) {
+    // Read only if it is on screen: on a phone the open chat can be behind the list.
+    for (const type of state.activeThreadId === threadId && chatVisible() ? ["CHAT_ACK", "CHAT_READ"] : ["CHAT_ACK"]) {
       const receipt = { dstNodeId: threadId.slice(3), type, payload: packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
       sendLocalHostPacket(receipt);
       cfRealtime.send(receipt);
@@ -1663,6 +1801,7 @@ async function boot() {
         }
         renderPeersAndThreads();
         renderMessages();
+        openChat();
         return;
       }
     }
@@ -1670,6 +1809,7 @@ async function boot() {
     state.activeThreadId = `dm_${added.nodeId}`;
     renderPeersAndThreads();
     renderMessages();
+    openChat();
   });
 
   // Top PING & SOS buttons
@@ -1696,7 +1836,7 @@ async function boot() {
   }
 
   function applyThemePreset(preset, persist = true) {
-    const valid = ["liquid-glass", "practical", "messenger", "field-ops", "aero"].includes(preset) ? preset : "liquid-glass";
+    const valid = ["liquid-glass", "practical", "messenger", "field-ops", "aero"].includes(preset) ? preset : "aero";
     document.documentElement.dataset.preset = valid;
     if (persist) {
       try { localStorage.setItem("pulsemesh_theme_preset", valid); } catch {}
@@ -1706,12 +1846,12 @@ async function boot() {
 
   try {
     applyColorScheme(localStorage.getItem("color-scheme") || "system", false);
-    applyThemePreset(localStorage.getItem("pulsemesh_theme_preset") || "liquid-glass", false);
+    applyThemePreset(localStorage.getItem("pulsemesh_theme_preset") || "aero", false);
   } catch {}
 
   window.addEventListener("storage", (ev) => {
     if (ev.key === "color-scheme") applyColorScheme(ev.newValue || "system", false);
-    if (ev.key === "pulsemesh_theme_preset") applyThemePreset(ev.newValue || "liquid-glass", false);
+    if (ev.key === "pulsemesh_theme_preset") applyThemePreset(ev.newValue || "aero", false);
   });
 
   // v2.0.0 Emergency SOS Kit Dialog (Broadcast SOS, Web Audio Rescue Siren, "I am Safe" Check-In)
@@ -1778,6 +1918,8 @@ async function boot() {
       state.activeThreadId = `dm_${peer.nodeId}`;
       renderPeersAndThreads();
       renderMessages();
+      selectTab("chats");
+      openChat();
       qrStatus.textContent = `Connected to ${parsed.callsign} (${peer.nodeId})`;
       qrDialog?.close();
     } else if (parsed.kind === "verify") {
@@ -2023,10 +2165,12 @@ async function boot() {
     const rawPass = setPassphraseInput.value.trim();
     state.passphrase = rawPass.toLowerCase() === "pulsemesh-tactical" ? "" : rawPass;
     mapCtrl?.render?.();
-    applyThemePreset(setPresetSelect?.value || "liquid-glass", true);
+    applyThemePreset(setPresetSelect?.value || "aero", true);
     applyColorScheme(setThemeSelect?.value || "system", true);
     state.lang = setLangSelect.value === "el" ? "el" : "en";
     setLanguage(state.lang);
+    renderPeersAndThreads();
+    renderMessages();
     saveConfig({
       callsign: state.callsign,
       passphrase: state.passphrase,
