@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 internal fun MeshViewModel.checkForAppUpdateOnStartupImpl() {
     if (!_uiState.value.isInternetEnabled) {
-        _uiState.update { it.copy(updateCheckStatus = "Off-Grid Mode — Startup update check paused") }
+        _uiState.update { it.copy(updateCheckStatus = say("Off-Grid Mode — Startup update check paused", "Λειτουργία εκτός δικτύου: ο έλεγχος ενημέρωσης στην εκκίνηση αναβλήθηκε")) }
         return
     }
     checkForAppUpdateNow(userInitiated = false)

@@ -143,7 +143,7 @@ internal fun MeshViewModel.startDuplexCallImpl(
             "Call to ${ConnectionDoctor.redactId(targetId)} has no active BLE, Wi-Fi, or Relay link"
         )
         _uiState.update {
-            it.copy(dmSecurityErrorBanner = "Call signaling has no active link (peer offline or radios disabled)")
+            it.copy(dmSecurityErrorBanner = say("Call signaling has no active link (peer offline or radios disabled)", "Δεν υπάρχει ενεργή σύνδεση για την κλήση (ο άλλος είναι εκτός σύνδεσης ή τα ραδιόφωνα κλειστά)"))
         }
     } else {
         ConnectionDoctor.logEvent(
@@ -399,7 +399,7 @@ internal fun MeshViewModel.endDuplexCallImpl() {
         }
         sendMessageInThread(threadId, vmPayload)
         _uiState.update {
-            it.copy(pttStatus = "VOICEMAIL SENT TO $vmPeerName")
+            it.copy(pttStatus = say("VOICEMAIL SENT TO $vmPeerName", "ΤΟ ΦΩΝΗΤΙΚΟ ΜΗΝΥΜΑ ΣΤΑΛΘΗΚΕ ΣΤΟ $vmPeerName"))
         }
     } else {
         sendCallControlBurst(type = "CALL_END", targetNodeId = targetId, payload = endText, repeatCount = 6, spacingMs = 300L)

@@ -137,7 +137,7 @@ internal fun ColumnScope.SettingsMaps(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = state.gpsStatusMessage,
+                    text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.gpsStatusMessage),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = if (state.isGpsLocked) p.emerald else p.amber
                 )

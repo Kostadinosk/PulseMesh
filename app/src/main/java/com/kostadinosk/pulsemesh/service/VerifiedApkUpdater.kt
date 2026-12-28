@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.say
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -327,7 +328,7 @@ object VerifiedApkUpdater {
         if (!isAllowedUpdateUrl(apkUrl) || !apkUrl.lowercase().contains(".apk")) {
             val fail = ApkUpdateInstallState(
                 stage = ApkInstallStage.FAILED,
-                message = "No direct APK asset URL in release; open GitHub Releases page manually."
+                message = context.say("No direct APK asset URL in release; open GitHub Releases page manually.", "Η έκδοση δεν έχει άμεσο αρχείο APK. Ανοίξτε χειροκίνητα τη σελίδα GitHub Releases.")
             )
             emit(fail)
             return@withContext Result.failure(IllegalArgumentException(fail.message))
@@ -345,7 +346,7 @@ object VerifiedApkUpdater {
         return@withContext runCatching {
             pauseRequested = false
             if (apkFile.isFile && apkFile.length() > 0L) {
-                emit(ApkUpdateInstallState(ApkInstallStage.DOWNLOADING, 100, "Using the update already downloaded."))
+                emit(ApkUpdateInstallState(ApkInstallStage.DOWNLOADING, 100, context.say("Using the update already downloaded.", "Χρήση της ενημέρωσης που έχει ήδη ληφθεί.")))
             } else {
                 emit(ApkUpdateInstallState(ApkInstallStage.DOWNLOADING, 0, "Downloading $safeFileName..."))
                 downloadFileWithProgress(apkUrl, apkFile) { pct ->
@@ -353,7 +354,7 @@ object VerifiedApkUpdater {
                 }
             }
 
-            emit(ApkUpdateInstallState(ApkInstallStage.VERIFYING, 100, "Verifying SHA-256 & signing certificate..."))
+            emit(ApkUpdateInstallState(ApkInstallStage.VERIFYING, 100, context.say("Verifying SHA-256 & signing certificate...", "Έλεγχος SHA-256 και πιστοποιητικού υπογραφής...")))
             var expectedSha = update.expectedSha256Hex.trim().lowercase()
             if (expectedSha.length != 64 && update.sha256Url.isNotBlank()) {
                 val body = downloadText(update.sha256Url)
@@ -383,7 +384,7 @@ object VerifiedApkUpdater {
                     ApkUpdateInstallState(
                         stage = ApkInstallStage.AWAITING_PERMISSION,
                         progressPercent = 100,
-                        message = "Verified SHA-256 ($actualSha). Grant 'Install unknown apps' then tap Install again.",
+                        message = context.say("Verified SHA-256 ($actualSha). Grant 'Install unknown apps' then tap Install again.", "Το SHA-256 επαληθεύτηκε ($actualSha). Επιτρέψτε «Εγκατάσταση άγνωστων εφαρμογών» και πατήστε ξανά Εγκατάσταση."),
                         verifiedSha256 = actualSha
                     )
                 )
@@ -399,7 +400,7 @@ object VerifiedApkUpdater {
                 ApkUpdateInstallState(
                     stage = ApkInstallStage.INSTALLING,
                     progressPercent = 100,
-                    message = "Verified SHA-256 & signature. Launching PackageInstaller...",
+                    message = context.say("Verified SHA-256 & signature. Launching PackageInstaller...", "SHA-256 και υπογραφή επαληθεύτηκαν. Εκκίνηση εγκατάστασης..."),
                     verifiedSha256 = actualSha
                 )
             )
@@ -408,7 +409,7 @@ object VerifiedApkUpdater {
             if (err is DownloadPaused) {
                 pauseRequested = false
                 val pct = _status.value.progressPercent
-                emit(ApkUpdateInstallState(ApkInstallStage.PAUSED, pct, "Paused at $pct%. Tap Resume to continue; nothing is lost."))
+                emit(ApkUpdateInstallState(ApkInstallStage.PAUSED, pct, context.say("Paused at $pct%. Tap Resume to continue; nothing is lost.", "Παύση στο $pct%. Πατήστε Συνέχιση. Δεν χάνεται τίποτα.")))
                 return@onFailure
             }
             // Integrity failures already deleted the file above. A network error keeps the partial
@@ -417,7 +418,7 @@ object VerifiedApkUpdater {
                 ApkUpdateInstallState(
                     stage = ApkInstallStage.FAILED,
                     progressPercent = 0,
-                    message = err.message ?: "Verified update failed"
+                    message = err.message ?: context.say("Verified update failed", "Η επαληθευμένη ενημέρωση απέτυχε")
                 )
             )
         }
@@ -476,12 +477,12 @@ class ApkInstallStatusReceiver : BroadcastReceiver() {
                     ApkUpdateInstallState(
                         stage = ApkInstallStage.INSTALLED,
                         progressPercent = 100,
-                        message = "PulseMesh updated successfully."
+                        message = context.say("PulseMesh updated successfully.", "Το PulseMesh ενημερώθηκε.")
                     )
                 )
             }
             else -> {
-                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "PackageInstaller error ($status)"
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: context.say("PackageInstaller error ($status)", "Σφάλμα εγκατάστασης ($status)")
                 VerifiedApkUpdater.updateStatusFromReceiver(
                     ApkUpdateInstallState(
                         stage = ApkInstallStage.FAILED,

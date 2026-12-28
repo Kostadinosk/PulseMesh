@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.util
 
+import com.kostadinosk.pulsemesh.util.say
 import android.content.Context
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -280,8 +281,8 @@ object OfflineRegionDownloader {
         if (!useDirectInternet && !useHttpGateway && !useBleMeshGateway) {
             _downloadState.value = DownloadProgress(
                 isRunning = false,
-                statusMessage = "Off-Grid Mode: Connect to an internet Gateway Peer or enable Hybrid Mode",
-                error = "No direct internet or internet-connected Gateway Peer detected"
+                statusMessage = context.say("Off-Grid Mode: Connect to an internet Gateway Peer or enable Hybrid Mode", "Λειτουργία εκτός δικτύου: συνδεθείτε σε κόμβο-πύλη με internet ή ενεργοποιήστε το Hybrid"),
+                error = context.say("No direct internet or internet-connected Gateway Peer detected", "Δεν βρέθηκε internet ή κόμβος-πύλη με internet")
             )
             return
         }
@@ -298,8 +299,8 @@ object OfflineRegionDownloader {
             var cachedBytesAccum = getDiskCacheStats(context).second
             val initialCacheMb = cachedBytesAccum / (1024.0 * 1024.0)
             val sourcePrefix = when {
-                useHttpGateway -> "Via Gateway ${gwLabel.ifBlank { "Peer" }} (Wi-Fi): "
-                useBleMeshGateway -> "Via Gateway ${gwLabel.ifBlank { "Peer" }} (BLE Mesh): "
+                useHttpGateway -> context.say("Via Gateway ${gwLabel.ifBlank { "Peer" }} (Wi-Fi): ", "Μέσω πύλης ${gwLabel.ifBlank { "Peer" }} (Wi-Fi): ")
+                useBleMeshGateway -> context.say("Via Gateway ${gwLabel.ifBlank { "Peer" }} (BLE Mesh): ", "Μέσω πύλης ${gwLabel.ifBlank { "Peer" }} (BLE Mesh): ")
                 else -> ""
             }
 
@@ -312,7 +313,7 @@ object OfflineRegionDownloader {
                 diskCacheSizeMb = initialCacheMb,
                 statusMessage = String.format(
                     Locale.US,
-                    "%sDownloaded 0 / %d tiles • %.2f MB stored",
+                    context.say("%sDownloaded 0 / %d tiles • %.2f MB stored", "%sΛήφθηκαν 0 / %d πλακίδια • %.2f MB αποθηκευμένα"),
                     sourcePrefix,
                     total,
                     initialCacheMb
@@ -324,7 +325,7 @@ object OfflineRegionDownloader {
                 _downloadState.value = DownloadProgress(
                     isRunning = false,
                     regionName = region.name,
-                    statusMessage = "Bulk download requires a custom TileSource with accepted terms. Import an offline .mbtiles or .pmtiles pack instead (see docs/OFFLINE_MAPS.md).",
+                    statusMessage = context.say("Bulk download requires a custom TileSource with accepted terms. Import an offline .mbtiles or .pmtiles pack instead (see docs/OFFLINE_MAPS.md).", "Η μαζική λήψη απαιτεί δική σας πηγή χάρτη με αποδεκτούς όρους. Εισαγάγετε αντί αυτού πακέτο .mbtiles ή .pmtiles (δείτε docs/OFFLINE_MAPS.md)."),
                     error = "NO_BULK_TILE_SOURCE"
                 )
                 return@launch
@@ -351,7 +352,7 @@ object OfflineRegionDownloader {
                         diskCacheSizeMb = cacheMb,
                         statusMessage = String.format(
                             Locale.US,
-                            "%sDownloaded %d / %d tiles • %.2f MB stored",
+                            context.say("%sDownloaded %d / %d tiles • %.2f MB stored", "%sΛήφθηκαν %d / %d πλακίδια • %.2f MB αποθηκευμένα"),
                             sourcePrefix,
                             downloadedCount,
                             total,
@@ -423,7 +424,7 @@ object OfflineRegionDownloader {
                     diskCacheSizeMb = cacheMb,
                     statusMessage = String.format(
                         Locale.US,
-                        "%sDownloaded %d / %d tiles • %.2f MB stored",
+                        context.say("%sDownloaded %d / %d tiles • %.2f MB stored", "%sΛήφθηκαν %d / %d πλακίδια • %.2f MB αποθηκευμένα"),
                         sourcePrefix,
                         downloadedCount,
                         total,
@@ -447,7 +448,7 @@ object OfflineRegionDownloader {
                 diskCacheSizeMb = finalCacheMb,
                 statusMessage = String.format(
                     Locale.US,
-                    "%sDownloaded %d / %d tiles • %.2f MB stored",
+                    context.say("%sDownloaded %d / %d tiles • %.2f MB stored", "%sΛήφθηκαν %d / %d πλακίδια • %.2f MB αποθηκευμένα"),
                     sourcePrefix,
                     downloadedCount,
                     total,

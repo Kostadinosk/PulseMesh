@@ -263,7 +263,7 @@ internal fun ColumnScope.SettingsRelayAudio(
 
                 // 6. P2P Offline Map Tile Sync
                 Text(
-                    text = state.p2pTileSyncStatus,
+                    text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.p2pTileSyncStatus),
                     style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontFamily = FontFamily.Monospace)
                 )
                 Row(
@@ -574,7 +574,7 @@ internal fun ColumnScope.SettingsRelayAudio(
                     fontSize = 12.sp
                 )
                 Text(
-                    text = state.routerSummary,
+                    text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.routerSummary),
                     color = p.textPrimary,
                     fontSize = 12.sp
                 )

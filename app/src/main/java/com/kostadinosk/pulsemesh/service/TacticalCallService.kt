@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.say
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
@@ -287,7 +288,7 @@ class TacticalCallService(
                 enterVoicemailRecordingMode(
                     peerId = peerId,
                     peerCallsign = peerCallsign,
-                    promptBanner = "RECIPIENT DID NOT PICK UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND",
+                    promptBanner = context.say("RECIPIENT DID NOT PICK UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND", "Ο ΠΑΡΑΛΗΠΤΗΣ ΔΕΝ ΑΠΑΝΤΗΣΕ: ΠΕΙΤΕ ΤΟ ΜΗΝΥΜΑ ΚΑΙ ΠΑΤΗΣΤΕ ΤΕΡΜΑΤΙΣΜΟ ΓΙΑ ΑΠΟΣΤΟΛΗ"),
                     spokenPrompt = "The recipient has not picked up. Please say what you want to send, then press hang up."
                 )
             }
@@ -323,7 +324,7 @@ class TacticalCallService(
         )
 
         if (announceCallerId) {
-            speakVoicePrompt("Incoming mesh call from $callerCallsign")
+            speakVoicePrompt("Incoming mesh call from $callerCallsign") // spoken by an English voice
         }
         startIncomingRingtoneAndVibration()
     }
@@ -337,7 +338,7 @@ class TacticalCallService(
     fun enterVoicemailRecordingMode(
         peerId: String = _callState.value.peerNodeId,
         peerCallsign: String = _callState.value.peerCallsign,
-        promptBanner: String = "RECIPIENT DID NOT PICK UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND",
+        promptBanner: String = context.say("RECIPIENT DID NOT PICK UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND", "Ο ΠΑΡΑΛΗΠΤΗΣ ΔΕΝ ΑΠΑΝΤΗΣΕ: ΠΕΙΤΕ ΤΟ ΜΗΝΥΜΑ ΚΑΙ ΠΑΤΗΣΤΕ ΤΕΡΜΑΤΙΣΜΟ ΓΙΑ ΑΠΟΣΤΟΛΗ"),
         spokenPrompt: String = "The recipient has not picked up. Please say what you want to send, then press hang up."
     ) {
         stopAllRinging()

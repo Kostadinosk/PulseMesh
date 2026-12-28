@@ -3,6 +3,9 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.AppStrings
+import com.kostadinosk.pulsemesh.util.DevicePreferences
+import com.kostadinosk.pulsemesh.util.say
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -195,10 +198,10 @@ class TacticalNotificationManager(private val context: Context) {
 
         val callChannel = NotificationChannel(
             CHANNEL_CALLS,
-            "Tactical Mesh Voice Calls",
+            context.say("Tactical Mesh Voice Calls", "Φωνητικές κλήσεις mesh"),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Full-screen lock-screen alerts for incoming and active off-grid mesh calls"
+            description = context.say("Full-screen lock-screen alerts for incoming and active off-grid mesh calls", "Ειδοποιήσεις πλήρους οθόνης στην οθόνη κλειδώματος για εισερχόμενες και ενεργές κλήσεις mesh")
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             enableVibration(true)
             setSound(null, null) // Ringtone is managed by TacticalCallService
@@ -206,20 +209,20 @@ class TacticalNotificationManager(private val context: Context) {
 
         val chatChannel = NotificationChannel(
             CHANNEL_CHATS,
-            "Tactical Mesh Chat Messages",
+            context.say("Tactical Mesh Chat Messages", "Μηνύματα συνομιλίας mesh"),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Encrypted & off-grid mesh chat message notifications"
+            description = context.say("Encrypted & off-grid mesh chat message notifications", "Ειδοποιήσεις για κρυπτογραφημένα μηνύματα mesh")
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             enableVibration(true)
         }
 
         val checkInChannel = NotificationChannel(
             CHANNEL_AUTO_CHECKIN,
-            "Silent Auto Check-In Status",
+            context.say("Silent Auto Check-In Status", "Σιωπηλή κατάσταση αυτόματου ελέγχου"),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Silent status updates when periodic tactical check-in beacons are transmitted"
+            description = context.say("Silent status updates when periodic tactical check-in beacons are transmitted", "Σιωπηλές ενημερώσεις όταν στέλνονται περιοδικοί φάροι ελέγχου")
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             enableVibration(false)
             setSound(null, null)
@@ -237,7 +240,7 @@ class TacticalNotificationManager(private val context: Context) {
     fun showIncomingCallNotification(
         callerNodeId: String,
         callerCallsign: String,
-        transportLabel: String = "Off-Grid Mesh"
+        transportLabel: String = context.say("Off-Grid Mesh", "Mesh εκτός δικτύου")
     ) {
         if (!hasNotificationPermission()) return
         ensureChannelsCreated()
@@ -274,14 +277,14 @@ class TacticalNotificationManager(private val context: Context) {
         )
 
         val callerPerson = Person.Builder()
-            .setName(callerCallsign.ifBlank { callerNodeId.ifBlank { "Mesh Operator" } })
+            .setName(callerCallsign.ifBlank { callerNodeId.ifBlank { context.say("Mesh Operator", "Χειριστής mesh") } })
             .setImportant(true)
             .build()
 
         val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(android.R.drawable.sym_action_call)
-            .setContentTitle("INCOMING MESH CALL • $callerCallsign")
-            .setContentText("Node $callerNodeId ($transportLabel) — Tap to Answer")
+            .setContentTitle(context.say("INCOMING MESH CALL • $callerCallsign", "ΕΙΣΕΡΧΟΜΕΝΗ ΚΛΗΣΗ • $callerCallsign"))
+            .setContentText(context.say("Node $callerNodeId ($transportLabel) — Tap to Answer", "Κόμβος $callerNodeId ($transportLabel): πατήστε για απάντηση"))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -299,8 +302,8 @@ class TacticalNotificationManager(private val context: Context) {
                 )
             )
         } else {
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "DECLINE", declinePendingIntent)
-            builder.addAction(android.R.drawable.sym_action_call, "ACCEPT", acceptPendingIntent)
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, context.say("DECLINE", "ΑΠΟΡΡΙΨΗ"), declinePendingIntent)
+            builder.addAction(android.R.drawable.sym_action_call, context.say("ACCEPT", "ΑΠΟΔΟΧΗ"), acceptPendingIntent)
         }
 
         runCatching {
@@ -350,18 +353,18 @@ class TacticalNotificationManager(private val context: Context) {
         )
 
         val peerPerson = Person.Builder()
-            .setName(peerCallsign.ifBlank { peerNodeId.ifBlank { "Mesh Operator" } })
+            .setName(peerCallsign.ifBlank { peerNodeId.ifBlank { context.say("Mesh Operator", "Χειριστής mesh") } })
             .setImportant(true)
             .build()
 
         val statusSubtitle = buildString {
-            append(if (isMuted) "MIC MUTED • " else "LIVE VOICE • ")
+            append(if (isMuted) context.say("MIC MUTED • ", "ΜΙΚΡΟΦΩΝΟ ΚΛΕΙΣΤΟ • ") else context.say("LIVE VOICE • ", "ΖΩΝΤΑΝΗ ΦΩΝΗ • "))
             append(transportLabel)
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(android.R.drawable.sym_action_call)
-            .setContentTitle("ACTIVE CALL • $peerCallsign")
+            .setContentTitle(context.say("ACTIVE CALL • $peerCallsign", "ΕΝΕΡΓΗ ΚΛΗΣΗ • $peerCallsign"))
             .setContentText(statusSubtitle)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -379,16 +382,16 @@ class TacticalNotificationManager(private val context: Context) {
             )
             builder.addAction(
                 android.R.drawable.ic_lock_silent_mode,
-                if (isMuted) "UNMUTE" else "MUTE",
+                if (isMuted) context.say("UNMUTE", "ΑΡΣΗ ΣΙΓΑΣΗΣ") else context.say("MUTE", "ΣΙΓΑΣΗ"),
                 mutePendingIntent
             )
         } else {
             builder.addAction(
                 android.R.drawable.ic_lock_silent_mode,
-                if (isMuted) "UNMUTE" else "MUTE",
+                if (isMuted) context.say("UNMUTE", "ΑΡΣΗ ΣΙΓΑΣΗΣ") else context.say("MUTE", "ΣΙΓΑΣΗ"),
                 mutePendingIntent
             )
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "END CALL", endPendingIntent)
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, context.say("END CALL", "ΤΕΡΜΑΤΙΣΜΟΣ"), endPendingIntent)
         }
 
         runCatching {
@@ -418,8 +421,9 @@ class TacticalNotificationManager(private val context: Context) {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val title = "Wi-Fi Direct Invite from ${hostCallsign.ifBlank { hostNodeId }}"
-        val body = "$trustLabel ($ssid). Open PulseMesh to Join or decline."
+        val title = context.say("Wi-Fi Direct Invite from ${hostCallsign.ifBlank { hostNodeId }}", "Πρόσκληση Wi-Fi Direct από ${hostCallsign.ifBlank { hostNodeId }}")
+        val trust = AppStrings.status(DevicePreferences(context).appLanguage, trustLabel)
+        val body = context.say("$trust ($ssid). Open PulseMesh to Join or decline.", "$trust ($ssid). Ανοίξτε το PulseMesh για σύνδεση ή απόρριψη.")
         val builder = NotificationCompat.Builder(context, CHANNEL_CHATS)
             .setSmallIcon(com.kostadinosk.pulsemesh.R.drawable.ic_notification)
             .setContentTitle(title)
@@ -445,9 +449,9 @@ class TacticalNotificationManager(private val context: Context) {
     }
 
     private fun previewOf(message: String) = when {
-        message.startsWith("[[PM_IMAGE]]:") || message.startsWith("[[PM_IMG]]:") -> "📷 Sent an off-grid tactical photo"
-        message.startsWith("[[PM_VOICENOTE]]:") -> "🎙️ Sent a voice note"
-        message.startsWith("[[PM_VOICEDROP]]:") || message.startsWith("[[PM_AUDIO]]:") -> "🎙️ Sent a voice note"
+        message.startsWith("[[PM_IMAGE]]:") || message.startsWith("[[PM_IMG]]:") -> context.say("📷 Sent an off-grid tactical photo", "📷 Έστειλε φωτογραφία")
+        message.startsWith("[[PM_VOICENOTE]]:") -> context.say("🎙️ Sent a voice note", "🎙️ Έστειλε ηχητικό μήνυμα")
+        message.startsWith("[[PM_VOICEDROP]]:") || message.startsWith("[[PM_AUDIO]]:") -> context.say("🎙️ Sent a voice note", "🎙️ Έστειλε ηχητικό μήνυμα")
         else -> message
     }
 
@@ -512,7 +516,7 @@ class TacticalNotificationManager(private val context: Context) {
         )
 
         val remoteInput = RemoteInput.Builder(EXTRA_REPLY_TEXT)
-            .setLabel("Reply to $senderCallsign...")
+            .setLabel(context.say("Reply to $senderCallsign...", "Απάντηση σε $senderCallsign..."))
             .build()
         val replyIntent = Intent(context, TacticalNotificationActionReceiver::class.java).apply {
             action = ACTION_REPLY_CHAT
@@ -553,7 +557,7 @@ class TacticalNotificationManager(private val context: Context) {
             .addAction(replyAction)
             .addAction(
                 android.R.drawable.ic_menu_view,
-                "MARK AS READ",
+                context.say("MARK AS READ", "ΣΗΜΑΝΣΗ ΩΣ ΑΝΑΓΝΩΣΜΕΝΟ"),
                 markReadPendingIntent
             )
 
@@ -591,7 +595,7 @@ class TacticalNotificationManager(private val context: Context) {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_AUTO_CHECKIN)
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle("Auto Check-In Sent (${intervalMin}m timer • $timeStr)")
+            .setContentTitle(context.say("Auto Check-In Sent (${intervalMin}m timer • $timeStr)", "Στάλθηκε αυτόματος έλεγχος (κάθε ${intervalMin}λ • $timeStr)"))
             .setContentText("$callsign • ⚡$batteryPct% • $locationSummary")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_STATUS)

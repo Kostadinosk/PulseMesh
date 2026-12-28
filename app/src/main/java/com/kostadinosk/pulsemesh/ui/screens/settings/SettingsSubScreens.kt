@@ -538,7 +538,7 @@ fun RadiosSettingsScreen(
                 Text(AppStrings.tr(lang, "Transport & Radio Stack", "Στοίβα μεταφοράς και ραδιοφώνου"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             val wifiDirectActive = state.isWifiDirectOn
-            SettingsToggleRow(AppStrings.tr(lang, "Wi-Fi Direct / P2P Group", "Wi-Fi Direct / ομάδα P2P"), if (wifiDirectActive) state.hotspotButtonText.removePrefix(AppStrings.tr(lang, "HOTSPOT: ", "HOTSPOT: ")) else AppStrings.tr(lang, "High-speed local Wi-Fi Direct group", "Τοπική ομάδα Wi-Fi Direct υψηλής ταχύτητας"), wifiDirectActive, onToggleWifiDirect)
+            SettingsToggleRow(AppStrings.tr(lang, "Wi-Fi Direct / P2P Group", "Wi-Fi Direct / ομάδα P2P"), if (wifiDirectActive) AppStrings.status(lang, state.hotspotButtonText.removePrefix("HOTSPOT: ")) else AppStrings.tr(lang, "High-speed local Wi-Fi Direct group", "Τοπική ομάδα Wi-Fi Direct υψηλής ταχύτητας"), wifiDirectActive, onToggleWifiDirect)
             SettingsToggleRow(AppStrings.tr(lang, "Background Mesh Relay Service", "Υπηρεσία αναμετάδοσης mesh στο παρασκήνιο"), AppStrings.tr(lang, "Keep store-and-forward DTN relay alive", "Διατηρεί ενεργή την αναμετάδοση DTN"), state.isBackgroundRelayServiceEnabled, onToggleBackgroundRelay)
             AdvancedRadiosHeader(lang = lang, expanded = showAdvancedRadios, onToggle = { showAdvancedRadios = !showAdvancedRadios })
             if (showAdvancedRadios) {
@@ -637,7 +637,7 @@ fun RadiosSettingsScreen(
                     Icon(Icons.Default.Router, contentDescription = null, tint = tokens.accentSecondary)
                     Text(AppStrings.tr(lang, "LoRa Hardware Companion", "Συνοδευτικό υλικό LoRa"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
-                SettingsToggleRow(AppStrings.tr(lang, "LoRa USB-OTG / BLE Bridge", "Γέφυρα LoRa USB-OTG / BLE"), state.loraBridgeState.statusText.ifBlank { AppStrings.tr(lang, "Meshtastic / MeshCore hardware companion", "Συνοδευτική συσκευή Meshtastic / MeshCore") }, state.loraBridgeState.isConnected, onToggleLoraBridge)
+                SettingsToggleRow(AppStrings.tr(lang, "LoRa USB-OTG / BLE Bridge", "Γέφυρα LoRa USB-OTG / BLE"), AppStrings.status(lang, state.loraBridgeState.statusText).ifBlank { AppStrings.tr(lang, "Meshtastic / MeshCore hardware companion", "Συνοδευτική συσκευή Meshtastic / MeshCore") }, state.loraBridgeState.isConnected, onToggleLoraBridge)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LoraProtocol.entries.forEach { proto ->
                         val selected = state.loraBridgeState.protocol == proto

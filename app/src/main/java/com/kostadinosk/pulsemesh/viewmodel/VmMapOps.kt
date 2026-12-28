@@ -25,13 +25,13 @@ internal fun MeshViewModel.broadcastOfflineMapTilesToPeersImpl(
     )
     if (chunks.isEmpty()) {
         _uiState.update {
-            it.copy(p2pTileSyncStatus = "No cached map tiles found at current location to beam")
+            it.copy(p2pTileSyncStatus = say("No cached map tiles found at current location to beam", "Δεν υπάρχουν αποθηκευμένα πλακίδια χάρτη εδώ για αποστολή"))
         }
         return 0
     }
     val st = _uiState.value
     _uiState.update {
-        it.copy(p2pTileSyncStatus = "Beaming ${chunks.size} cached map tiles to local mesh peers...")
+        it.copy(p2pTileSyncStatus = say("Beaming ${chunks.size} cached map tiles to local mesh peers...", "Αποστολή ${chunks.size} πλακιδίων χάρτη στους κοντινούς κόμβους..."))
     }
     viewModelScope.launch(Dispatchers.IO) {
         for ((idx, chunk) in chunks.withIndex()) {
@@ -61,7 +61,7 @@ internal fun MeshViewModel.broadcastOfflineMapTilesToPeersImpl(
             autoHotspotNegotiator.sendPacket(pktJson)
             delay(90L)
             _uiState.update {
-                it.copy(p2pTileSyncStatus = "Beamed ${idx + 1}/${chunks.size} map tiles over local mesh")
+                it.copy(p2pTileSyncStatus = say("Beamed ${idx + 1}/${chunks.size} map tiles over local mesh", "Στάλθηκαν ${idx + 1}/${chunks.size} πλακίδια χάρτη μέσω mesh"))
             }
         }
     }

@@ -425,7 +425,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             )
             if (distFromFence > curGeo.geofenceRadiusMeters.toDouble()) {
                 val peerLabel = peerNode?.callsign ?: packet.srcCallsign.ifBlank { canonicalSrcId }
-                val breachMsg = "PERIMETER ALERT: $peerLabel is ${distFromFence.toInt()}m from rally (limit ${curGeo.geofenceRadiusMeters}m)"
+                val breachMsg = say("PERIMETER ALERT: $peerLabel is ${distFromFence.toInt()}m from rally (limit ${curGeo.geofenceRadiusMeters}m)", "ΠΡΟΕΙΔΟΠΟΙΗΣΗ ΠΕΡΙΜΕΤΡΟΥ: ο $peerLabel απέχει ${distFromFence.toInt()}m από το σημείο συνάντησης (όριο ${curGeo.geofenceRadiusMeters}m)")
                 if (curGeo.geofenceAlertMessage != breachMsg) {
                     _uiState.update { it.copy(geofenceAlertMessage = breachMsg) }
                     triggerHaptic(90)

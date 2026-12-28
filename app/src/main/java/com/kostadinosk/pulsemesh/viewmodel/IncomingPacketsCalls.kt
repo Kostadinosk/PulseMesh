@@ -54,7 +54,7 @@ internal fun MeshViewModel.handleVoice(c: IncomingPacketContext): Boolean {
                 pulseMeshWebServer.notifyVoiceFrame(canonicalSrcId, effectiveCallsign, packet.payload)
             }
         }
-        val speakerLabel = "SPEAKING: $effectiveCallsign (Hop ${packet.hops})"
+        val speakerLabel = say("SPEAKING: $effectiveCallsign (Hop ${packet.hops})", "ΜΙΛΑ: $effectiveCallsign (άλμα ${packet.hops})")
         speakingBannerClearJob?.cancel()
         speakingBannerClearJob = viewModelScope.launch {
             delay(1600L)
@@ -245,7 +245,7 @@ internal fun MeshViewModel.handleCallBusy(c: IncomingPacketContext): Boolean {
         isOutgoing = true
     )
     resetCall(isUserBusy = true)
-    _uiState.update { it.copy(pttStatus = "${who.callsign} is busy on another call") }
+    _uiState.update { it.copy(pttStatus = say("${who.callsign} is busy on another call", "Ο ${who.callsign} μιλάει σε άλλη κλήση")) }
     return true
 }
 
@@ -385,7 +385,7 @@ private fun MeshViewModel.endedByPeer(c: IncomingPacketContext) {
         tacticalCallService.enterVoicemailRecordingMode(
             peerId = peerId,
             peerCallsign = peerName,
-            promptBanner = "RECIPIENT HUNG UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND",
+            promptBanner = say("RECIPIENT HUNG UP — SPEAK YOUR MESSAGE, THEN TAP HANG UP TO SEND", "Ο ΠΑΡΑΛΗΠΤΗΣ ΕΚΛΕΙΣΕ: ΠΕΙΤΕ ΤΟ ΜΗΝΥΜΑ ΚΑΙ ΠΑΤΗΣΤΕ ΤΕΡΜΑΤΙΣΜΟ ΓΙΑ ΑΠΟΣΤΟΛΗ"),
             spokenPrompt = "The recipient hung up. Please say what you want to send, then press hang up."
         )
     }

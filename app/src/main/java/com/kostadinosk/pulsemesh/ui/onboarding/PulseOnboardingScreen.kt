@@ -911,7 +911,7 @@ fun HardwareSummaryCard(
             text = if (hw.batteryBypassGuide.isIgnoringBatteryOptimizations) {
                 AppStrings.tr(lang, "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (Unrestricted / Bypass Active)", "Πολιτική παρασκηνίου κατασκευαστή: ${hw.batteryBypassGuide.backgroundKillerName} (Χωρίς περιορισμούς / παράκαμψη ενεργή)")
             } else {
-                AppStrings.tr(lang, "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (${hw.batteryBypassGuide.severityLabel})", "Πολιτική παρασκηνίου κατασκευαστή: ${hw.batteryBypassGuide.backgroundKillerName} (${hw.batteryBypassGuide.severityLabel})")
+                AppStrings.tr(lang, "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (${com.kostadinosk.pulsemesh.util.AppStrings.status(lang, hw.batteryBypassGuide.severityLabel)})", "Πολιτική παρασκηνίου κατασκευαστή: ${hw.batteryBypassGuide.backgroundKillerName} (${com.kostadinosk.pulsemesh.util.AppStrings.status(lang, hw.batteryBypassGuide.severityLabel)})")
             },
             color = if (hw.batteryBypassGuide.isIgnoringBatteryOptimizations) tokens.statusOnline else tokens.statusWarning,
             fontSize = 11.sp

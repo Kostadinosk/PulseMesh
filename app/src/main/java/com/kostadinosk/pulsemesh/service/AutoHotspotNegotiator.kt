@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.say
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
@@ -250,9 +251,9 @@ class AutoHotspotNegotiator(
             wifiAwarePeers.clear()
             nanRequestedPeers.clear()
             nanPeerNodeIds.clear()
-            onWifiAwareAvailabilityChanged?.invoke(false, "Wi-Fi Aware unavailable; falling back to Wi-Fi Direct / BLE")
+            onWifiAwareAvailabilityChanged?.invoke(false, context.say("Wi-Fi Aware unavailable; falling back to Wi-Fi Direct / BLE", "Το Wi-Fi Aware δεν είναι διαθέσιμο. Χρήση Wi-Fi Direct / BLE"))
         } else if (!previous && isWifiAwareEnabled && !nanPausedForHotspot) {
-            onWifiAwareAvailabilityChanged?.invoke(true, "Wi-Fi Aware available")
+            onWifiAwareAvailabilityChanged?.invoke(true, context.say("Wi-Fi Aware available", "Το Wi-Fi Aware είναι διαθέσιμο"))
             startWifiAwareNanSession()
         }
     }
@@ -403,7 +404,7 @@ class AutoHotspotNegotiator(
                     it.copy(
                         role = if (it.role == "P2P_CLIENT_CONNECTING") "IDLE" else it.role,
                         buttonStateText = if (it.isHotspotHost) it.buttonStateText else "HOTSPOT: OFF",
-                        statusMessage = "Hotspot Popups Disabled (Pure BLE / Manual Wi-Fi Mode)",
+                        statusMessage = context.say("Hotspot Popups Disabled (Pure BLE / Manual Wi-Fi Mode)", "Τα αναδυόμενα Hotspot είναι κλειστά (μόνο BLE ή χειροκίνητο Wi-Fi)"),
                         pendingHotspotPrompt = null
                     )
                 }
@@ -429,7 +430,7 @@ class AutoHotspotNegotiator(
                 it.copy(
                     role = if (it.role == "P2P_CLIENT_CONNECTING") "IDLE" else it.role,
                     buttonStateText = if (it.isHotspotHost) it.buttonStateText else "HOTSPOT: OFF",
-                    statusMessage = "Hotspot Popup Dismissed",
+                    statusMessage = context.say("Hotspot Popup Dismissed", "Το αναδυόμενο Hotspot έκλεισε"),
                     pendingHotspotPrompt = null
                 )
             }
@@ -453,7 +454,7 @@ class AutoHotspotNegotiator(
             )
             ConnectionDoctor.updateWifiState(
                 wifiDirectState = _status.value.role,
-                wifiDirectLastFailure = "Invite expired; ask peer to re-share"
+                wifiDirectLastFailure = context.say("Invite expired; ask peer to re-share", "Η πρόσκληση έληξε. Ζητήστε να σταλεί ξανά")
             )
             return
         }
@@ -520,7 +521,7 @@ class AutoHotspotNegotiator(
                                     )
                                     ConnectionDoctor.updateWifiState(
                                         wifiDirectState = _status.value.role,
-                                        wifiDirectLastFailure = "No Wi-Fi Direct peers found nearby"
+                                        wifiDirectLastFailure = context.say("No Wi-Fi Direct peers found nearby", "Δεν βρέθηκαν κοντινές συσκευές Wi-Fi Direct")
                                     )
                                     return@requestPeers
                                 }
@@ -628,7 +629,7 @@ class AutoHotspotNegotiator(
                 peerIp = ipAddress,
                 connectedSocketCount = maxOf(activeTcpSockets.size, activePeerIps.size),
                 buttonStateText = nextBtn,
-                statusMessage = "Swarm Linked (${activePeerIps.size} IP peers • $ipAddress)"
+                statusMessage = context.say("Swarm Linked (${activePeerIps.size} IP peers • $ipAddress)", "Swarm συνδεδεμένο (${activePeerIps.size} συσκευές IP • $ipAddress)")
             )
         }
         onHotspotButtonStateChanged?.invoke(_status.value.buttonStateText)
@@ -1051,7 +1052,7 @@ class AutoHotspotNegotiator(
                 passphrase = passphrase,
                 hostIp = effectiveHostIp,
                 buttonStateText = btnText,
-                statusMessage = "Hosting Swarm Hotspot ($ssid @ $effectiveHostIp)"
+                statusMessage = context.say("Hosting Swarm Hotspot ($ssid @ $effectiveHostIp)", "Φιλοξενία Swarm Hotspot ($ssid @ $effectiveHostIp)")
             )
         }
         onHotspotButtonStateChanged?.invoke(btnText)
@@ -1099,7 +1100,7 @@ class AutoHotspotNegotiator(
                 passphrase = passphrase,
                 hostIp = detectedIp,
                 buttonStateText = btnText,
-                statusMessage = "Local Swarm Hotspot Active ($ssid @ $detectedIp)"
+                statusMessage = context.say("Local Swarm Hotspot Active ($ssid @ $detectedIp)", "Τοπικό Swarm Hotspot ενεργό ($ssid @ $detectedIp)")
             )
         }
         onHotspotButtonStateChanged?.invoke(btnText)
@@ -1162,7 +1163,7 @@ class AutoHotspotNegotiator(
                 "WIFI_CRED_EXPIRED",
                 "Dropped expired hotspot credential from ${ConnectionDoctor.redactId(hostNodeId)}"
             )
-            ConnectionDoctor.updateWifiState(wifiDirectLastFailure = "Hotspot credential expired")
+            ConnectionDoctor.updateWifiState(wifiDirectLastFailure = context.say("Hotspot credential expired", "Τα στοιχεία Hotspot έληξαν"))
             return
         }
 
@@ -1210,7 +1211,7 @@ class AutoHotspotNegotiator(
 
         if (!isManualJoin && !autoJoinVerified && !isAutoHotspotPopupEnabled) {
             ConnectionDoctor.logEvent(ConnectionDoctor.Transport.WIFI, "WIFI_POPUPS_DISABLED", "Hotspot popups disabled by user preference")
-            ConnectionDoctor.updateWifiState(wifiDirectLastFailure = "Hotspot popups disabled in settings")
+            ConnectionDoctor.updateWifiState(wifiDirectLastFailure = context.say("Hotspot popups disabled in settings", "Τα αναδυόμενα Hotspot είναι κλειστά στις ρυθμίσεις"))
             return
         }
 
@@ -1287,7 +1288,7 @@ class AutoHotspotNegotiator(
                     passphrase = passphrase,
                     hostIp = targetIp,
                     buttonStateText = if (hasHighSpeedLink()) "HOTSPOT: LINKED" else "HOTSPOT: STARTING...",
-                    statusMessage = "Joining Swarm Hotspot $displaySsid ($targetIp)...",
+                    statusMessage = context.say("Joining Swarm Hotspot $displaySsid ($targetIp)...", "Σύνδεση στο Swarm Hotspot $displaySsid ($targetIp)..."),
                     pendingHotspotPrompt = null
                 )
             }
@@ -1359,7 +1360,7 @@ class AutoHotspotNegotiator(
                                         ssid = displaySsid,
                                         peerIp = targetIp,
                                         buttonStateText = "HOTSPOT: LINKED",
-                                        statusMessage = "Swarm Hotspot Connected ($displaySsid -> $targetIp)",
+                                        statusMessage = context.say("Swarm Hotspot Connected ($displaySsid -> $targetIp)", "Συνδέθηκε στο Swarm Hotspot ($displaySsid -> $targetIp)"),
                                         pendingHotspotPrompt = null
                                     )
                                 }
@@ -1402,7 +1403,7 @@ class AutoHotspotNegotiator(
                                 )
                                 ConnectionDoctor.updateWifiState(
                                     wifiDirectState = "UNAVAILABLE",
-                                    wifiDirectLastFailure = "WifiNetworkSpecifier unavailable/declined"
+                                    wifiDirectLastFailure = context.say("WifiNetworkSpecifier unavailable/declined", "Η σύνδεση δικτύου δεν είναι διαθέσιμη ή απορρίφθηκε")
                                 )
                                 if (activeWifiMeshNetwork != null) {
                                     activeWifiMeshNetwork = null
@@ -2641,7 +2642,7 @@ class AutoHotspotNegotiator(
                 isConnected = true,
                 peerIp = peerIp.ifBlank { it.peerIp },
                 connectedSocketCount = maxOf(activeTcpSockets.size, activePeerIps.size),
-                statusMessage = "Swarm TCP Linked (${activeTcpSockets.size} sockets • $peerIp)"
+                statusMessage = context.say("Swarm TCP Linked (${activeTcpSockets.size} sockets • $peerIp)", "Σύνδεση Swarm TCP (${activeTcpSockets.size} συνδέσεις • $peerIp)")
             )
         }
 
@@ -2967,14 +2968,14 @@ class AutoHotspotNegotiator(
                 hostIp = ip,
                 isManualJoin = true
             )
-            "Re-joining Hotspot ${ssid.ifBlank { "DIRECT-*" }} ($ip)..."
+            context.say("Re-joining Hotspot ${ssid.ifBlank { "DIRECT-*" }} ($ip)...", "Επανασύνδεση στο Hotspot ${ssid.ifBlank { "DIRECT-*" }} ($ip)...")
         } else if (isCurrentlyHotspotHost() && _status.value.ssid.isNotBlank()) {
             val hostIp = getBestHotspotHostIpv4Address(_status.value.role)
             onEncryptedHotspotCredentialsReady?.invoke(_status.value.ssid, _status.value.passphrase, hostIp)
             lastGatewayProbeMs.clear()
             probePersonalHotspotGatewaysNow()
             broadcastUdpHeartbeatNow()
-            "Sharing Hotspot ${_status.value.ssid} ($hostIp) with paired peers & probing subnet..."
+            context.say("Sharing Hotspot ${_status.value.ssid} ($hostIp) with paired peers & probing subnet...", "Κοινοποίηση Hotspot ${_status.value.ssid} ($hostIp) στις συζευγμένες συσκευές και έλεγχος υποδικτύου...")
         } else {
             lastGatewayProbeMs.clear()
             probePersonalHotspotGatewaysNow()
@@ -2983,7 +2984,7 @@ class AutoHotspotNegotiator(
                 manualTrigger = true,
                 onFallbackToLocalHotspot = { onFallbackToLocalHotspotCallback?.invoke() }
             )
-            "Healing Hotspot & Wi-Fi Direct group..."
+            context.say("Healing Hotspot & Wi-Fi Direct group...", "Επιδιόρθωση Hotspot και ομάδας Wi-Fi Direct...")
         }
 
         _status.update {

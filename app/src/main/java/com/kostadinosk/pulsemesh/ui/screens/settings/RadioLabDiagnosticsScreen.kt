@@ -197,7 +197,7 @@ fun RadioLabDiagnosticsScreen(
                 fontSize = 13.sp
             )
             Text(
-                text = state.lastPingSweepReport,
+                text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.lastPingSweepReport),
                 color = p.textSecondary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp

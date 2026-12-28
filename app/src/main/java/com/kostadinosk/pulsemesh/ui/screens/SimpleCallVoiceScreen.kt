@@ -407,7 +407,7 @@ fun SimpleCallVoiceScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = state.hotspotButtonText.removePrefix("HOTSPOT: "),
+                                text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.hotspotButtonText.removePrefix("HOTSPOT: ")),
                                 color = p.textSecondary,
                                 fontSize = 10.sp,
                                 maxLines = 1,
@@ -1762,7 +1762,7 @@ fun SimpleCallVoiceScreen(
                                 text = when {
                                     isPttRecording -> tr(state.appLanguage, "TRANSMITTING LIVE VOICE (8kHz IMA-ADPCM 484B/120ms, 0xCAFF + UDP)...", "ΜΕΤΑΔΟΣΗ ΖΩΝΤΑΝΗΣ ΦΩΝΗΣ (8kHz IMA-ADPCM 484B/120ms, 0xCAFF + UDP)...")
                                     state.activeSpeakingBanner.isNotBlank() -> state.activeSpeakingBanner
-                                    else -> state.pttStatus
+                                    else -> com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.pttStatus)
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = when {

@@ -483,7 +483,7 @@ fun ConnectShareSheetContent(
                             Column {
                                 Text(AppStrings.tr(lang, "LoRa Companion Bridge", "Γέφυρα συσκευής LoRa"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text(
-                                    text = state.loraBridgeState.statusText.ifBlank { AppStrings.tr(lang, "USB-OTG & BLE Meshtastic / MeshCore", "Meshtastic / MeshCore μέσω USB-OTG και BLE") },
+                                    text = com.kostadinosk.pulsemesh.util.AppStrings.status(lang, state.loraBridgeState.statusText).ifBlank { AppStrings.tr(lang, "USB-OTG & BLE Meshtastic / MeshCore", "Meshtastic / MeshCore μέσω USB-OTG και BLE") },
                                     color = p.textSecondary,
                                     fontSize = 11.sp
                                 )

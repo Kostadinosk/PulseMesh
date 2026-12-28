@@ -67,6 +67,41 @@ object AppStrings {
         "Luminous crystal glass & aqua highlights" to "Φωτεινό κρυστάλλινο γυαλί με γαλαζοπράσινες λάμψεις"
     )
 
+    /**
+     * Greek for fixed status lines that stay English in state, because code compares them or they are defaults.
+     * Lines with values in them are translated where they are built. Unknown text is shown as it is.
+     */
+    fun status(lang: String, english: String): String = tr(lang, english, statusEl[english] ?: english)
+
+    private val statusEl = mapOf(
+        "HOTSPOT: OFF" to "HOTSPOT: ΚΛΕΙΣΤΟ",
+        "HOTSPOT: LINKED" to "HOTSPOT: ΣΥΝΔΕΘΗΚΕ",
+        "HOTSPOT: STARTING..." to "HOTSPOT: ΕΚΚΙΝΗΣΗ...",
+        "HOTSPOT: SCANNING PEERS..." to "HOTSPOT: ΑΝΑΖΗΤΗΣΗ ΣΥΣΚΕΥΩΝ...",
+        "HOTSPOT: HEALING..." to "HOTSPOT: ΕΠΙΔΙΟΡΘΩΣΗ...",
+        "OFF" to "ΚΛΕΙΣΤΟ",
+        "Contact" to "Επαφή",
+        "Unknown contact" to "Άγνωστη επαφή",
+        "LINKED" to "ΣΥΝΔΕΘΗΚΕ",
+        "STARTING..." to "ΕΚΚΙΝΗΣΗ...",
+        "SCANNING PEERS..." to "ΑΝΑΖΗΤΗΣΗ ΣΥΣΚΕΥΩΝ...",
+        "HEALING..." to "ΕΠΙΔΙΟΡΘΩΣΗ...",
+        "Swarm Hotspot Ready (UDP 45888 / TCP 45889 / NSD)" to "Το Swarm Hotspot είναι έτοιμο (UDP 45888 / TCP 45889 / NSD)",
+        "Local Hotspot Idle" to "Το τοπικό Hotspot είναι ανενεργό",
+        "GPS Not Locked Yet — Tap 'Request GPS' or Set Location Pin" to "Το GPS δεν έχει κλειδώσει ακόμα: πατήστε «Request GPS» ή βάλτε πινέζα",
+        "IDLE — Tap 'Start Live TX Beacon' to test radio PHY" to "ΑΝΕΝΕΡΓΟ: πατήστε «Start Live TX Beacon» για δοκιμή του ραδιοφώνου",
+        "Idle (USB-OTG / BLE)" to "Ανενεργό (USB-OTG / BLE)",
+        "Download Cancelled" to "Η λήψη ακυρώθηκε",
+        "STANDBY • READY TO TRANSMIT" to "ΑΝΑΜΟΝΗ • ΕΤΟΙΜΟ ΓΙΑ ΜΕΤΑΔΟΣΗ",
+        "Ready — Tap 'Run Mesh Link Sweep' to probe peer RTT, SNR & DTN status." to "Έτοιμο: πατήστε «Run Mesh Link Sweep» για έλεγχο RTT, SNR και DTN των κόμβων.",
+        "Ready to beam cached map tiles over local mesh" to "Έτοιμο για αποστολή αποθηκευμένων πλακιδίων χάρτη μέσω mesh",
+        "Smart Link-Cost Router Active (Wi-Fi/NAN < L2CAP < GATT < Relay)" to "Ενεργή έξυπνη δρομολόγηση (Wi-Fi/NAN < L2CAP < GATT < Relay)",
+        "Aggressive background kill" to "Επιθετικός τερματισμός στο παρασκήνιο",
+        "Moderate background kill" to "Μέτριος τερματισμός στο παρασκήνιο",
+        "Very aggressive background kill" to "Πολύ επιθετικός τερματισμός στο παρασκήνιο",
+        "Standard" to "Κανονική"
+    )
+
     fun weatherTrendLabel(lang: String, rawLabel: String): String {
         if (!lang.equals("el", ignoreCase = true)) return rawLabel
         return when (rawLabel.uppercase()) {
@@ -79,3 +114,6 @@ object AppStrings {
         }
     }
 }
+
+/** [AppStrings.tr] for services, which have no screen state: the app's saved language switch. */
+internal fun Context.say(en: String, el: String): String = AppStrings.tr(DevicePreferences(this).appLanguage, en, el)

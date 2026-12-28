@@ -723,7 +723,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         ConnectionDoctor.logEvent(
             ConnectionDoctor.Transport.RELAY,
             if (offGrid) "HYBRID_AUTO_OFFGRID" else "HYBRID_AUTO_RESTORED",
-            if (offGrid) "No internet: running off-grid until it returns" else "Internet is back: Hybrid relay resumed"
+            if (offGrid) say("No internet: running off-grid until it returns", "Χωρίς internet: λειτουργία εκτός δικτύου μέχρι να επιστρέψει") else say("Internet is back: Hybrid relay resumed", "Το internet επέστρεψε: η υβριδική αναμετάδοση συνεχίζει")
         )
         meshNetworkService.refreshInternetState()
         if (!offGrid) {
@@ -1508,6 +1508,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         lastStormAlertBroadcastMs = nowStorm
                         val deltaStr = String.format(java.util.Locale.US, "%.1f", sState.pressureTrendHpaPer3h ?: -3.0f)
                         val pVal = String.format(java.util.Locale.US, "%.1f", sState.barometricPressureHpa ?: 1000f)
+                        // Sent to other phones, so it stays English.
                         val alertText = "BAROMETRIC STORM ALERT: Pressure dropped $deltaStr hPa (now $pVal hPa)"
                         val st = _uiState.value
                         val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
@@ -2436,14 +2437,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             callsign = _uiState.value.operatorCallsign
         )
         if (!floorGranted) {
-            _uiState.update { it.copy(pttStatus = pttChannelController.floorConflictMessage.value.ifBlank { "FLOOR BUSY ON $activeChannel" }) }
+            _uiState.update { it.copy(pttStatus = pttChannelController.floorConflictMessage.value.ifBlank { say("FLOOR BUSY ON $activeChannel", "ΚΑΠΟΙΟΣ ΜΙΛΑ ΗΔΗ ΣΤΟ $activeChannel") }) }
             return
         }
         _uiState.update {
             it.copy(
                 isPttPressed = true,
                 callDurationSec = 0,
-                pttStatus = "$activeChannel • LIVE MIC, OPEN TO EVERYONE...",
+                pttStatus = say("$activeChannel • LIVE MIC, OPEN TO EVERYONE...", "$activeChannel • ΑΝΟΙΧΤΟ ΜΙΚΡΟΦΩΝΟ, ΣΕ ΑΚΟΥΝ ΟΛΟΙ..."),
                 voiceHopStep = "Streaming on $activeChannel..."
             )
         }
@@ -2685,7 +2686,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 isCheckingForUpdate = true,
-                updateCheckStatus = if (userInitiated) "Checking GitHub Releases (current v$currentVersion)..." else it.updateCheckStatus
+                updateCheckStatus = if (userInitiated) say("Checking GitHub Releases (current v$currentVersion)...", "Έλεγχος στο GitHub Releases (τρέχουσα v$currentVersion)...") else it.updateCheckStatus
             )
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -2697,7 +2698,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             isCheckingForUpdate = false,
                             availableUpdate = if (showBanner) info else it.availableUpdate,
-                            updateCheckStatus = "Update v${info.latestVersion} available! (current v$currentVersion)"
+                            updateCheckStatus = say("Update v${info.latestVersion} available! (current v$currentVersion)", "Διαθέσιμη ενημέρωση v${info.latestVersion}! (τρέχουσα v$currentVersion)")
                         )
                     }
                 } else {
@@ -2705,7 +2706,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             isCheckingForUpdate = false,
                             availableUpdate = null,
-                            updateCheckStatus = "Up to date (PulseMesh v$currentVersion)"
+                            updateCheckStatus = say("Up to date (PulseMesh v$currentVersion)", "Ενημερωμένο (PulseMesh v$currentVersion)")
                         )
                     }
                 }
@@ -2714,7 +2715,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isCheckingForUpdate = false,
                         updateCheckStatus = if (userInitiated) {
-                            "Update check offline/unavailable (${err.message ?: "no network"})"
+                            say("Update check offline/unavailable (${err.message ?: "no network"})", "Ο έλεγχος ενημέρωσης δεν είναι διαθέσιμος (${err.message ?: "χωρίς δίκτυο"})")
                         } else {
                             ""
                         }
@@ -2842,7 +2843,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun importGpxOrKmlContent(rawXml: String): Pair<Boolean, String> {
         val imported = com.kostadinosk.pulsemesh.map.GpxKmlInterop.parseGpxOrKml(rawXml)
         if (imported.waypoints.isEmpty() && imported.trackPoints.isEmpty()) {
-            return Pair(false, "No GPX/KML waypoints or tracks found.")
+            return Pair(false, say("No GPX/KML waypoints or tracks found.", "Δεν βρέθηκαν σημεία ή διαδρομές GPX/KML."))
         }
         val existingIds = _uiState.value.waypoints.map { it.id }.toSet()
         val newWps = imported.waypoints.filterNot { it.id in existingIds }
@@ -2857,7 +2858,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         triggerHaptic(35)
-        return Pair(true, "Imported ${newWps.size} waypoints & ${imported.trackPoints.size} track points.")
+        return Pair(true, say("Imported ${newWps.size} waypoints & ${imported.trackPoints.size} track points.", "Εισήχθησαν ${newWps.size} σημεία και ${imported.trackPoints.size} σημεία διαδρομής."))
     }
 
     /**
@@ -3489,7 +3490,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             val label = if (isCallMode) "CALL RX" else "PTT RX"
             _uiState.update {
                 it.copy(
-                    pttStatus = "REPLAYING LAST $label ($secs s • $frames frames)..."
+                    pttStatus = say("REPLAYING LAST $label ($secs s • $frames frames)...", "ΑΝΑΠΑΡΑΓΩΓΗ ΤΕΛΕΥΤΑΙΟΥ $label ($secs s • $frames frames)...")
                 )
             }
             triggerHaptic(40)
@@ -3512,7 +3513,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.update {
             it.copy(
-                pttStatus = "RECORDING 3s VOICE DROP FOR $cleanName..."
+                pttStatus = say("RECORDING 3s VOICE DROP FOR $cleanName...", "ΕΓΓΡΑΦΗ ΦΩΝΗΤΙΚΟΥ 3s ΓΙΑ $cleanName...")
             )
         }
         triggerHaptic(60)
@@ -3530,7 +3531,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             sendMessageInThread(threadId, voiceDropPayload)
             _uiState.update {
                 it.copy(
-                    pttStatus = "VOICE DROP SENT TO $cleanName"
+                    pttStatus = say("VOICE DROP SENT TO $cleanName", "ΤΟ ΦΩΝΗΤΙΚΟ ΣΤΑΛΘΗΚΕ ΣΤΟ $cleanName")
                 )
             }
             triggerHaptic(40)
@@ -3756,7 +3757,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
-        showBatterySaverToast("Asking $peerLabel to connect over Wi-Fi...")
+        showBatterySaverToast(say("Asking $peerLabel to connect over Wi-Fi...", "Αίτημα σύνδεσης Wi-Fi προς $peerLabel..."))
         val peerPub = contactKeyOf(peerId)?.takeIf { it.isNotBlank() }
         val status = autoHotspotNegotiator.status.value
         if (peerPub != null && status.isHotspotHost && status.ssid.isNotBlank() && status.passphrase.isNotBlank()) {
@@ -3847,7 +3848,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     isPingSweepRunning = true,
-                    lastPingSweepReport = "SWEEPING MESH: Probing BLE 1M/Coded, GATT 0xCAFF, Swarm UDP & DTN Outbox..."
+                    lastPingSweepReport = say("SWEEPING MESH: Probing BLE 1M/Coded, GATT 0xCAFF, Swarm UDP & DTN Outbox...", "ΣΑΡΩΣΗ MESH: έλεγχος BLE 1M/Coded, GATT 0xCAFF, Swarm UDP και εξερχομένων DTN...")
                 )
             }
             pingMeshNow()
@@ -3867,14 +3868,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     if (fastIp) add("HOTSPOT-UDP")
                     if (st.isInternetEnabled) add("HYBRID-HTTPS")
                 }.joinToString(" + ")
-                "SWEEP COMPLETE (${elapsedMs}ms) • 0 Direct Peers in Range • Radios Armed: $activeRadios • DTN Queued: ${st.pendingDtnCount}/50"
+                say("SWEEP COMPLETE (${elapsedMs}ms) • 0 Direct Peers in Range • Radios Armed: $activeRadios • DTN Queued: ${st.pendingDtnCount}/50", "Η ΣΑΡΩΣΗ ΟΛΟΚΛΗΡΩΘΗΚΕ (${elapsedMs}ms) • 0 κόμβοι σε εμβέλεια • Ενεργά ραδιόφωνα: $activeRadios • Σε αναμονή DTN: ${st.pendingDtnCount}/50")
             } else {
                 val bestPeer = peers.maxByOrNull { it.rssiDbm }
                 val avgRssi = peers.map { it.rssiDbm }.average().toInt()
                 val linkMarginDb = (avgRssi - (-98)).coerceAtLeast(1)
                 val symStr = if (st.isTwoWayGattSymmetric) "2-Way GATT OK" else "GATT Asym/Beacon"
                 val fastStr = if (fastIp) "UDP Fast-Link" else "BLE Mesh"
-                "SWEEP OK (${elapsedMs}ms) • ${peers.size} Peer(s) • Best: ${bestPeer?.callsign ?: "Peer"} (${bestPeer?.rssiDbm ?: avgRssi} dBm, +${linkMarginDb}dB margin) • $fastStr • $symStr • DTN Flushed (${st.pendingDtnCount} pending)"
+                say("SWEEP OK (${elapsedMs}ms) • ${peers.size} Peer(s) • Best: ${bestPeer?.callsign ?: "Peer"} (${bestPeer?.rssiDbm ?: avgRssi} dBm, +${linkMarginDb}dB margin) • $fastStr • $symStr • DTN Flushed (${st.pendingDtnCount} pending)", "ΣΑΡΩΣΗ OK (${elapsedMs}ms) • ${peers.size} κόμβοι • Καλύτερος: ${bestPeer?.callsign ?: "Peer"} (${bestPeer?.rssiDbm ?: avgRssi} dBm, περιθώριο +${linkMarginDb}dB) • $fastStr • $symStr • DTN στάλθηκαν (${st.pendingDtnCount} σε αναμονή)")
             }
             _uiState.update {
                 it.copy(
@@ -3919,9 +3920,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 activePeerCount = cleanNodes.count { !it.isSelf },
                 meshGroups = prefs.loadMeshGroups(),
                 lastPurgeStatus = if (removed > 0) {
-                    "Purged $removed legacy/phantom bot record(s)"
+                    say("Purged $removed legacy/phantom bot record(s)", "Διαγράφηκαν $removed παλιές ή ψεύτικες εγγραφές")
                 } else {
-                    "Clean: 0 phantom or legacy bot records found"
+                    say("Clean: 0 phantom or legacy bot records found", "Καθαρό: δεν βρέθηκαν παλιές ή ψεύτικες εγγραφές")
                 }
             )
         }
@@ -3953,9 +3954,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                     isRootVerifying = false,
                     isRootGranted = probe.isRooted,
                     rootStatusMessage = if (probe.isRooted) {
-                        "Root Verified (${probe.rootType}) — uid=0(root) active (Wi-Fi power_save disabled)."
+                        say("Root Verified (${probe.rootType}) — uid=0(root) active (Wi-Fi power_save disabled).", "Το root επιβεβαιώθηκε (${probe.rootType}): uid=0(root) ενεργό (η εξοικονόμηση Wi-Fi απενεργοποιήθηκε).")
                     } else {
-                        "Standard Unrooted Android Mode — All PulseMesh transports operate natively without root."
+                        say("Standard Unrooted Android Mode — All PulseMesh transports operate natively without root.", "Κανονική λειτουργία Android χωρίς root: όλοι οι τρόποι μετάδοσης λειτουργούν χωρίς root.")
                     },
                     rootProbeLogs = probe.probeLogs,
                     txPowerDesc = newTxPower,
@@ -4929,12 +4930,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 batterySaverRestoreProfile = action.previous
                 setBatteryPowerProfile(BatteryPowerProfile.EXPEDITION, auto = true)
                 batterySaverAutoActive = true
-                showBatterySaverToast("Battery at $batteryPercent%: low power mode on (slower scanning)")
+                showBatterySaverToast(say("Battery at $batteryPercent%: low power mode on (slower scanning)", "Μπαταρία $batteryPercent%: ενεργοποιήθηκε η εξοικονόμηση (πιο αργή σάρωση)"))
             }
             is com.kostadinosk.pulsemesh.util.BatterySaverPolicy.Action.Restore -> {
                 batterySaverAutoActive = false
                 setBatteryPowerProfile(action.profile, auto = true)
-                showBatterySaverToast("Low power mode off: back to ${action.profile.label}")
+                showBatterySaverToast(say("Low power mode off: back to ${action.profile.label}", "Η εξοικονόμηση έκλεισε: πίσω στο ${action.profile.label}"))
             }
             com.kostadinosk.pulsemesh.util.BatterySaverPolicy.Action.None -> Unit
         }
@@ -5138,10 +5139,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun exportEncryptedBackupEnvelope(passphrase: String): Result<String> {
         return offlineBackupController.exportEncryptedBackupEnvelope(_uiState.value, passphrase)
             .onSuccess { env ->
-                _uiState.update { it.copy(backupStatusMessage = "Encrypted .pmbackup ready (${env.length} chars, AES-256-GCM).") }
+                _uiState.update { it.copy(backupStatusMessage = say("Encrypted .pmbackup ready (${env.length} chars, AES-256-GCM).", "Το κρυπτογραφημένο .pmbackup είναι έτοιμο (${env.length} χαρακτήρες, AES-256-GCM).")) }
             }
             .onFailure { err ->
-                _uiState.update { it.copy(backupStatusMessage = "Backup export failed: ${err.message}") }
+                _uiState.update { it.copy(backupStatusMessage = say("Backup export failed: ${err.message}", "Η εξαγωγή αντιγράφου απέτυχε: ${err.message}")) }
             }
     }
 
@@ -5172,14 +5173,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                         meshChannel = prefs.meshChannel,
                         nodes = updatedNodes,
                         activePeerCount = updatedNodes.count { !it.isSelf },
-                        backupStatusMessage = "Restored identity ${prefs.operatorCallsign} (${prefs.nodeId}) from .pmbackup."
+                        backupStatusMessage = say("Restored identity ${prefs.operatorCallsign} (${prefs.nodeId}) from .pmbackup.", "Η ταυτότητα ${prefs.operatorCallsign} (${prefs.nodeId}) επαναφέρθηκε από το .pmbackup.")
                     )
                 }
                 transitionLocalNodeIdentity(previousNodeId, prefs.nodeId, prefs.operatorCallsign)
                 "Restored ${prefs.operatorCallsign} (${prefs.nodeId})"
             }
             .onFailure { err ->
-                _uiState.update { it.copy(backupStatusMessage = "Backup import failed: ${err.message}") }
+                _uiState.update { it.copy(backupStatusMessage = say("Backup import failed: ${err.message}", "Η εισαγωγή αντιγράφου απέτυχε: ${err.message}")) }
             }
     }
 

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.say
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -69,7 +70,7 @@ class LiveBleRadioService(
             _txState.update {
                 it.copy(
                     isAdvertising = true,
-                    statusMessage = "Hardware TX Status: ACTIVE (0) | Negotiated Power: +$txPower dBm",
+                    statusMessage = context.say("Hardware TX Status: ACTIVE (0) | Negotiated Power: +$txPower dBm", "Κατάσταση εκπομπής: ΕΝΕΡΓΗ (0) | Ισχύς: +$txPower dBm"),
                     negotiatedTxPowerDbm = txPower,
                     txStatusCode = 0,
                     txPacketsCount = it.txPacketsCount + 1
@@ -89,7 +90,7 @@ class LiveBleRadioService(
             _txState.update {
                 it.copy(
                     isAdvertising = false,
-                    statusMessage = "TX Error: $errorDesc — Check Bluetooth & Permissions",
+                    statusMessage = context.say("TX Error: $errorDesc — Check Bluetooth & Permissions", "Σφάλμα TX: $errorDesc. Ελέγξτε Bluetooth και άδειες"),
                     txStatusCode = errorCode
                 )
             }
@@ -103,9 +104,9 @@ class LiveBleRadioService(
             val device = result.device
             val address = device.address ?: "00:00:00:00:00:00"
             val name = try {
-                device.name ?: result.scanRecord?.deviceName ?: "Unknown BLE Device"
+                device.name ?: result.scanRecord?.deviceName ?: context.say("Unknown BLE Device", "Άγνωστη συσκευή BLE")
             } catch (_: SecurityException) {
-                result.scanRecord?.deviceName ?: "Unknown BLE Device"
+                result.scanRecord?.deviceName ?: context.say("Unknown BLE Device", "Άγνωστη συσκευή BLE")
             }
             val rssi = result.rssi
             val rawBytes = result.scanRecord?.bytes ?: byteArrayOf()
@@ -141,7 +142,7 @@ class LiveBleRadioService(
         override fun onScanFailed(errorCode: Int) {
             _isRxSnifferActive.value = false
             _txState.update {
-                it.copy(statusMessage = "RX Scan Failed (Code $errorCode) — Check Permissions")
+                it.copy(statusMessage = context.say("RX Scan Failed (Code $errorCode) — Check Permissions", "Η σάρωση RX απέτυχε (κωδικός $errorCode). Ελέγξτε τις άδειες"))
             }
         }
     }
@@ -156,7 +157,7 @@ class LiveBleRadioService(
                 _txState.update {
                     it.copy(
                         isAdvertising = false,
-                        statusMessage = "Permission Required: BLUETOOTH_ADVERTISE"
+                        statusMessage = context.say("Permission Required: BLUETOOTH_ADVERTISE", "Απαιτείται άδεια: BLUETOOTH_ADVERTISE")
                     )
                 }
                 return
@@ -167,7 +168,7 @@ class LiveBleRadioService(
             _txState.update {
                 it.copy(
                     isAdvertising = false,
-                    statusMessage = "Bluetooth Disabled — Enable Bluetooth in Android Settings",
+                    statusMessage = context.say("Bluetooth Disabled — Enable Bluetooth in Android Settings", "Το Bluetooth είναι κλειστό: ενεργοποιήστε το στις ρυθμίσεις Android"),
                     isSupported = false
                 )
             }
@@ -180,7 +181,7 @@ class LiveBleRadioService(
                 _txState.update {
                     it.copy(
                         isAdvertising = false,
-                        statusMessage = "BLE Peripheral Mode Unsupported on this Host",
+                        statusMessage = context.say("BLE Peripheral Mode Unsupported on this Host", "Η συσκευή δεν υποστηρίζει λειτουργία περιφερειακού BLE"),
                         isSupported = false
                     )
                 }
@@ -205,7 +206,7 @@ class LiveBleRadioService(
                 .build()
 
             _txState.update {
-                it.copy(statusMessage = "Transmitting Live BLE Beacon via Silicon PHY...")
+                it.copy(statusMessage = context.say("Transmitting Live BLE Beacon via Silicon PHY...", "Εκπομπή φάρου BLE..."))
             }
 
             advertiser?.stopAdvertising(advertiseCallback)
@@ -215,14 +216,14 @@ class LiveBleRadioService(
             _txState.update {
                 it.copy(
                     isAdvertising = false,
-                    statusMessage = "Permission Required: BLUETOOTH_ADVERTISE"
+                    statusMessage = context.say("Permission Required: BLUETOOTH_ADVERTISE", "Απαιτείται άδεια: BLUETOOTH_ADVERTISE")
                 )
             }
         } catch (e: Exception) {
             _txState.update {
                 it.copy(
                     isAdvertising = false,
-                    statusMessage = "TX Error: ${e.message}"
+                    statusMessage = context.say("TX Error: ${e.message}", "Σφάλμα TX: ${e.message}")
                 )
             }
         }
@@ -234,7 +235,7 @@ class LiveBleRadioService(
             advertiser?.stopAdvertising(advertiseCallback)
             currentAdvertisingSet = null
             _txState.update {
-                it.copy(isAdvertising = false, statusMessage = "Hardware TX Stopped (Idle)")
+                it.copy(isAdvertising = false, statusMessage = context.say("Hardware TX Stopped (Idle)", "Η εκπομπή σταμάτησε (ανενεργό)"))
             }
         } catch (_: Exception) {}
     }

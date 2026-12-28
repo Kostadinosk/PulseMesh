@@ -796,7 +796,7 @@ internal fun ColumnScope.SettingsHotspot(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = state.hotspotButtonText,
+                                    text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.hotspotButtonText),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = p.emerald,
                                         fontFamily = FontFamily.Monospace,
@@ -851,7 +851,7 @@ internal fun ColumnScope.SettingsHotspot(
                                             )
                                         )
                                         Text(
-                                            text = "${state.hotspotButtonText} • UDP: 45888 • TCP: 45889",
+                                            text = "${com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.hotspotButtonText)} • UDP: 45888 • TCP: 45889",
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 color = p.textSecondary,
                                                 fontSize = 10.sp,
@@ -953,7 +953,7 @@ internal fun ColumnScope.SettingsHotspot(
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = state.hotspotState.statusMessage,
+                                            text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.hotspotState.statusMessage),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = p.textSecondary,
                                                 fontSize = 10.sp
@@ -1101,7 +1101,7 @@ internal fun ColumnScope.SettingsHotspot(
                 }
                 val lState = state.loraBridgeState
                 Text(
-                    text = "${lState.statusText} • TX:${lState.txFrames} RX:${lState.rxFrames}" +
+                    text = "${com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, lState.statusText)} • TX:${lState.txFrames} RX:${lState.rxFrames}" +
                         (lState.lastRssiDbm?.let { " • RSSI:${it}dBm" } ?: "") +
                         (lState.lastSnrDb?.let { " • SNR:${it}dB" } ?: ""),
                     color = p.textSecondary,

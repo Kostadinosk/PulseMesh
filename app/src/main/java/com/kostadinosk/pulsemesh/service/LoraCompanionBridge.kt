@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.say
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
@@ -758,7 +759,7 @@ class LoraCompanionBridge(
             if (granted) {
                 scanAndConnect()
             } else {
-                _state.update { it.copy(statusText = "USB-OTG permission denied") }
+                _state.update { it.copy(statusText = context.say("USB-OTG permission denied", "Η άδεια USB-OTG απορρίφθηκε")) }
             }
         }
     }
@@ -776,7 +777,7 @@ class LoraCompanionBridge(
     }
 
     fun scanAndConnect() {
-        _state.update { it.copy(isEnabled = true, statusText = "Scanning USB-OTG & BLE LoRa radios...") }
+        _state.update { it.copy(isEnabled = true, statusText = context.say("Scanning USB-OTG & BLE LoRa radios...", "Αναζήτηση ραδιοφώνων LoRa σε USB-OTG και BLE...")) }
         val usbConnectedOrPending = tryConnectUsbOtg()
         if (usbConnectedOrPending) return
         if (!tryConnectBondedBleLora()) {
@@ -784,7 +785,7 @@ class LoraCompanionBridge(
                 it.copy(
                     isConnected = false,
                     transport = LoraTransport.NONE,
-                    statusText = "No USB-OTG or paired BLE LoRa radio detected"
+                    statusText = context.say("No USB-OTG or paired BLE LoRa radio detected", "Δεν βρέθηκε ραδιόφωνο LoRa σε USB-OTG ή συζευγμένο BLE")
                 )
             }
         }
@@ -833,7 +834,7 @@ class LoraCompanionBridge(
             _state.update {
                 it.copy(
                     deviceName = device.productName ?: "USB LoRa (${String.format("0x%04X", device.vendorId)})",
-                    statusText = "Requesting USB-OTG permission..."
+                    statusText = context.say("Requesting USB-OTG permission...", "Αίτημα άδειας USB-OTG...")
                 )
             }
             return true
@@ -890,7 +891,7 @@ class LoraCompanionBridge(
                 transport = LoraTransport.USB_OTG,
                 protocol = resolvedProto,
                 deviceName = label,
-                statusText = "Connected via USB-OTG ($resolvedProto)"
+                statusText = context.say("Connected via USB-OTG ($resolvedProto)", "Συνδέθηκε μέσω USB-OTG ($resolvedProto)")
             )
         }
         startUsbReadLoop(conn, inEp)
@@ -971,7 +972,7 @@ class LoraCompanionBridge(
                             isConnected = true,
                             transport = LoraTransport.BLE_GATT,
                             deviceName = candidate.name ?: candidate.address,
-                            statusText = "Discovering LoRa GATT services..."
+                            statusText = context.say("Discovering LoRa GATT services...", "Αναζήτηση υπηρεσιών LoRa GATT...")
                         )
                     }
                     if (hasBleConnectPermission()) {
@@ -982,7 +983,7 @@ class LoraCompanionBridge(
                         it.copy(
                             isConnected = false,
                             transport = LoraTransport.NONE,
-                            statusText = "BLE LoRa radio disconnected"
+                            statusText = context.say("BLE LoRa radio disconnected", "Το ραδιόφωνο BLE LoRa αποσυνδέθηκε")
                         )
                     }
                 }
@@ -1001,7 +1002,7 @@ class LoraCompanionBridge(
                         _state.update {
                             it.copy(
                                 protocol = LoraProtocol.MESHTASTIC,
-                                statusText = "Meshtastic BLE GATT Ready (${candidate.name ?: "LoRa"})"
+                                statusText = context.say("Meshtastic BLE GATT Ready (${candidate.name ?: "LoRa"})", "Meshtastic BLE GATT έτοιμο (${candidate.name ?: "LoRa"})")
                             )
                         }
                     }
@@ -1012,7 +1013,7 @@ class LoraCompanionBridge(
                         _state.update {
                             it.copy(
                                 protocol = LoraProtocol.MESHCORE,
-                                statusText = "MeshCore BLE NUS Ready (${candidate.name ?: "LoRa"})"
+                                statusText = context.say("MeshCore BLE NUS Ready (${candidate.name ?: "LoRa"})", "MeshCore BLE NUS έτοιμο (${candidate.name ?: "LoRa"})")
                             )
                         }
                     }
@@ -1272,7 +1273,7 @@ class LoraCompanionBridge(
                 isConnected = false,
                 transport = LoraTransport.NONE,
                 deviceName = "",
-                statusText = "Idle (USB-OTG / BLE)"
+                statusText = context.say("Idle (USB-OTG / BLE)", "Ανενεργό (USB-OTG / BLE)")
             )
         }
     }

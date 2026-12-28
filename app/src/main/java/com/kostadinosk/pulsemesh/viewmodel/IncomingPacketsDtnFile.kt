@@ -393,7 +393,7 @@ internal fun MeshViewModel.handleMapTileSync(c: IncomingPacketContext): Boolean 
                     if (ok) {
                         _uiState.update {
                             it.copy(
-                                p2pTileSyncStatus = "Received offline map tile z=$z/$x/$y from $effectiveCallsign"
+                                p2pTileSyncStatus = say("Received offline map tile z=$z/$x/$y from $effectiveCallsign", "Λήφθηκε πλακίδιο χάρτη z=$z/$x/$y από $effectiveCallsign")
                             )
                         }
                     }

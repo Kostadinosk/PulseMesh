@@ -121,7 +121,7 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
                         "Queued DM to ${ConnectionDoctor.redactId(targetDest)}: waiting for peer public key exchange"
                     )
                     _uiState.update {
-                        it.copy(dmSecurityErrorBanner = "Waiting for key exchange with $targetDest (message queued; sends automatically when keys arrive)")
+                        it.copy(dmSecurityErrorBanner = say("Waiting for key exchange with $targetDest (message queued; sends automatically when keys arrive)", "Αναμονή ανταλλαγής κλειδιών με $targetDest (το μήνυμα περιμένει και θα σταλεί μόλις φτάσουν τα κλειδιά)"))
                     }
                     announcePublicKey(force = true)
                     requestPeerPublicKey(targetDest)

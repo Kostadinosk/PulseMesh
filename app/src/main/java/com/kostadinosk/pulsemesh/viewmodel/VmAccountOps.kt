@@ -22,7 +22,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
 ) {
     val norm = TacticalE2eeManager.normalizeUsername(rawUsername)
     if (!TacticalE2eeManager.isValidUsername(norm)) {
-        val err = "Username must be 3–24 characters (letters, numbers, _ or -)."
+        val err = say("Username must be 3–24 characters (letters, numbers, _ or -).", "Το username πρέπει να έχει 3 έως 24 χαρακτήρες (γράμματα, αριθμοί, _ ή -).")
         _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
         onResult?.invoke(false, err)
         return
@@ -41,9 +41,9 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
     val hasRecoveryKey = isRecoveryMode && cleanRecovery.isNotBlank()
     if (!hasValidSecret && !hasRecoveryKey) {
         val err = if (isRecoveryMode) {
-            "Enter your account passphrase (or legacy PIN / PMRK-... Recovery Key) to log in to @$norm."
+            say("Enter your account passphrase (or legacy PIN / PMRK-... Recovery Key) to log in to @$norm.", "Εισαγάγετε τη φράση πρόσβασης (ή παλιό PIN / Κλειδί Ανάκτησης PMRK-...) για σύνδεση στο @$norm.")
         } else {
-            "Vault security requires a strong passphrase of at least 12 characters (short numeric PINs are only allowed for local App Lock)."
+            say("Vault security requires a strong passphrase of at least 12 characters (short numeric PINs are only allowed for local App Lock).", "Για την ασφάλεια του θησαυροφυλακίου απαιτείται ισχυρή φράση πρόσβασης τουλάχιστον 12 χαρακτήρων (σύντομα αριθμητικά PIN μόνο για το κλείδωμα εφαρμογής).")
         }
         _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
         onResult?.invoke(false, err)
@@ -64,7 +64,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
         prefs.isUsernameOnHold = true
         prefs.saveUsernameClaim(record)
 
-        val holdMsg = "@$norm is on hold while you are offline. If it isn't taken when you get back online again, it's yours!"
+        val holdMsg = say("@$norm is on hold while you are offline. If it isn't taken when you get back online again, it's yours!", "Το @$norm κρατείται όσο είστε εκτός σύνδεσης. Αν δεν το έχει πάρει άλλος όταν συνδεθείτε, είναι δικό σας!")
         val prevNorm = normalizeId(previousNodeId)
         val newNorm = normalizeId(record.nodeId)
         if (prevNorm.isNotBlank() && prevNorm != newNorm) {
@@ -89,7 +89,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                 usernameAuthStatus = holdMsg,
                 isReservingUsername = false,
                 usernamePopupTitle = "USERNAME ON HOLD",
-                usernamePopupMessage = "$holdMsg Save your one-time Recovery Key: $recoveryKey",
+                usernamePopupMessage = say("$holdMsg Save your one-time Recovery Key: $recoveryKey", "$holdMsg Φυλάξτε το Κλειδί Ανάκτησης, εμφανίζεται μόνο μία φορά: $recoveryKey"),
                 showUsernamePopup = true
             )
         }
@@ -115,7 +115,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
 
         if (existingClaim != null && existingClaim.claimedAt > 0L) {
             if (!isRecoveryMode) {
-                val err = "Username @$norm is already reserved. Switch to Log In if this is your account, or choose another username."
+                val err = say("Username @$norm is already reserved. Switch to Log In if this is your account, or choose another username.", "Το username @$norm είναι ήδη δεσμευμένο. Αν είναι δικός σας λογαριασμός επιλέξτε Σύνδεση, αλλιώς διαλέξτε άλλο.")
                 _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
                 onResult?.invoke(false, err)
                 return
@@ -151,7 +151,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                 )
 
             if (!pinMatches && !recoveryMatches) {
-                val err = "Invalid password, PIN, or Recovery Key for @$norm."
+                val err = say("Invalid password, PIN, or Recovery Key for @$norm.", "Λάθος κωδικός, PIN ή Κλειδί Ανάκτησης για το @$norm.")
                 _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
                 onResult?.invoke(false, err)
                 return
@@ -215,11 +215,11 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                 val migratedDetail = if (summary != null &&
                     (summary.restoredMessages > 0 || summary.restoredContacts > 0 || summary.restoredGroups > 0 || summary.restoredThreads > 0)
                 ) {
-                    " • Moved ${summary.restoredMessages} msgs, ${summary.restoredContacts} contacts, ${summary.restoredGroups} groups & settings"
+                    say(" • Moved ${summary.restoredMessages} msgs, ${summary.restoredContacts} contacts, ${summary.restoredGroups} groups & settings", " • Μεταφέρθηκαν ${summary.restoredMessages} μηνύματα, ${summary.restoredContacts} επαφές, ${summary.restoredGroups} ομάδες και ρυθμίσεις")
                 } else {
-                    " • E2EE Keys & Settings Restored"
+                    say(" • E2EE Keys & Settings Restored", " • Τα κλειδιά E2EE και οι ρυθμίσεις επαναφέρθηκαν")
                 }
-                val okMsg = "Logged in as @$norm (${existingClaim.nodeId})$migratedDetail"
+                val okMsg = say("Logged in as @$norm (${existingClaim.nodeId})$migratedDetail", "Συνδεθήκατε ως @$norm (${existingClaim.nodeId})$migratedDetail")
                 val prevNorm = normalizeId(previousNodeId)
                 val newNorm = normalizeId(existingClaim.nodeId)
                 if (prevNorm.isNotBlank() && prevNorm != newNorm) {
@@ -296,9 +296,9 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
         // No existing claim found
         if (isRecoveryMode) {
             val err = if (isOnlineReachable) {
-                "No account found for @$norm. Switch to Sign Up to create it."
+                say("No account found for @$norm. Switch to Sign Up to create it.", "Δεν βρέθηκε λογαριασμός @$norm. Επιλέξτε Εγγραφή για να τον δημιουργήσετε.")
             } else {
-                "Offline: No local account found for @$norm. Connect to internet to Log In, or switch to Sign Up to create it."
+                say("Offline: No local account found for @$norm. Connect to internet to Log In, or switch to Sign Up to create it.", "Εκτός σύνδεσης: δεν υπάρχει τοπικός λογαριασμός @$norm. Συνδεθείτε στο internet για είσοδο ή επιλέξτε Εγγραφή.")
             }
             _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
             onResult?.invoke(false, err)
@@ -306,7 +306,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
         }
 
         if (!TacticalE2eeManager.isValidVaultPassphrase(cleanPin)) {
-            val err = "Enter a strong passphrase of at least 12 characters (non-numeric) to protect @$norm."
+            val err = say("Enter a strong passphrase of at least 12 characters (non-numeric) to protect @$norm.", "Εισαγάγετε ισχυρή φράση πρόσβασης τουλάχιστον 12 χαρακτήρων (όχι μόνο αριθμούς) για να προστατεύσετε το @$norm.")
             _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
             onResult?.invoke(false, err)
             return
@@ -369,7 +369,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
         // Nothing is kept on the phone when there is no connection: the name is only claimed on the relay.
         val refuseOffline = {
             prefs.accountAuthToken = previousAuthToken
-            val msg = "Offline. Try again later."
+            val msg = say("Offline. Try again later.", "Εκτός σύνδεσης. Δοκιμάστε αργότερα.")
             _uiState.update { it.copy(usernameAuthStatus = msg, isReservingUsername = false) }
             onResult?.invoke(false, msg)
         }
@@ -386,7 +386,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                 allowDirectLookup = true
             )
             if (publishRes.conflict) {
-                val err = "Username @$norm was just claimed by someone else. Enter PIN/Recovery Key or pick another."
+                val err = say("Username @$norm was just claimed by someone else. Enter PIN/Recovery Key or pick another.", "Το username @$norm μόλις το πήρε άλλος. Δώστε PIN ή Κλειδί Ανάκτησης, ή διαλέξτε άλλο.")
                 _uiState.update { it.copy(usernameAuthStatus = err, isReservingUsername = false) }
                 onResult?.invoke(false, err)
                 return@launch
@@ -413,7 +413,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                 toggleInternetEnabled(true)
             }
 
-            val okMsg = "Reserved @$norm ($assignedNodeId) with E2EE Vault. Save your Recovery Key!"
+            val okMsg = say("Reserved @$norm ($assignedNodeId) with E2EE Vault. Save your Recovery Key!", "Δεσμεύτηκε το @$norm ($assignedNodeId) με θησαυροφυλάκιο E2EE. Φυλάξτε το Κλειδί Ανάκτησης!")
             val prevNorm = normalizeId(previousNodeId)
             val newNorm = normalizeId(assignedNodeId)
             if (prevNorm.isNotBlank() && prevNorm != newNorm) {
@@ -438,7 +438,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                     usernameAuthStatus = okMsg,
                     isReservingUsername = false,
                     usernamePopupTitle = "USERNAME RESERVED!",
-                    usernamePopupMessage = "@$norm is now officially yours (ECDSA signed & PBKDF2-encrypted)! Save your Recovery Key: $recoveryKey",
+                    usernamePopupMessage = say("@$norm is now officially yours (ECDSA signed & PBKDF2-encrypted)! Save your Recovery Key: $recoveryKey", "Το @$norm είναι πλέον επίσημα δικό σας (υπογραφή ECDSA και κρυπτογράφηση PBKDF2)! Φυλάξτε το Κλειδί Ανάκτησης: $recoveryKey"),
                     showUsernamePopup = true
                 )
             }
@@ -669,7 +669,7 @@ internal fun MeshViewModel.syncPendingUsernameHoldIfOnlineImpl(
                 prefs.accountRecoveryHash = ""
                 prefs.accountAuthToken = ""
 
-                val takenMsg = "@$heldName was already taken by another user while you were offline. Please choose a different username."
+                val takenMsg = say("@$heldName was already taken by another user while you were offline. Please choose a different username.", "Το @$heldName το πήρε άλλος χρήστης όσο ήσασταν εκτός σύνδεσης. Διαλέξτε άλλο username.")
                 _uiState.update {
                     it.copy(
                         claimedUsername = "",
@@ -722,7 +722,7 @@ internal fun MeshViewModel.syncPendingUsernameHoldIfOnlineImpl(
                 prefs.pendingUsernameHold = ""
                 prefs.lastUsernameClaimRefreshAt = System.currentTimeMillis()
                 prefs.saveUsernameClaim(heldRecord)
-                val okMsg = "@$heldName was not taken and is now officially yours!"
+                val okMsg = say("@$heldName was not taken and is now officially yours!", "Το @$heldName δεν το πήρε κανείς και είναι πλέον επίσημα δικό σας!")
                 _uiState.update {
                     it.copy(
                         isUsernameOnHold = false,
@@ -751,14 +751,14 @@ internal fun MeshViewModel.connectByUsernameImpl(
 ) {
     val normFriend = TacticalE2eeManager.normalizeUsername(rawFriendUsername)
     if (!TacticalE2eeManager.isValidUsername(normFriend)) {
-        val err = "Enter a valid username (3–24 characters)."
+        val err = say("Enter a valid username (3–24 characters).", "Εισαγάγετε έγκυρο username (3 έως 24 χαρακτήρες).")
         _uiState.update { it.copy(usernameConnectStatus = err, isConnectingByUsername = false) }
         onResult?.invoke(false, err)
         return
     }
     val selfNorm = TacticalE2eeManager.normalizeUsername(_uiState.value.claimedUsername)
     if (selfNorm.isNotBlank() && normFriend == selfNorm) {
-        val err = "That is your own username."
+        val err = say("That is your own username.", "Αυτό είναι το δικό σας username.")
         _uiState.update { it.copy(usernameConnectStatus = err, isConnectingByUsername = false) }
         onResult?.invoke(false, err)
         return
@@ -815,7 +815,7 @@ internal fun MeshViewModel.connectByUsernameImpl(
             )
         }
         if (!isSaved) {
-            val err = "The key registered for @$normFriend is not the one saved for this contact. Nothing was changed."
+            val err = say("The key registered for @$normFriend is not the one saved for this contact. Nothing was changed.", "Το κλειδί που είναι καταχωρισμένο για το @$normFriend δεν είναι αυτό που έχετε αποθηκεύσει για αυτή την επαφή. Δεν άλλαξε τίποτα.")
             _uiState.update { it.copy(usernameConnectStatus = err, isConnectingByUsername = false) }
             refreshConversationsList()
             onResult?.invoke(false, err)
@@ -828,14 +828,14 @@ internal fun MeshViewModel.connectByUsernameImpl(
         val threadId = "dm_" + prefs.peerIds.uiIdOf(friendNodeId)
         val statusMsg = if (_uiState.value.isInternetEnabled || canQueryOnline) {
             if (resolvedClaim != null) {
-                "Connected to @$normFriend ($friendNodeId) via Global Relay."
+                say("Connected to @$normFriend ($friendNodeId) via Global Relay.", "Συνδεθήκατε με @$normFriend ($friendNodeId) μέσω του παγκόσμιου αναμεταδότη.")
             } else {
-                "DM thread ready for @$normFriend ($friendNodeId). Messages route via their personal inbox."
+                say("DM thread ready for @$normFriend ($friendNodeId). Messages route via their personal inbox.", "Η συνομιλία με @$normFriend ($friendNodeId) είναι έτοιμη. Τα μηνύματα περνούν από τα προσωπικά του εισερχόμενα.")
             }
         } else if (matchedPeer != null) {
-            "Connected to @$normFriend ($friendNodeId) over local mesh."
+            say("Connected to @$normFriend ($friendNodeId) over local mesh.", "Συνδεθήκατε με @$normFriend ($friendNodeId) μέσω του τοπικού mesh.")
         } else {
-            "DM thread ready for @$normFriend ($friendNodeId). Enable Hybrid Internet to reach distant friends outside BLE range."
+            say("DM thread ready for @$normFriend ($friendNodeId). Enable Hybrid Internet to reach distant friends outside BLE range.", "Η συνομιλία με @$normFriend ($friendNodeId) είναι έτοιμη. Ενεργοποιήστε το Hybrid Internet για φίλους εκτός εμβέλειας BLE.")
         }
 
         _uiState.update {
@@ -855,7 +855,7 @@ internal fun MeshViewModel.connectByUsernameImpl(
     if (!canQueryOnline) {
         finishConnect(null)
     } else {
-        _uiState.update { it.copy(isConnectingByUsername = true, usernameConnectStatus = "Looking up @$normFriend...") }
+        _uiState.update { it.copy(isConnectingByUsername = true, usernameConnectStatus = say("Looking up @$normFriend...", "Αναζήτηση @$normFriend...")) }
         viewModelScope.launch {
             val remote = meshNetworkService.pollUsernameClaim(normFriend, allowDirectLookup = true)
             finishConnect(remote)
@@ -943,15 +943,15 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
 
     if (!isLoggedInToTarget) {
         if (effectiveUser.isBlank()) {
-            return Pair(false, "Sign in to an account first, or enter a @username with BOTH its PIN and Recovery Key.")
+            return Pair(false, say("Sign in to an account first, or enter a @username with BOTH its PIN and Recovery Key.", "Συνδεθείτε πρώτα σε λογαριασμό ή δώστε @username ΚΑΙ με το PIN ΚΑΙ με το Κλειδί Ανάκτησης."))
         }
         val cleanPin = pinInput.trim()
         val cleanRecovery = recoveryKeyInput.trim()
         if (cleanPin.isBlank() || cleanRecovery.isBlank()) {
-            return Pair(false, "Authentication required: provide BOTH the PIN and Recovery Key for @$effectiveUser (or sign in first).")
+            return Pair(false, say("Authentication required: provide BOTH the PIN and Recovery Key for @$effectiveUser (or sign in first).", "Απαιτείται πιστοποίηση: δώστε ΚΑΙ το PIN ΚΑΙ το Κλειδί Ανάκτησης του @$effectiveUser (ή συνδεθείτε πρώτα)."))
         }
         if (matchingClaim == null) {
-            return Pair(false, "No local credentials found for @$effectiveUser to verify PIN + Recovery Key.")
+            return Pair(false, say("No local credentials found for @$effectiveUser to verify PIN + Recovery Key.", "Δεν υπάρχουν τοπικά στοιχεία του @$effectiveUser για έλεγχο PIN και Κλειδιού Ανάκτησης."))
         }
         val salt = matchingClaim.saltHex.ifBlank { prefs.accountSaltHex }
         val pinVaultOk = matchingClaim.pinVault.isNotBlank() &&
@@ -981,11 +981,11 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
 
         if (!pinValid || !recoveryValid) {
             val reason = when {
-                !pinValid && !recoveryValid -> "Both PIN and Recovery Key are invalid for @$effectiveUser."
-                !pinValid -> "Invalid PIN for @$effectiveUser (BOTH PIN and Recovery Key must match)."
-                else -> "Invalid Recovery Key for @$effectiveUser (BOTH PIN and Recovery Key must match)."
+                !pinValid && !recoveryValid -> say("Both PIN and Recovery Key are invalid for @$effectiveUser.", "Το PIN και το Κλειδί Ανάκτησης του @$effectiveUser είναι και τα δύο λάθος.")
+                !pinValid -> say("Invalid PIN for @$effectiveUser (BOTH PIN and Recovery Key must match).", "Λάθος PIN για το @$effectiveUser (πρέπει να ταιριάζουν ΚΑΙ το PIN ΚΑΙ το Κλειδί Ανάκτησης).")
+                else -> say("Invalid Recovery Key for @$effectiveUser (BOTH PIN and Recovery Key must match).", "Λάθος Κλειδί Ανάκτησης για το @$effectiveUser (πρέπει να ταιριάζουν ΚΑΙ το PIN ΚΑΙ το Κλειδί Ανάκτησης).")
             }
-            return Pair(false, "Deletion denied: $reason")
+            return Pair(false, say("Deletion denied: $reason", "Η διαγραφή απορρίφθηκε: $reason"))
         }
     }
 
@@ -1033,7 +1033,7 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
                 hasAccountPin = false,
                 isUsernameOnHold = false,
                 pendingUsernameHold = "",
-                usernameAuthStatus = "Account data permanently erased",
+                usernameAuthStatus = say("Account data permanently erased", "Τα δεδομένα του λογαριασμού διαγράφηκαν οριστικά"),
                 pendingDtnCount = 0,
                 breadcrumbs = emptyList(),
                 meshGroups = emptyList(),
@@ -1059,18 +1059,18 @@ internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(
 ) {
     val cleanPass = newPassphrase.trim()
     if (!TacticalE2eeManager.isValidVaultPassphrase(cleanPass)) {
-        onResult(false, "Passphrase must be at least 12 characters, non-numeric, and not a common password.")
+        onResult(false, say("Passphrase must be at least 12 characters, non-numeric, and not a common password.", "Η φράση πρόσβασης πρέπει να έχει τουλάχιστον 12 χαρακτήρες, όχι μόνο αριθμούς, και να μην είναι συνηθισμένος κωδικός."))
         return
     }
     val username = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
     if (username.length < 3) {
-        onResult(false, "No claimed @username found on this device.")
+        onResult(false, say("No claimed @username found on this device.", "Δεν υπάρχει δεσμευμένο @username σε αυτή τη συσκευή."))
         return
     }
     val privKey = prefs.ecPrivateKey
     val pubKey = prefs.ecPublicKey
     if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(privKey) || !TacticalE2eeManager.isValidEcPublicKeyBase64(pubKey)) {
-        onResult(false, "Local EC identity keypair unavailable.")
+        onResult(false, say("Local EC identity keypair unavailable.", "Το τοπικό ζεύγος κλειδιών ταυτότητας EC δεν είναι διαθέσιμο."))
         return
     }
     val existingClaim = prefs.getUsernameClaim(username)
@@ -1130,10 +1130,10 @@ internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(
                 val code = conn.responseCode
                 conn.disconnect()
                 if (code !in 200..299) {
-                    relayMsg = " (relay returned HTTP $code; saved locally)"
+                    relayMsg = say(" (relay returned HTTP $code; saved locally)", " (ο αναμεταδότης απάντησε HTTP $code, αποθηκεύτηκε τοπικά)")
                 }
             }.onFailure {
-                relayMsg = " (offline; saved locally)"
+                relayMsg = say(" (offline; saved locally)", " (εκτός σύνδεσης, αποθηκεύτηκε τοπικά)")
             }
         }
 
@@ -1156,7 +1156,7 @@ internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(
         prefs.vaultPassphraseV3Upgraded = true
         _uiState.update { it.copy(showVaultPassphraseUpgradePrompt = false) }
         withContext(Dispatchers.Main) {
-            onResult(true, "Account vault upgraded to 12+ char PV3 passphrase$relayMsg.")
+            onResult(true, say("Account vault upgraded to 12+ char PV3 passphrase$relayMsg.", "Το θησαυροφυλάκιο αναβαθμίστηκε σε φράση PV3 12+ χαρακτήρων$relayMsg."))
         }
     }
 }
@@ -1167,7 +1167,7 @@ internal fun MeshViewModel.setUsernameRelayUrlImpl(
 ) {
     val clean = rawUrl.trim().trimEnd('/')
     if (clean.isNotBlank() && !com.kostadinosk.pulsemesh.util.DevicePreferences.isDefaultRelayUrl(clean)) {
-        val err = "Only the PulseMesh relay is supported. Self-hosted relays were removed in 2.3.0."
+        val err = say("Only the PulseMesh relay is supported. Self-hosted relays were removed in 2.3.0.", "Υποστηρίζεται μόνο ο αναμεταδότης PulseMesh. Οι δικοί σας αναμεταδότες καταργήθηκαν στην 2.3.0.")
         _uiState.update { it.copy(usernameRelayTestStatus = err) }
         onResult?.invoke(false, err)
         return
@@ -1183,7 +1183,7 @@ internal fun MeshViewModel.setUsernameRelayUrlImpl(
         it.copy(
             usernameRelayUrl = clean,
             usernameRelayTestStatus = if (clean.isBlank()) {
-                "Internet relay: not configured (off-grid BLE/Wi-Fi mesh remains active)"
+                say("Internet relay: not configured (off-grid BLE/Wi-Fi mesh remains active)", "Αναμεταδότης internet: δεν έχει ρυθμιστεί (το mesh BLE/Wi-Fi συνεχίζει να λειτουργεί)")
             } else {
                 "Testing $clean..."
             }
@@ -1191,11 +1191,11 @@ internal fun MeshViewModel.setUsernameRelayUrlImpl(
     }
     meshNetworkService.refreshInternetState()
     if (clean.isBlank()) {
-        onResult?.invoke(true, "Internet relay cleared (not configured)")
+        onResult?.invoke(true, say("Internet relay cleared (not configured)", "Ο αναμεταδότης internet αφαιρέθηκε (δεν έχει ρυθμιστεί)"))
         return
     }
     if (!_uiState.value.isInternetEnabled) {
-        val msg = "Saved Cloudflare Relay URL. Enable Hybrid Internet to connect."
+        val msg = say("Saved Cloudflare Relay URL. Enable Hybrid Internet to connect.", "Η διεύθυνση του αναμεταδότη Cloudflare αποθηκεύτηκε. Ενεργοποιήστε το Hybrid Internet για σύνδεση.")
         _uiState.update { it.copy(usernameRelayTestStatus = msg) }
         onResult?.invoke(true, msg)
         return
@@ -1248,7 +1248,7 @@ internal fun MeshViewModel.changeAccountPasswordImpl(
 ) {
     val username = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
     if (username.length < 3) {
-        onResult(false, "No @username account on this device.")
+        onResult(false, say("No @username account on this device.", "Δεν υπάρχει λογαριασμός @username σε αυτή τη συσκευή."))
         return
     }
     val claim = prefs.getUsernameClaim(username)
@@ -1257,29 +1257,29 @@ internal fun MeshViewModel.changeAccountPasswordImpl(
     val currentOk = claim != null && claim.pinVault.isNotBlank() && claim.saltHex.isNotBlank() &&
         TacticalE2eeManager.decryptAccountVault(username, claim.saltHex, current, claim.pinVault) != null
     if (!currentOk) {
-        onResult(false, "Current password is not correct.")
+        onResult(false, say("Current password is not correct.", "Ο τρέχων κωδικός δεν είναι σωστός."))
         return
     }
     if (next == current) {
-        onResult(false, "The new password must be different from the current one.")
+        onResult(false, say("The new password must be different from the current one.", "Ο νέος κωδικός πρέπει να διαφέρει από τον τρέχοντα."))
         return
     }
     upgradeAccountVaultPassphraseImpl(next) { ok, msg ->
         val relayNote = Regex("\\(([^)]*)\\)").find(msg)?.value?.let { " $it" }.orEmpty()
-        onResult(ok, if (ok) "Password changed. Use the new password on your other devices.$relayNote" else msg)
+        onResult(ok, if (ok) say("Password changed. Use the new password on your other devices.$relayNote", "Ο κωδικός άλλαξε. Χρησιμοποιήστε τον νέο και στις άλλες συσκευές σας.$relayNote") else msg)
     }
 }
 internal fun MeshViewModel.syncAccountBackupNowImpl(onResult: ((Boolean, String) -> Unit)? = null) {
     val uname = prefs.claimedUsername
     if (uname.isBlank()) {
-        val msg = "Claim or log into a @username first to sync encrypted backups."
+        val msg = say("Claim or log into a @username first to sync encrypted backups.", "Δεσμεύστε ή συνδεθείτε πρώτα σε @username για συγχρονισμό κρυπτογραφημένων αντιγράφων.")
         _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
         onResult?.invoke(false, msg)
         return
     }
     val canSync = _uiState.value.isInternetEnabled || hasValidatedOsInternet()
     if (!canSync) {
-        val msg = "Enable Hybrid Internet to upload your encrypted backup."
+        val msg = say("Enable Hybrid Internet to upload your encrypted backup.", "Ενεργοποιήστε το Hybrid Internet για να ανεβάσετε το κρυπτογραφημένο αντίγραφο.")
         _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
         onResult?.invoke(false, msg)
         return
@@ -1287,13 +1287,13 @@ internal fun MeshViewModel.syncAccountBackupNowImpl(onResult: ((Boolean, String)
     if (!_uiState.value.isInternetEnabled) {
         toggleInternetEnabled(true)
     }
-    _uiState.update { it.copy(lastAccountBackupSyncStatus = "Encrypting & syncing all device data...") }
+    _uiState.update { it.copy(lastAccountBackupSyncStatus = say("Encrypting & syncing all device data...", "Κρυπτογράφηση και συγχρονισμός όλων των δεδομένων...")) }
     viewModelScope.launch(Dispatchers.IO) {
         val ok = syncAccountBackupNowInternal()
         val msg = if (ok) {
             _uiState.value.lastAccountBackupSyncStatus
         } else {
-            "Backup sync failed — will retry automatically."
+            say("Backup sync failed — will retry automatically.", "Ο συγχρονισμός απέτυχε. Θα ξαναδοκιμάσει αυτόματα.")
         }
         _uiState.update { it.copy(lastAccountBackupSyncStatus = msg) }
         onResult?.invoke(ok, msg)

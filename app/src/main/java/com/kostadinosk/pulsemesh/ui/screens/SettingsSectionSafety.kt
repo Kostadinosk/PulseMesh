@@ -343,7 +343,7 @@ internal fun ColumnScope.SettingsSafety(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = state.lastPingSweepReport,
+                            text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.lastPingSweepReport),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = if (state.isPingSweepRunning) p.amber else p.emerald,
                                 fontFamily = FontFamily.Monospace,

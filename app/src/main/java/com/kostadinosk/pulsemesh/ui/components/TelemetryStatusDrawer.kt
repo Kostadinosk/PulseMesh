@@ -172,7 +172,7 @@ fun TelemetryDrawerContent(
         ) {
             QuickControlTile(
                 title = AppStrings.tr(lang, "Wi-Fi Direct", "Wi-Fi Direct"),
-                subtitle = if (wifiDirectActive) state.hotspotButtonText.removePrefix("HOTSPOT: ").take(18) else AppStrings.tr(lang, "Off-Grid P2P Link", "Απευθείας P2P"),
+                subtitle = if (wifiDirectActive) com.kostadinosk.pulsemesh.util.AppStrings.status(lang, state.hotspotButtonText.removePrefix("HOTSPOT: ")).take(18) else AppStrings.tr(lang, "Off-Grid P2P Link", "Απευθείας P2P"),
                 icon = Icons.Default.Wifi,
                 active = wifiDirectActive,
                 accent = tokens.accentPrimary,

@@ -571,7 +571,7 @@ fun InteractiveMapAreaSelectorDialog(
                             trackColor = p.surfaceVariant
                         )
                         Text(
-                            text = downloadProgress.statusMessage,
+                            text = com.kostadinosk.pulsemesh.util.AppStrings.status(lang, downloadProgress.statusMessage),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = when {

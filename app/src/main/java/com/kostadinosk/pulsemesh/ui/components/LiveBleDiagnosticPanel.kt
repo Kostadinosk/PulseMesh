@@ -456,7 +456,7 @@ fun LiveBleDiagnosticPanel(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = txState.statusMessage,
+                        text = com.kostadinosk.pulsemesh.util.AppStrings.status(lang, txState.statusMessage),
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = if (txState.isAdvertising) p.emerald else p.textPrimary,
                             fontWeight = if (txState.isAdvertising) FontWeight.Bold else FontWeight.Normal,

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.say
 import android.content.Context
 import android.location.Location
 import android.location.LocationListener
@@ -78,7 +79,7 @@ class RealGpsLocationService(private val context: Context) {
                 accuracy = location.accuracy,
                 isLocked = true,
                 isManualPin = false,
-                statusMessage = "GPS Locked (${location.provider?.uppercase() ?: "SAT"}): %.6f, %.6f (±%.0fm)".format(
+                statusMessage = context.say("GPS Locked (${location.provider?.uppercase() ?: "SAT"}): %.6f, %.6f (±%.0fm)", "Το GPS κλείδωσε (${location.provider?.uppercase() ?: "SAT"}): %.6f, %.6f (±%.0fm)").format(
                     location.latitude,
                     location.longitude,
                     location.accuracy
@@ -92,7 +93,7 @@ class RealGpsLocationService(private val context: Context) {
         override fun onProviderDisabled(provider: String) {
             if (_gpsState.value.isManualPin) return
             _gpsState.value = _gpsState.value.copy(
-                statusMessage = "GPS Provider Disabled — Enable Location in Android Settings"
+                statusMessage = context.say("GPS Provider Disabled — Enable Location in Android Settings", "Η υπηρεσία GPS είναι κλειστή: ενεργοποιήστε την Τοποθεσία στις ρυθμίσεις Android")
             )
         }
     }
@@ -110,7 +111,7 @@ class RealGpsLocationService(private val context: Context) {
 
         if (!hasFine && !hasCoarse) {
             _gpsState.value = _gpsState.value.copy(
-                statusMessage = "GPS Permission Not Granted — Tap 'GRANT PERMISSIONS' to activate telemetry"
+                statusMessage = context.say("GPS Permission Not Granted — Tap 'GRANT PERMISSIONS' to activate telemetry", "Δεν δόθηκε άδεια GPS: πατήστε «GRANT PERMISSIONS» για ενεργοποίηση")
             )
             return
         }
@@ -122,7 +123,7 @@ class RealGpsLocationService(private val context: Context) {
 
             if (!hasGps && !hasNetwork && !hasPassive) {
                 _gpsState.value = _gpsState.value.copy(
-                    statusMessage = "No Location Provider Available. Set pin manually on map."
+                    statusMessage = context.say("No Location Provider Available. Set pin manually on map.", "Δεν υπάρχει διαθέσιμη πηγή τοποθεσίας. Βάλτε την πινέζα χειροκίνητα στον χάρτη.")
                 )
                 return
             }
@@ -155,7 +156,7 @@ class RealGpsLocationService(private val context: Context) {
                     accuracy = loc.accuracy,
                     isLocked = true,
                     isManualPin = false,
-                    statusMessage = "GPS Locked (${loc.provider?.uppercase() ?: "CACHED"}): %.6f, %.6f (±%.0fm)".format(
+                    statusMessage = context.say("GPS Locked (${loc.provider?.uppercase() ?: "CACHED"}): %.6f, %.6f (±%.0fm)", "Το GPS κλείδωσε (${loc.provider?.uppercase() ?: "CACHED"}): %.6f, %.6f (±%.0fm)").format(
                         loc.latitude,
                         loc.longitude,
                         loc.accuracy
@@ -217,11 +218,11 @@ class RealGpsLocationService(private val context: Context) {
             isListening = true
         } catch (e: SecurityException) {
             _gpsState.value = _gpsState.value.copy(
-                statusMessage = "GPS Permission Denied — Tap Grant GPS to activate telemetry"
+                statusMessage = context.say("GPS Permission Denied — Tap Grant GPS to activate telemetry", "Η άδεια GPS απορρίφθηκε: δώστε άδεια GPS για ενεργοποίηση")
             )
         } catch (e: Exception) {
             _gpsState.value = _gpsState.value.copy(
-                statusMessage = "Location Service Error: ${e.localizedMessage}"
+                statusMessage = context.say("Location Service Error: ${e.localizedMessage}", "Σφάλμα υπηρεσίας τοποθεσίας: ${e.localizedMessage}")
             )
         }
     }
@@ -246,7 +247,7 @@ class RealGpsLocationService(private val context: Context) {
             accuracy = 5.0f,
             isLocked = true,
             isManualPin = true,
-            statusMessage = "Manual Map Pin Set: %.6f, %.6f".format(latitude, longitude)
+            statusMessage = context.say("Manual Map Pin Set: %.6f, %.6f", "Η πινέζα ορίστηκε χειροκίνητα: %.6f, %.6f").format(latitude, longitude)
         )
     }
 }

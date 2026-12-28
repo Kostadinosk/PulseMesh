@@ -117,7 +117,7 @@ fun RootBoosterScreen(
                     }
 
                     Text(
-                        text = state.routerSummary,
+                        text = com.kostadinosk.pulsemesh.util.AppStrings.status(state.appLanguage, state.routerSummary),
                         color = p.textPrimary,
                         fontSize = 12.5.sp
                     )

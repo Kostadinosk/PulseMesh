@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.service
 
+import com.kostadinosk.pulsemesh.util.say
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -97,7 +98,7 @@ class MeshForegroundRelayService : Service() {
             context: Context,
             peerCount: Int,
             dtnCount: Int,
-            statusSummary: String = "BLE 0xCAFE + Wi-Fi UDP 45888 Relay Active",
+            statusSummary: String = context.say("BLE 0xCAFE + Wi-Fi UDP 45888 Relay Active", "Αναμετάδοση BLE 0xCAFE + Wi-Fi UDP 45888 ενεργή"),
             batteryProfile: BatteryPowerProfile = BatteryPowerProfile.BALANCED,
             activeVoiceCall: Boolean = false
         ) {
@@ -152,8 +153,8 @@ class MeshForegroundRelayService : Service() {
         val profile = BatteryPowerProfile.fromName(intent?.getStringExtra(EXTRA_BATTERY_PROFILE))
         val activeVoice = intent?.getBooleanExtra(EXTRA_ACTIVE_VOICE_CALL, false) ?: false
         val summary = intent?.getStringExtra(EXTRA_STATUS_SUMMARY)
-            ?.ifBlank { "Mesh Relay (${profile.label})" }
-            ?: "Mesh Relay (${profile.label})"
+            ?.ifBlank { say("Mesh Relay (${profile.label})", "Αναμετάδοση mesh (${profile.label})") }
+            ?: say("Mesh Relay (${profile.label})", "Αναμετάδοση mesh (${profile.label})")
 
         val allowedTypes = computeAllowedFgsTypes(this, activeVoice)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && allowedTypes == 0) {
@@ -202,10 +203,10 @@ class MeshForegroundRelayService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "PulseMesh Off-Grid Relay",
+                say("PulseMesh Off-Grid Relay", "Αναμετάδοση PulseMesh εκτός δικτύου"),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps off-grid BLE, local Wi-Fi mesh relaying, and background calls active"
+                description = say("Keeps off-grid BLE, local Wi-Fi mesh relaying, and background calls active", "Διατηρεί ενεργά το BLE, την τοπική αναμετάδοση Wi-Fi και τις κλήσεις στο παρασκήνιο")
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
@@ -226,9 +227,9 @@ class MeshForegroundRelayService : Service() {
         val contentPi = PendingIntent.getActivity(this, 1001, openIntent, piFlags)
 
         val title = if (activeVoice) {
-            "PulseMesh Call Active • $peerCount peers"
+            say("PulseMesh Call Active • $peerCount peers", "Κλήση PulseMesh σε εξέλιξη • $peerCount κόμβοι")
         } else {
-            "PulseMesh Relay ($peerCount peers • $dtnCount DTN queued)"
+            say("PulseMesh Relay ($peerCount peers • $dtnCount DTN queued)", "Αναμετάδοση PulseMesh ($peerCount κόμβοι • $dtnCount σε αναμονή DTN)")
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.util
 
+import com.kostadinosk.pulsemesh.util.say
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.wifi.WifiManager
@@ -69,9 +70,9 @@ class LocalHotspotManager(private val context: Context) {
         if (alreadyActiveApIp != null) {
             _hotspotState.value = HotspotState(
                 isActive = true,
-                ssid = "System Hotspot (Active)",
+                ssid = context.say("System Hotspot (Active)", "Hotspot συστήματος (ενεργό)"),
                 passphrase = "",
-                statusMessage = "Using Active System Hotspot • $alreadyActiveApIp"
+                statusMessage = context.say("Using Active System Hotspot • $alreadyActiveApIp", "Χρήση του ενεργού Hotspot συστήματος • $alreadyActiveApIp")
             )
             onHotspotStartedCallback?.invoke("System Hotspot", "", alreadyActiveApIp)
             return
@@ -79,7 +80,7 @@ class LocalHotspotManager(private val context: Context) {
 
         _hotspotState.value = HotspotState(
             isActive = false,
-            statusMessage = "Starting Local Wi-Fi Hotspot..."
+            statusMessage = context.say("Starting Local Wi-Fi Hotspot...", "Εκκίνηση τοπικού Wi-Fi Hotspot...")
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && wifiManager != null) {
@@ -95,7 +96,7 @@ class LocalHotspotManager(private val context: Context) {
                             isActive = true,
                             ssid = ssid,
                             passphrase = pass,
-                            statusMessage = "Local Hotspot Active ($ssid) • $initialIp"
+                            statusMessage = context.say("Local Hotspot Active ($ssid) • $initialIp", "Τοπικό Hotspot ενεργό ($ssid) • $initialIp")
                         )
                         onHotspotStartedCallback?.invoke(ssid, pass, initialIp)
                         // Re-probe SoftAP IPv4 repeatedly (Android 11-16 assigns random SoftAP IPs 0.5-4s after onStarted)
@@ -108,7 +109,7 @@ class LocalHotspotManager(private val context: Context) {
                                     if (resolvedIp != lastReportedIp) {
                                         lastReportedIp = resolvedIp
                                         _hotspotState.value = _hotspotState.value.copy(
-                                            statusMessage = "Local Hotspot Active ($ssid) • $resolvedIp"
+                                            statusMessage = context.say("Local Hotspot Active ($ssid) • $resolvedIp", "Τοπικό Hotspot ενεργό ($ssid) • $resolvedIp")
                                         )
                                         onHotspotStartedCallback?.invoke(ssid, pass, resolvedIp)
                                     }
@@ -122,7 +123,7 @@ class LocalHotspotManager(private val context: Context) {
                         reservation = null
                         _hotspotState.value = HotspotState(
                             isActive = false,
-                            statusMessage = "Local Hotspot Idle"
+                            statusMessage = context.say("Local Hotspot Idle", "Το τοπικό Hotspot είναι ανενεργό")
                         )
                         onHotspotStoppedCallback?.invoke()
                     }
@@ -135,9 +136,9 @@ class LocalHotspotManager(private val context: Context) {
                         if (reason == WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE && existingApIp != null) {
                             _hotspotState.value = HotspotState(
                                 isActive = true,
-                                ssid = "System Hotspot (Active)",
+                                ssid = context.say("System Hotspot (Active)", "Hotspot συστήματος (ενεργό)"),
                                 passphrase = "",
-                                statusMessage = "Using Active System Hotspot • $existingApIp"
+                                statusMessage = context.say("Using Active System Hotspot • $existingApIp", "Χρήση του ενεργού Hotspot συστήματος • $existingApIp")
                             )
                             onHotspotStartedCallback?.invoke("System Hotspot", "", existingApIp)
                             return
@@ -167,7 +168,7 @@ class LocalHotspotManager(private val context: Context) {
         if (mgr == null || chan == null) {
             _hotspotState.value = HotspotState(
                 isActive = false,
-                statusMessage = "Wi-Fi Hotspot unavailable on this hardware"
+                statusMessage = context.say("Wi-Fi Hotspot unavailable on this hardware", "Το Wi-Fi Hotspot δεν είναι διαθέσιμο σε αυτή τη συσκευή")
             )
             return
         }
@@ -179,7 +180,7 @@ class LocalHotspotManager(private val context: Context) {
                         isActive = true,
                         ssid = existing.networkName,
                         passphrase = existing.passphrase,
-                        statusMessage = "Wi-Fi Direct Hotspot Active (${existing.networkName}) • 192.168.49.1"
+                        statusMessage = context.say("Wi-Fi Direct Hotspot Active (${existing.networkName}) • 192.168.49.1", "Wi-Fi Direct Hotspot ενεργό (${existing.networkName}) • 192.168.49.1")
                     )
                     onHotspotStartedCallback?.invoke(existing.networkName, existing.passphrase, "192.168.49.1")
                 } else {
@@ -194,7 +195,7 @@ class LocalHotspotManager(private val context: Context) {
                                                 isActive = true,
                                                 ssid = group.networkName,
                                                 passphrase = group.passphrase,
-                                                statusMessage = "Wi-Fi Direct Hotspot Active (${group.networkName}) • 192.168.49.1"
+                                                statusMessage = context.say("Wi-Fi Direct Hotspot Active (${group.networkName}) • 192.168.49.1", "Wi-Fi Direct Hotspot ενεργό (${group.networkName}) • 192.168.49.1")
                                             )
                                             onHotspotStartedCallback?.invoke(group.networkName, group.passphrase, "192.168.49.1")
                                         }
@@ -208,7 +209,7 @@ class LocalHotspotManager(private val context: Context) {
                         override fun onFailure(reason: Int) {
                             _hotspotState.value = HotspotState(
                                 isActive = false,
-                                statusMessage = "Hotspot Busy (Code $reason) — Ensure Wi-Fi is ON"
+                                statusMessage = context.say("Hotspot Busy (Code $reason) — Ensure Wi-Fi is ON", "Το Hotspot είναι απασχολημένο (κωδικός $reason). Βεβαιωθείτε ότι το Wi-Fi είναι ανοιχτό")
                             )
                         }
                     })
@@ -333,7 +334,7 @@ class LocalHotspotManager(private val context: Context) {
 
         _hotspotState.value = HotspotState(
             isActive = false,
-            statusMessage = "Local Hotspot Idle"
+            statusMessage = context.say("Local Hotspot Idle", "Το τοπικό Hotspot είναι ανενεργό")
         )
         onHotspotStoppedCallback?.invoke()
     }
