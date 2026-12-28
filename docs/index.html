@@ -1,1190 +1,169 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>PulseMesh v2.4.6 - Off-Grid Tactical Mesh Messenger &amp; Voice Communicator</title>
-  <meta name="description" content="Off-grid peer-to-peer Android, iPhone PWA &amp; Web communication over BLE 517 MTU + Coded PHY, Wi-Fi Direct, 2-Tier Root CA SSL Hotspot, Self-Healing Double Ratchet E2EE, and @username accounts." />
-  <meta name="theme-color" content="#041320" />
-  <link rel="icon" type="image/png" sizes="512x512" href="assets/pulsemesh-logo.png?v=2" />
-  <link rel="shortcut icon" type="image/png" href="assets/pulsemesh-logo.png?v=2" />
-  <link rel="apple-touch-icon" href="assets/pulsemesh-logo.png?v=2" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="text-scale" content="scale">
+  <meta name="color-scheme" content="light dark">
+  <title>PulseMesh: message the people near you, even with no signal</title>
+  <meta name="description" content="Message the people near you over Bluetooth and Wi-Fi, even with no signal. Free, open source (GPL-3.0), no phone number. For Android, and for iPhone and desktop in the browser.">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#dcecfb">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1626">
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/pulsemesh-logo.png?v=2">
+  <link rel="shortcut icon" type="image/png" href="assets/pulsemesh-logo.png?v=2">
+  <link rel="apple-touch-icon" href="assets/pulsemesh-logo.png?v=2">
   <style>
-    :root {
-      --target-size: 24px;
-      --bg-canvas: #041320;
-      --bg-gradient-1: #072238;
-      --bg-gradient-2: #041320;
-      --glass-card: rgba(10, 34, 54, 0.84);
-      --glass-surface: rgba(14, 45, 69, 0.78);
-      --glass-highlight: rgba(255, 255, 255, 0.14);
-      --border-crystal: rgba(60, 184, 240, 0.42);
-      --border-bright: rgba(199, 240, 255, 0.65);
-      --text-primary: #F0F9FF;
-      --text-secondary: #9AD4F5;
-      --text-muted: #6BA3C7;
-      --accent-cyan: #38CFFF;
-      --accent-cyan-dim: rgba(8, 62, 92, 0.55);
-      --accent-emerald: #19E68C;
-      --accent-emerald-dim: rgba(6, 78, 53, 0.55);
-      --accent-amber: #FFB02E;
-      --accent-amber-dim: rgba(82, 50, 0, 0.55);
-      --accent-red: #FF4D6D;
-      --shadow-card: 0 20px 50px rgba(0, 8, 18, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.22);
-      --orb-glow-1: rgba(56, 207, 255, 0.22);
-      --orb-glow-2: rgba(25, 230, 140, 0.16);
-      --code-bg: rgba(3, 12, 22, 0.85);
-    }
-
-    @media (pointer: coarse) {
-      :root {
-        --target-size: 44px;
-      }
-    }
-
-    html[data-theme="light"] {
-      --bg-canvas: #D6F2FF;
-      --bg-gradient-1: #EBF9FF;
-      --bg-gradient-2: #C2E9FF;
-      --glass-card: rgba(243, 251, 255, 0.90);
-      --glass-surface: rgba(248, 253, 255, 0.85);
-      --glass-highlight: rgba(255, 255, 255, 0.85);
-      --border-crystal: rgba(100, 187, 232, 0.65);
-      --border-bright: #FFFFFF;
-      --text-primary: #072A44;
-      --text-secondary: #215273;
-      --text-muted: #4C7C99;
-      --accent-cyan: #0088E6;
-      --accent-cyan-dim: #D4F0FF;
-      --accent-emerald: #0BA354;
-      --accent-emerald-dim: #D2FAE6;
-      --accent-amber: #E07D00;
-      --accent-amber-dim: #FEF3C7;
-      --accent-red: #D81B4A;
-      --shadow-card: 0 16px 40px rgba(7, 42, 68, 0.12), inset 0 1px 2px rgba(255, 255, 255, 0.9);
-      --orb-glow-1: rgba(0, 136, 230, 0.20);
-      --orb-glow-2: rgba(11, 163, 84, 0.16);
-      --code-bg: rgba(7, 42, 68, 0.08);
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    html {
-      scroll-behavior: smooth;
-      scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
-    }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
-      background-color: var(--bg-canvas);
-      background-image:
-        radial-gradient(circle at 15% 15%, var(--orb-glow-1), transparent 42%),
-        radial-gradient(circle at 85% 25%, var(--orb-glow-2), transparent 40%),
-        linear-gradient(160deg, var(--bg-gradient-1) 0%, var(--bg-gradient-2) 100%);
-      background-attachment: fixed;
-      color: var(--text-primary);
-      line-height: 1.6;
-      min-height: 100vh;
-      min-height: 100dvh;
-      overflow-wrap: break-word;
-    }
-
-    h1, h2, h3 {
-      text-wrap: balance;
-    }
-
-    p, li {
-      text-wrap: pretty;
-    }
-
-    :where(a, code, pre) {
-      overflow-wrap: anywhere;
-    }
-
-    button, select, textarea, input, .btn, .menu-button, .site-menu a {
-      min-block-size: var(--target-size);
-      min-inline-size: var(--target-size);
-    }
-
-    a {
-      color: var(--accent-cyan);
-      text-decoration: none;
-      transition: opacity 0.18s ease, transform 0.18s ease;
-    }
-
-    a:hover {
-      opacity: 0.9;
-    }
-
-    .container {
-      max-width: 1160px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    /* Responsive Top Navigation (modern-web-guidance navbar pattern) */
-    header.navbar.site-header {
-      position: sticky;
-      top: 12px;
-      z-index: 100;
-      margin: 12px auto 0;
-      max-width: 1160px;
-      padding: 0 24px;
-    }
-
-    .navbar-inner {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 10px 18px;
-      border-radius: 999px;
-      background: var(--glass-card);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid var(--border-crystal);
-      box-shadow: var(--shadow-card);
-      gap: 12px;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 800;
-      font-size: 1.12rem;
-      letter-spacing: -0.02em;
-      color: var(--text-primary);
-      flex-shrink: 0;
-    }
-
-    .brand img {
-      width: 36px;
-      height: 36px;
-      border-radius: 11px;
-      border: 1px solid var(--border-bright);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-    }
-
-    .brand-badge {
-      font-size: 0.72rem;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--accent-emerald-dim);
-      color: var(--accent-emerald);
-      border: 1px solid var(--accent-emerald);
-      letter-spacing: 0.04em;
-    }
-
-    .nav-actions-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .menu-button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 7px 14px;
-      border-radius: 999px;
-      border: 1px solid var(--border-crystal);
-      background: var(--glass-surface);
-      color: var(--text-primary);
-      font-weight: 750;
-      font-size: 0.85rem;
-      cursor: pointer;
-    }
-
-    .site-menu {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-
-    .site-menu a {
-      display: inline-flex;
-      align-items: center;
-      padding: 6px 10px;
-      border-radius: 10px;
-      color: var(--text-secondary);
-      font-weight: 650;
-      font-size: 0.91rem;
-      white-space: nowrap;
-    }
-
-    .site-menu a:hover,
-    .site-menu a[aria-current="page"] {
-      color: var(--text-primary);
-      background: rgba(56, 207, 255, 0.12);
-    }
-
-    /* Narrow (mobile popover menu) vs Wide (inline bar) */
-    .site-header:not(.is-wide) .site-menu {
-      position: fixed;
-      inset: auto;
-      top: 74px;
-      right: 16px;
-      left: 16px;
-      max-width: 360px;
-      margin-left: auto;
-      padding: 12px;
-      border-radius: 20px;
-      border: 1px solid var(--border-bright);
-      background: var(--glass-card);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-      box-shadow: var(--shadow-card);
-      z-index: 120;
-    }
-
-    .site-header:not(.is-wide) .site-menu:popover-open {
-      display: grid;
-      gap: 4px;
-    }
-
-    @supports not selector(:popover-open) {
-      .site-header:not(.is-wide) .site-menu {
-        display: none;
-      }
-      .site-header:not(.is-wide) .site-menu.is-open {
-        display: grid;
-        gap: 4px;
-      }
-    }
-
-    .site-header.is-wide .menu-button {
-      display: none;
-    }
-
-    .site-header.is-wide .site-menu {
-      position: static;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      box-shadow: none;
-    }
-
-    .theme-btn {
-      cursor: pointer;
-      border: 1px solid var(--border-crystal);
-      background: var(--glass-surface);
-      color: var(--text-primary);
-      padding: 7px 14px;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 0.82rem;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      box-shadow: inset 0 1px 0 var(--glass-highlight);
-      white-space: nowrap;
-    }
-
-    /* Hero Section */
-    .hero {
-      padding: 68px 0 48px;
-      display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      gap: 36px;
-      align-items: center;
-    }
-
-    .pill-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 18px;
-    }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 5px 13px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      background: var(--accent-cyan-dim);
-      color: var(--accent-cyan);
-      border: 1px solid var(--border-crystal);
-    }
-
-    .pill.emerald {
-      background: var(--accent-emerald-dim);
-      color: var(--accent-emerald);
-    }
-
-    .pill.amber {
-      background: var(--accent-amber-dim);
-      color: var(--accent-amber);
-    }
-
-    .hero h1 {
-      font-size: clamp(2.2rem, 4.5vw, 3.5rem);
-      line-height: 1.1;
-      font-weight: 850;
-      letter-spacing: -0.03em;
-      margin-bottom: 18px;
-    }
-
-    .hero h1 span.gradient-text {
-      background: linear-gradient(95deg, var(--accent-cyan), var(--accent-emerald));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .hero p.lead {
-      font-size: 1.08rem;
-      color: var(--text-secondary);
-      margin-bottom: 28px;
-      max-width: 620px;
-    }
-
-    .cta-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      margin-bottom: 22px;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      padding: 13px 22px;
-      border-radius: 16px;
-      font-weight: 750;
-      font-size: 0.96rem;
-      border: 1px solid var(--border-bright);
-      transition: transform 0.16s ease, box-shadow 0.16s ease;
-      cursor: pointer;
-    }
-
-    .btn:hover {
-      transform: translateY(-2px);
-    }
-
-    .btn-primary {
-      background: linear-gradient(180deg, #47D7FF 0%, #0088E6 100%);
-      color: #02111D;
-      box-shadow: 0 10px 26px rgba(0, 136, 230, 0.38), inset 0 1px 1px rgba(255, 255, 255, 0.75);
-    }
-
-    .btn-secondary {
-      background: var(--glass-surface);
-      color: var(--text-primary);
-      border-color: var(--border-crystal);
-      box-shadow: var(--shadow-card);
-    }
-
-    .meta-caption {
-      font-size: 0.82rem;
-      color: var(--text-muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    }
-
-    /* Tactical HUD Mockup Card */
-    .hud-card {
-      background: var(--glass-card);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid var(--border-crystal);
-      border-radius: 26px;
-      padding: 24px;
-      box-shadow: var(--shadow-card);
-      position: relative;
-      overflow: hidden;
-    }
-
-    .hud-card::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 45%;
-      background: linear-gradient(180deg, var(--glass-highlight), transparent);
-      pointer-events: none;
-    }
-
-    .hud-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 18px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--border-crystal);
-    }
-
-    .hud-title {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.84rem;
-      font-weight: 700;
-      color: var(--accent-cyan);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .pulse-dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: var(--accent-emerald);
-      box-shadow: 0 0 10px var(--accent-emerald);
-      display: inline-block;
-    }
-
-    .hud-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .hud-stat {
-      background: var(--glass-surface);
-      border: 1px solid var(--border-crystal);
-      border-radius: 16px;
-      padding: 13px 14px;
-    }
-
-    .hud-stat .label {
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-      font-weight: 700;
-    }
-
-    .hud-stat .value {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 1.05rem;
-      font-weight: 800;
-      color: var(--text-primary);
-      margin-top: 3px;
-    }
-
-    .hud-log {
-      background: var(--code-bg);
-      border: 1px solid var(--border-crystal);
-      border-radius: 14px;
-      padding: 13px 15px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.78rem;
-      color: var(--text-secondary);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .hud-log .ok { color: var(--accent-emerald); }
-    .hud-log .cyan { color: var(--accent-cyan); }
-    .hud-log .amber { color: var(--accent-amber); }
-
-    /* Section Headings */
-    section {
-      padding: 44px 0;
-    }
-
-    .section-header {
-      margin-bottom: 28px;
-    }
-
-    .section-header h2 {
-      font-size: clamp(1.6rem, 3vw, 2.2rem);
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      margin-bottom: 8px;
-    }
-
-    .section-header p {
-      color: var(--text-secondary);
-      max-width: 680px;
-    }
-
-    /* Feature Cards Grid */
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-      gap: 20px;
-    }
-
-    .glass-card {
-      background: var(--glass-card);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid var(--border-crystal);
-      border-radius: 22px;
-      padding: 24px;
-      box-shadow: var(--shadow-card);
-      position: relative;
-      overflow: hidden;
-      transition: transform 0.18s ease, border-color 0.18s ease;
-    }
-
-    .glass-card:hover {
-      transform: translateY(-3px);
-      border-color: var(--border-bright);
-    }
-
-    .card-tag {
-      display: inline-block;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.74rem;
-      font-weight: 700;
-      padding: 3px 10px;
-      border-radius: 999px;
-      margin-bottom: 12px;
-      background: var(--accent-cyan-dim);
-      color: var(--accent-cyan);
-      border: 1px solid var(--border-crystal);
-    }
-
-    .card-tag.emerald {
-      background: var(--accent-emerald-dim);
-      color: var(--accent-emerald);
-    }
-
-    .card-tag.amber {
-      background: var(--accent-amber-dim);
-      color: var(--accent-amber);
-    }
-
-    .glass-card h3 {
-      font-size: 1.2rem;
-      margin-bottom: 10px;
-      font-weight: 780;
-    }
-
-    .glass-card p {
-      color: var(--text-secondary);
-      font-size: 0.94rem;
-    }
-
-    /* Responsive Transport Layers Table (modern-web-guidance responsive-table pattern) */
-    .table-wrap {
-      container-type: inline-size;
-      overflow-x: auto;
-      background: var(--glass-card);
-      border: 1px solid var(--border-crystal);
-      border-radius: 22px;
-      box-shadow: var(--shadow-card);
-    }
-
-    .table-wrap:focus-visible {
-      outline: 2px solid var(--accent-cyan);
-      outline-offset: 3px;
-    }
-
-    table {
-      --label-2: "Protocol / Ports";
-      --label-3: "Primary Role";
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
-      font-size: 0.92rem;
-    }
-
-    th, td {
-      padding: 15px 20px;
-      border-bottom: 1px solid var(--border-crystal);
-    }
-
-    thead th {
-      position: sticky;
-      top: 0;
-      z-index: 2;
-      font-size: 0.76rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-muted);
-      background: var(--glass-surface);
-    }
-
-    tbody th {
-      font-weight: 780;
-      color: var(--text-primary);
-      background: transparent;
-    }
-
-    tr:last-child th,
-    tr:last-child td {
-      border-bottom: none;
-    }
-
-    @container (width < 640px) {
-      thead {
-        display: none;
-      }
-      tbody, tr, th, td {
-        display: block;
-      }
-      tbody tr {
-        padding: 16px;
-        border-bottom: 1px solid var(--border-crystal);
-      }
-      tbody tr:last-child {
-        border-bottom: none;
-      }
-      tbody th {
-        padding: 0 0 8px 0;
-        border-bottom: 1px dashed var(--border-crystal);
-        margin-bottom: 8px;
-        font-size: 1rem;
-        color: var(--accent-emerald);
-      }
-      tbody td {
-        padding: 6px 0;
-        border-bottom: none;
-        display: grid;
-        gap: 3px;
-      }
-      tbody td::before {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.72rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: var(--text-muted);
-      }
-      tbody td:nth-child(2)::before { content: var(--label-2); }
-      tbody td:nth-child(3)::before { content: var(--label-3); }
-    }
-
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      background: var(--code-bg);
-      padding: 2px 7px;
-      border-radius: 6px;
-      font-size: 0.84rem;
-      color: var(--accent-cyan);
-      border: 1px solid var(--border-crystal);
-    }
-
-    pre {
-      background: var(--code-bg);
-      border: 1px solid var(--border-crystal);
-      border-radius: 16px;
-      padding: 16px 20px;
-      overflow-x: auto;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.86rem;
-      color: var(--text-primary);
-      margin-top: 12px;
-    }
-
-    /* Footer */
-    footer {
-      margin-top: 48px;
-      padding: 36px 0 calc(48px + env(safe-area-inset-bottom, 0px));
-      border-top: 1px solid var(--border-crystal);
-      color: var(--text-muted);
-      font-size: 0.88rem;
-    }
-
-    .footer-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-
-    /* Mobile Fixed Quick-Action Bottom Bar */
-    .mobile-action-bar {
-      display: none;
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      z-index: 95;
-      padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-      background: var(--glass-card);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-top: 1px solid var(--border-crystal);
-      box-shadow: 0 -10px 30px rgba(0, 8, 18, 0.5);
-      gap: 10px;
-    }
-
-    .mobile-action-bar .btn {
-      flex: 1;
-      padding: 10px 12px;
-      font-size: 0.86rem;
-      border-radius: 13px;
-    }
-
-    @media (max-width: 880px) {
-      .hero {
-        grid-template-columns: 1fr;
-        padding: 36px 0 24px;
-        gap: 24px;
-      }
-    }
-
-    @media (max-width: 760px) {
-      .container,
-      header.navbar.site-header {
-        padding: 0 16px;
-      }
-      section {
-        padding: 30px 0;
-      }
-      .glass-card,
-      .hud-card {
-        padding: 18px;
-        border-radius: 18px;
-      }
-      footer {
-        padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
-      }
-      .mobile-action-bar {
-        display: flex;
-      }
-    }
-
-    img, video {
-      max-inline-size: 100%;
-      block-size: auto;
-    }
-
-    html {
-      scroll-padding-top: calc(5.25rem + env(safe-area-inset-top, 0px));
-    }
-
-    .site-header.is-measuring * {
-      transition: none !important;
-    }
-
-    @media (pointer: coarse) {
-      body {
-        background-attachment: scroll;
-      }
-    }
-
-    @media (max-width: 760px) {
-      header.navbar.site-header {
-        top: max(8px, env(safe-area-inset-top, 0px));
-        padding: 0 max(12px, env(safe-area-inset-left, 0px)) 0 max(12px, env(safe-area-inset-right, 0px));
-      }
-      .navbar-inner {
-        padding: 8px 12px;
-        gap: 8px;
-      }
-      .mobile-action-bar {
-        padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
-        padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
-        padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
-      }
-    }
-
-    @media (max-width: 540px) {
-      .cta-group {
-        flex-direction: column;
-      }
-      .cta-group .btn {
-        width: 100%;
-      }
-      .hud-grid {
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-      }
-      .brand {
-        gap: 7px;
-      }
-      .brand img {
-        width: 30px;
-        height: 30px;
-      }
-      .brand span:not(.brand-badge) {
-        font-size: 0.96rem;
-      }
-      .brand-badge {
-        display: none;
-      }
-      .theme-toggle {
-        padding: 6px 10px;
-      }
-      #themeLabel {
-        font-size: 0.74rem;
-      }
-      .menu-button {
-        padding: 6px 12px;
-        font-size: 0.82rem;
-      }
-    }
-
-    @media (max-width: 380px) {
-      .hud-grid {
-        grid-template-columns: 1fr;
-      }
-      #themeLabel {
-        display: none;
-      }
-    }
+:root{color-scheme:light dark;--bg:linear-gradient(170deg,#dcecfb,#eef3fc 45%,#e4f5f1);--base:#eef3fc;--ink:#0f1b2d;--mut:#435269;--card:#fff;--line:#dbe4ef;--edge:#cfdae8;--field:#eef3f9;--link:#0857b3;--blue:#0a63c9;--shadow:0 8px 24px #1b2f5014}
+@media (prefers-color-scheme:dark){:root{--bg:linear-gradient(170deg,#0b1626,#0a1120 45%,#08181a);--base:#0a1120;--ink:#eef3fa;--mut:#b4c2d6;--card:#141f32;--line:#2a3952;--edge:#3a4b68;--field:#1d2a42;--link:#8cc4ff;--shadow:0 8px 24px #0006}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,"Segoe UI",Roboto,"Noto Sans",system-ui,sans-serif;font-size:1.125rem;line-height:1.55;color:var(--ink);background:var(--bg) var(--base);min-height:100vh;overflow-wrap:break-word}
+a{color:var(--link)}
+a:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+h1,h2,h3{text-wrap:balance}
+h1{font-size:clamp(2rem,1.2rem + 3.4vw,3.375rem);line-height:1.08;letter-spacing:-.02em}
+h2{font-size:clamp(1.5rem,1.2rem + 1vw,1.875rem);line-height:1.25;letter-spacing:-.01em;margin-bottom:18px}
+h3{font-size:1.15rem;line-height:1.35}
+ul,ol{list-style:none}
+.w{max-width:1080px;margin:0 auto;padding-left:36px;padding-right:36px}
+.skip{position:absolute;left:-999em}.skip:focus{left:8px;top:8px;background:var(--card);padding:8px 14px;z-index:1}
+header{display:flex;flex-wrap:wrap;align-items:center;column-gap:26px;row-gap:4px;padding-top:20px;padding-bottom:20px;font-size:1rem;font-weight:600}
+header a{color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+header nav a:hover{text-decoration:underline}
+.brand{gap:10px;font-size:1.375rem;font-weight:800;margin-right:auto}
+nav{display:flex;flex-wrap:wrap;column-gap:26px}
+.mk{width:40px;height:40px;border-radius:12px;flex:none}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:56px;align-items:center;padding-top:20px;padding-bottom:30px}
+.lead{font-size:1.25rem;color:var(--mut);margin-top:18px}
+.btns{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap}
+.btn{min-height:52px;padding:10px 24px;display:inline-flex;align-items:center;justify-content:center;text-align:center;border-radius:16px;font-weight:680;font-size:1.03rem;line-height:1.3;background:var(--card);border:1px solid var(--edge);color:var(--ink);text-decoration:none}
+.btn:hover{text-decoration:underline}
+.pri{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 6px 16px #0a63c955}
+.small{font-size:.9rem;color:var(--mut);margin-top:14px}
+section{padding-top:44px;padding-bottom:8px;scroll-margin-top:12px}
+.card{background:var(--card);border-radius:22px;border:1px solid var(--line);box-shadow:var(--shadow)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.three li{padding:22px}.three p{color:var(--mut);margin-top:6px;font-size:1.03rem}
+.dot{width:36px;height:36px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;margin-bottom:12px;font-size:18px}
+.r{display:flex;gap:16px;align-items:center;padding:18px 22px;border-bottom:1px solid var(--line)}.r:last-child{border:0}
+.r>div{min-width:0}.r p{color:var(--mut);font-size:1.03rem}
+.badge{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;color:#fff;flex:none}.badge svg{width:25px;height:25px}
+.limits{padding:20px 28px 24px}.limits ul{list-style:disc;padding-left:20px}.limits li{margin-top:8px}
+.more{margin-top:14px;font-size:1rem}
+.r .btn{margin-left:auto;min-height:44px;flex:none}
+footer{padding-top:34px;padding-bottom:44px;font-size:.95rem;color:var(--mut)}
+footer ul{display:flex;flex-wrap:wrap;column-gap:22px;margin-top:10px}footer li a{display:inline-flex;align-items:center;min-height:44px}
+
+/* Phone illustration. Sized in px on purpose: it is a picture, not page text. */
+.ph{width:100%;max-width:390px;height:800px;justify-self:center;background:var(--bg) var(--base);border:1px solid var(--edge);border-radius:34px;overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 10px 34px #1b2f5030;font-size:15px;line-height:1.5;user-select:none}
+.ph svg{display:block}
+.top{display:flex;align-items:center;padding:18px 16px 10px}.top strong{font-size:25px;font-weight:720;flex:1}
+.sos{background:#c81e2b;color:#fff;font-weight:750;border-radius:14px;height:44px;padding:0 15px;display:flex;align-items:center}
+.search{margin:2px 16px 12px;background:var(--card);border:1px solid var(--edge);border-radius:14px;height:46px;display:flex;align-items:center;gap:9px;padding:0 13px;color:var(--mut);font-size:15.5px;white-space:nowrap;overflow:hidden}.search svg{width:19px;flex:none}
+.list{background:var(--card);flex:1;border-radius:22px 22px 0 0;padding:6px 0}
+.c{display:flex;gap:12px;align-items:center;padding:11px 16px}
+.av{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:680;font-size:17px;flex:none;position:relative}
+.av i{position:absolute;right:0;bottom:0;width:13px;height:13px;border-radius:50%;background:#12a56a;border:2.5px solid var(--card)}.av svg{width:25px}
+.m{flex:1;min-width:0}.m b{font-size:16.5px;font-weight:640;display:block}.m p{font-size:14.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.t{font-size:13px;color:var(--mut);text-align:right}.t em{display:block;margin:5px 0 0 auto;width:22px;height:22px;line-height:22px;border-radius:50%;background:var(--blue);color:#fff;font-style:normal;font-weight:680;text-align:center}
+.fab{position:absolute;right:16px;bottom:86px;background:var(--blue);color:#fff;height:54px;border-radius:18px;display:flex;align-items:center;gap:8px;padding:0 19px;font-weight:660;font-size:15.5px;box-shadow:0 6px 16px #0a63c955}.fab svg{width:21px}
+.tabs{display:flex;background:var(--card);border-top:1px solid var(--line);padding:7px 0 13px}.tabs div{flex:1;text-align:center;font-size:12.5px;color:var(--mut)}.tabs svg{width:24px;height:24px;margin:0 auto 2px}.tabs .on{color:var(--link);font-weight:680}
+
+/* em queries follow the reader's text size, so large text gets the one-column layout too. */
+@media (max-width:52em){.hero{grid-template-columns:minmax(0,1fr);gap:30px}.three{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:44em){.w{padding-left:16px;padding-right:16px}.lead{font-size:1.1rem}.btns .btn{width:100%}.ph{height:700px}.r.v{flex-wrap:wrap}.r.v .btn{margin:0;width:100%}.limits{padding-left:18px;padding-right:18px}}
+@media (max-width:24em){header nav{column-gap:18px}.r:not(.v){flex-direction:column;align-items:flex-start;gap:10px}}
+@media (forced-colors:active){.btn,.ph{border:1px solid}}
   </style>
 </head>
 <body>
-  <header class="navbar site-header is-wide">
-    <nav class="navbar-inner" aria-label="Main">
-      <a href="index.html" class="brand" aria-current="page">
-        <img src="assets/pulsemesh-logo.png?v=2" alt="PulseMesh Icon" />
-        <span>PulseMesh</span>
-        <span class="brand-badge">v2.4.6</span>
-      </a>
-      <ul id="site-menu" class="site-menu nav-links" popover="auto">
-        <li><a href="web/" style="color:var(--accent-emerald);font-weight:800;">iPhone &amp; Web App</a></li>
-        <li><a href="#features">Capabilities</a></li>
-        <li><a href="#transports">Transports</a></li>
-        <li><a href="#security">Security</a></li>
-        <li><a href="#build">Build &amp; Install</a></li>
-        <li><a href="contact.html">Contact</a></li>
-        <li><a href="https://github.com/Kostadinosk/PulseMesh" target="_blank" rel="noopener">GitHub</a></li>
-      </ul>
-      <div class="nav-actions-right">
-        <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle Frutiger Aero Theme">
-          <span id="themeLabel">☀ Light</span>
-        </button>
-        <button class="menu-button" type="button" popovertarget="site-menu" aria-expanded="false" aria-controls="site-menu">
-          ☰ Menu
-        </button>
-      </div>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="w">
+    <a class="brand" href="index.html" aria-current="page"><svg class="mk" viewBox="18 18 72 72" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a45d1"/><stop offset=".5" stop-color="#0d62e0"/><stop offset="1" stop-color="#04a58d"/></linearGradient></defs><rect width="108" height="108" fill="url(#g)"/><path d="M29 54H40L46 41L55 68L62 47L67 54H79" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="29" cy="54" r="5.5" fill="#ffb02e"/><circle cx="79" cy="54" r="5.5" fill="#5cf0b4"/></svg>PulseMesh</a>
+    <nav aria-label="Main">
+      <a href="#transports">How it works</a>
+      <a href="#build">Download</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/Kostadinosk/PulseMesh">Source code</a>
     </nav>
   </header>
-
-  <main class="container">
-    <!-- Hero -->
-    <section class="hero">
+  <main id="main">
+    <div class="w hero">
       <div>
-        <div class="pill-row">
-          <span class="pill emerald">● Android &amp; Official iPhone PWA</span>
-          <span class="pill">BLE 0xCAFE / 0xCAFF</span>
-          <span class="pill amber">v2.4.6 Hybrid fixes, safer call identity &amp; clearer connection status</span>
-        </div>
-        <h1>
-          Message and call the people near you, <span class="gradient-text">even with no signal</span>.
-        </h1>
-        <p class="lead">
-          PulseMesh connects phones directly over Bluetooth Low Energy, Wi-Fi Aware, Wi-Fi Direct and hotspot subnets, with optional LoRa (Meshtastic/MeshCore) and USB/Ethernet links.
-          A link-cost router picks the best path and messages travel as compact <code>PMB2</code> binary frames. iPhones and iPads use an installable offline PWA with WebRTC Opus calls over DTLS DataChannels,
-          local WebSockets (<code>/ws</code>) and a 2-tier root CA for SSL.
-        </p>
-        <div class="cta-group">
-          <a class="btn btn-primary" href="web/">
-            📱 Open iPhone PWA / Web Node
-          </a>
-          <a class="btn btn-secondary" href="https://github.com/Kostadinosk/PulseMesh/releases/latest/download/app-full-release.apk">
-            ⬇ Download Full APK (v2.4.6)
-          </a>
-          <a class="btn btn-secondary" href="https://github.com/Kostadinosk/PulseMesh/releases/latest/download/app-lite-release.apk">
-            ⚡ Lite APK (v2.4.6)
-          </a>
-          <a class="btn btn-secondary" href="https://github.com/Kostadinosk/PulseMesh/releases/latest" target="_blank" rel="noopener">
-            v2.4.6 Release Notes →
-          </a>
-        </div>
-        <div class="meta-caption">
-          Package: <code>com.KostadinosK.pulsemesh</code> &bull; Android 7.0+ (API 24-36) &amp; iOS Safari PWA &bull; GNU GPL-3.0-only
-        </div>
+        <h1>Message the people near you, even with no signal</h1>
+        <p class="lead">PulseMesh sends messages and voice straight from phone to phone over Bluetooth and Wi-Fi. It is free, open source and needs no phone number.</p>
+        <div class="btns"><a class="btn pri" href="#build">Download for Android</a><a class="btn" href="web/">Use it in your browser</a></div>
+        <p class="small">Version 2.5.0. Android 7 or newer. On iPhone, use the browser version.</p>
       </div>
+      <div class="ph" role="img" aria-label="Illustration of the PulseMesh chat list on a phone, with invented names">
+        <div class="top"><strong>Chats</strong><div class="sos">SOS</div></div>
+        <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Search chats and people</div>
+        <div class="list">
+          <div class="c"><div class="av" style="background:#0a63c9"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 6a3.2 3.2 0 0 1 0 6.2M18 14.2c1.9.8 3 2.5 3 4.8"/></svg></div><div class="m"><b>Everyone</b><p>Anyone with PulseMesh can read this</p></div></div>
+          <div class="c"><div class="av" style="background:#7a4bc2">M<i></i></div><div class="m"><b>Maria</b><p>See you at the north gate</p></div><div class="t">10:42<em>2</em></div></div>
+          <div class="c"><div class="av" style="background:#0b7f72">H</div><div class="m"><b>Hiking group</b><p>Alex: we are at the bridge</p></div><div class="t">10:15</div></div>
+          <div class="c"><div class="av" style="background:#b4500f">N<i></i></div><div class="m"><b>Nikos</b><p>Voice message, 0:12</p></div><div class="t">Yesterday</div></div>
+          <div class="c"><div class="av" style="background:#3b62b5">E</div><div class="m"><b>Eleni</b><p>Waiting for Eleni to come in range</p></div><div class="t">Yesterday</div></div>
+        </div>
+        <div class="fab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</div>
+        <div class="tabs"><div class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chats</div><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Map</div><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg>Calls</div><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</div></div>
+      </div>
+    </div>
 
-      <!-- Tactical Telemetry Preview Card -->
-      <aside class="hud-card" aria-label="PulseMesh Live Radio Telemetry Summary">
-        <div class="hud-header">
-          <div class="hud-title">
-            <span class="pulse-dot"></span>
-            RF NODE TELEMETRY // 0xCAFE-0xCAFF
-          </div>
-          <code>TTL=7 FLOOD</code>
-        </div>
-        <div class="hud-grid">
-          <div class="hud-stat">
-            <div class="label">BLE Beacon &amp; GATT</div>
-            <div class="value">12B / 160B MTU</div>
-          </div>
-          <div class="hud-stat">
-            <div class="label">Voice Pipeline</div>
-            <div class="value">8 kHz μ-law / ADPCM</div>
-          </div>
-          <div class="hud-stat">
-            <div class="label">Hotspot PKI &amp; Vault</div>
-            <div class="value">2-Tier Root CA + PV1</div>
-          </div>
-          <div class="hud-stat">
-            <div class="label">Hardware Profiles</div>
-            <div class="value">75+ SoC Tunings</div>
-          </div>
-        </div>
-        <div class="hud-log">
-          <div><span class="ok">[BLE-MESH]</span> 0xCAFE 14B micro-degree beacon active (GATT staggered)</div>
-          <div><span class="cyan">[WEB-PORTAL]</span> HTTP :8080 + 2-Tier Root CA HTTPS :8443 (.mobileconfig / .crt)</div>
-          <div><span class="amber">[VOICE]</span> Full-duplex 8kHz IMA-ADPCM + HTTP :8080 Native Mobile Voice Call</div>
-          <div><span class="ok">[MAP-CACHE]</span> EPSG:3857 pinch-zoom, mobile compass &amp; GPX breadcrumb trail</div>
-        </div>
-      </aside>
+    <section class="w" id="transports">
+      <h2>How a message gets there</h2>
+      <ol class="three">
+        <li class="card"><span class="dot" aria-hidden="true">1</span><h3>It goes to phones nearby</h3><p>Bluetooth and Wi-Fi carry it. No tower or router is needed.</p></li>
+        <li class="card"><span class="dot" aria-hidden="true">2</span><h3>Other phones pass it on</h3><p>People in between carry it further. They cannot read a private message.</p></li>
+        <li class="card"><span class="dot" aria-hidden="true">3</span><h3>Or it waits</h3><p>If the person is out of reach, your phone keeps the message and tries again for up to three days.</p></li>
+      </ol>
+      <p class="more">Details: <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/docs/TRANSPORTS.md">transports</a> and <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/docs/PROTOCOL.md">protocol</a>.</p>
     </section>
 
-    <!-- Core Capabilities -->
-    <section id="features">
-      <div class="section-header">
-        <h2>Built for Bad Connections</h2>
-        <p>It copes with dropped links and with the Bluetooth quirks of different Android makers, and it works fully offline.</p>
-      </div>
-      <div class="grid-3">
-        <article class="glass-card">
-          <span class="card-tag emerald">Official iPhone &amp; Mobile Web</span>
-          <h3>iPhone PWA, 2-Tier Root CA SSL &amp; Mobile Features</h3>
-          <p>
-            Install PulseMesh on any iPhone or iPad via Safari (<strong>Share &rarr; Add to Home Screen</strong>) at <a href="web/"><code>/web/</code></a> with pinch-to-zoom tactical maps, live mobile orientation compass, voice notes, ICE medical cards, Dead-Man timer, and 1-tap Root CA installer (<code>.mobileconfig</code> / <code>.crt</code>) or zero-warning HTTP <code>:8080</code> native mobile voice calling.
-          </p>
-        </article>
+    <section class="w" id="features">
+      <h2>What you can do with it</h2>
+      <ul class="card">
+        <li class="r"><div class="badge" style="background:#0a63c9"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></div><div><h3>Chats and groups</h3><p>Private and group chats that only their members can read, with photos, files and voice messages.</p></div></li>
+        <li class="r"><div class="badge" style="background:#0b7f72"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg></div><div><h3>Calls</h3><p>Encrypted calls with your contacts, and an open walkie-talkie that anyone nearby can hear. The Android lite version has neither.</p></div></li>
+        <li class="r"><div class="badge" style="background:#7a4bc2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></div><div><h3>Offline map</h3><p>Keep a map on the phone, mark meeting points and, if you turn it on, share your position.</p></div></li>
+        <li class="r"><div class="badge" style="background:#c81e2b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg></div><div><h3>SOS</h3><p>One button sends an alert to the people around you, with your position if your phone has one.</p></div></li>
+      </ul>
+    </section>
 
-        <article class="glass-card">
-          <span class="card-tag">0xCAFE / 0xCAFF</span>
-          <h3>Sub-Second BLE Discovery &amp; GATT Mesh</h3>
-          <p>
-            Broadcasts 12/14-byte manufacturer beacons with 1e-7 degree GPS precision, plus callsign scan responses.
-            GATT server and client roles are staggered and data goes out in 160-byte chunks, so connections do not collide on different Android makers' Bluetooth stacks.
-          </p>
-        </article>
-
-        <article class="glass-card">
-          <span class="card-tag emerald">PMU2 / PMB1</span>
-          <h3>Free &amp; Encrypted @username Accounts + Duress Wipe</h3>
-          <p>
-            Claim a cryptographic <code>@username</code> backed by an ECDSA P-256 keypair and PBKDF2-encrypted key vault.
-            Supports ultrasonic tap-to-verify key fingerprints, per-message Auto-Burn TTL timers, and an emergency Duress PIN wipe.
-          </p>
-        </article>
-
-        <article class="glass-card">
-          <span class="card-tag amber">8 kHz Full-Duplex</span>
-          <h3>Voice Calls, HW Volume PTT &amp; Radio VOX Bridge</h3>
-          <p>
-            Adaptive 8 kHz G.711 μ-law and 4-bit IMA-ADPCM voice codecs stream over local Wi-Fi/Hotspot UDP or pure BLE GATT.
-            Hold Volume Down for screen-off PTT, or enable the 1000 Hz VOX pre-key pilot for wired VHF/UHF radios.
-          </p>
-        </article>
-
-        <article class="glass-card">
-          <span class="card-tag">DTN Store &amp; Forward</span>
-          <h3>24/7 Background Relay &amp; Flood Routing (TTL = 7)</h3>
-          <p>
-            A persistent foreground relay service holds a partial WakeLock and Wi-Fi MulticastLock so phones relay packets in a backpack,
-            combining packet deduplication and a persistent DTN outbox that flushes automatically on peer discovery.
-          </p>
-        </article>
-
-        <article class="glass-card">
-          <span class="card-tag emerald">EPSG:3857</span>
-          <h3>Offline Map, P2P Tile Sync &amp; Dead-Reckoning</h3>
-          <p>
-            Import offline <code>.mbtiles</code> or <code>.pmtiles</code> map packs and share them with nearby phones over local Wi-Fi. Record GPS &amp; step dead-reckoning
-            breadcrumb trails with GPX import/export and shared tactical pins (<code>RALLY</code>, <code>HAZARD</code>, <code>SUPPLY</code>, <code>SOS</code>).
-          </p>
-        </article>
-
-        <article class="glass-card">
-          <span class="card-tag amber">75+ Devices</span>
-          <h3>Silicon Auto-Detection &amp; Root Pro Tab</h3>
-          <p>
-            Identifies Qualcomm Snapdragon, MediaTek Dimensity, Exynos, and Google Tensor radios.
-            Includes live BLE TX/RX diagnostic panels, Pro RSSI charts, and optional root <code>su</code> radio power-save overrides in Dark &amp; Daylight Frutiger Aero themes.
-          </p>
-        </article>
+    <section class="w" id="security">
+      <h2>Before you rely on it</h2>
+      <div class="card limits">
+        <ul>
+          <li>A message nearby only arrives if phones are close enough, directly or through other people.</li>
+          <li>With internet, PulseMesh can also use a relay, which is on in new installs and can be turned off. The relay cannot read private messages, but it can see who sends to whom and when.</li>
+          <li>SOS tells other PulseMesh users. It does not call emergency services.</li>
+          <li>Anyone with the app can read the Everyone chat and hear the walkie-talkie.</li>
+          <li>No independent auditor has checked the encryption.</li>
+        </ul>
+        <p class="more">Read the <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/docs/THREAT_MODEL.md">threat model</a>.</p>
       </div>
     </section>
 
-    <!-- Multi-Transport Matrix -->
-    <section id="transports">
-      <div class="section-header">
-        <h2 id="transports-heading">Transports and Routing</h2>
-        <p>PulseMesh picks the fastest link available between two phones and drops duplicate packets.</p>
-      </div>
-      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="transports-heading">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Transport Layer</th>
-              <th scope="col">Protocol / Ports</th>
-              <th scope="col">Primary Role</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">BLE Advertising &amp; GATT Mesh</th>
-              <td><code>0xCAFE</code> Beacon / <code>0x0000CAFF</code> GATT</td>
-              <td>Always-on low-power peer discovery, multi-hop text, location beacons, and pure-BLE voice bursts.</td>
-            </tr>
-            <tr>
-              <th scope="row">Wi-Fi Direct &amp; Auto-Hotspot Swarm</th>
-              <td><code>UDP 45888</code> / <code>TCP 45889</code> / mDNS</td>
-              <td>High-bandwidth local subnet multicast, full-duplex voice streaming, and rapid photo/message sync.</td>
-            </tr>
-            <tr>
-              <th scope="row">Embedded Wi-Fi Direct Web Portal (HTTP + 2-Tier Root CA SSL)</th>
-              <td><code>HTTP :8080</code> / <code>HTTPS :8443 SSL</code> / <code>.mobileconfig</code> / <code>.crt</code></td>
-              <td>Serves the offline PulseMesh Web Node, cached map tiles, and 1-tap Root CA trust profiles (plus zero-warning HTTP :8080 native mobile voice calling).</td>
-            </tr>
-            <tr>
-              <th scope="row">USB-C &amp; Ethernet Auto-Bridge</th>
-              <td><code>usb0</code> / <code>rndis0</code> / <code>eth0</code> / IPv6 <code>ff02::1</code></td>
-              <td>Wired link between devices or field routers, with no radio involved.</td>
-            </tr>
-            <tr>
-              <th scope="row">Acoustic 50-baud FSK Modem</th>
-              <td>50 baud FSK (<code>1200/2200 Hz</code> tones) + Reed-Solomon FEC</td>
-              <td>Sends small frames between air-gapped devices over speakers and mics or a 3.5mm cable. It is slow: about 40 seconds for a 72-byte frame.</td>
-            </tr>
-            <tr>
-              <th scope="row">Hybrid Encrypted Relay (On by default, switchable)</th>
-              <td>Cloudflare Worker (D1) + <code>PM2</code> / <code>PMU2</code> AES-GCM</td>
-              <td>On by default for new installs, with a first-run notice and a one-tap switch to Off-grid only. Bridges distant mesh islands and <code>@username</code> inboxes when Internet is available; the relay only sees encrypted data. Hard-blocked in Off-Grid Mode.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Security & Build -->
-    <section id="security">
-      <div class="grid-3">
-        <div class="glass-card" id="build">
-          <span class="card-tag emerald">Quick Start</span>
-          <h3>Install or Build from Source</h3>
-          <p>Download the signed release APK directly to two or more physical Android phones, or build locally with Gradle:</p>
-          <pre>git clone https://github.com/Kostadinosk/PulseMesh.git
-cd PulseMesh
-./gradlew :app:assembleDebug</pre>
-        </div>
-
-        <div class="glass-card">
-          <span class="card-tag">Zero-Trust Crypto</span>
-          <h3>End-to-End Encrypted by Default</h3>
-          <p>
-            Direct messages use ECDH P-256 key agreement with TOFU safety fingerprint verification and fresh random 96-bit IVs per packet.
-            Channel traffic and cloud relay envelopes are sealed with PBKDF2-HMAC-SHA256 and AES-256-GCM so relay servers never see plaintext callsigns, messages, or keys.
-          </p>
-        </div>
-
-        <div class="glass-card">
-          <span class="card-tag amber">Feedback &amp; Contact</span>
-          <h3>Community &amp; Hardware Reports</h3>
-          <p>
-            Testing PulseMesh on a new Android phone or custom ROM? Open an issue on GitHub or reach out directly:
-          </p>
-          <p style="margin-top: 12px; display: flex; flex-direction: column; gap: 6px; font-weight: 650;">
-            <a href="contact.html">→ Open Contact &amp; Hardware Report Page</a>
-            <a href="https://github.com/Kostadinosk/PulseMesh/issues" target="_blank" rel="noopener">→ GitHub Issues (Kostadinosk/PulseMesh)</a>
-            <a href="https://www.instagram.com/pulsemesh_app/" target="_blank" rel="noopener">→ Instagram: @pulsemesh_app</a>
-            <a href="https://www.tiktok.com/@pulsemesh.app" target="_blank" rel="noopener">→ TikTok: @pulsemesh.app</a>
-          </p>
-        </div>
-      </div>
+    <section class="w" id="build">
+      <h2>Choose your version</h2>
+      <ul class="card">
+        <li class="r v"><div><h3>Android, full</h3><p>Everything, including calls and the walkie-talkie.</p></div><a class="btn pri" href="https://github.com/Kostadinosk/PulseMesh/releases/latest/download/app-full-release.apk" aria-label="Download Android full">Download</a></li>
+        <li class="r v"><div><h3>Android, lite</h3><p>A smaller download for older or low-storage phones. No calls, walkie-talkie or camera QR scanner, and a simpler map.</p></div><a class="btn" href="https://github.com/Kostadinosk/PulseMesh/releases/latest/download/app-lite-release.apk" aria-label="Download Android lite">Download</a></li>
+        <li class="r v"><div><h3>Browser and iPhone</h3><p>Opens in Safari or Chrome. It cannot use Bluetooth, so it connects over the internet, or over the Wi-Fi of an Android phone running PulseMesh.</p></div><a class="btn" href="web/" aria-label="Open the browser version">Open</a></li>
+      </ul>
+      <p class="more"><a href="https://github.com/Kostadinosk/PulseMesh/releases/latest">Latest release and checksums</a>. Or <a href="https://github.com/Kostadinosk/PulseMesh#building-from-source">build it from source</a>.</p>
     </section>
   </main>
 
-  <footer>
-    <div class="container footer-row">
-      <div>
-        <strong>PulseMesh</strong> (<code>com.KostadinosK.pulsemesh</code>) &bull; Released under <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/LICENSE">GNU GPL-3.0-only</a> (<a href="https://github.com/Kostadinosk/PulseMesh/blob/main/TRADEMARK.md">Trademark Policy</a>).
-        Not for primary life-safety use; provided "AS IS" for educational and research purposes.
-        Independent open-source project by Konstantinos Kourtis; not affiliated with <code>pulsemesh.io</code> or any commercial entity.
-      </div>
-      <div>
-        <a href="web/">Web App</a> &bull;
-        <a href="contact.html">Contact</a> &bull;
-        <a href="privacy.html">Privacy</a> &bull;
-        <a href="https://github.com/Kostadinosk/PulseMesh">Repository</a> &bull;
-        <a href="https://github.com/Kostadinosk/PulseMesh/releases/latest">Release v2.4.6</a>
-      </div>
-    </div>
+  <footer class="w">
+    <p>PulseMesh is free software under <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/LICENSE">GPL-3.0</a>, made by an independent developer. The name and icon are covered by the <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/TRADEMARK.md">trademark policy</a>.</p>
+    <ul>
+      <li><a href="contact.html">Contact</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="https://github.com/Kostadinosk/PulseMesh">Source code</a></li>
+      <li><a href="https://github.com/Kostadinosk/PulseMesh/issues">Report a problem</a></li>
+      <li><a href="https://www.instagram.com/pulsemesh_app/">Instagram</a></li>
+      <li><a href="https://www.tiktok.com/@pulsemesh.app">TikTok</a></li>
+    </ul>
   </footer>
-
-  <!-- Mobile Fixed Bottom Quick-Action Bar -->
-  <div class="mobile-action-bar" role="region" aria-label="Quick Mobile Actions">
-    <a class="btn btn-primary" href="web/">📱 Open Web App</a>
-    <a class="btn btn-secondary" href="https://github.com/Kostadinosk/PulseMesh/releases/latest/download/app-full-release.apk">⬇ APK v2.4.6</a>
-  </div>
-
-  <script>
-    (function () {
-      const root = document.documentElement;
-      const btn = document.getElementById("themeToggle");
-      const label = document.getElementById("themeLabel");
-      const saved = localStorage.getItem("pulsemesh-theme");
-      if (saved === "light" || saved === "dark") {
-        root.setAttribute("data-theme", saved);
-      }
-      function syncLabel() {
-        const current = root.getAttribute("data-theme") || "dark";
-        label.textContent = current === "dark" ? "☀ Light" : "☾ Dark";
-      }
-      syncLabel();
-      btn.addEventListener("click", function () {
-        const next = (root.getAttribute("data-theme") === "dark") ? "light" : "dark";
-        root.setAttribute("data-theme", next);
-        localStorage.setItem("pulsemesh-theme", next);
-        syncLabel();
-      });
-
-      // Responsive navbar overflow measurement + popover menu sync (modern-web-guidance navbar pattern)
-      const header = document.querySelector(".site-header");
-      const nav = header && header.querySelector(".navbar-inner");
-      const menuBtn = header && header.querySelector(".menu-button");
-      const menu = document.getElementById("site-menu");
-      if (header && nav && menuBtn && menu) {
-        function updateLayout() {
-          const wasOpen = typeof menu.matches === "function" && menu.matches(":popover-open");
-          header.classList.add("is-measuring");
-          menu.removeAttribute("popover");
-          menu.classList.remove("is-open");
-          header.classList.add("is-wide");
-          const fitsInline = nav.scrollWidth <= nav.clientWidth && window.innerWidth >= 920;
-          if (!fitsInline) {
-            header.classList.remove("is-wide");
-            menu.setAttribute("popover", "auto");
-            if (wasOpen && typeof menu.showPopover === "function") {
-              try { menu.showPopover(); } catch (e) {}
-            }
-          }
-          menuBtn.setAttribute("aria-expanded", String(!fitsInline && wasOpen));
-          requestAnimationFrame(() => header.classList.remove("is-measuring"));
-        }
-        new ResizeObserver(updateLayout).observe(header);
-        updateLayout();
-        menu.addEventListener("toggle", (e) => {
-          menuBtn.setAttribute("aria-expanded", String(e.newState === "open"));
-        });
-        menu.addEventListener("click", (e) => {
-          if (e.target.closest("a") && !header.classList.contains("is-wide")) {
-            if (typeof menu.hidePopover === "function" && menu.matches(":popover-open")) menu.hidePopover();
-            menu.classList.remove("is-open");
-            menuBtn.setAttribute("aria-expanded", "false");
-          }
-        });
-        if (!("popover" in HTMLElement.prototype)) {
-          menuBtn.addEventListener("click", () => {
-            const open = menu.classList.toggle("is-open");
-            menuBtn.setAttribute("aria-expanded", String(open));
-          });
-        }
-      }
-    })();
-  </script>
 </body>
 </html>
