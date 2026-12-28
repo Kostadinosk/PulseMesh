@@ -563,31 +563,76 @@ async function testOutboxStoreAndForward() {
 }
 
 // The relay refuses a direct message with 507 (inbox full) or 429 (limit). It holds nothing then, so the message
-// must stay WAITING. Runs routeRelayPacket exactly as main.js has it, with the page around it stubbed.
+// must stay WAITING. Runs routeRelayPacket exactly as main.js has it, with the real contacts and the page around it
+// stubbed.
 async function testRefusedInboxPostStaysWaiting() {
   const { statusFromOutcome } = await import("../src/net/outbox.js");
+  const { createContacts } = await import("../src/net/contacts.js");
+  const { copiesTo, inboxForm } = await import("../src/net/oldAddress.js");
+  const { createPeerKeyBook } = await import("../src/crypto/peerKeyBook.js");
+  const { signPacket } = await import("../src/net/signedPacket.js");
+  const dr = await import("../src/crypto/doubleRatchet.js");
   const main = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/main.js"), "utf8");
-  const start = main.indexOf("async function routeRelayPacket(pkt)");
-  const end = main.indexOf("cfRealtime.send = (pkt)", start);
-  assert.ok(start > 0 && end > start, "routeRelayPacket not found in main.js");
-  const peer = { username: "bob", publicKeyBase64: "key" };
+  const slice = (from, to) => {
+    const start = main.indexOf(from);
+    const end = main.indexOf(to, start);
+    assert.ok(start > 0 && end > start, `${from} not found in main.js`);
+    return main.slice(start, end);
+  };
+  const code = slice("const WRITTEN_TYPES", "const sendRawIfAllowed") + slice("function copiesOf(pkt)", "async function sendLocalHostPacket");
+
+  const me = await dr.generateIdentityKeyPair();
+  const bob = await dr.generateIdentityKeyPair();
+  const record = {
+    username: "bob", nodeId: "0xBBB2", publicKeyBase64: bob.pubKeyB64, claimedAt: 7,
+    sig: await dr.signMessageWithEcKey(bob.privKeyB64, `PM_CLAIM_V2|bob|0xBBB2|${bob.pubKeyB64}|7`)
+  };
+  const book = createPeerKeyBook();
+  await book.offer("0xBBB2", bob.pubKeyB64);
+  // A name a packet gave that is not checked yet: the first send has to wait for the check.
+  book.describe("0xBBB2", { claimed: "bob" });
+  let now = 1_000_000;
+  let relayLimited = false;
+  let lookups = 0;
+  const contacts = createContacts({
+    book, now: () => now, hasChat: () => true,
+    lookup: async () => {
+      lookups += 1;
+      if (relayLimited) throw new Error("lookup 429");
+      return record;
+    }
+  });
   let status = 0;
   const posted = [];
   const deps = {
-    state: { claimedUsername: "alice", authToken: "t", nodeId: "0xAAA1", peers: new Map([["0xbbb2", peer]]) },
-    normId: (x) => String(x || "").toLowerCase(),
-    normalizeInboxUsername: (x) => x,
+    state: { claimedUsername: "alice", authToken: "t", nodeId: "0xAAA1", privKeyB64: me.privKeyB64, pubKeyB64: me.pubKeyB64 },
+    contacts, copiesTo, inboxForm, signPacket,
+    normalizeInboxUsername: dr.normalizeInboxUsername,
     PRIVATE_SIGNAL_TYPES: new Set(),
     encryptInboxEnvelope: async () => "PMU2:sealed",
     DEFAULT_CLOUDFLARE_RELAY: "https://relay.test",
     fetch: async (url) => { posted.push(url); return new Response("{}", { status }); }
   };
-  const route = new Function(...Object.keys(deps), `${main.slice(start, end)}\nreturn routeRelayPacket;`)(...Object.values(deps));
+  const route = new Function(...Object.keys(deps), `${code}\nreturn routeRelayPacket;`)(...Object.values(deps));
+  const send = () => route({ dstNodeId: "0xBBB2", type: "E2EE_DM", payload: "x" });
   for (const [code, expected] of [[507, "WAITING"], [429, "WAITING"], [201, "ON ITS WAY"]]) {
     status = code;
-    assert.equal(statusFromOutcome(await route({ dstNodeId: "0xBBB2", type: "E2EE_DM", payload: "x" })), expected, `HTTP ${code}`);
+    assert.equal(statusFromOutcome(await send()), expected, `HTTP ${code}`);
   }
   assert.equal(posted.length, 3);
+  assert.equal(lookups, 1, "the name is checked before the first send");
+
+  // Later, a refusal checks the name again. Whether the relay answers or not, the message waits for the same inbox.
+  for (const limited of [false, true]) {
+    now += 11 * 60 * 1000;
+    relayLimited = limited;
+    status = 429;
+    assert.equal(statusFromOutcome(await send()), "WAITING", `recheck, lookup ${limited ? "refused" : "answered"}`);
+    assert.equal(contacts.route("0xBBB2").username, "bob");
+  }
+  assert.equal(lookups, 3);
+  assert.equal(posted.length, 5);
+  assert.ok(posted.every((url) => url === "https://relay.test/v1/inbox/bob"));
   console.log("PASS testRefusedInboxPostStaysWaiting");
 }
 
