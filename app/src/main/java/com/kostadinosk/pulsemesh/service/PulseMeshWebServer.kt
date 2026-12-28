@@ -1088,7 +1088,8 @@ class PulseMeshWebServer(
             packetId = obj.optString("packetId").ifBlank { "web_${System.currentTimeMillis()}" },
             clientNodeId = authoritativeClientId,
             sessionKey = sessionKey,
-            callsign = obj.optString("callsign").ifBlank { "WebNode" },
+            // The page names the sender "srcCallsign".
+            callsign = obj.optString("callsign").ifBlank { obj.optString("srcCallsign") }.ifBlank { "WebNode" },
             publicKeyBase64 = obj.optString("publicKeyBase64", ""),
             threadId = obj.optString("threadId", "channel_primary"),
             dstNodeId = obj.optString("dstNodeId", ""),

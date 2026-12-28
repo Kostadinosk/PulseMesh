@@ -84,7 +84,8 @@ internal fun MeshViewModel.raisePortalSos(submitted: WebSubmittedPacket, srcId: 
     // none: a position typed into the message must not stand in.
     val position = " @ " + if (hasFix) SosLocation.label(lat!!, lng!!) else "NO GPS LOCK"
     val heading = portalHeading(srcCallsign)
-    val typed = plain(submitted.text.trim())
+    // The page sends its SOS text as "payload".
+    val typed = plain(submitted.text.ifBlank { submitted.payload }.trim())
     val room = SosLocation.MAX_PAYLOAD_BYTES - SosLocation.LAST_KNOWN_RESERVE_BYTES -
         "$heading: $position".toByteArray(Charsets.UTF_8).size
     val content = heading + (if (typed.isBlank()) "" else ": " + SosLocation.shorten(typed, room)) + position
@@ -148,9 +149,10 @@ private fun MeshViewModel.tellOthersAfterCancel(name: String) {
         return
     }
     // Something is still calling, so nothing is cancelled. Other phones may show the cancelled text: replace it.
-    resendPortalSos(after = now)
+    val guestsAt = resendPortalSos(after = now)
     if (isHostCalling && portalSos.ownPayload.isNotBlank()) {
-        sendAsHost("SOS", asSentAgain(portalSos.ownPayload, portalSos.ownRaisedAtMs), "PKT#SOS_O_$now", now + 1)
+        // Dated after the guests', so that receivers keep the host's own whichever arrives first.
+        sendAsHost("SOS", asSentAgain(portalSos.ownPayload, portalSos.ownRaisedAtMs), "PKT#SOS_O_$now", guestsAt + 1)
     }
 }
 
@@ -161,10 +163,14 @@ private fun MeshViewModel.asSentAgain(payload: String, raisedAtMs: Long): String
     java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(raisedAtMs))
 )
 
-/** Sends the browsers' SOS that are still open, dated just later than [after] so that a clear of then spares them. */
-internal fun MeshViewModel.resendPortalSos(after: Long) {
+/**
+ * Sends the browsers' SOS that are still open, dated just later than [after] so that a clear of then spares them.
+ * Returns that date.
+ */
+internal fun MeshViewModel.resendPortalSos(after: Long): Long {
     val timestamp = maxOf(System.currentTimeMillis(), after + 1)
     portalSos.calls.values.toList().forEachIndexed { i, call ->
         sendAsHost("SOS", asSentAgain(call.text, call.raisedAtMs), "PKT#SOS_P_${after}_$i", timestamp)
     }
+    return timestamp
 }

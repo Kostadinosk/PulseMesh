@@ -1307,4 +1307,127 @@ class SosLocationTest {
             assertNull(again.accuracy)
         }
     }
+
+    // --- Late copies, the real page's JSON, many alarms ---
+
+    @Test
+    fun `the JSON the hotspot page sends keeps the guest's name and text`() {
+        val submitted = java.util.concurrent.CopyOnWriteArrayList<WebSubmittedPacket>()
+        val server = com.kostadinosk.pulsemesh.service.PulseMeshWebServer(
+            context = ApplicationProvider.getApplicationContext<Application>(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+            buildInfoJson = { _, _ -> org.json.JSONObject() },
+            buildStateJson = { org.json.JSONObject() },
+            onClientRegistered = {},
+            onWebPacketSubmitted = { submitted.add(it) }
+        )
+        try {
+            server.start("127.0.0.1")
+            val deadline = System.currentTimeMillis() + 5_000
+            while ((!server.isRunning() || !server.status.value.selfTestPassed) && System.currentTimeMillis() < deadline) Thread.sleep(50)
+            fun post(path: String, token: String, body: String): org.json.JSONObject {
+                val c = java.net.URL("http://127.0.0.1:${server.status.value.port}$path").openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Authorization", "Bearer $token")
+                c.outputStream.use { it.write(body.toByteArray()) }
+                return org.json.JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            }
+            val token = post("/api/register", server.getCurrentSessionToken(), """{"nodeId":"0xA11","callsign":"Ann"}""")
+                .getString("clientToken")
+            // web-pwa/src/main.js, sendToPortal.
+            post(
+                "/api/send", token,
+                """{"srcNodeId":"0xA11","srcCallsign":"Ann","dstNodeId":"ALL","type":"SOS",""" +
+                    """"payload":"EMERGENCY SOS from Ann (0xA11) • GPS 0, 0","lat":37.9838,"lng":23.7275,"timestamp":1}"""
+            )
+        } finally {
+            server.stop()
+        }
+        val host = newViewModel()
+        val sent = capture(host)
+        host.handleWebSubmittedPacket(submitted.single())
+        idle()
+        val payload = sent.single { it.type == "SOS" }.payload
+        assertTrue(payload, payload.startsWith("SOS from Ann via "))
+        assertTrue(payload, payload.contains("EMERGENCY SOS from Ann (0xA11)"))
+        assertEquals(athens, SosLocation.parse(payload))
+    }
+
+    @Test
+    fun `an older SOS that arrives a few minutes late does not replace the newer one`() {
+        val vm = newViewModel()
+        val now = System.currentTimeMillis()
+        deliver(vm, signedAt("SOS", now, "s_new"))
+        val banner = vm.uiState.value.incomingSosAlert
+        deliver(vm, signedAt("SOS", now - 5 * 60_000, "s_old", sosText("10.0000°, 10.0000°", ice = "old")))
+        assertEquals(banner, vm.uiState.value.incomingSosAlert)
+        assertPinAt(vm, athens)
+    }
+
+    @Test
+    fun `a guest SOS sent again does not replace the host's own in either order`() {
+        val host = newViewModel()
+        host.setManualGpsLocation(40.0, 22.0)
+        val sent = capture(host)
+        host.toggleSosBeacon()
+        idle()
+        web(host, "SOS", client = "0xD001", callsign = "Ann", id = "s1", lat = athens.first, lng = athens.second)
+        web(host, "SOS", client = "0xD002", callsign = "Ben", id = "s2")
+        sent.clear()
+        web(host, "SOS_CLEAR", client = "0xD002", id = "c2")
+        val own = sent.single { it.type == "SOS" && it.payload.startsWith("MAYDAY") }
+        val guest = sent.single { it.type == "SOS" && it.payload.contains("Ann") }
+        listOf(listOf(own, guest), listOf(guest, own)).forEach { order ->
+            val other = otherPhone()
+            order.forEach { deliver(other, it) }
+            assertTrue(other.uiState.value.incomingSosAlert, other.uiState.value.incomingSosAlert.contains("MAYDAY"))
+            val pin = other.uiState.value.waypoints.single { it.type == com.kostadinosk.pulsemesh.model.WaypointType.SOS }
+            assertEquals(40.0 to 22.0, pin.latitude to pin.longitude)
+        }
+    }
+
+    private fun sosFromStranger(i: Int): WireMeshPacket {
+        val kp = TacticalE2eeManager.generateKeyPair()
+        return SignedMeshPacketGuard.signPacketHeader(
+            WireMeshPacket(
+                packetId = "many_$i", srcNodeId = "0xAB0$i", srcCallsign = "S$i", dstNodeId = "ALL",
+                type = "SOS", payload = "help $i", senderPubKey = kp.publicKeyBase64
+            ),
+            kp.privateKeyBase64
+        )
+    }
+
+    @Test
+    fun `many alarms are dismissed in three taps and a later one still shows`() {
+        val vm = newViewModel()
+        (1..8).forEach { deliver(vm, sosFromStranger(it)) }
+        vm.dismissIncomingSosAlert()
+        assertTrue(vm.uiState.value.incomingSosAlert.contains("S7"))
+        vm.dismissIncomingSosAlert()
+        assertTrue(vm.uiState.value.incomingSosAlert.contains("S6"))
+        assertTrue(vm.uiState.value.incomingSosAlert, vm.uiState.value.incomingSosAlert.contains("+5 more SOS"))
+        vm.dismissIncomingSosAlert()
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+        deliver(vm, sosFromStranger(9))
+        assertTrue(vm.uiState.value.incomingSosAlert.contains("S9"))
+    }
+
+    @Test
+    fun `an alarm that arrives while dismissing starts the count again and a browser SOS is still shown`() {
+        val vm = newViewModel()
+        web(vm, "SOS")
+        (1..4).forEach { deliver(vm, sosFromStranger(it)) }
+        vm.dismissIncomingSosAlert()
+        vm.dismissIncomingSosAlert()
+        deliver(vm, sosFromStranger(5))
+        assertTrue(vm.uiState.value.incomingSosAlert.contains("S5"))
+        vm.dismissIncomingSosAlert()
+        assertTrue(vm.uiState.value.incomingSosAlert.contains("S2"))
+        vm.dismissIncomingSosAlert()
+        vm.dismissIncomingSosAlert()
+        assertTrue(vm.uiState.value.incomingSosAlert, vm.uiState.value.incomingSosAlert.contains("Webby"))
+        vm.dismissIncomingSosAlert()
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+    }
 }

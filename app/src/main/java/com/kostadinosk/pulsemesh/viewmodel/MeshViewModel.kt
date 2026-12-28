@@ -4404,8 +4404,12 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissIncomingSosAlert() {
         sosAlarms.dismiss(_uiState.value.incomingSosAlertNodeId)
         val next = sosAlarms.latest()
+        val unshown = sosAlarms.unshownOnNextDismiss()
+        val more = if (next == null || unshown == 0) "" else com.kostadinosk.pulsemesh.util.AppStrings.tr(
+            _uiState.value.appLanguage, " (+$unshown more SOS in the chat)", " (+$unshown ακόμη SOS στη συνομιλία)"
+        )
         _uiState.update {
-            it.copy(incomingSosAlert = next?.second.orEmpty(), incomingSosAlertNodeId = next?.first ?: it.incomingSosAlertNodeId)
+            it.copy(incomingSosAlert = next?.second.orEmpty() + more, incomingSosAlertNodeId = next?.first ?: it.incomingSosAlertNodeId)
         }
     }
 

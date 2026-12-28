@@ -4,6 +4,8 @@
 package com.kostadinosk.pulsemesh
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -221,6 +223,34 @@ class V200UiAndFeaturesTest {
         }
         composeTestRule.onNodeWithTag("onboarding_track_custom").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("onboarding_callsign_input").assertIsDisplayed()
+    }
+
+    @Test
+    fun `ending the hotspot page SOS asks first, in English and Greek`() {
+        var ended = 0
+        var language by androidx.compose.runtime.mutableStateOf("en")
+        composeTestRule.setContent {
+            PulseMeshTheme(themePreset = ThemePreset.FIELD_OPS_HUD, themeBrightness = ThemeBrightness.DARK) {
+                EmergencySosSheetContent(
+                    state = MeshUiState(portalSosCount = 2, appLanguage = language),
+                    toolkitState = EmergencyToolkitState(torchAvailable = true),
+                    onDismiss = {}, onToggleSosBeacon = {}, onSendImSafeCheckIn = {},
+                    onToggleTorchMorse = {}, onToggleSiren = {}, onEndPortalSos = { ended++ }
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("sos_kit_end_portal_btn").performClick()
+        assertEquals(0, ended)
+        composeTestRule.onNodeWithText("End hotspot page SOS?").assertExists()
+        composeTestRule.onNodeWithText("Keep").performClick()
+        composeTestRule.onNodeWithText("End hotspot page SOS?").assertDoesNotExist()
+        assertEquals(0, ended)
+
+        language = "el"
+        composeTestRule.onNodeWithTag("sos_kit_end_portal_btn").performClick()
+        composeTestRule.onNodeWithText("Τερματισμός SOS της σελίδας hotspot;").assertExists()
+        composeTestRule.onNodeWithTag("sos_kit_end_portal_confirm_btn").performClick()
+        assertEquals(1, ended)
     }
 
     @Test

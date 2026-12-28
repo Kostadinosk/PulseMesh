@@ -3,6 +3,12 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -154,9 +160,42 @@ fun EmergencySosSheetContent(
             )
         }
 
+        var confirmEndPortal by remember { mutableStateOf(false) }
+        if (confirmEndPortal && state.portalSosCount > 0) {
+            AlertDialog(
+                onDismissRequest = { confirmEndPortal = false },
+                title = { Text(AppStrings.tr(lang, "End hotspot page SOS?", "Τερματισμός SOS της σελίδας hotspot;")) },
+                text = {
+                    Text(
+                        AppStrings.tr(
+                            lang,
+                            "This ends every SOS raised on your hotspot page (${state.portalSosCount}). Do it only if those people are safe.",
+                            "Τερματίζει κάθε SOS από τη σελίδα hotspot (${state.portalSosCount}). Κάντε το μόνο αν αυτοί οι άνθρωποι είναι ασφαλείς."
+                        )
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmEndPortal = false
+                            onEndPortalSos()
+                        },
+                        modifier = Modifier.testTag("sos_kit_end_portal_confirm_btn")
+                    ) {
+                        Text(AppStrings.tr(lang, "End SOS", "Τερματισμός SOS"), color = tokens.statusDanger)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmEndPortal = false }) {
+                        Text(AppStrings.tr(lang, "Keep", "Διατήρηση"))
+                    }
+                }
+            )
+        }
+
         if (state.portalSosCount > 0) {
             OutlinedButton(
-                onClick = onEndPortalSos,
+                onClick = { confirmEndPortal = true },
                 shape = tokens.buttonShape,
                 border = BorderStroke(1.2.dp, tokens.statusDanger),
                 modifier = Modifier
