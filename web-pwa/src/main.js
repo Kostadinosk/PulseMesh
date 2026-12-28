@@ -62,8 +62,8 @@ import {
 } from "./net/chatChanges.js";
 import { signPacket } from "./net/signedPacket.js";
 import {
-  applyChange, applyHeld, asTypedText, encodeChange, isChangeText, isEditable, isSignedChange, noteSentPayload,
-  parseChange, payloadHash, receiptPacketId, signChange
+  applyChange, applyHeld, asTypedText, encodeChange, isChangeText, isEditable, isSameFullId, isSignedChange,
+  noteSentPayload, openHeld, parseChange, payloadHash, receiptPacketId, sealHeld, signChange
 } from "./net/messageChanges.js";
 import { nodeReplacedPacket, planIdentityMove, retargetOutbox } from "./net/identityMove.js";
 import { refreshAccountRecord } from "./net/accountRecord.js";
@@ -146,7 +146,7 @@ async function boot() {
     nodeId: saved.nodeId || "",
     moves: Array.isArray(saved.moves) ? saved.moves : [],
     // Changes that wait for their message, my changes that have not left, what was read, who proves receipts.
-    heldChanges: Array.isArray(saved.heldChanges) ? saved.heldChanges : [],
+    heldChanges: [],
     pendingChanges: Array.isArray(saved.pendingChanges) ? saved.pendingChanges : [],
     seenChanges: new Set(saved.seenChanges || []),
     provers: new Set(saved.provers || []),
@@ -198,6 +198,10 @@ async function boot() {
   canonicalThreads(state.messages);
   retargetOutbox(state.messages, state.moves, state.nodeId);
 
+  // The held changes are read before any packet or message is handled.
+  const heldReady = openHeld(saved.heldSealed, state.privKeyB64, state.pubKeyB64).then((held) => {
+    state.heldChanges.push(...held);
+  });
   const hasChat = (id) => hasMessages(state.messages, id);
   const keyBook = createPeerKeyBook({
     ...storedJson(localStorage, PEER_KEYS_STORE_KEY),
@@ -397,12 +401,13 @@ async function boot() {
     }
   });
 
-  function openConfirmModal({ title, body, localLabel, showUnsend = false, onConfirm }) {
+  function openConfirmModal({ title, body, localLabel, showUnsend = false, unsendLabel = t("unsendAll"), onConfirm }) {
     if (!confirmDialog) return;
     if (confirmTitleEl) confirmTitleEl.textContent = title;
     if (confirmBodyEl) confirmBodyEl.textContent = body;
     if (confirmLocalBtn) confirmLocalBtn.textContent = localLabel;
     if (confirmUnsendBtn) confirmUnsendBtn.hidden = !showUnsend;
+    if (confirmUnsendBtn) confirmUnsendBtn.textContent = unsendLabel;
     pendingConfirmHandler = onConfirm;
     confirmDialog.showModal();
   }
@@ -807,7 +812,9 @@ async function boot() {
       delBtn.addEventListener("click", () => {
         openConfirmModal({
           title: t("delMsgTitle"),
-          body: t(m.isSelf ? "delMsgSelf" : "delMsgOther"),
+          // In the public channel older versions keep the message, so nothing promises that it goes.
+          body: t(!m.isSelf ? "delMsgOther" : m.threadId.startsWith("dm_") ? "delMsgSelf" : "delMsgSelfPublic"),
+          unsendLabel: t(m.threadId.startsWith("dm_") ? "unsendAll" : "unsendUpdated"),
           localLabel: t("deleteForMe"),
           showUnsend: Boolean(m.isSelf && m.packetId && !m.system && !m.unsent),
           onConfirm: (choice) => {
@@ -882,7 +889,7 @@ async function boot() {
     if (from) msg.from = from;
     if (hash) msg.hash = hash;
     applyHeld(msg, state.heldChanges);
-    saveConfig({ heldChanges: state.heldChanges });
+    saveHeld();
     state.messages.push(msg);
     trimMessages(state.messages);
     renderMessages();
@@ -1040,6 +1047,8 @@ async function boot() {
       const freshSess = await initDoubleRatchetInitiator(normId(srcId), root, peer.publicKeyBase64);
       const enc = await doubleRatchetEncrypt(freshSess, orig.text);
       await noteSentPayload(orig, enc.payload);
+      // Receipts are now checked with the key it was written to last.
+      orig.toKey = peer.publicKeyBase64;
       state.ratchetSessions.set(contacts.sessionId(srcId), enc.session);
       const resendPkt = {
         packetId: orig.packetId,
@@ -1089,6 +1098,7 @@ async function boot() {
 
   async function handleIncomingWirePacket(pkt, transportHint = "LOCAL WS") {
     if (!pkt || !pkt.type) return;
+    await heldReady;
     // Signatures cover the source ID as it was written; everything is stored under its one spelling.
     const rawSrc = String(pkt.srcNodeId || pkt.srcId || "").trim();
     const signedPkt = { ...pkt, srcNodeId: rawSrc };
@@ -1283,7 +1293,7 @@ async function boot() {
       const hash = pkt.type === "E2EE_DM" ? await payloadHash(pkt.payload) : "";
       // A second copy of an unsent or edited channel message does not bring the old text back.
       const changedBefore = threadId === "channel_primary" && state.messages.some((m) =>
-        m.threadId === threadId && m.packetId === inPktId && sameId(m.from, srcId) && (m.unsent || m.editedAt));
+        m.threadId === threadId && m.packetId === inPktId && isSameFullId(m.from, srcId) && (m.unsent || m.editedAt));
       if (!again && !changedBefore) appendMessage({
         from: threadId === "channel_primary" && srcId !== "0x0000" ? srcId : "",
         hash,
@@ -1336,7 +1346,7 @@ async function boot() {
       change = parseChange(payload);
       // Reactions in the public channel count only as the clear REACTION packet.
       if (!change || change.op === "react" || !(await isSignedChange(change, "ALL", pkt.srcNodeId))) return;
-      from = { thread: "channel_primary", id: srcId };
+      from = { thread: "channel_primary", id: change.by, contact: isContact(change.by) };
     } else {
       const seen = await payloadHash(payload);
       if (!isForMe(pkt.dstNodeId) || state.seenChanges.has(seen)) return;
@@ -1358,11 +1368,26 @@ async function boot() {
       const contact = await contacts.opened(pkt, opened.key);
       keyNotice(contact.id, opened.notice || (gate.notice === "changed" ? "changed" : ""));
       const peer = viewPeer(contact.id, { callsign: state.peers.get(normId(contact.id))?.callsign || pkt.srcCallsign || contact.id });
-      from = { thread: `dm_${peer.nodeId}`, id: contact.id, key: opened.key };
+      from = { thread: `dm_${peer.nodeId}`, id: contact.id, key: opened.key, contact: isContact(contact.id) };
     }
     const changed = applyChange(state.messages, state.heldChanges, change, from);
-    saveConfig({ heldChanges: state.heldChanges, seenChanges: [...state.seenChanges] });
+    saveHeld();
+    saveConfig({ seenChanges: [...state.seenChanges] });
     if (changed) renderMessages();
+  }
+
+  /** Someone the user wrote to or verified. */
+  const isContact = (id) => wroteTo(state.messages, canonicalId(id)) || Boolean(keyBook.get(id)?.verified);
+
+  let heldSaved = "";
+  let heldSaving = null;
+  function saveHeld() {
+    heldSaving = (heldSaving || heldReady).then(async () => {
+      const now = `${state.pubKeyB64}|${JSON.stringify(state.heldChanges)}`;
+      if (now === heldSaved) return;
+      saveConfig({ heldSealed: await sealHeld(state.heldChanges, state.privKeyB64, state.pubKeyB64) });
+      heldSaved = now;
+    });
   }
 
   function unsendMessage(m) {

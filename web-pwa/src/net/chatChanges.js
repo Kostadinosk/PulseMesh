@@ -26,9 +26,11 @@ export async function applyReceipt(messages, pkt, contactKey, contactId = "", { 
     if (isPrivate && !threadIsWith(m.threadId, src)) continue;
     let proven = false;
     if (isPrivate) {
-      const key = contactKey || m.toKey || "";
-      proven = await checkReceipt(m, pkt, key, myPrivB64);
-      if (proven === null || (!proven && provers.has(key))) continue;
+      // Only the key the message was written to can have read it, also if the contact's key was replaced since.
+      const key = m.toKey || contactKey || "";
+      const check = await checkReceipt(m, pkt, key, myPrivB64);
+      if (check === null || (check === false && (provers.has(key) || provers.has(contactKey)))) continue;
+      proven = check === true;
       if (proven) provers.add(key);
     }
     const next = m.deliveryStatus === "READ" || (proven && pkt.type === "CHAT_READ") ? "READ" : "RECEIVED";

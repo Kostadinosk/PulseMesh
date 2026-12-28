@@ -79,6 +79,82 @@ const tests = {
     assert.deepEqual(messages.map((m) => Boolean(m.unsent)), [false, false, true]);
   },
 
+  async aKeyWithTheSameLastFourCharactersChangesNothing() {
+    const bob = await person();
+    const mallory = await person();
+    const short = `0x${mallory.id.slice(-4)}`;
+    // Their victim's ID ends like theirs, and the packet names only those four characters.
+    const victim = `0x111122223333${mallory.id.slice(-4)}`;
+    const signed = await changes.signChange(change("unsend"), mallory.priv, mallory.pub, mallory.id);
+    assert.equal(await changes.isSignedChange(signed, "ALL", short), false);
+    const channel = { packetId: "m1", threadId: "channel_primary", isSelf: false, from: victim, text: "old" };
+    for (const id of [short, mallory.id]) {
+      assert.equal(changes.applyChange([channel], [], change("unsend"), { thread: "channel_primary", id }), false);
+    }
+    // A message received under four characters is nobody's to change.
+    const beacon = { ...channel, from: short };
+    assert.equal(changes.applyChange([beacon], [], change("unsend"), { thread: "channel_primary", id: short }), false);
+    assert.equal(await changes.isSignedChange(await changes.signChange(change("unsend"), bob.priv, bob.pub, bob.id), "ALL", bob.id), true);
+  },
+
+  async strangersCannotPushOutWhatAContactSent() {
+    const held = [];
+    const contacts = [{ thread: "dm_0xAAAAAAAAAAAAAAAA", id: "0xAAAAAAAAAAAAAAAA", key: "k", contact: true },
+      { thread: "channel_primary", id: "0xBBBBBBBBBBBBBBBB", contact: true }];
+    for (const from of contacts) changes.applyChange([], held, change("unsend"), from);
+    for (let i = 0; i < 200; i++) {
+      for (const thread of [`dm_${i}`, "channel_primary"]) {
+        changes.applyChange([], held, change("unsend"), { thread, id: `0x${i}`, key: `s${i}` });
+      }
+    }
+    for (const from of contacts) assert.ok(held.some((h) => h.from === from), from.thread);
+    assert.equal(held.length, 2 + 40 + 40);
+  },
+
+  async heldChangesAreSavedEncrypted() {
+    const me = await person();
+    const held = [];
+    changes.applyChange([], held, change("edit", { text: "secret words" }), dmFrom(me));
+    const sealed = await changes.sealHeld(held, me.priv, me.pub);
+    assert.ok(sealed && !sealed.includes("secret"));
+    assert.deepEqual(await changes.openHeld(sealed, me.priv, me.pub), held);
+    assert.deepEqual(await changes.openHeld("junk", me.priv, me.pub), []);
+  },
+
+  async anyEmojiNameIsAReaction() {
+    const bob = await person();
+    const m = theirMessage(bob);
+    for (const emoji of ["constructor", "__proto__", "toString"]) {
+      changes.applyChange([m], [], change("react", { emoji, on: true }), dmFrom(bob));
+      assert.equal(Object.entries(m.reactions).find(([e]) => e === emoji)?.[1].length, 1, emoji);
+    }
+  },
+
+  async aReplacedKeyCannotProveARead() {
+    const me = await person();
+    const bob = await person();
+    const mallory = await person();
+    const hash = await changes.payloadHash("cipher");
+    const receipt = async (by, type) => ({ srcNodeId: bob.id, type, payload: "m2", packetId: await changes.receiptPacketId(
+      { type, ackedId: "m2", me: bob.id, hash, myPrivB64: by.priv, peerPubB64: me.pub }) });
+    const m = { packetId: "m2", threadId: `dm_${bob.id}`, isSelf: true, deliveryStatus: "SENT", toKey: bob.pub, sent: [hash] };
+    // The key of the contact was replaced after the message was written.
+    await applyReceipt([m], await receipt(mallory, "CHAT_READ"), mallory.pub, "", { myPrivB64: me.priv, provers: new Set() });
+    assert.notEqual(m.deliveryStatus, "READ");
+  },
+
+  async aMessageFromBeforeTheUpdateShowsDelivered() {
+    const me = await person();
+    const bob = await person();
+    const provers = new Set([bob.pub]);
+    const m = { packetId: "m2", threadId: `dm_${bob.id}`, isSelf: true, deliveryStatus: "SENT", toKey: bob.pub };
+    const packetId = await changes.receiptPacketId(
+      { type: "CHAT_READ", ackedId: "m2", me: bob.id, hash: "00", myPrivB64: bob.priv, peerPubB64: me.pub });
+    await applyReceipt([m], { srcNodeId: bob.id, type: "CHAT_READ", payload: "m2", packetId }, bob.pub, "",
+      { myPrivB64: me.priv, provers });
+    assert.equal(m.deliveryStatus, "RECEIVED");
+  },
+
   async anUnsendThatArrivesFirstIsKept() {
     const bob = await person();
     const mallory = await person();

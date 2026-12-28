@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 /** Edits, unsends, reactions (MSG_CHANGE) and receipt proofs, as Android does them (docs/PROTOCOL.md section 9). */
-import { ecdhSharedBits, signMessageWithEcKey, sha256Bytes, verifyEcSignature } from "../crypto/doubleRatchet.js";
-import { certifies, idHex, sameId } from "../crypto/peerKeyPolicy.js";
+import {
+  decryptDmEcdh, ecdhSharedBits, encryptDmEcdh, signMessageWithEcKey, sha256Bytes, verifyEcSignature
+} from "../crypto/doubleRatchet.js";
+import { certifies, idHex } from "../crypto/peerKeyPolicy.js";
 import { ownPacketId } from "./oldAddress.js";
 
 const PREFIX = "[[PM_CHANGE";
@@ -13,8 +15,7 @@ const MAX_HASHES = 16;
 const PROOF = /_p([0-9a-f]{32})$/;
 const HELD_MS = 72 * 60 * 60 * 1000;
 const HELD_PER_AUTHOR = 20;
-const HELD_PRIVATE = 100;
-const HELD_PUBLIC = 40;
+const HELD_POOLS = { contact: 100, private: 40, public: 40 };
 const MAX_EMOJI_CHARS = 16;
 
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -58,9 +59,12 @@ export async function signChange(change, privKeyB64, pubKeyB64, by, to = "ALL") 
   return signed;
 }
 
+/** The same full ID. Four characters are anyone's who has a key with that ending, so they name nobody. */
+export const isSameFullId = (a, b) => idHex(a).length === 16 && idHex(a) === idHex(b);
+
 /** Only a key that the signer's full ID is made from speaks for them. `srcId`: who the packet is from. */
 export async function isSignedChange(change, to, srcId) {
-  return change.to === to && sameId(change.by, srcId) && (await certifies(change.by, change.pk)) &&
+  return change.to === to && isSameFullId(change.by, srcId) && (await certifies(change.by, change.pk)) &&
     verifyEcSignature(change.pk, signedText(change), change.sig);
 }
 
@@ -88,15 +92,17 @@ export async function receiptPacketId({ type, ackedId, me, hash, myPrivB64, peer
 }
 
 /**
- * Whether the receipt [pkt] for my private message [m] is proven: true, false for one without proof, or null for a
- * proof that is wrong.
+ * Whether the receipt [pkt] for my private message [m] is proven: true, false for one without proof, null for a
+ * proof that is wrong, or "unchecked".
  */
 export async function checkReceipt(m, pkt, peerPubB64, myPrivB64) {
   const proof = PROOF.exec(ownPacketId(pkt.packetId))?.[1];
   if (!proof) return false;
+  // Sent before this app noted what it sent: the proof cannot be checked.
+  if (!m.sent?.length) return "unchecked";
   if (!peerPubB64 || !myPrivB64) return null;
   const acker = String(pkt.srcNodeId || pkt.srcId || "");
-  for (const hash of m.sent || []) {
+  for (const hash of m.sent) {
     if ((await receiptProof(myPrivB64, peerPubB64, pkt.type, String(pkt.payload), acker, hash)) === proof) return true;
   }
   return null;
@@ -110,7 +116,7 @@ const sameMessage = (m, change) => !m.system && ownPacketId(m.packetId) === ownP
 /** Whether [from] may change [m]. `from`: { thread, key } for a private chat, { thread, id } for the public channel. */
 function isAuthor(m, from) {
   if (m.isSelf) return false;
-  return from.thread === "channel_primary" ? sameId(m.from, from.id) : Boolean(from.key) && m.fromKey === from.key;
+  return from.thread === "channel_primary" ? isSameFullId(m.from, from.id) : Boolean(from.key) && m.fromKey === from.key;
 }
 
 /** Applies one change, which [from] is proven to have made, to [m]. True if something changed. */
@@ -123,8 +129,10 @@ function changeMessage(m, change, from) {
     const who = idHex(from.id);
     const stamp = `${who}|${emoji}`;
     if (change.at <= (m.reactionAt?.[stamp] || 0)) return false;
+    // Computed keys only: an emoji field can hold any name.
     m.reactionAt = { ...m.reactionAt, [stamp]: change.at };
-    const others = (m.reactions?.[emoji] || []).filter((x) => x !== who);
+    const said = m.reactions && Object.hasOwn(m.reactions, emoji) ? m.reactions[emoji] : [];
+    const others = said.filter((x) => x !== who);
     m.reactions = { ...m.reactions, [emoji]: change.on ? [...others, who] : others };
     return true;
   }
@@ -164,9 +172,24 @@ function hold(held, entry) {
       held.splice(reaction >= 0 ? reaction : held.findIndex(matches), 1);
     }
   };
-  const isPublic = entry.from.thread === "channel_primary";
+  // Each pool has its own room, so that strangers cannot push out what a contact sent.
+  const pool = (h) => (h.from.contact ? "contact" : h.from.thread === "channel_primary" ? "public" : "private");
   drop((h) => author(h) === author(entry), HELD_PER_AUTHOR);
-  drop((h) => (h.from.thread === "channel_primary") === isPublic, isPublic ? HELD_PUBLIC : HELD_PRIVATE);
+  drop((h) => pool(h) === pool(entry), HELD_POOLS[pool(entry)]);
+}
+
+/** The held changes as they are stored: they hold the text of edits, so encrypted to my own key. */
+export async function sealHeld(held, myPrivB64, myPubB64) {
+  return held.length ? (await encryptDmEcdh(JSON.stringify(held), myPrivB64, myPubB64)) || "" : "";
+}
+
+export async function openHeld(sealed, myPrivB64, myPubB64) {
+  try {
+    const held = JSON.parse(await decryptDmEcdh(String(sealed), myPrivB64, myPubB64));
+    return Array.isArray(held) ? held : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Applies the kept changes to a message that has just been stored. */
