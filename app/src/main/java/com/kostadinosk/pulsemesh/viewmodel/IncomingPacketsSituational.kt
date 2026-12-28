@@ -82,7 +82,9 @@ private fun MeshViewModel.asLastKnown(pin: TacticalWaypoint, owner: String, call
     val language = _uiState.value.appLanguage
     val label = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, "last known", "τελευταία γνωστή")
     val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(pin.timestamp))
-    return pin.copy(id = "SOS-$owner", title = "SOS: $callsign$mark ($label $time)", creatorCallsign = callsign)
+    // A pin from an SOS that was sent again states its own time, which is older than the packet's.
+    val stated = Regex("""\((?:last known|τελευταία γνωστή) [0-9]{2}:[0-9]{2}\)$""").find(pin.title)?.value
+    return pin.copy(id = "SOS-$owner", title = "SOS: $callsign$mark ${stated ?: "($label $time)"}", creatorCallsign = callsign)
 }
 
 /** Handles `"SOS"`. Returns false when the original code returned early (no web-state notify). */
@@ -124,7 +126,8 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
         val updatedWps = if (packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)) {
             val sosWp = TacticalWaypoint(
                 id = "SOS-$owner",
-                title = "SOS: $effectiveCallsign$mark",
+                title = "SOS: $effectiveCallsign$mark" +
+                    com.kostadinosk.pulsemesh.service.SosLocation.lastKnownMark(packet.payload)?.let { " $it" }.orEmpty(),
                 type = WaypointType.SOS,
                 latitude = packet.lat!!,
                 longitude = packet.lng!!,

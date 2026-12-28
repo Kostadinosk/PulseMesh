@@ -189,12 +189,14 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
         val head = "MAYDAY: EMERGENCY SOS BEACON TRIGGERED BY ${state.operatorCallsign} (${state.localNodeId}) @ $coordLabel"
         // Long medical notes are shortened so that the SOS fits every link. The name and the position never are.
         val iceRoom = com.kostadinosk.pulsemesh.service.SosLocation.MAX_PAYLOAD_BYTES -
+            com.kostadinosk.pulsemesh.service.SosLocation.LAST_KNOWN_RESERVE_BYTES -
             (head + " | ICE []").toByteArray(Charsets.UTF_8).size
         val iceSuffix = if (iceParts.isNotEmpty()) {
             " | ICE [${com.kostadinosk.pulsemesh.service.SosLocation.shorten(iceParts.joinToString("; "), iceRoom)}]"
         } else ""
         val sosMsg = head + iceSuffix
         portalSos.ownPayload = sosMsg
+        portalSos.ownRaisedAtMs = now
         val badge = "[$pktId | ${state.localNodeId}->ALL | PRIORITY: EMERGENCY | $outTransport]"
         val packet = MeshPacket(
             id = pktId,

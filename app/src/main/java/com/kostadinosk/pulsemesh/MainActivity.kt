@@ -68,6 +68,7 @@ import androidx.compose.ui.window.Dialog
 import com.kostadinosk.pulsemesh.ui.theme.*
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.endPortalSos
 import com.kostadinosk.pulsemesh.viewmodel.acceptGroupRequest
 import com.kostadinosk.pulsemesh.viewmodel.declineGroupRequest
 import com.kostadinosk.pulsemesh.viewmodel.keepGroupMember
@@ -1354,7 +1355,8 @@ class MainActivity : FragmentActivity() {
                         onToggleSosBeacon = { viewModel.toggleSosBeacon() },
                         onSendImSafeCheckIn = { viewModel.sendImSafeCheckIn() },
                         onToggleTorchMorse = { viewModel.emergencyToolkit.toggleTorchMorseSos() },
-                        onToggleSiren = { viewModel.emergencyToolkit.toggleSiren() }
+                        onToggleSiren = { viewModel.emergencyToolkit.toggleSiren() },
+                        onEndPortalSos = { viewModel.endPortalSos() }
                     )
                 }
 

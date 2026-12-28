@@ -21,12 +21,18 @@ import kotlinx.coroutines.flow.update
  */
 
 internal class PortalSos {
-    /** The SOS text each browser raised and did not cancel, oldest first. */
-    val calls = LinkedHashMap<String, String>()
+    class Call(val name: String, val text: String, val raisedAtMs: Long)
 
-    /** The text of this phone's own latest SOS. */
+    /** What each browser session raised and did not cancel, oldest first. */
+    val calls = LinkedHashMap<String, Call>()
+
+    /** The text of this phone's own latest SOS, and when it was raised. */
     var ownPayload = ""
+    var ownRaisedAtMs = 0L
 }
+
+/** The server always names the session. The node ID stands in only where there is none. */
+private fun sessionOf(submitted: WebSubmittedPacket) = submitted.sessionKey.ifBlank { submitted.clientNodeId }
 
 private const val MAX_PORTAL_NAME_CHARS = 40
 
@@ -79,7 +85,8 @@ internal fun MeshViewModel.raisePortalSos(submitted: WebSubmittedPacket, srcId: 
     val position = " @ " + if (hasFix) SosLocation.label(lat!!, lng!!) else "NO GPS LOCK"
     val heading = portalHeading(srcCallsign)
     val typed = plain(submitted.text.trim())
-    val room = SosLocation.MAX_PAYLOAD_BYTES - "$heading: $position".toByteArray(Charsets.UTF_8).size
+    val room = SosLocation.MAX_PAYLOAD_BYTES - SosLocation.LAST_KNOWN_RESERVE_BYTES -
+        "$heading: $position".toByteArray(Charsets.UTF_8).size
     val content = heading + (if (typed.isBlank()) "" else ": " + SosLocation.shorten(typed, room)) + position
 
     val pkt = MeshPacket(
@@ -97,9 +104,10 @@ internal fun MeshViewModel.raisePortalSos(submitted: WebSubmittedPacket, srcId: 
         timestamp = now
     )
     persistentChatManager.savePacket("channel_primary", pkt)
-    portalSos.calls.remove(submitted.clientNodeId)
-    portalSos.calls[submitted.clientNodeId] = content
-    _uiState.update { it.copy(packets = listOf(pkt) + it.packets) }
+    val session = sessionOf(submitted)
+    portalSos.calls.remove(session)
+    portalSos.calls[session] = PortalSos.Call(srcCallsign, content, now)
+    _uiState.update { it.copy(packets = listOf(pkt) + it.packets, portalSosCount = portalSos.calls.size) }
     showPortalAlarm(content)
     audioService.playSosAlarmPulse()
     refreshConversationsList()
@@ -107,28 +115,56 @@ internal fun MeshViewModel.raisePortalSos(submitted: WebSubmittedPacket, srcId: 
     triggerHaptic(160)
 }
 
-internal fun MeshViewModel.clearPortalSos(clientNodeId: String, srcCallsign: String) {
-    val wasCalling = portalSos.calls.remove(clientNodeId) != null
+/** False if this session has no open SOS. */
+internal fun MeshViewModel.clearPortalSos(submitted: WebSubmittedPacket, srcCallsign: String): Boolean {
+    if (portalSos.calls.remove(sessionOf(submitted)) == null) {
+        // Nothing is open at all (as after a restart): take the portal's banner off this screen only.
+        if (portalSos.calls.isEmpty()) clearSosOf(PORTAL_SOS_OWNER)
+        return false
+    }
+    _uiState.update { it.copy(portalSosCount = portalSos.calls.size) }
     val left = portalSos.calls.values.lastOrNull()
-    if (left == null) clearSosOf(PORTAL_SOS_OWNER) else if (wasCalling) showPortalAlarm(left)
-    if (!wasCalling) return
+    if (left == null) clearSosOf(PORTAL_SOS_OWNER) else showPortalAlarm(left.text)
+    tellOthersAfterCancel(srcCallsign)
+    return true
+}
+
+/** The host ends every open browser SOS, for a guest who left without cancelling. */
+internal fun MeshViewModel.endPortalSos() {
+    val last = portalSos.calls.values.lastOrNull() ?: return
+    portalSos.calls.clear()
+    _uiState.update { it.copy(portalSosCount = 0) }
+    clearSosOf(PORTAL_SOS_OWNER)
+    tellOthersAfterCancel(last.name)
+    pulseMeshWebServer.notifyStateChanged()
+}
+
+private fun MeshViewModel.tellOthersAfterCancel(name: String) {
     val now = System.currentTimeMillis()
-    if (left == null && !_uiState.value.isSosActive) {
+    val isHostCalling = _uiState.value.isSosActive
+    if (portalSos.calls.isEmpty() && !isHostCalling) {
         val cancelled = AppStrings.tr(_uiState.value.appLanguage, "cancelled", "ακυρώθηκε")
-        sendAsHost("SOS_CLEAR", "${portalHeading(srcCallsign)}: $cancelled", "PKT#SOS_CLR_P_$now", now)
+        sendAsHost("SOS_CLEAR", "${portalHeading(name)}: $cancelled", "PKT#SOS_CLR_P_$now", now)
         return
     }
     // Something is still calling, so nothing is cancelled. Other phones may show the cancelled text: replace it.
     resendPortalSos(after = now)
-    if (_uiState.value.isSosActive && portalSos.ownPayload.isNotBlank()) {
-        sendAsHost("SOS", portalSos.ownPayload, "PKT#SOS_O_$now", now + 1)
+    if (isHostCalling && portalSos.ownPayload.isNotBlank()) {
+        sendAsHost("SOS", asSentAgain(portalSos.ownPayload, portalSos.ownRaisedAtMs), "PKT#SOS_O_$now", now + 1)
     }
 }
+
+/** A text that is sent again gets the time of sending, so it says when its position was true. */
+private fun MeshViewModel.asSentAgain(payload: String, raisedAtMs: Long): String = SosLocation.markLastKnown(
+    payload,
+    AppStrings.tr(_uiState.value.appLanguage, "last known", "τελευταία γνωστή"),
+    java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(raisedAtMs))
+)
 
 /** Sends the browsers' SOS that are still open, dated just later than [after] so that a clear of then spares them. */
 internal fun MeshViewModel.resendPortalSos(after: Long) {
     val timestamp = maxOf(System.currentTimeMillis(), after + 1)
-    portalSos.calls.values.toList().forEachIndexed { i, payload ->
-        sendAsHost("SOS", payload, "PKT#SOS_P_${after}_$i", timestamp)
+    portalSos.calls.values.toList().forEachIndexed { i, call ->
+        sendAsHost("SOS", asSentAgain(call.text, call.raisedAtMs), "PKT#SOS_P_${after}_$i", timestamp)
     }
 }

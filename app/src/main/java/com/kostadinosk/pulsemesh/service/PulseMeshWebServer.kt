@@ -71,6 +71,7 @@ data class WebClientRegistration(
     val lng: Double? = null
 )
 
+/** [sessionKey] names the browser session that sent it. The node ID does not: a browser chooses that itself. */
 data class WebSubmittedPacket(
     val packetId: String,
     val clientNodeId: String,
@@ -86,7 +87,8 @@ data class WebSubmittedPacket(
     val waypointTitle: String,
     val waypointType: String,
     val waypointLat: Double?,
-    val waypointLng: Double?
+    val waypointLng: Double?,
+    val sessionKey: String = ""
 )
 
 /**
@@ -335,6 +337,8 @@ class PulseMeshWebServer(
         val socket: Socket,
         val output: OutputStream,
         @Volatile var clientNodeId: String,
+        /** The client token of this session, or a key of this connection's own. See [WebSubmittedPacket.sessionKey]. */
+        @Volatile var sessionKey: String = "ws-" + java.util.UUID.randomUUID(),
         @Volatile var authenticated: Boolean = false
     )
 
@@ -1076,13 +1080,14 @@ class PulseMeshWebServer(
         return nodeId
     }
 
-    private fun handleSendJson(obj: JSONObject, boundClientNodeId: String): WebSubmittedPacket {
+    private fun handleSendJson(obj: JSONObject, boundClientNodeId: String, sessionKey: String): WebSubmittedPacket {
         val authoritativeClientId = boundClientNodeId.trim()
         require(authoritativeClientId.isNotBlank()) { "Authenticated session must be bound to a clientNodeId" }
         activeClients[authoritativeClientId] = System.currentTimeMillis()
         val submitted = WebSubmittedPacket(
             packetId = obj.optString("packetId").ifBlank { "web_${System.currentTimeMillis()}" },
             clientNodeId = authoritativeClientId,
+            sessionKey = sessionKey,
             callsign = obj.optString("callsign").ifBlank { "WebNode" },
             publicKeyBase64 = obj.optString("publicKeyBase64", ""),
             threadId = obj.optString("threadId", "channel_primary"),
@@ -1228,6 +1233,7 @@ class PulseMeshWebServer(
                 runCatching { conn.socket.soTimeout = 0 }
                 if (authRes.boundClientNodeId.isNotBlank()) {
                     conn.clientNodeId = authRes.boundClientNodeId
+                    conn.sessionKey = tok
                 } else {
                     val requestedId = obj.optString("clientNodeId").trim()
                     if (requestedId.isNotBlank()) {
@@ -1284,7 +1290,7 @@ class PulseMeshWebServer(
                     return
                 }
                 val payloadObj = obj.optJSONObject("data") ?: obj
-                val submitted = handleSendJson(payloadObj, boundId)
+                val submitted = handleSendJson(payloadObj, boundId, conn.sessionKey)
                 val ack = JSONObject()
                     .put("event", "ack")
                     .put("action", "send")
@@ -1607,6 +1613,7 @@ class PulseMeshWebServer(
                         output.write(upgradeResp.toByteArray(Charsets.US_ASCII))
                         output.flush()
                         val wsConn = WsConnection(socket, output, initialClientId, authenticated = headerAuth.authenticated)
+                        if (initialClientId.isNotBlank()) wsConn.sessionKey = headerToken
                         wsConnections.add(wsConn)
                         _status.value = _status.value.copy(
                             activeClientCount = activeClients.size,
@@ -1706,7 +1713,7 @@ class PulseMeshWebServer(
                             writeJson(output, 400, """{"ok":false,"error":"invalid_json"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
-                        handleSendJson(obj, auth.boundClientNodeId)
+                        handleSendJson(obj, auth.boundClientNodeId, extractBearerOrHeaderToken(headers))
                         writeJson(output, 200, """{"ok":true}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                     }
 

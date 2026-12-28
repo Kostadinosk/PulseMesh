@@ -56,7 +56,8 @@ fun EmergencySosSheet(
     onToggleSosBeacon: () -> Unit,
     onSendImSafeCheckIn: () -> Unit,
     onToggleTorchMorse: () -> Unit,
-    onToggleSiren: () -> Unit
+    onToggleSiren: () -> Unit,
+    onEndPortalSos: () -> Unit = {}
 ) {
     val tokens = LocalPulseTokens.current
     ModalBottomSheet(
@@ -71,7 +72,8 @@ fun EmergencySosSheet(
             onToggleSosBeacon = onToggleSosBeacon,
             onSendImSafeCheckIn = onSendImSafeCheckIn,
             onToggleTorchMorse = onToggleTorchMorse,
-            onToggleSiren = onToggleSiren
+            onToggleSiren = onToggleSiren,
+            onEndPortalSos = onEndPortalSos
         )
     }
 }
@@ -84,7 +86,8 @@ fun EmergencySosSheetContent(
     onToggleSosBeacon: () -> Unit,
     onSendImSafeCheckIn: () -> Unit,
     onToggleTorchMorse: () -> Unit,
-    onToggleSiren: () -> Unit
+    onToggleSiren: () -> Unit,
+    onEndPortalSos: () -> Unit = {}
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
@@ -149,6 +152,26 @@ fun EmergencySosSheetContent(
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 12.sp
             )
+        }
+
+        if (state.portalSosCount > 0) {
+            OutlinedButton(
+                onClick = onEndPortalSos,
+                shape = tokens.buttonShape,
+                border = BorderStroke(1.2.dp, tokens.statusDanger),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sos_kit_end_portal_btn")
+            ) {
+                Text(
+                    AppStrings.tr(
+                        lang,
+                        "End SOS raised on the hotspot page (${state.portalSosCount})",
+                        "Τερματισμός SOS από τη σελίδα hotspot (${state.portalSosCount})"
+                    ),
+                    fontSize = 12.sp
+                )
+            }
         }
 
         // Physical Rescue Signals: Morse Torch & Siren
@@ -248,7 +271,7 @@ fun PreviewEmergencySosSheet() {
     PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
         Surface(color = LocalPulseTokens.current.palette.surface) {
             EmergencySosSheetContent(
-                state = MeshUiState(userLatitude = 37.9838, userLongitude = 23.7275, realBatteryPercent = 74, iceMedicalInfo = "O+ • No Allergies • ICE: +30 6900000000"),
+                state = MeshUiState(userLatitude = 37.9838, userLongitude = 23.7275, realBatteryPercent = 74, iceMedicalInfo = "O+ • No Allergies • ICE: +30 6900000000", portalSosCount = 1),
                 toolkitState = EmergencyToolkitState(torchAvailable = true),
                 onDismiss = {},
                 onToggleSosBeacon = {},

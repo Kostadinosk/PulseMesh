@@ -770,12 +770,16 @@ internal fun MeshViewModel.buildOutgoingPacket(
     // ends like ours must not get our signature.
     val isOwn = packet.sourceTransport != "WEB PORTAL" &&
         PeerKeyPolicy.idHex(packet.srcNodeId) == PeerKeyPolicy.idHex(state.localNodeId)
-    // An SOS that is signed already (a relayed one, or one for a browser) keeps the position its signed text states,
-    // whatever this phone shares of its own. 2.4.9 phones draw the pin from these fields.
-    val sosPosition = if (packet.type == "SOS" && (!isOwn || packet.headerSig.isNotBlank())) {
+    // A relayed SOS, or one for a browser, keeps the position its signed text states, whatever this phone shares of
+    // its own. 2.4.9 phones draw the pin from these fields.
+    val sosPosition = if (packet.type == "SOS" &&
+        (!isOwn || com.kostadinosk.pulsemesh.service.SosLocation.isViaAnother(packet.payload))
+    ) {
         com.kostadinosk.pulsemesh.service.SosLocation.parse(packet.payload)
     } else null
-    val gpsAcc = packet.accuracy ?: if (isOwn) gpsService.gpsState.value.accuracy else null
+    // An SOS that is signed already is one for a browser or one sent again: our readings of now do not belong to it.
+    val addsReadings = isOwn && !(packet.type == "SOS" && packet.headerSig.isNotBlank())
+    val gpsAcc = packet.accuracy ?: if (addsReadings) gpsService.gpsState.value.accuracy else null
     val (outLat, outLng) = if (sosPosition != null) {
         sosPosition
     } else if (state.locationShareMode == LocationShareMode.OFF) {
@@ -792,7 +796,7 @@ internal fun MeshViewModel.buildOutgoingPacket(
         lat = outLat,
         lng = outLng,
         accuracy = if (state.locationShareMode == LocationShareMode.OFF) null else gpsAcc,
-        altitude = if (state.locationShareMode == LocationShareMode.OFF) null else packet.altitude ?: state.barometricAltitudeMeters.takeIf { isOwn },
+        altitude = if (state.locationShareMode == LocationShareMode.OFF) null else packet.altitude ?: state.barometricAltitudeMeters.takeIf { addsReadings },
         isGateway = effectiveIsGateway,
         senderPubKey = if (
             packet.senderPubKey.isBlank() &&

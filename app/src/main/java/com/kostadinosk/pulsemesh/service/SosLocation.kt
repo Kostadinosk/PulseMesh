@@ -46,6 +46,32 @@ object SosLocation {
         return lat to lng
     }
 
+    private const val LAST_KNOWN_WORDS = "last known|τελευταία γνωστή"
+    private val LAST_KNOWN = Regex("""^ \(((?:$LAST_KNOWN_WORDS) [0-9]{2}:[0-9]{2})\)""")
+
+    /** Bytes [markLastKnown] may add. An SOS leaves them free so that it can be sent again. */
+    const val LAST_KNOWN_RESERVE_BYTES = 64
+
+    /** "(last known 14:02)" behind the position of an SOS that is sent again, or null. */
+    fun lastKnownMark(payload: String): String? {
+        val head = payload.substringBefore(" | ICE [")
+        val position = POSITION.findAll(head).lastOrNull() ?: return null
+        return LAST_KNOWN.find(head.substring(position.range.last + 1))?.value?.trim()
+    }
+
+    /** [payload] saying that its position is the one of [time]. Unchanged if it has none. */
+    fun markLastKnown(payload: String, label: String, time: String): String {
+        val position = POSITION.findAll(payload.substringBefore(" | ICE [")).lastOrNull()
+        if (position == null || position.groupValues[1].isEmpty() || lastKnownMark(payload) != null) return payload
+        val end = position.range.last + 1
+        return payload.substring(0, end) + " ($label $time)" + payload.substring(end)
+    }
+
+    private val VIA = Regex("^SOS (?:from .* via |από .* μέσω )", RegexOption.DOT_MATCHES_ALL)
+
+    /** True for an SOS that a phone sent for someone on its hotspot page: its position is not the phone's. */
+    fun isViaAnother(payload: String): Boolean = VIA.containsMatchIn(payload)
+
     /** [packet] with its unsigned position fields replaced by what the signed text says. */
     fun withSignedPosition(packet: WireMeshPacket): WireMeshPacket {
         val position = parse(packet.payload)

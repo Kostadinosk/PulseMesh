@@ -125,6 +125,8 @@ data class MeshUiState(
     // Map Settings
     val mapRenderMode: MapRenderMode = MapRenderMode.VECTOR_LEAFLET,
     val isSosActive: Boolean = false,
+    /** SOS raised on the hotspot page that are still open. */
+    val portalSosCount: Int = 0,
     val waypoints: List<TacticalWaypoint> = emptyList(),
 
     // Chat & Channels
@@ -4408,8 +4410,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissIncomingSosAlert() {
-        sosAlarms.dismissAll()
-        _uiState.update { it.copy(incomingSosAlert = "") }
+        sosAlarms.dismiss(_uiState.value.incomingSosAlertNodeId)
+        val next = sosAlarms.latest()
+        _uiState.update {
+            it.copy(incomingSosAlert = next?.second.orEmpty(), incomingSosAlertNodeId = next?.first ?: it.incomingSosAlertNodeId)
+        }
     }
 
     internal fun requestMapTileFromGatewayPeer(z: Int, x: Int, y: Int): Boolean {

@@ -42,9 +42,10 @@ internal class SosAlarms {
         dismissed.remove(owner)
     }
 
+    /** Only the alarm on screen: the user has not seen the others. */
     @Synchronized
-    fun dismissAll() {
-        dismissed.addAll(active.keys)
+    fun dismiss(owner: String) {
+        if (owner in active) dismissed.add(owner)
     }
 
     /**
@@ -62,9 +63,12 @@ internal class SosAlarms {
     }
 }
 
-/** True for an SOS sent before the one already alarming for the same sender: a late or replayed copy. */
+/** An SOS dated this recently is never old: its sender's clock may have been set back since the last one. */
+private const val FRESH_SOS_MS = 10 * 60_000L
+
+/** True for an SOS sent well before the one already alarming for the same sender: a late or replayed copy. */
 internal fun MeshViewModel.isOlderThanActiveSos(signer: SosSigner, sentAtMs: Long): Boolean =
-    (sosAlarms.ownersSignedBy(signer.key) + signer.owner)
+    sentAtMs < System.currentTimeMillis() - FRESH_SOS_MS && (sosAlarms.ownersSignedBy(signer.key) + signer.owner)
         .any { (sosAlarms.sentAtOf(it) ?: Long.MIN_VALUE) > sentAtMs }
 
 /**

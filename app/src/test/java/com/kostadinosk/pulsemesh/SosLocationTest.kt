@@ -23,6 +23,7 @@ import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.bridgedPresenceCopy
 import com.kostadinosk.pulsemesh.viewmodel.buildIncomingContext
 import com.kostadinosk.pulsemesh.viewmodel.buildOutgoingPacket
+import com.kostadinosk.pulsemesh.viewmodel.endPortalSos
 import java.util.Locale
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
@@ -751,13 +752,14 @@ class SosLocationTest {
 
     private fun web(
         vm: MeshViewModel, type: String, client: String = "0xD00D", text: String = "HELP",
-        lat: Double? = null, lng: Double? = null, id: String = "web_${type}_$client", callsign: String = "Webby"
+        lat: Double? = null, lng: Double? = null, id: String = "web_${type}_$client", callsign: String = "Webby",
+        session: String = ""
     ) {
         vm.handleWebSubmittedPacket(
             WebSubmittedPacket(
                 packetId = id, clientNodeId = client, callsign = callsign, publicKeyBase64 = "",
                 threadId = "channel_primary", dstNodeId = "ALL", type = type, text = text, payload = "",
-                lat = lat, lng = lng, waypointTitle = "", waypointType = "SOS", waypointLat = lat, waypointLng = lng
+                lat = lat, lng = lng, waypointTitle = "", waypointType = "SOS", waypointLat = lat, waypointLng = lng, sessionKey = session
             )
         )
         idle()
@@ -1110,6 +1112,199 @@ class SosLocationTest {
             val lines = forwarded().map { org.json.JSONObject(it) }
             assertEquals(2, lines.size)
             assertTrue(lines.all { it.optString("sig").isNotBlank() })
+        }
+    }
+
+    // --- Who may cancel a browser's SOS ---
+
+    @Test
+    fun `a stranger who takes a guest's node ID cannot cancel the SOS`() {
+        val host = newViewModel()
+        val sent = capture(host)
+        web(host, "SOS", client = "0xA11", callsign = "Ann", id = "s1", session = "token-ann")
+        val banner = host.uiState.value.incomingSosAlert
+        sent.clear()
+        web(host, "SOS_CLEAR", client = "0xA11", callsign = "Ann", id = "c1", session = "token-ben")
+        assertTrue(sent.none { it.type == "SOS_CLEAR" })
+        assertEquals(banner, host.uiState.value.incomingSosAlert)
+        assertTrue(host.uiState.value.packets.none { it.content.startsWith("SOS CANCELLED") })
+        // A second SOS from the stranger does not replace Ann's either.
+        web(host, "SOS", client = "0xA11", callsign = "Ann", id = "s2", session = "token-ben")
+        sent.clear()
+        web(host, "SOS_CLEAR", client = "0xA11", id = "c2", session = "token-ben")
+        assertTrue(sent.none { it.type == "SOS_CLEAR" })
+        web(host, "SOS_CLEAR", client = "0xA11", id = "c3", session = "token-ann")
+        assertEquals(1, sent.count { it.type == "SOS_CLEAR" })
+    }
+
+    @Test
+    fun `the portal server tells two sessions with one node ID apart`() {
+        val submitted = java.util.concurrent.CopyOnWriteArrayList<WebSubmittedPacket>()
+        val server = com.kostadinosk.pulsemesh.service.PulseMeshWebServer(
+            context = ApplicationProvider.getApplicationContext<Application>(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+            buildInfoJson = { _, _ -> org.json.JSONObject() },
+            buildStateJson = { org.json.JSONObject() },
+            onClientRegistered = {},
+            onWebPacketSubmitted = { submitted.add(it) }
+        )
+        try {
+            server.start("127.0.0.1")
+            val deadline = System.currentTimeMillis() + 5_000
+            while ((!server.isRunning() || !server.status.value.selfTestPassed) && System.currentTimeMillis() < deadline) Thread.sleep(50)
+            fun post(path: String, token: String, body: String): org.json.JSONObject {
+                val c = java.net.URL("http://127.0.0.1:${server.status.value.port}$path").openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Authorization", "Bearer $token")
+                c.outputStream.use { it.write(body.toByteArray()) }
+                return org.json.JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            }
+            fun register(token: String) = post("/api/register", token, """{"nodeId":"0xA11","callsign":"Ann"}""").getString("clientToken")
+            val join = server.getCurrentSessionToken()
+            val ann = register(join)
+            val ben = register(join)
+            // A reload keeps the token, so the same person can still cancel.
+            assertEquals(ann, register(ann))
+            listOf(ann, ben, ann).forEach { post("/api/send", it, """{"type":"SOS","text":"x"}""") }
+            val keys = submitted.map { it.sessionKey }
+            assertTrue(keys.all { it.isNotBlank() })
+            assertNotEquals(keys[0], keys[1])
+            assertEquals(keys[0], keys[2])
+        } finally {
+            server.stop()
+        }
+    }
+
+    // --- Old positions and abandoned calls ---
+
+    private val lastKnown = Regex("\\(last known [0-9]{2}:[0-9]{2}\\)")
+
+    @Test
+    fun `a SOS that is sent again says its position is the last known one`() {
+        val host = newViewModel()
+        host.setManualGpsLocation(40.0, 22.0)
+        val sent = capture(host)
+        host.toggleSosBeacon()
+        idle()
+        web(host, "SOS", client = "0xD001", callsign = "Ann", id = "s1", lat = athens.first, lng = athens.second)
+        web(host, "SOS", client = "0xD002", callsign = "Ben", id = "s2")
+        sent.clear()
+        web(host, "SOS_CLEAR", client = "0xD002", id = "c2")
+        val again = sent.filter { it.type == "SOS" }
+        assertEquals(2, again.size)
+        again.forEach { assertTrue(it.payload, lastKnown.containsMatchIn(it.payload)) }
+        val ann = again.single { it.payload.contains("Ann") }
+        assertEquals(athens, SosLocation.parse(ann.payload))
+
+        val other = otherPhone()
+        deliver(other, ann)
+        val pin = other.uiState.value.waypoints.single { it.type == com.kostadinosk.pulsemesh.model.WaypointType.SOS }
+        assertTrue(pin.title, lastKnown.containsMatchIn(pin.title))
+        // A later SOS without a position keeps the mark and its time.
+        val title = pin.title
+        deliver(other, again.single { it.payload.startsWith("MAYDAY") }.let { own ->
+            SignedMeshPacketGuard.signPacketHeader(
+                own.copy(packetId = "nofix", payload = "MAYDAY @ NO GPS LOCK", headerSig = "", timestamp = own.timestamp + 5),
+                host.prefs.ecPrivateKey
+            )
+        })
+        val kept = other.uiState.value.waypoints.single { it.type == com.kostadinosk.pulsemesh.model.WaypointType.SOS }
+        assertEquals(lastKnown.findAll(kept.title).count(), 1)
+        assertTrue(title, kept.title.isNotBlank())
+    }
+
+    @Test
+    fun `a browser's SOS does not move the host on other phones`() {
+        val host = newViewModel()
+        host._uiState.update { it.copy(barometricAltitudeMeters = 123.0) }
+        val sent = capture(host)
+        web(host, "SOS", lat = athens.first, lng = athens.second)
+        val sos = sent.single { it.type == "SOS" }
+        assertNull(sos.altitude)
+        assertNull(sos.accuracy)
+        val other = otherPhone()
+        deliver(other, sos)
+        val hostRow = other.uiState.value.nodes.single { !it.isSelf }
+        assertEquals(0.0 to 0.0, hostRow.latitude to hostRow.longitude)
+        assertEquals(1, other.uiState.value.waypoints.size)
+    }
+
+    @Test
+    fun `the host can end browser SOS that nobody cancels`() {
+        val host = newViewModel()
+        val sent = capture(host)
+        web(host, "SOS", callsign = "Ann", id = "s1", session = "gone")
+        assertEquals(1, host.uiState.value.portalSosCount)
+        sent.clear()
+        host.endPortalSos()
+        idle()
+        assertTrue(signedByHost(host, sent.single { it.type == "SOS_CLEAR" }))
+        assertEquals(0, host.uiState.value.portalSosCount)
+        assertEquals("", host.uiState.value.incomingSosAlert)
+        sent.clear()
+        host.toggleSosBeacon()
+        idle()
+        host.toggleSosBeacon()
+        idle()
+        assertTrue(sent.none { it.type == "SOS" && it.payload.contains("Ann") })
+    }
+
+    @Test
+    fun `ending browser SOS while the host is calling keeps the host's`() {
+        val host = newViewModel()
+        val sent = capture(host)
+        host.toggleSosBeacon()
+        idle()
+        web(host, "SOS", callsign = "Ann", id = "s1")
+        sent.clear()
+        host.endPortalSos()
+        idle()
+        assertTrue(sent.none { it.type == "SOS_CLEAR" })
+        assertTrue(sent.single { it.type == "SOS" }.payload.startsWith("MAYDAY"))
+    }
+
+    @Test
+    fun `dismissing the alarm on screen leaves a browser SOS to be seen`() {
+        val vm = newViewModel()
+        deliver(vm, signed())
+        web(vm, "SOS")
+        vm.dismissIncomingSosAlert()
+        assertTrue(vm.uiState.value.incomingSosAlert.contains("Webby"))
+        vm.dismissIncomingSosAlert()
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+    }
+
+    @Test
+    fun `a new SOS after the sender's clock was corrected is shown`() {
+        val vm = newViewModel()
+        val now = System.currentTimeMillis()
+        deliver(vm, signedAt("SOS", now + 3_600_000, "fast", sosText("10.0000°, 10.0000°")))
+        vm.dismissIncomingSosAlert()
+        deliver(vm, signedAt("SOS", now, "corrected"))
+        assertPinAt(vm, athens)
+        deliver(vm, signedAt("SOS_CLEAR", now + 1, "c", "SOS CLEARED by Alpha"))
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+    }
+
+    @Test
+    fun `a host SOS sent again follows the location setting in its fields`() {
+        listOf(LocationShareMode.OFF, LocationShareMode.COARSE, LocationShareMode.EXACT).forEach { mode ->
+            val host = newViewModel()
+            host.setManualGpsLocation(37.983812, 23.727539)
+            host._uiState.update { it.copy(locationShareMode = mode) }
+            val sent = capture(host)
+            host.toggleSosBeacon()
+            idle()
+            val first = sent.single { it.type == "SOS" }
+            web(host, "SOS", callsign = "Ann", id = "s_$mode")
+            sent.clear()
+            web(host, "SOS_CLEAR", id = "c_$mode")
+            val again = sent.single { it.type == "SOS" }
+            // The fields are rounded from the text's four decimals.
+            assertEquals("$mode", first.lat!!, again.lat!!, 0.0001)
+            assertEquals("$mode", first.lng!!, again.lng!!, 0.0001)
+            assertNull(again.accuracy)
         }
     }
 }

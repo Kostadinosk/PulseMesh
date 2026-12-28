@@ -80,9 +80,9 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
             }
             "SOS_CLEAR" -> {
                 val content = submitted.text.ifBlank { "SOS CANCELLED by $srcCallsign" }
-                // A browser picks its own node ID, so it may clear only what the portal raised: never a
-                // pin, and never a radio SOS.
-                clearPortalSos(submitted.clientNodeId, srcCallsign)
+                // A browser may clear only what its own session raised: never a pin, never a radio SOS, never
+                // another browser's. Otherwise nothing was cancelled and nothing says so.
+                if (!clearPortalSos(submitted, srcCallsign)) return@launch
                 persistentChatManager.savePacket(
                     "channel_primary",
                     MeshPacket(

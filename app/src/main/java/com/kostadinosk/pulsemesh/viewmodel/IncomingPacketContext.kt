@@ -385,15 +385,20 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         val receivedHops = (packet.hops + 1).coerceIn(1, com.kostadinosk.pulsemesh.mesh.MeshHops.MAX_TTL)
 
         // Nor does an older SOS move anyone: it says where the sender was.
-        val isOlderSos = packet.type == "SOS" && sosSigner != null && isOlderThanActiveSos(sosSigner, packet.timestamp)
+        // Nor one that a phone sends for a browser, or sends again with the position it had then.
+        val isNotWhereSenderIs = packet.type == "SOS" && sosSigner != null && (
+            isOlderThanActiveSos(sosSigner, packet.timestamp) ||
+                com.kostadinosk.pulsemesh.service.SosLocation.isViaAnother(packet.payload) ||
+                com.kostadinosk.pulsemesh.service.SosLocation.lastKnownMark(packet.payload) != null
+            )
 
         // An SOS signed with another key says nothing about the contact, so its row stays as it is.
         if (isConfirmedSource) {
             registerOrUpdatePeerInstant(
                 peerNodeId = who.id,
                 callsign = packet.srcCallsign,
-                lat = packet.lat.takeUnless { isKeyRefused || isOlderSos },
-                lng = packet.lng.takeUnless { isKeyRefused || isOlderSos },
+                lat = packet.lat.takeUnless { isKeyRefused || isNotWhereSenderIs },
+                lng = packet.lng.takeUnless { isKeyRefused || isNotWhereSenderIs },
                 altitude = packet.altitude,
                 battery = packet.battery,
                 rssiDbm = resolvedRssiDbm ?: existingPeer?.rssiDbm ?: -55,
@@ -413,7 +418,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         // Evaluate Geofence perimeter breach if enabled and peer reported real GPS
         val curGeo = _uiState.value
         if (curGeo.geofenceEnabled && (curGeo.geofenceLat != 0.0 || curGeo.geofenceLng != 0.0) &&
-            packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)
+            !isNotWhereSenderIs && packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)
         ) {
             val distFromFence = com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
                 curGeo.geofenceLat, curGeo.geofenceLng, packet.lat!!, packet.lng!!
