@@ -24,7 +24,10 @@
     "audio": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
     "frame0FromCaller": "EQAAAACLD5QUPV0/M1sV02WlD95FKp6/in8tKflqdzvGrzIuK+2KMoxkiTrNTSVFlDG2h1g=",
     "frame1FromCallee": "EQAAAAGbq09JRyn2zUyo1bIdvk51WqHFVL1T94M4camQrgVE3wz7AX7eyujWT5qwSCeVcV0=",
-    "emptyFrame2FromCaller": "EAAAAAJJdJ/BlGWLTn1wA0VPOt+p"
+    "emptyFrame2FromCaller": "EAAAAAJJdJ/BlGWLTn1wA0VPOt+p",
+    "frame0FromCallerId": "c001r_0",
+    "frame1FromCalleeId": "c001t_1",
+    "emptyFrame2FromCallerId": "c001r_2"
   },
   "PMW1": {
     "phoneRing": {

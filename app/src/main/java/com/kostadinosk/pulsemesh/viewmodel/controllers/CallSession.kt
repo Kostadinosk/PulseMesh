@@ -33,6 +33,8 @@ class CallSession private constructor(
 
         fun open(inviterId: String = "") =
             CallSession(CallCrypto.newCallId(), CallKind.OPEN_GROUP, inviterId.isEmpty(), inviterId, "", "", 0L)
+
+        private const val MAX_CANDIDATES = 64
     }
 
     @Volatile
@@ -62,6 +64,24 @@ class CallSession private constructor(
 
     @Volatile
     var hasTakenOffer: Boolean = false
+
+    private val candidates = ArrayList<String>()
+    private var hasOfferApplied = false
+
+    /** Keeps an ICE candidate until WebRTC has the offer. False if it has, and the candidate can go there now. */
+    @Synchronized
+    fun holdCandidate(signal: String): Boolean {
+        if (hasOfferApplied) return false
+        if (candidates.size < MAX_CANDIDATES) candidates += signal
+        return true
+    }
+
+    /** WebRTC has the offer. Returns the candidates that came before. */
+    @Synchronized
+    fun releaseCandidates(): List<String> {
+        hasOfferApplied = true
+        return candidates.toList().also { candidates.clear() }
+    }
 
     fun notePeerSigned(atMs: Long) {
         peerSignedAtMs = maxOf(peerSignedAtMs, atMs)
@@ -102,6 +122,7 @@ class CallSession private constructor(
     @Synchronized
     fun wipe() {
         mine = null
+        candidates.clear()
         keys?.wipe()
     }
 }

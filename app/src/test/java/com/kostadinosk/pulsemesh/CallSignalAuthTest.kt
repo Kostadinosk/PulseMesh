@@ -6,14 +6,21 @@ package com.kostadinosk.pulsemesh
 import com.kostadinosk.pulsemesh.crypto.CallCrypto
 import com.kostadinosk.pulsemesh.crypto.CallForm
 import com.kostadinosk.pulsemesh.crypto.CallWords
+import com.kostadinosk.pulsemesh.model.CallPrivacy
+import com.kostadinosk.pulsemesh.model.CallTexts
 import com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
 import com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
 import com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING
 import com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
 import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
+import com.kostadinosk.pulsemesh.service.TacticalCallService
+import com.kostadinosk.pulsemesh.service.WhatsAppCallPhase
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.onWebRtcState
 import com.kostadinosk.pulsemesh.voice.IceServerConfig
 import com.kostadinosk.pulsemesh.voice.VoiceTransportEngine
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,6 +149,17 @@ class CallSignalAuthTest : CallTestBase() {
             started += callId
         }
 
+        val stopped = java.util.concurrent.atomic.AtomicInteger()
+        override val stats = MutableStateFlow(real.stats.value)
+        fun ice(state: String) {
+            stats.value = stats.value.copy(iceState = state)
+        }
+
+        override fun stopCall() {
+            stopped.incrementAndGet()
+            ice("STANDBY")
+        }
+
         override fun onRemoteSignal(signalJson: String) {
             signals += JSONObject(signalJson).optString("sdp")
         }
@@ -179,6 +197,135 @@ class CallSignalAuthTest : CallTestBase() {
         passTime(4)
         assertEquals(listOf("real", "real ice"), engine.signals.toList())
         assertEquals(listOf(r.callId), engine.started.toList())
+    }
+
+    /** 2.5.0 says a bare word only to an old phone. Someone in between can send that one on to this phone. */
+    @Test fun bareWordsOfAContactWhoHas250DoNothing() {
+        val vm = newViewModel()
+        val r = vm.contact()
+        vm.receive(r.ring())
+        vm.declineDuplexCall()
+        idle()
+        val bare = listOf("CALL_DECLINE" to "DECLINE", "CALL_END" to "ENDED", "CALL_ACCEPT" to "ACCEPT", "CALL_BUSY" to "BUSY")
+        for ((type, word) in bare) {
+            vm.startDuplexCall(r.node)
+            vm.receive(r.signal(type, word))
+            assertEquals(type, RINGING_OUTGOING, vm.phase)
+            vm.endDuplexCall()
+            idle()
+        }
+        vm.receive(r.signal("CALL_RING", "RING"))
+        assertFalse("nor is it called old", vm.contents("dm_${r.node.id}").any { it == CallTexts.oldPhone("en", "Alpha") })
+
+        // Also after the app started again.
+        val later = newViewModel()
+        val same = later.contact(r.phone)
+        sent.clear()
+        later.startDuplexCall(same.node)
+        later.receive(same.signal("CALL_DECLINE", "DECLINE"))
+        assertEquals(RINGING_OUTGOING, later.phase)
+        later.receive(same.answer())
+        assertEquals("the real answer counts", IN_CALL_ACTIVE, later.phase)
+    }
+
+    @Test fun theAnswerOfA250PhoneIsRememberedToo() {
+        val vm = newViewModel()
+        val r = vm.contact()
+        vm.startDuplexCall(r.node)
+        r.callId = CallWords.parse(awaitSignal("CALL_RING"))!!.callId
+        vm.receive(r.signal("CALL_RINGING", text(r, "RINGING")))
+        vm.receive(r.signal("CALL_DECLINE", "DECLINE"), r.signal("CALL_END", "ENDED"), r.signal("CALL_ACCEPT", "ACCEPT"))
+        assertEquals(RINGING_OUTGOING, vm.phase)
+    }
+
+    private fun micJob(vm: MeshViewModel) = TacticalCallService::class.java.getDeclaredField("micCaptureJob").apply { isAccessible = true }
+
+    @Test fun webCallThatIsTakenUpAgainStartsFromNothing() {
+        val vm = newViewModel()
+        val engine = record(vm)
+        val r = vm.contact()
+        vm.receive(r.ring(CallForm.WEB))
+        vm.acceptDuplexCall()
+        idle()
+        engine.ice("CONNECTED")
+        vm.onWebRtcState("CONNECTED")
+        assertEquals(CallPrivacy.ENCRYPTED, vm.uiState.value.unifiedCallState.privacy)
+        val stops = engine.stopped.get()
+
+        r.again()
+        vm.receive(r.ring(CallForm.WEB, at = System.currentTimeMillis() + 5))
+        assertEquals(IN_CALL_ACTIVE, vm.phase)
+        assertEquals("the old connection is closed", stops + 1, engine.stopped.get())
+        // What the old connection still reports late says nothing about this call.
+        vm.onWebRtcState("CONNECTED")
+        vm.onWebRtcState("FAILED")
+        assertEquals(CallPrivacy.SETTING_UP, vm.uiState.value.unifiedCallState.privacy)
+        val shown = vm.tacticalCallService.callState.value
+        assertEquals(WhatsAppCallPhase.CONNECTING, shown.callPhase)
+        assertFalse(shown.isWebRtcEngineActive)
+        passTime(25)
+        assertEquals("it did not connect", IDLE, vm.phase)
+        assertEquals(CallTexts.notConnected("en"), vm.notice)
+    }
+
+    @Test fun callThatIsReplacedStopsItsMicrophone() {
+        val vm = newViewModel()
+        val r = vm.calling()
+        val old = Job()
+        micJob(vm).set(vm.tacticalCallService, old)
+        r.again()
+        vm.receive(r.ring(CallForm.WEB, at = System.currentTimeMillis() + 5))
+        assertTrue("the recording of the old call", old.isCancelled)
+        assertClosed(vm, "WebRTC has its own")
+    }
+
+    @Test fun phoneCallThatFollowsAWebCallIsShownAsConnected() {
+        val vm = newViewModel()
+        val engine = record(vm)
+        val r = vm.contact()
+        vm.receive(r.ring(CallForm.WEB))
+        vm.acceptDuplexCall()
+        idle()
+        engine.ice("CONNECTED")
+        vm.onWebRtcState("CONNECTED")
+        sent.clear()
+        r.again()
+        vm.receive(r.ring(at = System.currentTimeMillis() + 5))
+        r.takeAccept()
+        val shown = vm.tacticalCallService.callState.value
+        assertEquals(WhatsAppCallPhase.CONNECTED, shown.callPhase)
+        assertFalse(shown.isWebRtcEngineActive)
+        assertFalse(shown.transportType, "WebRTC" in shown.transportType)
+        assertEquals("STANDBY", engine.stats.value.iceState)
+        assertTrue(vm.mayListen)
+    }
+
+    /** Each packet of the set-up finds its own way, so candidates can overtake the answer and the offer. */
+    @Test fun candidatesThatComeBeforeTheOfferAreKept() {
+        val vm = newViewModel()
+        val engine = record(vm)
+        val r = vm.contact()
+        vm.startDuplexCall(r.node)
+        val accept = r.answer(CallForm.WEB)
+        fun signal(kind: String, sdp: String, callId: String = r.callId) = r.signal("WEBRTC_SIGNAL", setup(kind, sdp, callId))
+        vm.receive(signal("ice", "before the accept"), signal("ice", "other call", CallCrypto.newCallId()))
+        vm.receive(accept, signal("ice", "before the offer"), signal("offer", "offer"), signal("ice", "after the offer"))
+        passTime(4)
+        vm.receive(signal("ice", "later"))
+        assertEquals(listOf("offer", "before the accept", "before the offer", "after the offer", "later"), engine.signals.toList())
+    }
+
+    @Test fun candidatesThatWaitAreLimited() {
+        val vm = newViewModel()
+        val engine = record(vm)
+        val r = vm.contact()
+        vm.startDuplexCall(r.node)
+        vm.receive(r.answer(CallForm.WEB))
+        val session = vm.voiceCallController.session!!
+        repeat(200) { session.holdCandidate(setup("ice", "$it", r.callId)) }
+        vm.receive(r.signal("WEBRTC_SIGNAL", setup("offer", "offer", r.callId)))
+        passTime(4)
+        assertEquals(1 + 64, engine.signals.size)
     }
 
     @Test fun webRtcSetupIsIgnoredInACallBetweenPhones() {

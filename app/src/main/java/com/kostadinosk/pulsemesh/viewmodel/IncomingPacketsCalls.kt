@@ -143,6 +143,7 @@ private fun MeshViewModel.onContactRing(c: IncomingPacketContext, words: CallWor
     val packet = c.packet
     val key = prefs.getPeerPublicKey(c.identityId) ?: return false
     if (packet.timestamp <= 0L || !SignedMeshPacketGuard.verifyPacketHeader(packet, key)) return false
+    prefs.setKnowsEncryptedCalls(key)
     if (words.to != CallWords.idOfKey(prefs.ecPublicKey)) {
         ConnectionDoctor.record("CALL", "RING_FOR_ANOTHER_KEY", "Ring from ${ConnectionDoctor.redactId(c.normSrc)} is not for this phone's key")
         if (normalizeId(packet.dstNodeId) == c.normSelf) declineForKey(c, words)
@@ -181,19 +182,21 @@ private fun MeshViewModel.onContactRing(c: IncomingPacketContext, words: CallWor
     if (isRingingOut()) {
         // Both call at once. The smaller ID stays the caller. This phone just called that person, so it answers by itself.
         if (CallWords.idOfKey(prefs.ecPublicKey) < CallWords.idOfKey(key)) return false
-        voiceCallController.begin(next)
+        replaceCall(next)
         acceptDuplexCallImpl(withoutTap = c.fallbackCallNode)
         return true
     }
     // The contact's app started again, or they hung up and that got lost. An older ring is a copy that someone kept.
     if (packet.timestamp <= session.peerSignedAtMs) return false
-    voiceCallController.begin(next)
+    replaceCall(next)
     if (isInCallNow()) acceptDuplexCallImpl(withoutTap = c.fallbackCallNode) else refreshCallPrivacy()
     return true
 }
 
 private fun MeshViewModel.ringFor(c: IncomingPacketContext, session: CallSession, displayName: String) {
     val caller = c.fallbackCallNode
+    // From here on the walkie-talkie sends nothing. A button that is still held may not look live.
+    if (session.isPrivate && _uiState.value.isPttPressed) stopPtt()
     voiceCallController.begin(session)
     currentCallStartedMs = System.currentTimeMillis()
     tacticalCallService.startIncomingCall(caller.id, displayName, c.state.isSpokenCallerIdEnabled)

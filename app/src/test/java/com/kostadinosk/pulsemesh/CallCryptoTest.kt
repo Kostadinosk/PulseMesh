@@ -57,6 +57,11 @@ class CallCryptoTest {
         assertArrayEquals("the first frame of the caller", bytes("frame0FromCaller"), caller.seal(bytes("audio")))
         assertArrayEquals(bytes("audio"), callee.open(bytes("frame0FromCaller")))
         assertArrayEquals(bytes("audio"), caller.open(bytes("frame1FromCallee")))
+        for ((name, isCaller) in listOf("frame0FromCaller" to true, "frame1FromCallee" to false, "emptyFrame2FromCaller" to true)) {
+            val packet = CallCrypto.framePacket(vectors.getString("callId"), bytes(name), "", "", isCaller)
+            assertEquals(v.getString("${name}Id"), packet.packetId)
+            assertEquals("=" + v.getString(name), packet.payload)
+        }
         assertEquals("an empty frame carries no sound", 0, callee.open(bytes("emptyFrame2FromCaller"))!!.size)
     }
 
@@ -157,6 +162,17 @@ class CallCryptoTest {
         assertEquals("the rest was refused before any decryption", CallKeys.MAX_FAILED_OPENS_PER_SECOND.toLong(), b.failedOpens)
         now += 1_001
         assertNotNull(b.open(a.seal(audio)!!))
+    }
+
+    /** About what a stranger with a radio nearby gets through, and far less than a flood. */
+    @Test fun someJunkDoesNotStopTheRealFrame() {
+        val (a, b) = pair()
+        b.clock = { 1_000L }
+        repeat(1_000) { i ->
+            val junk = ByteArray(345).also { it[0] = 0x11; it[3] = (i ushr 8).toByte(); it[4] = i.toByte() }
+            assertNull(b.open(junk))
+        }
+        assertArrayEquals(audio, b.open(a.seal(audio)!!))
     }
 
     @Test fun counterNeverRepeats() {

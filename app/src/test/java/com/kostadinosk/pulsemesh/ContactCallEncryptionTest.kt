@@ -406,12 +406,70 @@ class ContactCallEncryptionTest : CallTestBase() {
         assertEquals("the real one is heard, once", 1, vm.played)
     }
 
+    /** 2.4.9 passes a packet ID on only once, whoever sent it, so the two sides may not use the same. */
+    @Test fun theTwoSidesOfACallNameTheirFramesDifferently() {
+        val caller = newViewModel()
+        val r = caller.calling()
+        caller.speak()
+        val fromCaller = sealedFrames(Link.WIFI).map { it.packetId }.distinct()
+        assertTrue("$fromCaller", fromCaller.isNotEmpty() && fromCaller.all { Regex("c${r.callId.take(3)}r_[0-9a-f]+").matches(it) })
+
+        sent.clear()
+        val callee = newViewModel()
+        val s = callee.called()
+        callee.speak()
+        val fromCallee = sealedFrames(Link.WIFI).map { it.packetId }.distinct()
+        assertTrue("$fromCallee", fromCallee.isNotEmpty() && fromCallee.all { Regex("c${s.callId.take(3)}t_[0-9a-f]+").matches(it) })
+    }
+
+    private fun ids(vm: MeshViewModel) = vm.autoHotspotNegotiator.javaClass.getDeclaredField("hubForwardedPacketIds")
+        .apply { isAccessible = true }.get(vm.autoHotspotNegotiator) as Set<*>
+
+    /** Two phones that reach each other only through this one's hotspot: 80 ms of sound a frame, from both, and signals. */
+    @Test fun hotspotHostPassesOnBothSidesAndTheirSignals() {
+        val vm = newViewModel()
+        val a = vm.contact()
+        val b = vm.contact()
+        val callId = CallCrypto.newCallId()
+        fun frame(n: Int, from: Phone, to: Phone, isCaller: Boolean) = CallCrypto.framePacket(
+            callId, ByteArray(345) { 0x11 }.also { it[1] = 0; it[2] = 0; it[3] = 0; it[4] = n.toByte(); it[9] = if (isCaller) 1 else 2 }, from.id, to.id, isCaller
+        )
+        fun arrive(p: com.kostadinosk.pulsemesh.service.WireMeshPacket) {
+            vm.autoHotspotNegotiator.handleIncomingJsonLine(com.kostadinosk.pulsemesh.service.CompactMeshProtocol.toCanonicalJson(p), "")
+            idle()
+        }
+        sent.clear()
+        val frames = (0 until 13).flatMap { listOf(frame(it, a.phone, b.phone, true), frame(it, b.phone, a.phone, false)) }
+        frames.forEach(::arrive)
+        settle()
+        assertEquals("no ID is used twice", 26, frames.map { it.packetId }.distinct().size)
+        assertEquals("each once, from both", frames.map { it.payload }.sorted(), sealedFrames(Link.WIFI).filter { it.hops == 1 }.map { it.payload }.sorted())
+        assertEquals("the sound does not go a second time by the hub", emptyList<Any?>(), ids(vm).filter { it.toString().startsWith("c${callId.take(3)}") })
+
+        // The hub passes on 5 packets a second from one phone. The sound may not use them up.
+        val end = packet(a.phone, "CALL_END", CallWords.other("END", CallForm.PHONE, callId), dst = b.phone.id).signedBy(a.phone)
+        arrive(end)
+        assertTrue("the hang-up is passed on", end.packetId in ids(vm))
+    }
+
+    @Test fun ringingPrivateCallEndsTheWalkieTalkie() {
+        val vm = newViewModel()
+        val r = vm.contact()
+        vm.startPtt()
+        assertTrue(vm.uiState.value.isPttPressed)
+        vm.receive(r.ring())
+        assertEquals(RINGING_INCOMING, vm.phase)
+        assertFalse("its sound would not be sent", vm.uiState.value.isPttPressed)
+        assertFalse(vm.audioService.isRecording.value)
+        assertFalse(vm.uiState.value.pttStatus, "LIVE" in vm.uiState.value.pttStatus)
+    }
+
     @Test fun framesForOthersArePassedOnAndNotPlayed() {
         val vm = newViewModel()
         val a = vm.contact()
         val b = vm.contact()
         val frame = Remote(vm, a.phone).let { x ->
-            CallCrypto.framePacket(x.callId, ByteArray(345) { 0x11 }, a.phone.id, b.phone.id)
+            CallCrypto.framePacket(x.callId, ByteArray(345) { 0x11 }, a.phone.id, b.phone.id, true)
         }
         sent.clear()
         vm.receive(frame)

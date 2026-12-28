@@ -639,6 +639,13 @@ class DevicePreferences(context: Context) {
 
     fun forgetProvesReceipts(contact: String) = prefs.edit().remove("receipt_proof_$contact").apply()
 
+    /** True once the owner of [key] has signed a call signal of 2.5.0. Such a phone says a bare word only to an old one. */
+    fun knowsEncryptedCalls(key: String): Boolean = prefs.getBoolean("encrypted_calls_$key", false)
+
+    fun setKnowsEncryptedCalls(key: String) {
+        if (!knowsEncryptedCalls(key)) prefs.edit().putBoolean("encrypted_calls_$key", true).apply()
+    }
+
     /** True while a different key of a verified contact waits for the user's decision. The old key stays in use. */
     fun isPeerKeyChanged(nodeId: String): Boolean {
         val norm = normalizePeerKeyId(nodeId)

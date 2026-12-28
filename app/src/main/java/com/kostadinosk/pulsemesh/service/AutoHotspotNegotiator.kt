@@ -2304,6 +2304,9 @@ class AutoHotspotNegotiator(
     private fun forwardHubPacketToOtherPeersIfNeeded(root: JSONObject, senderIp: String) {
         val type = root.optString("type").ifBlank { root.optString("t") }.uppercase()
         if (type == "HEARTBEAT" || type == "GPS_BEACON" || type == "VOICE" || type == "VOICE_STREAM" || type == "VOICE_PTT") return
+        // The two-hop voice relay passes on the sound of a call. Here it would use up what its sender may send, and a
+        // hang-up would be lost.
+        if (type == "CALL_AUDIO") return
         val ttl = root.optInt("ttl", 7)
         if (ttl <= 1) return
 

@@ -138,6 +138,13 @@ internal fun MeshViewModel.resetCall(
     syncBackgroundRelayService()
 }
 
+/** [next] takes the place of the running call. Nothing of the old one goes on: no microphone, no WebRTC connection. */
+internal fun MeshViewModel.replaceCall(next: CallSession) {
+    voiceTransportEngine.stopCall()
+    tacticalCallService.stopMediaOfReplacedCall()
+    voiceCallController.begin(next)
+}
+
 internal fun MeshViewModel.noteCallEnded(peerId: String?) {
     lastCallEndedMs = System.currentTimeMillis()
     lastEndedPeerNormId = peerId?.takeUnless(::isToEveryone)?.let(::normalizeId)
@@ -231,7 +238,7 @@ internal fun MeshViewModel.noteVoiceSent(status: String) = _uiState.update {
 }
 
 private fun MeshViewModel.sendSealedFrame(session: CallSession, frame: ByteArray) =
-    sendSealedPacket(CallCrypto.framePacket(session.callId, frame, _uiState.value.localNodeId, session.peerId))
+    sendSealedPacket(CallCrypto.framePacket(session.callId, frame, _uiState.value.localNodeId, session.peerId, session.isCaller))
 
 /** The same sealed bytes on every link. Not to the relay inbox, which stores, and not to guests of the hotspot. */
 internal fun MeshViewModel.sendSealedPacket(packet: WireMeshPacket) {
@@ -364,7 +371,8 @@ internal fun MeshViewModel.isFromCallPeer(packet: WireMeshPacket, session: CallS
 
 /**
  * What an answer, decline, busy or end says about the running call. Null if it says nothing about it. A bare word is an
- * old phone, which knows no call ID, so it counts only while this phone rings it.
+ * old phone, which knows no call ID, so it counts only while this phone rings it. A contact who has 2.5.0 says one only
+ * to an old phone, so from them it was meant for somebody else, and counts for nothing.
  */
 internal fun MeshViewModel.wordsForThisCall(packet: WireMeshPacket): CallWords? {
     val session = callSession ?: return null
@@ -380,6 +388,8 @@ internal fun MeshViewModel.wordsForThisCall(packet: WireMeshPacket): CallWords? 
         else -> words.callId == session.callId && packet.timestamp > 0L
     }
     if (!counts || !isFromCallPeer(packet, session)) return null
+    if (words.form != CallForm.OLD) prefs.setKnowsEncryptedCalls(session.peerKey)
+    else if (prefs.knowsEncryptedCalls(session.peerKey)) return null
     session.notePeerSigned(packet.timestamp)
     return words
 }
@@ -387,7 +397,7 @@ internal fun MeshViewModel.wordsForThisCall(packet: WireMeshPacket): CallWords? 
 /** 2.4.9 rings without a key for the call. It is told no, and the user reads why in the chat. */
 internal fun MeshViewModel.declineOldPhone(c: IncomingPacketContext) {
     val key = prefs.getPeerPublicKey(c.identityId) ?: return
-    if (!SignedMeshPacketGuard.verifyPacketHeader(c.packet, key)) return
+    if (!SignedMeshPacketGuard.verifyPacketHeader(c.packet, key) || prefs.knowsEncryptedCalls(key)) return
     val who = c.fallbackCallNode
     if (voiceCallController.mayDo("decline_${c.identityId}", 2_000L)) {
         sendCallControlBurst(type = "CALL_DECLINE", targetNodeId = who.id, payload = "DECLINE", repeatCount = 2, spacingMs = 90L)
@@ -427,8 +437,9 @@ internal fun MeshViewModel.refuseGuestCall(guestId: String) {
 // ---- WebRTC, with the web app ----
 
 internal fun MeshViewModel.onWebRtcState(iceState: String) {
-    val session = callSession?.takeIf { it.kind == CallKind.WEB }
-    if (session != null) {
+    // Only what is so now: the last word of the connection before this one can arrive late.
+    val isCurrent = iceState == voiceTransportEngine.stats.value.iceState
+    if (isCurrent && callSession?.kind == CallKind.WEB) {
         when (iceState.uppercase()) {
             "CONNECTED", "COMPLETED" -> tacticalCallService.markWebRtcConnected(true)
             "DISCONNECTED" -> tacticalCallService.markWebRtcConnected(false)
@@ -456,16 +467,9 @@ internal fun MeshViewModel.takeWebRtcSignal(c: IncomingPacketContext) {
         startWebRtcAnswer(session, packet.payload)
         return
     }
-    // ICE candidates that arrive while the offer waits for TURN credentials must wait for the engine.
-    val starting = voiceCallController.webRtcStart
-    if (starting != null && starting.isActive) {
-        viewModelScope.launch {
-            starting.join()
-            if (callSession === session) voiceTransportEngine.onRemoteSignal(packet.payload)
-        }
-    } else if (session.hasTakenOffer) {
-        voiceTransportEngine.onRemoteSignal(packet.payload)
-    }
+    // A candidate can overtake the offer, and the offer itself waits for TURN credentials. The phone makes no offers,
+    // so there is no answer to take.
+    if (signal.optString("kind") == "ice" && !session.holdCandidate(packet.payload)) voiceTransportEngine.onRemoteSignal(packet.payload)
 }
 
 private fun MeshViewModel.startWebRtcAnswer(session: CallSession, offer: String) {
@@ -490,5 +494,6 @@ private fun MeshViewModel.startWebRtcAnswer(session: CallSession, offer: String)
             }
         )
         voiceTransportEngine.onRemoteSignal(offer)
+        session.releaseCandidates().forEach(voiceTransportEngine::onRemoteSignal)
     }
 }

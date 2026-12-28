@@ -554,6 +554,21 @@ class TacticalCallService(
         }
     }
 
+    /** Another call takes the place of the running one: its microphone and what its WebRTC left on the screen go. */
+    fun stopMediaOfReplacedCall() {
+        delayedMicStartJob?.cancel()
+        stopAudioCapture()
+        if (_callState.value.signalingState != CallSignalingState.IN_CALL_ACTIVE) return
+        _callState.update {
+            it.copy(
+                callPhase = WhatsAppCallPhase.CONNECTED,
+                isWebRtcEngineActive = false,
+                transportType = "IMA-ADPCM 8kHz",
+                isCallAcceptAcked = false
+            )
+        }
+    }
+
     fun markWebRtcConnected(connected: Boolean) {
         if (_callState.value.signalingState == CallSignalingState.IN_CALL_ACTIVE) {
             if (connected) {

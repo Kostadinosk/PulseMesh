@@ -143,11 +143,14 @@ object CallCrypto {
         if (isCaller) CallKeys(fromCaller, fromCallee) else CallKeys(fromCallee, fromCaller)
     }.getOrNull()
 
-    /** A sealed frame as a packet. The ID repeats the counter, and says nothing that the frame does not. */
-    fun framePacket(callId: String, frame: ByteArray, from: String, to: String): WireMeshPacket {
+    /**
+     * A sealed frame as a packet. The ID repeats the counter and names the side, `r` for the one who rang and `t` for
+     * the one who took the call: both count from 0, and 2.4.9 passes the same ID on only once, whoever sent it.
+     */
+    fun framePacket(callId: String, frame: ByteArray, from: String, to: String, isCaller: Boolean): WireMeshPacket {
         val counter = ByteBuffer.wrap(frame, 1, 4).int
         return WireMeshPacket(
-            packetId = "c${callId.take(4)}_${Integer.toHexString(counter)}",
+            packetId = "c${callId.take(3)}${if (isCaller) 'r' else 't'}_${Integer.toHexString(counter)}",
             srcNodeId = from,
             srcCallsign = "",
             dstNodeId = to,
@@ -173,7 +176,9 @@ class CallKeys internal constructor(private val sendKey: ByteArray, private val 
         /** 1 byte version and codec, 4 bytes counter, 16 bytes tag. */
         const val OVERHEAD = 21
         const val MAX_FRAMES = 1L shl 31
-        const val MAX_FAILED_OPENS_PER_SECOND = 200
+
+        /** Past this no frame opens for the rest of the second, not even a real one, so only a flood may get here. */
+        const val MAX_FAILED_OPENS_PER_SECOND = 2_000
         private const val HEADER = 5
         private const val MAX_AUDIO = 700
         private const val NO_SOUND: Byte = 0x10

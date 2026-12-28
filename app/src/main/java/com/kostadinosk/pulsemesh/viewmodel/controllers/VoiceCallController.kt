@@ -29,7 +29,7 @@ class VoiceCallController {
     /** Checks that the call can be heard, or that WebRTC connects. */
     var checkJob: Job? = null
 
-    /** Gets the TURN credentials and then starts WebRTC. What arrives meanwhile waits for it. */
+    /** Gets the TURN credentials and then starts WebRTC. Candidates wait in the session until then. */
     var webRtcStart: Job? = null
 
     /** Signature checks for call signals from people whose key is not known: all of them share this. */

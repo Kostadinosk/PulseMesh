@@ -70,6 +70,7 @@ abstract class CallTestBase : PeerIdentityTestBase() {
         var callId: String = CallCrypto.newCallId()
         var call = TacticalE2eeManager.generateKeyPair()
         var keys: CallKeys? = null
+        private var isCaller = false
         private val me get() = vm.uiState.value.localNodeId
         private val myKey get() = vm.prefs.ecPublicKey
         val node get() = vm.uiState.value.nodes.first { !it.isSelf && it.id.takeLast(4) == phone.id.takeLast(4) }
@@ -91,6 +92,7 @@ abstract class CallTestBase : PeerIdentityTestBase() {
         }
 
         private fun derive(isCaller: Boolean, theirs: String) {
+            this.isCaller = isCaller
             keys = CallCrypto.deriveKeys(
                 callId, isCaller, phone.keys.privateKeyBase64, phone.pk, call.privateKeyBase64, call.publicKeyBase64, myKey, theirs
             )!!
@@ -112,7 +114,7 @@ abstract class CallTestBase : PeerIdentityTestBase() {
             derive(true, accept.key)
         }
 
-        fun frame(audio: ByteArray = speech) = CallCrypto.framePacket(callId, keys!!.seal(audio)!!, phone.id, me)
+        fun frame(audio: ByteArray = speech) = CallCrypto.framePacket(callId, keys!!.seal(audio)!!, phone.id, me, isCaller)
 
         /** What it hears of all that was sent over [link]. */
         fun hears(link: Link): List<ByteArray> = sealedFrames(link).mapNotNull { CallCrypto.frameOf(it)?.let { f -> keys!!.open(f) } }.filter { it.isNotEmpty() }

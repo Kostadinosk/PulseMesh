@@ -52,7 +52,7 @@ class CallFrameSizeTest {
         )!!
         val frame = keys.seal(ByteArray(audioBytes))!!
         assertEquals(audioBytes + CallKeys.OVERHEAD, frame.size)
-        return CallCrypto.framePacket(id, frame, "0x0123456789ABCDEF", "0xFEDCBA9876543210")
+        return CallCrypto.framePacket(id, frame, "0x0123456789ABCDEF", "0xFEDCBA9876543210", true)
     }
 
     @Test fun sealedFramesFitEveryTransport() {
