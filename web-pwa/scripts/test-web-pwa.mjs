@@ -55,7 +55,8 @@ import { isValidUniversalAccountSecret } from "../src/net/cloudflareRealtime.js"
 import {
   buildVerificationQrPayload,
   compute60DigitSafetyNumber,
-  verifyScannedQrPayload
+  verifyScannedQrPayload,
+  safetyNumberFor
 } from "../src/crypto/safetyNumber.js";
 import {
   exportEncryptedBackup,
@@ -281,6 +282,19 @@ async function testSafetyNumberAndBackup() {
   const qr = buildVerificationQrPayload("0xAAA1", "0xBBB2", snA);
   assert.equal(verifyScannedQrPayload(qr, snB), true);
   assert.equal(verifyScannedQrPayload(qr + "1", snB), false);
+
+  // The same vector is in app/src/test/.../KeyChangeNoticeTest.kt.
+  const alice = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfixedKeyOfAlice==";
+  const bob = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfixedKeyOfBob==";
+  const phonePeer = { nodeId: "0x99AABBCCDDEEFF00", publicKeyBase64: bob };
+  assert.equal(
+    await safetyNumberFor("0x1122334455667788", alice, phonePeer),
+    "00130 06911 81731 94727 06056 79756 01811 80585 80068 40569 89941 95709",
+    "Web and Android must show the same digits"
+  );
+  assert.equal(await safetyNumberFor("0x1122334455667788", alice, { nodeId: "0x99AABBCCDDEEFF00" }), null, "no key, no digits");
+  assert.equal(await safetyNumberFor("0x1122334455667788", "", phonePeer), null, "no own key, no digits");
+  assert.equal(await safetyNumberFor("0x1122334455667788", alice, undefined), null, "no contact, no digits");
 
   const env = await exportEncryptedBackup({
     operatorCallsign: "WebRanger",

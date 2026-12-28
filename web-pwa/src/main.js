@@ -52,7 +52,7 @@ import {
 } from "./net/webPush.js";
 import { createVoiceHub } from "./voice/voiceHub.js";
 import { createTacticalMapController, exportWaypointsToGpx } from "./map/tacticalMap.js";
-import { compute60DigitSafetyNumber } from "./crypto/safetyNumber.js";
+import { safetyNumberFor } from "./crypto/safetyNumber.js";
 import { exportEncryptedBackup, importEncryptedBackup } from "./crypto/encryptedBackup.js";
 import { statusFromOutcome, selectDueOutbox } from "./net/outbox.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
@@ -1658,14 +1658,16 @@ async function boot() {
   document.getElementById("openSafetyNumberBtn")?.addEventListener("click", async () => {
     const peerId = state.activeThreadId.startsWith("dm_") ? state.activeThreadId.slice(3) : "ALL";
     const peer = state.peers.get(normId(peerId));
-    const peerPub = peer?.publicKeyBase64 || peerId;
-    const sn = await compute60DigitSafetyNumber(state.nodeId, state.pubKeyB64 || state.nodeId, peerId, peerPub);
+    const sn = await safetyNumberFor(state.nodeId, state.pubKeyB64, peer);
     if (safetySub) {
-      safetySub.textContent = `Compare these 12 five-digit blocks with ${peer?.callsign || peerId} (matches Android PulseMesh v2.0).`;
+      safetySub.textContent = sn
+        ? `Compare these 12 five-digit blocks with ${peer.callsign || peerId} (the same as in the Android app).`
+        : "No safety number yet, because their key is not known here. Scan the code on their phone. / " +
+          "Δεν υπάρχει ακόμα αριθμός ασφαλείας, γιατί το κλειδί τους δεν είναι γνωστό εδώ. Σαρώστε τον κωδικό στο τηλέφωνό τους.";
     }
     if (safetyGrid) {
       safetyGrid.innerHTML = "";
-      for (const blk of sn.split(" ")) {
+      for (const blk of sn?.split(" ") || []) {
         const span = document.createElement("span");
         span.textContent = blk;
         safetyGrid.appendChild(span);
