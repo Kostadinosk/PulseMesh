@@ -65,6 +65,9 @@ internal class PeerIdentityState {
     val refusedInvites: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val confirmedCopies = ConfirmedCopies()
 
+    /** When each contact, by full ID, last sent a position signed with its key. */
+    val signedFixAtMs = ConcurrentHashMap<String, Long>()
+
     /** True once group copies that 2.4.9 queued have been given their list. */
     var hasListedOldCopies = false
     /** Until when nobody is told the same about a group again, by group, member and state. */
@@ -306,4 +309,27 @@ internal fun MeshViewModel.mayBrowserUse(nodeId: String, key: String): Boolean {
     if (row != null) return "WEB PORTAL" in row.transports
     val known = prefs.getPeerPublicKey(nodeId)
     return known == null || (known == key.trim() && !PeerKeyPolicy.certifies(nodeId, known))
+}
+
+/** How long after a signed position an unsigned one is not believed. */
+private const val SIGNED_FIX_HOLDS_MS = 10 * 60_000L
+
+/**
+ * False if the position of an unsigned packet of [id] is not to be believed: its sender signs, and did so lately.
+ * A sender that never signs (the internet presence, a gateway's copy, the web page) keeps moving.
+ */
+internal fun MeshViewModel.mayMoveUnsigned(id: String): Boolean {
+    val at = peerIdentity.signedFixAtMs[PeerKeyPolicy.idHex(fullIdOf(id))] ?: return true
+    return System.currentTimeMillis() - at >= SIGNED_FIX_HOLDS_MS
+}
+
+/** True if [packet] may move its sender. A signed position of a known key is noted. */
+internal fun MeshViewModel.takesPositionOf(packet: WireMeshPacket, id: String): Boolean {
+    if (packet.lat == null || packet.lng == null) return true
+    val key = contactKeyOf(id)
+    if (key != null && packet.headerSig.isNotBlank() && SignedMeshPacketGuard.verifyPacketHeader(packet, key)) {
+        peerIdentity.signedFixAtMs[PeerKeyPolicy.idHex(fullIdOf(id))] = System.currentTimeMillis()
+        return true
+    }
+    return mayMoveUnsigned(id)
 }

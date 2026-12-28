@@ -395,11 +395,13 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
 
         // An SOS signed with another key says nothing about the contact, so its row stays as it is.
         if (isConfirmedSource) {
+            // An SOS proves itself above.
+            val isBelieved = isSosFamily || takesPositionOf(received, who.id)
             registerOrUpdatePeerInstant(
                 peerNodeId = who.id,
                 callsign = packet.srcCallsign,
-                lat = packet.lat.takeUnless { isKeyRefused || isNotWhereSenderIs },
-                lng = packet.lng.takeUnless { isKeyRefused || isNotWhereSenderIs },
+                lat = packet.lat.takeUnless { isKeyRefused || isNotWhereSenderIs || !isBelieved },
+                lng = packet.lng.takeUnless { isKeyRefused || isNotWhereSenderIs || !isBelieved },
                 altitude = packet.altitude,
                 battery = packet.battery,
                 rssiDbm = resolvedRssiDbm ?: existingPeer?.rssiDbm ?: -55,

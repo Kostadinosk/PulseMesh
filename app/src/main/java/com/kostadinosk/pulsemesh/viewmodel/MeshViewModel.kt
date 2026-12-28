@@ -951,8 +951,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             registerOrUpdatePeerInstant(
                 peerNodeId = nodeId,
                 callsign = callsign,
-                lat = lat,
-                lng = lng,
+                // Nothing is checked yet: the packet moves its sender once its signature is.
+                lat = lat.takeIf { mayMoveUnsigned(nodeId) },
+                lng = lng.takeIf { mayMoveUnsigned(nodeId) },
                 battery = battery,
                 rssiDbm = rssi,
                 isHotspotHost = isHost,
@@ -964,8 +965,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             registerOrUpdatePeerInstant(
                 peerNodeId = nodeId,
                 callsign = callsign,
-                lat = lat,
-                lng = lng,
+                lat = lat.takeIf { mayMoveUnsigned(nodeId) },
+                lng = lng.takeIf { mayMoveUnsigned(nodeId) },
                 battery = battery,
                 ipAddress = peerIp,
                 sourceTransport = transport
