@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,7 @@ internal fun ColumnScope.SettingsLaneTopics(
     modifier: Modifier,
     selectedLaneState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val isGreek = state.appLanguage == "el"
     var selectedLane by selectedLaneState
@@ -42,7 +44,7 @@ internal fun ColumnScope.SettingsLaneTopics(
         // -------------------------------------------------------------
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = if (isGreek) "ΕΠΙΛΕΞΕ ΚΑΤΗΓΟΡΙΑ ΡΥΘΜΙΣΕΩΝ (ΣΥΡΕ ΟΡΙΖΟΝΤΙΑ)" else "TAP A SETTINGS LANE TO EXPAND (SWIPE HORIZONTALLY)",
+                text = AppStrings.tr(lang, "TAP A SETTINGS LANE TO EXPAND (SWIPE HORIZONTALLY)", "ΕΠΙΛΕΞΕ ΚΑΤΗΓΟΡΙΑ ΡΥΘΜΙΣΕΩΝ (ΣΥΡΕ ΟΡΙΖΟΝΤΙΑ)"),
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = p.textMuted,
                     fontFamily = FontFamily.Monospace,
@@ -52,18 +54,17 @@ internal fun ColumnScope.SettingsLaneTopics(
             )
             data class SettingsLaneSpec(
                 val id: String,
-                val labelEn: String,
-                val labelEl: String,
+                val label: String,
                 val subEn: String,
                 val icon: androidx.compose.ui.graphics.vector.ImageVector,
                 val accent: Color
             )
             val lanes = listOf(
-                SettingsLaneSpec("IDENTITY", "IDENTITY & @USER", "ΛΟΓΑΡΙΑΣΜΟΣ", if (state.claimedUsername.isNotBlank()) "@${state.claimedUsername}" else "QR & E2EE", Icons.Default.Badge, p.emerald),
-                SettingsLaneSpec("RADIOS", "RADIOS & PORTAL", "ΡΑΔΙΟ & ΠΥΛΗ", if (state.webPortalStatus.isRunning) (if (isGreek) "HTTP+WS ΟΚ" else "HTTP+WS ON") else (if (isGreek) "Hotspot & Αρχεία" else "Hotspot & Files"), Icons.Default.WifiTethering, p.cyan),
-                SettingsLaneSpec("SAFETY", "FIELD SAFETY", "ΑΣΦΑΛΕΙΑ ΠΕΔΙΟΥ", if (state.hasDecoyPin) (if (isGreek) "ICE & Δόλωμα" else "ICE & Decoy") else (if (isGreek) "ICE, GPS & PIN" else "ICE, GPS & PIN"), Icons.Default.HealthAndSafety, p.red),
-                SettingsLaneSpec("APPEARANCE", "THEME & LANG", "ΘΕΜΑ & ΓΛΩΣΣΑ", state.appTheme.displayName.substringBefore(" "), Icons.Default.Palette, p.cyan),
-                SettingsLaneSpec("UPDATES", "ROUTER & UPDATES", "ΔΡΟΜΟΛΟΓΗΣΗ", if (state.availableUpdate != null) "UPDATE!" else "PMB2 & Cache", Icons.Default.SystemUpdate, p.amber)
+                SettingsLaneSpec("IDENTITY", AppStrings.tr(lang, "IDENTITY & @USER", "ΛΟΓΑΡΙΑΣΜΟΣ"), if (state.claimedUsername.isNotBlank()) "@${state.claimedUsername}" else AppStrings.tr(lang, "QR & E2EE", "QR & E2EE"), Icons.Default.Badge, p.emerald),
+                SettingsLaneSpec("RADIOS", AppStrings.tr(lang, "RADIOS & PORTAL", "ΡΑΔΙΟ & ΠΥΛΗ"), if (state.webPortalStatus.isRunning) (AppStrings.tr(lang, "HTTP+WS ON", "HTTP+WS ΟΚ")) else (AppStrings.tr(lang, "Hotspot & Files", "Hotspot & Αρχεία")), Icons.Default.WifiTethering, p.cyan),
+                SettingsLaneSpec("SAFETY", AppStrings.tr(lang, "FIELD SAFETY", "ΑΣΦΑΛΕΙΑ ΠΕΔΙΟΥ"), if (state.hasDecoyPin) (AppStrings.tr(lang, "ICE & Decoy", "ICE & Δόλωμα")) else (AppStrings.tr(lang, "ICE, GPS & PIN", "ICE, GPS & PIN")), Icons.Default.HealthAndSafety, p.red),
+                SettingsLaneSpec("APPEARANCE", AppStrings.tr(lang, "THEME & LANG", "ΘΕΜΑ & ΓΛΩΣΣΑ"), state.appTheme.displayName.substringBefore(" "), Icons.Default.Palette, p.cyan),
+                SettingsLaneSpec("UPDATES", AppStrings.tr(lang, "ROUTER & UPDATES", "ΔΡΟΜΟΛΟΓΗΣΗ"), if (state.availableUpdate != null) AppStrings.tr(lang, "UPDATE!", "ΕΝΗΜΕΡΩΣΗ!") else AppStrings.tr(lang, "PMB2 & Cache", "PMB2 & Cache"), Icons.Default.SystemUpdate, p.amber)
             )
             Row(
                 modifier = Modifier
@@ -96,7 +97,7 @@ internal fun ColumnScope.SettingsLaneTopics(
                             ) {
                                 Icon(
                                     imageVector = lane.icon,
-                                    contentDescription = lane.labelEn,
+                                    contentDescription = lane.label,
                                     tint = lane.accent,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -108,7 +109,7 @@ internal fun ColumnScope.SettingsLaneTopics(
                                 )
                             }
                             Text(
-                                text = if (isGreek) lane.labelEl else lane.labelEn,
+                                text = lane.label,
                                 color = if (isSelected) lane.accent else p.textPrimary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,

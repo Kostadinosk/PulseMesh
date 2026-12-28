@@ -1012,3 +1012,13 @@ dialog { background: light-dark(#f3fbff, #0d2236); }
   #chatBackBtn, #chatSosBtn { display: none; }
   .bottom-nav { display: flex; flex-direction: column; justify-content: flex-start; width: 96px; border-top: 0; border-right: 1px solid var(--line); }
 }
+
+/* Whether others can listen is told by the lock's shape and the words, not by colour. */
+.privacy-label { display: flex; align-items: flex-start; gap: 0.5rem; }
+#callPrivacy:not(.locked) .lock-closed, #callPrivacy.locked .lock-open { display: none; }
+.sos-note { font-weight: 800; overflow-wrap: anywhere; }
+
+/* Holding the button talks: a long press must not select text or scroll the page. */
+#pttHoldBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#pttHoldBtn[aria-pressed="true"] { outline: 3px solid currentColor; outline-offset: 2px; }
+#sosStatus:empty { display: none; }

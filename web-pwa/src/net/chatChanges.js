@@ -105,3 +105,19 @@ export function hasContact(messages, rec) {
 export function unlistedThreads(messages, listed) {
   return [...new Set(messages.map((m) => m.threadId))].filter((id) => String(id).startsWith("dm_") && !listed.includes(id));
 }
+
+const MAX_PER_KIND = 400;
+
+/** Keeps the newest messages, private chats and the channel apart, so that channel traffic drops no private chat. */
+export function trimMessages(messages) {
+  for (const isPrivate of [true, false]) {
+    const ofKind = (m) => String(m.threadId).startsWith("dm_") === isPrivate;
+    let over = messages.filter(ofKind).length - MAX_PER_KIND;
+    for (let i = 0; over > 0; i++) {
+      if (!ofKind(messages[i])) continue;
+      messages.splice(i--, 1);
+      over--;
+    }
+  }
+  return messages;
+}

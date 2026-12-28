@@ -52,6 +52,7 @@ internal fun ColumnScope.SettingsIdentity(
     joinQrFeedbackState: MutableState<String>,
     showInstantJoinQrDialogState: MutableState<Boolean>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
@@ -90,14 +91,14 @@ internal fun ColumnScope.SettingsIdentity(
                         AeroGlossBadgeIcon(
                             imageVector = Icons.Default.Badge,
                             accentColor = p.cyan,
-                            contentDescription = "Operator Identity",
+                            contentDescription = AppStrings.tr(lang, "Operator Identity", "Ταυτότητα χειριστή"),
                             badgeSize = 28.dp,
                             iconSize = 15.dp,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(
-                        text = "Operator Identity & Unique @Username",
+                        text = AppStrings.tr(lang, "Operator Identity & Unique @Username", "Ταυτότητα χειριστή και μοναδικό @Username"),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = p.textPrimary
@@ -106,7 +107,7 @@ internal fun ColumnScope.SettingsIdentity(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Optional (recommended): reserve a @username protected by an 8+ char vault passphrase and Recovery Key so distant friends can connect over Hybrid Relay and you can restore your identity on another device.",
+                    text = AppStrings.tr(lang, "Optional (recommended): reserve a @username protected by an 8+ char vault passphrase and Recovery Key so distant friends can connect over Hybrid Relay and you can restore your identity on another device.", "Προαιρετικό (προτείνεται): κρατήστε ένα @username προστατευμένο με φράση πρόσβασης θησαυροφυλακίου 8+ χαρακτήρων και Κλειδί Ανάκτησης, ώστε μακρινοί φίλοι να συνδέονται μέσω υβριδικού αναμεταδότη και να μπορείτε να επαναφέρετε την ταυτότητά σας σε άλλη συσκευή."),
                     style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -132,17 +133,17 @@ internal fun ColumnScope.SettingsIdentity(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Optional @username (Recommended)",
+                                    text = AppStrings.tr(lang, "Optional @username (Recommended)", "Προαιρετικό @username (προτείνεται)"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = p.textMuted
                                 )
                                 Text(
                                     text = when {
                                         state.claimedUsername.isNotBlank() && state.isUsernameOnHold ->
-                                            "@${state.claimedUsername} • ON HOLD (OFFLINE)"
+                                            AppStrings.tr(lang, "@${state.claimedUsername} • ON HOLD (OFFLINE)", "@${state.claimedUsername} • ΣΕ ΑΝΑΜΟΝΗ (ΕΚΤΟΣ ΔΙΚΤΥΟΥ)")
                                         state.claimedUsername.isNotBlank() ->
                                             "@${state.claimedUsername}"
-                                        else -> "Not set yet (Optional, recommended)"
+                                        else -> AppStrings.tr(lang, "Not set yet (Optional, recommended)", "Δεν έχει οριστεί (προαιρετικό, προτείνεται)")
                                     },
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         color = when {
@@ -179,7 +180,7 @@ internal fun ColumnScope.SettingsIdentity(
                                 modifier = Modifier.testTag("settings_username_account_button")
                             ) {
                                 Text(
-                                    text = if (state.claimedUsername.isNotBlank()) "MANAGE / SWITCH" else "RESERVE / RECOVER",
+                                    text = if (state.claimedUsername.isNotBlank()) AppStrings.tr(lang, "MANAGE / SWITCH", "ΔΙΑΧΕΙΡΙΣΗ / ΑΛΛΑΓΗ") else AppStrings.tr(lang, "RESERVE / RECOVER", "ΚΡΑΤΗΣΗ / ΑΝΑΚΤΗΣΗ"),
                                     color = p.cyan,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -200,9 +201,9 @@ internal fun ColumnScope.SettingsIdentity(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (state.usernameRelayUrl.isNotBlank()) {
-                                        "Relay: Cloudflare D1 Atomic E2EE"
+                                        AppStrings.tr(lang, "Relay: Cloudflare D1 Atomic E2EE", "Αναμεταδότης: Cloudflare D1 ατομικό E2EE")
                                     } else {
-                                        "Relay: Free Built-in E2EE (PBKDF2 + ECDSA + PMU2)"
+                                        AppStrings.tr(lang, "Relay: Free Built-in E2EE (PBKDF2 + ECDSA + PMU2)", "Αναμεταδότης: δωρεάν ενσωματωμένο E2EE (PBKDF2 + ECDSA + PMU2)")
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = if (state.usernameRelayUrl.isNotBlank()) p.emerald else p.cyan,
@@ -213,7 +214,7 @@ internal fun ColumnScope.SettingsIdentity(
                                 )
                                 val subStatus = state.usernameRelayTestStatus.ifBlank {
                                     if (state.usernameRelayUrl.isNotBlank()) state.usernameRelayUrl
-                                    else "Zero-cost encrypted mode • Optional: set free Cloudflare Worker URL for permanent DB"
+                                    else AppStrings.tr(lang, "Zero-cost encrypted mode • Optional: set free Cloudflare Worker URL for permanent DB", "Κρυπτογραφημένη λειτουργία χωρίς κόστος • Προαιρετικά: ορίστε δωρεάν διεύθυνση Cloudflare Worker για μόνιμη βάση")
                                 }
                                 Text(
                                     text = subStatus,
@@ -234,7 +235,7 @@ internal fun ColumnScope.SettingsIdentity(
                                 modifier = Modifier.testTag("settings_username_relay_button")
                             ) {
                                 Text(
-                                    text = if (state.usernameRelayUrl.isNotBlank()) "EDIT URL" else "CLOUDFLARE URL",
+                                    text = if (state.usernameRelayUrl.isNotBlank()) AppStrings.tr(lang, "EDIT URL", "ΑΛΛΑΓΗ URL") else AppStrings.tr(lang, "CLOUDFLARE URL", "URL CLOUDFLARE"),
                                     color = p.cyan,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -252,7 +253,7 @@ internal fun ColumnScope.SettingsIdentity(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Encrypted Cross-Device Data Sync",
+                                        text = AppStrings.tr(lang, "Encrypted Cross-Device Data Sync", "Κρυπτογραφημένος συγχρονισμός μεταξύ συσκευών"),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = p.emerald,
                                             fontWeight = FontWeight.Bold,
@@ -262,7 +263,7 @@ internal fun ColumnScope.SettingsIdentity(
                                     )
                                     Text(
                                         text = state.lastAccountBackupSyncStatus.ifBlank {
-                                            "Moves chats, contacts, keys, groups & settings when logging in on another device."
+                                            AppStrings.tr(lang, "Moves chats, contacts, keys, groups & settings when logging in on another device.", "Μεταφέρει συνομιλίες, επαφές, κλειδιά, ομάδες και ρυθμίσεις όταν συνδέεστε σε άλλη συσκευή.")
                                         },
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = p.textMuted,
@@ -277,7 +278,7 @@ internal fun ColumnScope.SettingsIdentity(
                                     modifier = Modifier.testTag("settings_sync_backup_button")
                                 ) {
                                     Text(
-                                        text = "SYNC NOW",
+                                        text = AppStrings.tr(lang, "SYNC NOW", "ΣΥΓΧΡΟΝΙΣΜΟΣ"),
                                         color = p.emerald,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
@@ -298,7 +299,7 @@ internal fun ColumnScope.SettingsIdentity(
                 ) {
                     Column {
                         Text(
-                            text = "Node ID (16-bit Hex)",
+                            text = AppStrings.tr(lang, "Node ID (16-bit Hex)", "Node ID (16-bit δεκαεξαδικό)"),
                             style = MaterialTheme.typography.labelSmall,
                             color = p.textMuted
                         )
@@ -319,7 +320,7 @@ internal fun ColumnScope.SettingsIdentity(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, tint = p.emerald, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Regenerate ID", color = p.emerald)
+                        Text(AppStrings.tr(lang, "Regenerate ID", "Νέο ID"), color = p.emerald)
                     }
                 }
 
@@ -334,7 +335,7 @@ internal fun ColumnScope.SettingsIdentity(
                 ) {
                     Column {
                         Text(
-                            text = "Callsign / Display Name",
+                            text = AppStrings.tr(lang, "Callsign / Display Name", "Διακριτικό / Εμφανιζόμενο όνομα"),
                             style = MaterialTheme.typography.labelSmall,
                             color = p.textMuted
                         )
@@ -351,7 +352,7 @@ internal fun ColumnScope.SettingsIdentity(
                         tempCallsign = state.operatorCallsign
                         editCallsignDialog = true
                     }) {
-                        Text("Edit Name", color = p.cyan)
+                        Text(AppStrings.tr(lang, "Edit Name", "Αλλαγή ονόματος"), color = p.cyan)
                     }
                 }
             }
@@ -368,11 +369,11 @@ internal fun ColumnScope.SettingsIdentity(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = if (isGreek) "Άμεση Σύνδεση Επαφής & Ομάδας με QR" else "QR Contact & Group Instant Join",
+                    text = AppStrings.tr(lang, "QR Contact & Group Instant Join", "Άμεση Σύνδεση Επαφής & Ομάδας με QR"),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.cyan)
                 )
                 Text(
-                    text = if (isGreek) "Μοιραστείτε τον κωδικό QR pulsemesh://join (Node ID, Κωδικός Κλήσης, Κανάλι & Δημόσιο Κλειδί) ή επικολλήστε ένα URI για προσθήκη εκτός δικτύου." else "Share your scannable pulsemesh://join QR code (Node ID, Callsign, Channel & Public Key) or paste a peer's join URI to add them offline.",
+                    text = AppStrings.tr(lang, "Share your scannable pulsemesh://join QR code (Node ID, Callsign, Channel & Public Key) or paste a peer's join URI to add them offline.", "Μοιραστείτε τον κωδικό QR pulsemesh://join (Node ID, Κωδικός Κλήσης, Κανάλι & Δημόσιο Κλειδί) ή επικολλήστε ένα URI για προσθήκη εκτός δικτύου."),
                     style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -383,19 +384,19 @@ internal fun ColumnScope.SettingsIdentity(
                     ) {
                         Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isGreek) "ΤΟ QR ΜΟΥ" else "MY JOIN QR", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(lang, "MY JOIN QR", "ΤΟ QR ΜΟΥ"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = {
                             val payload = onBuildInstantJoinQr()
                             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("PulseMesh Join URI", payload))
-                            joinQrFeedback = if (isGreek) "Το pulsemesh://join URI αντιγράφηκε." else "Copied pulsemesh://join URI to clipboard."
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText(AppStrings.tr(lang, "PulseMesh Join URI", "URI σύνδεσης PulseMesh"), payload))
+                            joinQrFeedback = AppStrings.tr(lang, "Copied pulsemesh://join URI to clipboard.", "Το pulsemesh://join URI αντιγράφηκε.")
                         },
                         border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (isGreek) "ΑΝΤΙΓΡΑΦΗ URI" else "COPY URI", color = p.cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(lang, "COPY URI", "ΑΝΤΙΓΡΑΦΗ URI"), color = p.cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Button(
@@ -428,7 +429,7 @@ internal fun ColumnScope.SettingsIdentity(
                 OutlinedTextField(
                     value = joinQrImportInput,
                     onValueChange = { joinQrImportInput = it },
-                    label = { Text(if (isGreek) "Επικόλληση pulsemesh://join?... URI" else "Paste pulsemesh://join?... URI") },
+                    label = { Text(AppStrings.tr(lang, "Paste pulsemesh://join?... URI", "Επικόλληση pulsemesh://join?... URI")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -442,7 +443,7 @@ internal fun ColumnScope.SettingsIdentity(
                     colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isGreek) "ΕΙΣΑΓΩΓΗ ΚΟΜΒΟΥ & ΣΥΝΔΕΣΗ" else "IMPORT PEER & JOIN CHANNEL", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text(AppStrings.tr(lang, "IMPORT PEER & JOIN CHANNEL", "ΕΙΣΑΓΩΓΗ ΚΟΜΒΟΥ & ΣΥΝΔΕΣΗ"), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 }
                 if (joinQrFeedback.isNotBlank()) {
                     Text(joinQrFeedback, color = p.emerald, fontSize = 10.sp, fontFamily = FontFamily.Monospace)

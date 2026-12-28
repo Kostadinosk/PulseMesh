@@ -26,7 +26,10 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 const shots = process.argv[2];
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
-const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
+const browser = await chromium.launch({ args: [
+  "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+  "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"
+] });
 
 const now = Date.now();
 const DM = "0xA1B2"; // a short ID, so that the app may send receipts to it without a saved key
@@ -187,6 +190,83 @@ const tests = {
     assert.match(await page.locator("#messageLogContainer").textContent(), /Broken leg[\s\S]*Still waiting/);
     await page.click("#chatBackBtn");
     assert.match(await row.textContent(), /Alex: Still waiting/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "a signed SOS_CLEAR takes the SOS off the alert and the row"() {
+    const { context, page, hotspot, errors } = await openHosted(390, 844);
+    const pair = await generateIdentityKeyPair();
+    const srcNodeId = await deriveNodeId(pair.pubKeyB64);
+    const packet = (type, packetId, payload, key = pair.privKeyB64) =>
+      signPacket(key, { type, packetId, srcNodeId, srcCallsign: "Alex", dstNodeId: "ALL", payload, pk: pair.pubKeyB64 });
+    hotspot.deliver(await packet("SOS", "sosA", "Fell at the bridge"));
+    const alert = page.locator("#sosAlertDialog");
+    await alert.waitFor({ timeout: 3000 });
+    hotspot.deliver({ type: "SOS_CLEAR", packetId: "forged", srcNodeId, dstNodeId: "ALL", payload: "cleared" });
+    await page.waitForTimeout(400);
+    assert.ok(await alert.isVisible(), "an unsigned clear silences nothing");
+    hotspot.deliver(await packet("SOS_CLEAR", "clrA", "SOS CLEARED by Alex"));
+    await until(page, async () => !(await alert.isVisible()), "the alert stayed");
+    const preview = page.locator('.thread-item[data-thread-id="channel_primary"] .sos');
+    await until(page, async () => (await preview.count()) === 0, "the Everyone row stayed red");
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "a forged SOS leaves the signed one alone, and a new one opens again after its clear"() {
+    const { context, page, hotspot, errors } = await openHosted(390, 844);
+    const pair = await generateIdentityKeyPair();
+    const srcNodeId = await deriveNodeId(pair.pubKeyB64);
+    const packet = (type, packetId, payload) =>
+      signPacket(pair.privKeyB64, { type, packetId, srcNodeId, srcCallsign: "Alex", dstNodeId: "ALL", payload, pk: pair.pubKeyB64 });
+    const alert = page.locator("#sosAlertDialog");
+    hotspot.deliver(await packet("SOS", "one", "At the bridge"));
+    await alert.waitFor({ timeout: 3000 });
+    hotspot.deliver({ type: "SOS", packetId: "forged", srcNodeId, srcCallsign: "Alex", dstNodeId: "ALL", payload: "Go elsewhere" });
+    await until(page, async () => (await alert.locator("li").count()) === 2, "the unsigned one has no entry of its own");
+    assert.match(await alert.locator("li").first().textContent(), /At the bridge/);
+    const preview = page.locator('.thread-item[data-thread-id="channel_primary"] .sos');
+    assert.match(await preview.textContent(), /At the bridge/);
+    await page.click('#sosAlertDialog button[value="close"]');
+    for (const round of ["two", "three", "four"]) {
+      hotspot.deliver(await packet("SOS", round, `Still at the bridge ${round}`));
+      await alert.waitFor({ timeout: 3000 });
+      hotspot.deliver(await packet("SOS_CLEAR", `clear-${round}`, "SOS CLEARED by Alex"));
+      await until(page, async () => !(await alert.isVisible()), "the clear left the alert open");
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "holding the walkie-talkie button sends open voice over the hotspot"() {
+    const { context, page, hotspot, errors } = await openHosted(390, 844);
+    await tab(page, "voice");
+    await page.locator("#pttHoldBtn").hover();
+    await page.mouse.down();
+    await until(page, async () => hotspot.sent.some((p) => p.type === "VOICE"), "no voice was sent");
+    await page.mouse.up();
+    const frame = hotspot.sent.find((p) => p.type === "VOICE");
+    assert.equal(frame.dstNodeId, "ALL");
+    assert.match(frame.payload, /^ULAW8K:/);
+    assert.match(frame.packetId, /^vs_/);
+    assert.equal(await page.locator("#pttHoldBtn").getAttribute("aria-pressed"), "false");
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "my own SOS can be cancelled, and hotspot guests are told that calls are not private there"() {
+    const { context, page, hotspot, errors } = await openHosted(390, 844);
+    await page.click("#topSosBtn");
+    assert.ok(!(await visible(page, "#sosCancelBtn")), "nothing to cancel yet");
+    await page.click("#sosBroadcastBtn");
+    await page.click("#topSosBtn");
+    await page.click("#sosCancelBtn");
+    await until(page, async () => hotspot.sent.some((p) => p.type === "SOS_CLEAR"), "no SOS_CLEAR was sent");
+    await page.click("#topSosBtn");
+    assert.ok(!(await visible(page, "#sosCancelBtn")));
+    await page.keyboard.press("Escape");
+    await tab(page, "voice");
+    assert.match(await page.locator("#walkiePrivacy").textContent(), /Not encrypted\. Anyone nearby can listen/);
+    await page.click("#startWebRtcCallBtn");
+    await page.waitForTimeout(300);
+    assert.ok(!hotspot.sent.some((p) => String(p.type).startsWith("CALL_")), "a guest sent a call signal");
     assert.deepEqual(errors, []);
     await context.close();
   },

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
@@ -28,6 +29,7 @@ internal fun SettingsDuressDialog(
     duressPinInputState: MutableState<String>,
     duressFeedbackState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var showDuressDialog by showDuressDialogState
     var duressPinInput by duressPinInputState
@@ -38,7 +40,7 @@ internal fun SettingsDuressDialog(
             containerColor = p.card,
             title = {
                 Text(
-                    text = "DURESS PIN & EMERGENCY WIPE",
+                    text = AppStrings.tr(lang, "DURESS PIN & EMERGENCY WIPE", "PIN ΕΞΑΝΑΓΚΑΣΜΟΥ ΚΑΙ ΔΙΑΓΡΑΦΗ ΕΚΤΑΚΤΟΥ ΑΝΑΓΚΗΣ"),
                     color = p.red,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp,
@@ -48,13 +50,13 @@ internal fun SettingsDuressDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Configure a 4+ digit Duress PIN, or enter your existing Duress PIN and tap 'TRIGGER WIPE' to immediately erase all chat history, breadcrumbs, and private identity keys.",
+                        text = AppStrings.tr(lang, "Configure a 4+ digit Duress PIN, or enter your existing Duress PIN and tap 'TRIGGER WIPE' to immediately erase all chat history, breadcrumbs, and private identity keys.", "Ορίστε PIN εξαναγκασμού 4+ ψηφίων, ή πληκτρολογήστε το υπάρχον PIN εξαναγκασμού και πατήστε 'ΔΙΑΓΡΑΦΗ ΤΩΡΑ' για να σβήσετε αμέσως όλο το ιστορικό συνομιλιών, τις διαδρομές και τα ιδιωτικά κλειδιά ταυτότητας."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontSize = 11.sp)
                     )
                     OutlinedTextField(
                         value = duressPinInput,
                         onValueChange = { duressPinInput = it },
-                        label = { Text("4+ Digit Duress PIN", fontSize = 11.sp) },
+                        label = { Text(AppStrings.tr(lang, "4+ Digit Duress PIN", "PIN εξαναγκασμού 4+ ψηφίων"), fontSize = 11.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -72,35 +74,35 @@ internal fun SettingsDuressDialog(
                         Button(
                             onClick = {
                                 if (onTriggerDuressWipe(duressPinInput)) {
-                                    duressFeedback = "Wipe executed. Identity & history purged."
+                                    duressFeedback = AppStrings.tr(lang, "Wipe executed. Identity & history purged.", "Η διαγραφή εκτελέστηκε. Η ταυτότητα και το ιστορικό διαγράφηκαν.")
                                     showDuressDialog = false
                                 } else {
-                                    duressFeedback = "Incorrect Duress PIN."
+                                    duressFeedback = AppStrings.tr(lang, "Incorrect Duress PIN.", "Λάθος PIN εξαναγκασμού.")
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White)
                         ) {
-                            Text("TRIGGER WIPE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(lang, "TRIGGER WIPE", "ΔΙΑΓΡΑΦΗ ΤΩΡΑ"), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Button(
                         onClick = {
                             if (onSetDuressPin(duressPinInput)) {
-                                duressFeedback = if (duressPinInput.isBlank()) "Duress PIN cleared." else "Duress PIN armed."
+                                duressFeedback = if (duressPinInput.isBlank()) AppStrings.tr(lang, "Duress PIN cleared.", "Το PIN εξαναγκασμού αφαιρέθηκε.") else AppStrings.tr(lang, "Duress PIN armed.", "Το PIN εξαναγκασμού ενεργοποιήθηκε.")
                                 showDuressDialog = false
                             } else {
-                                duressFeedback = "Enter at least 4 characters (or leave empty to clear)."
+                                duressFeedback = AppStrings.tr(lang, "Enter at least 4 characters (or leave empty to clear).", "Πληκτρολογήστε τουλάχιστον 4 χαρακτήρες (ή αφήστε κενό για αφαίρεση).")
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = p.amber, contentColor = Color.Black)
                     ) {
-                        Text("SAVE PIN", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(lang, "SAVE PIN", "ΑΠΟΘΗΚΕΥΣΗ PIN"), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDuressDialog = false }) {
-                    Text("Close", color = p.textSecondary)
+                    Text(AppStrings.tr(lang, "Close", "Κλείσιμο"), color = p.textSecondary)
                 }
             }
         )

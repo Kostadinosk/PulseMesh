@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -33,6 +34,7 @@ internal fun ColumnScope.SettingsPowerHardware(
     showProfilePickerModalState: MutableState<Boolean>,
     selectedLaneState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
     val isGreek = state.appLanguage == "el"
@@ -59,11 +61,11 @@ internal fun ColumnScope.SettingsPowerHardware(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isGreek) "Λειτουργία Εξοικονόμησης Μπαταρίας" else "Expedition Battery-Saver Mode",
+                            text = AppStrings.tr(lang, "Expedition Battery-Saver Mode", "Λειτουργία Εξοικονόμησης Μπαταρίας"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.amber)
                         )
                         Text(
-                            text = if (isGreek) "Εναλλάσσει έξυπνα τις σαρώσεις BLE & beacons για πολυήμερη αυτονομία εκτός δικτύου." else "Duty-cycles BLE scans & beacons to extend multi-day off-grid battery life.",
+                            text = AppStrings.tr(lang, "Duty-cycles BLE scans & beacons to extend multi-day off-grid battery life.", "Εναλλάσσει έξυπνα τις σαρώσεις BLE & beacons για πολυήμερη αυτονομία εκτός δικτύου."),
                             style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                         )
                     }
@@ -80,11 +82,11 @@ internal fun ColumnScope.SettingsPowerHardware(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isGreek) "Αυτόματη Ενεργοποίηση Κάτω από 20%" else "Auto-Enable Below 20% Battery",
+                            text = AppStrings.tr(lang, "Auto-Enable Below 20% Battery", "Αυτόματη Ενεργοποίηση Κάτω από 20%"),
                             style = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary, fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = if (isGreek) "Ενεργοποιεί αυτόματα το duty-cycling όταν η μπαταρία πέσει στο 20% ή χαμηλότερα." else "Automatically engages duty-cycling when battery drops to 20% or lower.",
+                            text = AppStrings.tr(lang, "Automatically engages duty-cycling when battery drops to 20% or lower.", "Ενεργοποιεί αυτόματα το duty-cycling όταν η μπαταρία πέσει στο 20% ή χαμηλότερα."),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }
@@ -116,21 +118,21 @@ internal fun ColumnScope.SettingsPowerHardware(
                             AeroGlossBadgeIcon(
                                 imageVector = Icons.Default.Memory,
                                 accentColor = p.emerald,
-                                contentDescription = "Chipset",
+                                contentDescription = AppStrings.tr(lang, "Chipset", "Chipset"),
                                 badgeSize = 30.dp,
                                 iconSize = 16.dp,
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Memory,
-                                contentDescription = "Chipset",
+                                contentDescription = AppStrings.tr(lang, "Chipset", "Chipset"),
                                 tint = p.emerald,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Universal Hardware Profile",
+                            text = AppStrings.tr(lang, "Universal Hardware Profile", "Καθολικό προφίλ υλικού"),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = p.textPrimary
@@ -145,13 +147,13 @@ internal fun ColumnScope.SettingsPowerHardware(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.heightIn(min = 36.dp)
                     ) {
-                        Text("AUTO-MATCH", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(lang, "AUTO-MATCH", "ΑΥΤΟΜΑΤΗ ΑΝΤΙΣΤΟΙΧΙΣΗ"), color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Works universally on any Android device via live OS/radio inspection plus 75+ tuned chipset driver profiles.",
+                    text = AppStrings.tr(lang, "Works universally on any Android device via live OS/radio inspection plus 75+ tuned chipset driver profiles.", "Λειτουργεί σε κάθε συσκευή Android με ζωντανό έλεγχο λειτουργικού/ραδιόφωνου και 75+ προφίλ chipset."),
                     style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -169,7 +171,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("DETECTED HOST:", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
+                            Text(AppStrings.tr(lang, "DETECTED HOST:", "ΕΝΤΟΠΙΣΜΕΝΗ ΣΥΣΚΕΥΗ:"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
                             Text(
                                 text = "${hw?.manufacturer ?: ""} ${hw?.model ?: "Android"}",
                                 style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontWeight = FontWeight.Bold)
@@ -179,11 +181,11 @@ internal fun ColumnScope.SettingsPowerHardware(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("OS / COMPUTE:", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
+                            Text(AppStrings.tr(lang, "OS / COMPUTE:", "OS / ΕΠΕΞΕΡΓΑΣΤΗΣ:"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
                             Text(
                                 text = if (hw != null) {
                                     "Android ${hw.androidRelease} (API ${hw.androidSdkInt}) • ${hw.cpuCores}C • ${hw.totalRamMb} MB"
-                                } else "Detecting...",
+                                } else AppStrings.tr(lang, "Detecting...", "Ανίχνευση..."),
                                 style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                             )
                         }
@@ -201,7 +203,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("RADIOS:", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
+                            Text(AppStrings.tr(lang, "RADIOS:", "ΡΑΔΙΟΦΩΝΑ:"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
                             Text(
                                 text = hw?.supportedRadioLayersSummary ?: "BLE 1M",
                                 style = MaterialTheme.typography.labelSmall.copy(color = p.cyan)
@@ -211,7 +213,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("ACTIVE PROFILE:", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
+                            Text(AppStrings.tr(lang, "ACTIVE PROFILE:", "ΕΝΕΡΓΟ ΠΡΟΦΙΛ:"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted))
                             Text(
                                 text = state.selectedPhoneProfile.modelName,
                                 style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontWeight = FontWeight.Bold)
@@ -229,7 +231,7 @@ internal fun ColumnScope.SettingsPowerHardware(
                 ) {
                     Icon(Icons.Default.Tune, contentDescription = null, tint = p.emerald, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("SELECT FROM 75+ PHONE PROFILES", color = p.emerald, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(lang, "SELECT FROM 75+ PHONE PROFILES", "ΕΠΙΛΟΓΗ ΑΠΟ 75+ ΠΡΟΦΙΛ ΤΗΛΕΦΩΝΩΝ"), color = p.emerald, fontWeight = FontWeight.Bold)
                 }
             }
         }

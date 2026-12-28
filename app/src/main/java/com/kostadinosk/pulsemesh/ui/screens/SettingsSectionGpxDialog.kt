@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
@@ -27,6 +28,7 @@ internal fun SettingsGpxDialog(
     gpxTextInputState: MutableState<String>,
     gpxFeedbackState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var showGpxDialog by showGpxDialogState
     var gpxTextInput by gpxTextInputState
@@ -37,7 +39,7 @@ internal fun SettingsGpxDialog(
             containerColor = p.card,
             title = {
                 Text(
-                    text = "GPX TRAIL IMPORT / EXPORT",
+                    text = AppStrings.tr(lang, "GPX TRAIL IMPORT / EXPORT", "ΕΙΣΑΓΩΓΗ / ΕΞΑΓΩΓΗ ΔΙΑΔΡΟΜΗΣ GPX"),
                     color = p.cyan,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp,
@@ -49,7 +51,7 @@ internal fun SettingsGpxDialog(
                     OutlinedTextField(
                         value = gpxTextInput,
                         onValueChange = { gpxTextInput = it },
-                        label = { Text("GPX XML Payload", fontSize = 10.sp) },
+                        label = { Text(AppStrings.tr(lang, "GPX XML Payload", "Περιεχόμενο GPX XML"), fontSize = 10.sp) },
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -65,16 +67,16 @@ internal fun SettingsGpxDialog(
                 Button(
                     onClick = {
                         val imported = onImportGpx(gpxTextInput)
-                        gpxFeedback = if (imported > 0) "Imported $imported GPX track points." else "No valid <trkpt> coordinates found."
+                        gpxFeedback = if (imported > 0) AppStrings.tr(lang, "Imported $imported GPX track points.", "Εισήχθησαν $imported σημεία διαδρομής GPX.") else AppStrings.tr(lang, "No valid <trkpt> coordinates found.", "Δεν βρέθηκαν έγκυρες συντεταγμένες <trkpt>.")
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black)
                 ) {
-                    Text("IMPORT GPX", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(lang, "IMPORT GPX", "ΕΙΣΑΓΩΓΗ GPX"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showGpxDialog = false }) {
-                    Text("Close", color = p.textSecondary)
+                    Text(AppStrings.tr(lang, "Close", "Κλείσιμο"), color = p.textSecondary)
                 }
             }
         )

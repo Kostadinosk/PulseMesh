@@ -123,7 +123,7 @@ fun EmergencySosSheetContent(
                         fontSize = 17.sp
                     )
                     Text(
-                        text = "GPS: ${"%.4f, %.4f".format(state.userLatitude ?: 0.0, state.userLongitude ?: 0.0)} • Battery ${state.realBatteryPercent}%",
+                        text = AppStrings.tr(lang, "GPS: ${"%.4f, %.4f".format(state.userLatitude ?: 0.0, state.userLongitude ?: 0.0)} • Battery ${state.realBatteryPercent}%", "GPS: ${"%.4f, %.4f".format(state.userLatitude ?: 0.0, state.userLongitude ?: 0.0)} • Μπαταρία ${state.realBatteryPercent}%"),
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp
@@ -131,7 +131,7 @@ fun EmergencySosSheetContent(
                 }
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = p.textSecondary)
+                Icon(Icons.Default.Close, contentDescription = AppStrings.tr(lang, "Close", "Κλείσιμο"), tint = p.textSecondary)
             }
         }
 

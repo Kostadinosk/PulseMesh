@@ -565,10 +565,12 @@ A new ring from the contact in the running call takes the place of that call wit
 
 The web app has no sealed frames: it uses WebRTC, whose keys are bound to the two people through the signature over the set-up. An Android phone rings with `PMC1`, because it does not know what answers. The web app answers with `PMW1`, and rings with `PMW1`; the phone answers such a ring with `PMW1`.
 
-1. Whoever called, the web app sends the offer, right after its accept, or after the phone's accept. It is a `WEBRTC_SIGNAL` whose payload is the JSON object `{"kind":"offer","callId":"...","sdp":"..."}`, signed like every call signal. The phone sends `{"kind":"answer",...}` and both send `{"kind":"ice",...}` with the same `callId`.
+1. In a call with a phone, whoever called, the web app sends the offer, right after its accept, or after the phone's accept. Between two web apps the one that called sends it, and the other sends the answer; the one that rang is told from a phone by its ring, which is `PMW1`. It is a `WEBRTC_SIGNAL` whose payload is the JSON object `{"kind":"offer","callId":"...","sdp":"..."}`, signed like every call signal. The phone sends `{"kind":"answer",...}` and both send `{"kind":"ice",...}` with the same `callId`.
 2. Each side takes these only from the contact in the call and only with its `callId`. A second offer in the same call is ignored. A candidate can arrive before the accept or the offer: it is kept, up to 64 for a call, until the offer has been applied.
 3. The phone accepts one offer that arrives before the web app's accept, while it still rings, as that accept.
 4. If WebRTC is not connected after 20 seconds, or fails, the call ends. It never goes on with frames of the mesh.
+
+The web app rings, as a phone does, for a sender whose key it holds, but not for one whose key arrived with that very ring, nor when that ring is repeated. A contact's key that was replaced without the user's doing stops calls until the user has looked at the safety number or scanned their code.
 
 What a client for `PMW1` has to do is to make and check the signatures and texts under `PMW1` in the vectors: `phoneRing`, `webAccept`, `phoneAck` and `webOffer` for a call from the phone, `webRing` and `phoneAccept` for a call to it, `end`, and `refused`, a list of texts that must be ignored. The types `WEBRTC_OFFER`, `WEBRTC_ANSWER` and `WEBRTC_ICE` are no longer used.
 

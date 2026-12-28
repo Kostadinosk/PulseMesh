@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,17 +41,34 @@ import com.kostadinosk.pulsemesh.util.TacticalRegion
 import java.util.Locale
 import kotlin.math.*
 
-enum class MapDetailLevel(val label: String, val minZoom: Int, val maxZoom: Int, val description: String) {
-    ADAPTIVE_PYRAMID("Auto Pyramid", 10, 16, "Z(cur-1)..Z(cur+2) Web Mercator Pyramid"),
-    OVERVIEW("Overview", 10, 12, "Low storage, city outlines"),
-    REGIONAL("Regional", 12, 14, "Balanced, major arterials"),
-    TACTICAL_STREETS("Tactical Streets", 13, 15, "High detail, street names & grid"),
-    EXTREME_DETAIL("Ultra Detail", 14, 16, "Maximum resolution, footpaths & alleys")
+enum class MapDetailLevel(val minZoom: Int, val maxZoom: Int) {
+    ADAPTIVE_PYRAMID(10, 16),
+    OVERVIEW(10, 12),
+    REGIONAL(12, 14),
+    TACTICAL_STREETS(13, 15),
+    EXTREME_DETAIL(14, 16);
+
+    fun label(lang: String): String = when (this) {
+        ADAPTIVE_PYRAMID -> AppStrings.tr(lang, "Auto Pyramid", "Αυτόματη πυραμίδα")
+        OVERVIEW -> AppStrings.tr(lang, "Overview", "Επισκόπηση")
+        REGIONAL -> AppStrings.tr(lang, "Regional", "Περιφέρεια")
+        TACTICAL_STREETS -> AppStrings.tr(lang, "Tactical Streets", "Δρόμοι (τακτικό)")
+        EXTREME_DETAIL -> AppStrings.tr(lang, "Ultra Detail", "Πολύ υψηλή λεπτομέρεια")
+    }
+
+    fun description(lang: String): String = when (this) {
+        ADAPTIVE_PYRAMID -> AppStrings.tr(lang, "Z(cur-1)..Z(cur+2) Web Mercator Pyramid", "Πυραμίδα Web Mercator Z(cur-1)..Z(cur+2)")
+        OVERVIEW -> AppStrings.tr(lang, "Low storage, city outlines", "Λίγος χώρος, περιγράμματα πόλεων")
+        REGIONAL -> AppStrings.tr(lang, "Balanced, major arterials", "Ισορροπημένο, κύριοι δρόμοι")
+        TACTICAL_STREETS -> AppStrings.tr(lang, "High detail, street names & grid", "Υψηλή λεπτομέρεια, ονόματα δρόμων και πλέγμα")
+        EXTREME_DETAIL -> AppStrings.tr(lang, "Maximum resolution, footpaths & alleys", "Μέγιστη ανάλυση, μονοπάτια και στενά")
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InteractiveMapAreaSelectorDialog(
+    lang: String = "en",
     initialLat: Double,
     initialLon: Double,
     initialZoom: Float = 13.0f,
@@ -150,7 +168,7 @@ fun InteractiveMapAreaSelectorDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "OFFLINE MAP AREA SELECTION",
+                                text = AppStrings.tr(lang, "OFFLINE MAP AREA SELECTION", "ΕΠΙΛΟΓΗ ΠΕΡΙΟΧΗΣ ΧΑΡΤΗ ΕΚΤΟΣ ΔΙΚΤΥΟΥ"),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
@@ -159,7 +177,7 @@ fun InteractiveMapAreaSelectorDialog(
                                 )
                             )
                             Text(
-                                text = "True Web Mercator Radius Scaling • Real OSM Slippy Tile Pyramid",
+                                text = AppStrings.tr(lang, "True Web Mercator Radius Scaling • Real OSM Slippy Tile Pyramid", "Πραγματική κλίμακα ακτίνας Web Mercator • Πυραμίδα πλακιδίων OSM"),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = p.textSecondary,
                                     fontSize = 10.sp
@@ -173,7 +191,7 @@ fun InteractiveMapAreaSelectorDialog(
                         enabled = !downloadProgress.isRunning,
                         modifier = Modifier.size(44.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = p.textSecondary)
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(lang, "Close", "Κλείσιμο"), tint = p.textSecondary)
                     }
                 }
 
@@ -331,7 +349,7 @@ fun InteractiveMapAreaSelectorDialog(
                             shape = CircleShape,
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Default.MyLocation, contentDescription = "Center GPS", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.MyLocation, contentDescription = AppStrings.tr(lang, "Center GPS", "Κεντράρισμα στο GPS"), modifier = Modifier.size(18.dp))
                         }
 
                         SmallFloatingActionButton(
@@ -341,7 +359,7 @@ fun InteractiveMapAreaSelectorDialog(
                             shape = CircleShape,
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Zoom In", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Add, contentDescription = AppStrings.tr(lang, "Zoom In", "Μεγέθυνση"), modifier = Modifier.size(18.dp))
                         }
 
                         SmallFloatingActionButton(
@@ -351,7 +369,7 @@ fun InteractiveMapAreaSelectorDialog(
                             shape = CircleShape,
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Zoom Out", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Remove, contentDescription = AppStrings.tr(lang, "Zoom Out", "Σμίκρυνση"), modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -366,7 +384,7 @@ fun InteractiveMapAreaSelectorDialog(
                     ) {
                         val mpp = OfflineRegionDownloader.calculateMetersPerPixel(centerLat, previewZoom.toDouble())
                         Text(
-                            text = "TARGET: %.4f, %.4f • r=%.0fkm • Z%.1f (%.1f m/px)".format(
+                            text = AppStrings.tr(lang, "TARGET: %.4f, %.4f • r=%.0fkm • Z%.1f (%.1f m/px)", "ΣΤΟΧΟΣ: %.4f, %.4f • r=%.0fkm • Z%.1f (%.1f m/px)").format(
                                 centerLat,
                                 centerLon,
                                 selectedRadiusKm,
@@ -386,7 +404,7 @@ fun InteractiveMapAreaSelectorDialog(
 
                 // Detail Resolution Selection
                 Text(
-                    text = "PYRAMID ZOOM DEPTH (Z${effectiveZoomRange.first}-Z${effectiveZoomRange.second}):",
+                    text = AppStrings.tr(lang, "PYRAMID ZOOM DEPTH (Z${effectiveZoomRange.first}-Z${effectiveZoomRange.second}):", "ΒΑΘΟΣ ΖΟΥΜ ΠΥΡΑΜΙΔΑΣ (Z${effectiveZoomRange.first}-Z${effectiveZoomRange.second}):"),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         color = p.textMuted,
@@ -415,7 +433,7 @@ fun InteractiveMapAreaSelectorDialog(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = level.label,
+                                    text = level.label(lang),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSel) p.emerald else p.textSecondary,
@@ -449,7 +467,7 @@ fun InteractiveMapAreaSelectorDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "RADIUS:",
+                        text = AppStrings.tr(lang, "RADIUS:", "ΑΚΤΙΝΑ:"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = p.textMuted,
@@ -501,7 +519,7 @@ fun InteractiveMapAreaSelectorDialog(
                             Text(
                                 text = String.format(
                                     Locale.US,
-                                    "Pyramid: %d tiles (~%.2f MB @ 18 KB/tile)",
+                                    AppStrings.tr(lang, "Pyramid: %d tiles (~%.2f MB @ 18 KB/tile)", "Πυραμίδα: %d πλακίδια (~%.2f MB, 18 KB/πλακίδιο)"),
                                     plannedTiles.size,
                                     estimatedSizeMb
                                 ),
@@ -514,7 +532,7 @@ fun InteractiveMapAreaSelectorDialog(
                             Text(
                                 text = String.format(
                                     Locale.US,
-                                    "Disk Cache: %d tiles (%.2f MB stored in filesDir/osm_tiles)",
+                                    AppStrings.tr(lang, "Disk Cache: %d tiles (%.2f MB stored in filesDir/osm_tiles)", "Προσωρινή μνήμη: %d πλακίδια (%.2f MB στο filesDir/osm_tiles)"),
                                     cacheStats.first,
                                     cacheStats.second / (1024.0 * 1024.0)
                                 ),
@@ -526,7 +544,7 @@ fun InteractiveMapAreaSelectorDialog(
                         }
 
                         Text(
-                            text = "[CLEAR CACHE]",
+                            text = AppStrings.tr(lang, "[CLEAR CACHE]", "[ΔΙΑΓΡΑΦΗ CACHE]"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = p.red,
                                 fontWeight = FontWeight.Bold,
@@ -579,7 +597,7 @@ fun InteractiveMapAreaSelectorDialog(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                     ) {
-                        Text("CLOSE", color = p.textSecondary)
+                        Text(AppStrings.tr(lang, "CLOSE", "ΚΛΕΙΣΙΜΟ"), color = p.textSecondary)
                     }
 
                     if (downloadProgress.isRunning) {
@@ -591,7 +609,7 @@ fun InteractiveMapAreaSelectorDialog(
                                 .weight(2f)
                                 .heightIn(min = 48.dp)
                         ) {
-                            Text("CANCEL DOWNLOAD", fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(lang, "CANCEL DOWNLOAD", "ΑΚΥΡΩΣΗ ΛΗΨΗΣ"), fontWeight = FontWeight.Bold)
                         }
                     } else {
                         Button(
@@ -632,14 +650,14 @@ fun InteractiveMapAreaSelectorDialog(
                                 text = if (!gwPeerName.isNullOrBlank()) {
                                     String.format(
                                         Locale.US,
-                                        "DOWNLOAD VIA GATEWAY %s (%d TILES)",
+                                        AppStrings.tr(lang, "DOWNLOAD VIA GATEWAY %s (%d TILES)", "ΛΗΨΗ ΜΕΣΩ ΠΥΛΗΣ %s (%d ΠΛΑΚΙΔΙΑ)"),
                                         gwPeerName.uppercase(),
                                         plannedTiles.size
                                     )
                                 } else {
                                     String.format(
                                         Locale.US,
-                                        "DOWNLOAD OFFLINE AREA (%d TILES • %.1f MB)",
+                                        AppStrings.tr(lang, "DOWNLOAD OFFLINE AREA (%d TILES • %.1f MB)", "ΛΗΨΗ ΠΕΡΙΟΧΗΣ (%d ΠΛΑΚΙΔΙΑ • %.1f MB)"),
                                         plannedTiles.size,
                                         estimatedSizeMb
                                     )

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ internal fun SettingsProfilePickerDialog(
     modifier: Modifier,
     showProfilePickerModalState: MutableState<Boolean>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var showProfilePickerModal by showProfilePickerModalState
     // Modal: 75+ Phone Profile Picker
@@ -43,7 +45,7 @@ internal fun SettingsProfilePickerDialog(
             shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = "SELECT CHIPSET PROFILE (75+ MODELS)",
+                    text = AppStrings.tr(lang, "SELECT CHIPSET PROFILE (75+ MODELS)", "ΕΠΙΛΟΓΗ ΠΡΟΦΙΛ CHIPSET (75+ ΜΟΝΤΕΛΑ)"),
                     style = MaterialTheme.typography.titleMedium.copy(
                         color = p.emerald,
                         fontWeight = FontWeight.Bold,
@@ -110,7 +112,7 @@ internal fun SettingsProfilePickerDialog(
             },
             confirmButton = {
                 TextButton(onClick = { showProfilePickerModal = false }) {
-                    Text("CLOSE", color = p.emerald)
+                    Text(AppStrings.tr(lang, "CLOSE", "ΚΛΕΙΣΙΜΟ"), color = p.emerald)
                 }
             }
         )

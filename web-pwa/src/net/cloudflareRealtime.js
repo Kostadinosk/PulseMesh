@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { t } from "../i18n.js";
 import {
   decryptAccountVault,
   deriveLegacy100kVaultUnlockProof,
@@ -89,10 +90,10 @@ export async function claimUsernameAccount({
   pubKeyB64
 }) {
   const norm = normalizeUsername(username);
-  if (norm.length < 3) throw new Error("Username must be 3-24 characters");
+  if (norm.length < 3) throw new Error(t("userLen"));
   const cleanPin = String(pin || "").trim();
   if (!isValidVaultPassphrase(cleanPin)) {
-    throw new Error("Enter a strong passphrase of at least 12 characters (non-numeric; short PINs are not allowed for vaults)");
+    throw new Error(t("strongPass"));
   }
 
   const saltHex = randomHex(16);
@@ -153,10 +154,10 @@ export async function updateAccountVaultPassphrase({
   claimedAt = Date.now()
 }) {
   const norm = normalizeUsername(username);
-  if (norm.length < 3) throw new Error("Username must be 3-24 characters");
+  if (norm.length < 3) throw new Error(t("userLen"));
   const cleanPass = String(newPassphrase || "").trim();
   if (!isValidUniversalAccountSecret(cleanPass)) {
-    throw new Error("Passphrase must be at least 12 non-numeric characters");
+    throw new Error(t("pass12"));
   }
   const saltBytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const saltHex = Array.from(saltBytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -206,11 +207,11 @@ export async function recoverUsernameAccount({
   secret
 }) {
   const norm = normalizeUsername(username);
-  if (norm.length < 3) throw new Error("Username must be 3-24 characters");
+  if (norm.length < 3) throw new Error(t("userLen"));
   const cleanSecret = String(secret || "").trim();
   const isRecoveryKey = /^PMRK-/i.test(cleanSecret);
   if (!cleanSecret || (!isRecoveryKey && !isValidLegacyAccountSecret(cleanSecret))) {
-    throw new Error("Account passphrase (12+ chars), legacy secret, or PMRK-... Recovery Key is required");
+    throw new Error(t("needSecret"));
   }
   const unlockSecret = isRecoveryKey ? normalizeRecoveryKey(cleanSecret) : cleanSecret;
   const unlockProof = await deriveVaultUnlockProof(norm, unlockSecret);
@@ -226,7 +227,7 @@ export async function recoverUsernameAccount({
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {
-    throw new Error(data.error || `Vault unlock failed (HTTP ${res.status})`);
+    throw new Error(data.error || t("vaultFail", { s: res.status }));
   }
 
   let vault = null;
@@ -237,7 +238,7 @@ export async function recoverUsernameAccount({
     vault = await decryptAccountVault(norm, data.saltHex, normalizeRecoveryKey(cleanSecret), data.recoveryVault);
   }
   if (!vault) {
-    throw new Error("Incorrect Password, PIN, or Recovery Key");
+    throw new Error(t("wrongSecret"));
   }
   return { username: norm, vault };
 }

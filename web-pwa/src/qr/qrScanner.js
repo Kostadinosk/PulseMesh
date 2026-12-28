@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { t } from "../i18n.js";
+
 /**
  * PulseMesh v2.0 Browser QR Camera Scanner + URI Router
  * Uses native BarcodeDetector when available with graceful paste/manual fallback.
@@ -94,7 +96,7 @@ export function createCameraQrScanner(videoEl, onDetected, onStatus) {
       rafId = requestAnimationFrame(tick);
       return true;
     } catch (err) {
-      onStatus?.(`Camera permission denied or unavailable (${err.message || err}). Paste invite URI below.`);
+      onStatus?.(t("camDenied", { err: err.message || err }));
       stop();
       return false;
     }

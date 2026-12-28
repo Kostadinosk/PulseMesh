@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -27,6 +28,7 @@ internal fun SettingsChannelDialog(
     editChannelDialogState: MutableState<Boolean>,
     tempChannelState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var editChannelDialog by editChannelDialogState
     var tempChannel by tempChannelState
@@ -34,18 +36,18 @@ internal fun SettingsChannelDialog(
         AlertDialog(
             onDismissRequest = { editChannelDialog = false },
             containerColor = p.card,
-            title = { Text("Change Mesh Channel", color = p.cyan) },
+            title = { Text(AppStrings.tr(lang, "Change Mesh Channel", "Αλλαγή καναλιού mesh"), color = p.cyan) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     Text(
-                        "Set the same channel identifier on all phones so they discover each other.",
+                        AppStrings.tr(lang, "Set the same channel identifier on all phones so they discover each other.", "Ορίστε το ίδιο αναγνωριστικό καναλιού σε όλα τα τηλέφωνα ώστε να βρίσκουν το ένα το άλλο."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = tempChannel,
                         onValueChange = { tempChannel = it.trim().lowercase().replace(" ", "_") },
-                        label = { Text("Channel Identifier", color = p.textSecondary) },
+                        label = { Text(AppStrings.tr(lang, "Channel Identifier", "Αναγνωριστικό καναλιού"), color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.cyan,
@@ -67,12 +69,12 @@ internal fun SettingsChannelDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.cyan)
                 ) {
-                    Text("Connect", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(lang, "Connect", "Σύνδεση"), color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editChannelDialog = false }) {
-                    Text("Cancel", color = p.textSecondary)
+                    Text(AppStrings.tr(lang, "Cancel", "Ακύρωση"), color = p.textSecondary)
                 }
             }
         )

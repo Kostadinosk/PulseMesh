@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,7 @@ internal fun SettingsCallsignDialog(
     editCallsignDialogState: MutableState<Boolean>,
     tempCallsignState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var editCallsignDialog by editCallsignDialogState
     var tempCallsign by tempCallsignState
@@ -33,13 +35,13 @@ internal fun SettingsCallsignDialog(
         AlertDialog(
             onDismissRequest = { editCallsignDialog = false },
             containerColor = p.card,
-            title = { Text("Update Operator Callsign", color = p.emerald) },
+            title = { Text(AppStrings.tr(lang, "Update Operator Callsign", "Αλλαγή διακριτικού χειριστή"), color = p.emerald) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = tempCallsign,
                         onValueChange = { tempCallsign = it },
-                        label = { Text("Callsign", color = p.textSecondary) },
+                        label = { Text(AppStrings.tr(lang, "Callsign", "Διακριτικό"), color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.emerald,
@@ -61,12 +63,12 @@ internal fun SettingsCallsignDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.emerald)
                 ) {
-                    Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(lang, "Save", "Αποθήκευση"), color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editCallsignDialog = false }) {
-                    Text("Cancel", color = p.textSecondary)
+                    Text(AppStrings.tr(lang, "Cancel", "Ακύρωση"), color = p.textSecondary)
                 }
             }
         )

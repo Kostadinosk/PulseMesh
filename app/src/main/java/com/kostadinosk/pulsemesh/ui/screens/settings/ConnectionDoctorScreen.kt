@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.settings
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -41,6 +42,7 @@ import com.kostadinosk.pulsemesh.ui.theme.pulseSurfaceCard
  */
 @Composable
 fun ConnectionDoctorCard(
+    lang: String = "en",
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalPulseTokens.current
@@ -57,46 +59,46 @@ fun ConnectionDoctorCard(
             .testTag("connection_doctor_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        ConnectionChecklistRows(snap)
+        ConnectionChecklistRows(snap = snap, lang = lang)
 
         Text(
-            text = "Connection Doctor (Diagnostics)",
+            text = AppStrings.tr(lang, "Connection Doctor (Diagnostics)", "Ιατρός σύνδεσης (διαγνωστικά)"),
             color = p.textPrimary,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp
         )
         Text(
-            text = "BLE: ${if (snap.bleEnabled) "ON" else "OFF"} | Perms: ${if (snap.blePermissionsOk) "OK" else "MISSING"} | Adv: ${if (snap.bleAdvertising) "ACTIVE" else "STOPPED"} (Err: ${snap.lastAdvertiseFailureLabel})",
+            text = AppStrings.tr(lang, "BLE: ${if (snap.bleEnabled) "ON" else "OFF"} | Perms: ${if (snap.blePermissionsOk) "OK" else "MISSING"} | Adv: ${if (snap.bleAdvertising) "ACTIVE" else "STOPPED"} (Err: ${snap.lastAdvertiseFailureLabel})", "BLE: ${if (snap.bleEnabled) "ΝΑΙ" else "ΟΧΙ"} | Άδειες: ${if (snap.blePermissionsOk) "OK" else "ΛΕΙΠΟΥΝ"} | Διαφήμιση: ${if (snap.bleAdvertising) "ΕΝΕΡΓΗ" else "ΣΤΑΜΑΤΗΜΕΝΗ"} (Σφάλμα: ${snap.lastAdvertiseFailureLabel})"),
             color = p.textPrimary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp
         )
         Text(
-            text = "Scan: ${if (snap.bleScanning) "ACTIVE" else "OFF"} | Fallback Unfiltered: ${snap.unfilteredSoftwareFallbackActive}\nFilters: ${snap.activeScanFilters.ifEmpty { listOf("None") }.joinToString(", ")}",
+            text = AppStrings.tr(lang, "Scan: ${if (snap.bleScanning) "ACTIVE" else "OFF"} | Fallback Unfiltered: ${snap.unfilteredSoftwareFallbackActive}\nFilters: ${snap.activeScanFilters.ifEmpty { listOf("None") }.joinToString(", ")}", "Σάρωση: ${if (snap.bleScanning) "ΕΝΕΡΓΗ" else "ΟΧΙ"} | Εφεδρική χωρίς φίλτρο: ${snap.unfilteredSoftwareFallbackActive}\nΦίλτρα: ${snap.activeScanFilters.ifEmpty { listOf("Κανένα") }.joinToString(", ")}"),
             color = p.textSecondary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp
         )
         Text(
-            text = "Scans (60s): total=${snap.scanResultsTotal60s}, V2=${snap.scanResultsV2Uuid60s}, legacy=${snap.scanResultsLegacy60s}, unresolved=${snap.scanResultsUnresolved60s}",
+            text = AppStrings.tr(lang, "Scans (60s): total=${snap.scanResultsTotal60s}, V2=${snap.scanResultsV2Uuid60s}, legacy=${snap.scanResultsLegacy60s}, unresolved=${snap.scanResultsUnresolved60s}", "Σαρώσεις (60δ): σύνολο=${snap.scanResultsTotal60s}, V2=${snap.scanResultsV2Uuid60s}, legacy=${snap.scanResultsLegacy60s}, άλυτα=${snap.scanResultsUnresolved60s}"),
             color = p.textSecondary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp
         )
         Text(
-            text = "Links: GATT=${snap.connectedGattLinks}, L2CAP=${snap.connectedL2capLinks}, Handshakes=${snap.activeHandshakes}, Blacklist=${snap.blacklistedMacs}",
+            text = AppStrings.tr(lang, "Links: GATT=${snap.connectedGattLinks}, L2CAP=${snap.connectedL2capLinks}, Handshakes=${snap.activeHandshakes}, Blacklist=${snap.blacklistedMacs}", "Συνδέσεις: GATT=${snap.connectedGattLinks}, L2CAP=${snap.connectedL2capLinks}, χειραψίες=${snap.activeHandshakes}, μαύρη λίστα=${snap.blacklistedMacs}"),
             color = p.textSecondary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp
         )
         Text(
-            text = "Wi-Fi Aware: ${if (snap.wifiAwareAvailable) "AVAILABLE" else "UNAVAILABLE"} | Wi-Fi Direct: ${snap.wifiDirectState} (Fail: ${snap.lastWifiDirectFailureReason})\nWi-Fi Join: ${snap.lastWifiJoinReason}",
+            text = AppStrings.tr(lang, "Wi-Fi Aware: ${if (snap.wifiAwareAvailable) "AVAILABLE" else "UNAVAILABLE"} | Wi-Fi Direct: ${snap.wifiDirectState} (Fail: ${snap.lastWifiDirectFailureReason})\nWi-Fi Join: ${snap.lastWifiJoinReason}", "Wi-Fi Aware: ${if (snap.wifiAwareAvailable) "ΔΙΑΘΕΣΙΜΟ" else "ΜΗ ΔΙΑΘΕΣΙΜΟ"} | Wi-Fi Direct: ${snap.wifiDirectState} (Αποτυχία: ${snap.lastWifiDirectFailureReason})\nΣύνδεση Wi-Fi: ${snap.lastWifiJoinReason}"),
             color = p.textSecondary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp
         )
         Text(
-            text = "Hybrid: ${if (snap.internetModeEnabled) "ON" else "OFF"} | Relay: ${if (snap.relayConfigured) snap.activeRelayHost else "Not configured"}",
+            text = AppStrings.tr(lang, "Hybrid: ${if (snap.internetModeEnabled) "ON" else "OFF"} | Relay: ${if (snap.relayConfigured) snap.activeRelayHost else "Not configured"}", "Υβριδικό: ${if (snap.internetModeEnabled) "ΝΑΙ" else "ΟΧΙ"} | Αναμεταδότης: ${if (snap.relayConfigured) snap.activeRelayHost else "Μη ρυθμισμένος"}"),
             color = if (snap.internetModeEnabled && !snap.relayConfigured) tokens.statusWarning else p.textPrimary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp
@@ -104,7 +106,7 @@ fun ConnectionDoctorCard(
 
         if (snap.events.isNotEmpty()) {
             Text(
-                text = "Recent Reason Codes:",
+                text = AppStrings.tr(lang, "Recent Reason Codes:", "Πρόσφατοι κωδικοί αιτίας:"),
                 color = p.textPrimary,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp
@@ -128,16 +130,16 @@ fun ConnectionDoctorCard(
                     val report = ConnectionDoctor.exportSafeTextLog()
                     runCatching {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("PulseMesh Connection Doctor", report))
+                        cm?.setPrimaryClip(ClipData.newPlainText(AppStrings.tr(lang, "PulseMesh Connection Doctor", "Ιατρός σύνδεσης PulseMesh"), report))
                     }
-                    exportedNotice = "Copied privacy-safe log to clipboard."
+                    exportedNotice = AppStrings.tr(lang, "Copied privacy-safe log to clipboard.", "Το αρχείο καταγραφής (χωρίς προσωπικά δεδομένα) αντιγράφηκε.")
                 },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("connection_doctor_copy_btn")
             ) {
-                Text("Copy Safe Log", fontSize = 12.sp)
+                Text(AppStrings.tr(lang, "Copy Safe Log", "Αντιγραφή καταγραφής"), fontSize = 12.sp)
             }
             Button(
                 onClick = {
@@ -145,20 +147,20 @@ fun ConnectionDoctorCard(
                     runCatching {
                         val share = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "PulseMesh Connection Doctor Log")
+                            putExtra(Intent.EXTRA_SUBJECT, AppStrings.tr(lang, "PulseMesh Connection Doctor Log", "Καταγραφή ιατρού σύνδεσης PulseMesh"))
                             putExtra(Intent.EXTRA_TEXT, report)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        context.startActivity(Intent.createChooser(share, "Export Connection Doctor Log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        context.startActivity(Intent.createChooser(share, AppStrings.tr(lang, "Export Connection Doctor Log", "Εξαγωγή καταγραφής ιατρού σύνδεσης")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
-                    exportedNotice = "Opened share sheet with safe log."
+                    exportedNotice = AppStrings.tr(lang, "Opened share sheet with safe log.", "Άνοιξε η κοινοποίηση με την ασφαλή καταγραφή.")
                 },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("connection_doctor_export_btn")
             ) {
-                Text("Export Log", fontSize = 12.sp)
+                Text(AppStrings.tr(lang, "Export Log", "Εξαγωγή"), fontSize = 12.sp)
             }
         }
         if (exportedNotice.isNotBlank()) {
@@ -169,19 +171,19 @@ fun ConnectionDoctorCard(
 
 
 @Composable
-private fun ConnectionChecklistRows(snap: com.kostadinosk.pulsemesh.service.ConnectionDoctorSnapshot) {
+private fun ConnectionChecklistRows(lang: String, snap: com.kostadinosk.pulsemesh.service.ConnectionDoctorSnapshot) {
     val p = LocalPulseTokens.current.palette
-    val steps = remember(snap) { com.kostadinosk.pulsemesh.service.ConnectionChecklist.build(snap) }
+    val steps = remember(snap, lang) { com.kostadinosk.pulsemesh.service.ConnectionChecklist.build(snap, lang) }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("connection_checklist"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Connection check", color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(AppStrings.tr(lang, "Connection check", "Έλεγχος σύνδεσης"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         steps.forEach { step ->
             val (mark, color) = when (step.status) {
-                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.OK -> "OK" to p.emerald
-                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.WARN -> "CHECK" to p.amber
-                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.FAIL -> "FIX" to p.red
+                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.OK -> AppStrings.tr(lang, "OK", "OK") to p.emerald
+                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.WARN -> AppStrings.tr(lang, "CHECK", "ΕΛΕΓΧΟΣ") to p.amber
+                com.kostadinosk.pulsemesh.service.ConnectionChecklist.Status.FAIL -> AppStrings.tr(lang, "FIX", "ΔΙΟΡΘΩΣΗ") to p.red
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
