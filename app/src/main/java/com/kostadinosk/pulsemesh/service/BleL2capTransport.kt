@@ -156,6 +156,12 @@ class BleL2capTransport(
 
     fun hasActiveChannel(): Boolean = activeChannels.values.any { it.socket.isConnected && it.authenticated }
 
+    /** True if [nodeId] is the phone at the other end of a channel. A group or "ALL" is nobody's. */
+    fun reaches(nodeId: String): Boolean = activeChannels.values.any {
+        it.socket.isConnected && it.authenticated && it.peerNodeId.isNotBlank() &&
+            PeerKeyPolicy.idHex(it.peerNodeId) == PeerKeyPolicy.idHex(nodeId)
+    }
+
     @SuppressLint("MissingPermission")
     fun startServer() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return

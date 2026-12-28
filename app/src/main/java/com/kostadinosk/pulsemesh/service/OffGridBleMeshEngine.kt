@@ -657,6 +657,16 @@ class OffGridBleMeshEngine(
     // 1-slot latest-frame buffer for VOICE packets over BLE GATT 0000CAFF
     val bleVoiceTxChannel = Channel<String>(capacity = 3, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     // File chunks wait in their own queue: they neither push out messages nor are pushed out by newer chunks.
+    /** Set by the app: the whole ID behind the short one that a packet may be addressed to. */
+    var fullIdOf: (String) -> String = { it }
+
+    /** True if [dstNodeId] is at the other end of an L2CAP channel, so it needs no second copy over GATT. */
+    private fun isOnL2cap(dstNodeId: String) = l2capTransport.reaches(fullIdOf(dstNodeId))
+
+    /** Only tests set it: what is written to GATT. */
+    @Volatile
+    internal var gattLineTapForTest: ((String) -> Unit)? = null
+
     private val bulkTxChannel = Channel<String>(capacity = Channel.UNLIMITED)
     private val bulkTxPending = java.util.concurrent.atomic.AtomicInteger()
 
@@ -764,7 +774,11 @@ class OffGridBleMeshEngine(
                 val fileChunkJson = bulkTxChannel.tryReceive().getOrNull()
                 if (fileChunkJson != null) {
                     try {
-                        if (!l2capTransport.sendJsonLine(fileChunkJson)) sendGattPacketSerialized(fileChunkJson)
+                        // L2CAP may have taken it only for someone else: then it goes over GATT too.
+                        val chunk = CompactMeshProtocol.decodeLineAuto(fileChunkJson, "BLE L2CAP")
+                        val isThere = chunk != null && l2capTransport.sendCompactOrJson(chunk, useCompactBinary = true) &&
+                            isOnL2cap(chunk.dstNodeId)
+                        if (!isThere) sendGattPacketSerialized(fileChunkJson)
                     } finally {
                         bulkTxPending.decrementAndGet()
                     }
@@ -1438,6 +1452,10 @@ class OffGridBleMeshEngine(
         return l2capTransport.sendCompactOrJson(packet, useCompactBinary = useCompactBinary)
     }
 
+    /** As [sendOverL2cap], but false unless a channel to the phone the packet is for took it. */
+    fun sendOverL2capToRecipient(packet: WireMeshPacket, useCompactBinary: Boolean = true): Boolean =
+        sendOverL2cap(packet, useCompactBinary) && isOnL2cap(packet.dstNodeId)
+
     /** The text line that goes over GATT for [packet]. */
     internal fun gattWireLine(packet: WireMeshPacket, useCompactBinary: Boolean): String =
         if (useCompactBinary && CompactMeshProtocol.canCarry(packet)) {
@@ -1480,7 +1498,9 @@ class OffGridBleMeshEngine(
                     packet.type == "CALL_AUDIO"
                 if (isBulkOrVoice && l2capTransport.hasActiveChannel()) {
                     val sentViaL2cap = l2capTransport.sendCompactOrJson(packet, useCompactBinary = useCompactBinary)
-                    if (sentViaL2cap) return@launch
+                    // A long message, such as a file's offer, is for one phone that may not be on a channel.
+                    val isVoice = packet.type == "VOICE_PTT" || packet.type == "CALL_AUDIO"
+                    if (sentViaL2cap && (isVoice || isOnL2cap(packet.dstNodeId))) return@launch
                 }
                 sendGattFrameChunked(gattWireLine(packet, useCompactBinary), packet.type)
             } else {
@@ -2289,6 +2309,7 @@ class OffGridBleMeshEngine(
     private suspend fun sendGattPacketSerialized(jsonString: String) {
         val cleanJson = jsonString.trim()
         if (cleanJson.isEmpty()) return
+        gattLineTapForTest?.invoke(cleanJson)
         val fullBytes = ("\n" + cleanJson + "\n").toByteArray(Charsets.UTF_8)
         if (fullBytes.isEmpty()) return
 

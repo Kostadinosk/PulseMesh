@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.MeshGroup
+import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.SendProbe
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
@@ -257,6 +258,58 @@ class FileDeliveryTest : PeerIdentityTestBase() {
 
         assertEquals(96, chunks().size)
         assertEquals(0, radioChunks(SendProbe.Link.BLUETOOTH))
+    }
+
+    /** An authenticated L2CAP channel to the phone [peer]. */
+    private fun l2capChannelTo(vm: MeshViewModel, peer: String) {
+        @Suppress("DEPRECATION")
+        val socket = android.bluetooth.BluetoothAdapter.getDefaultAdapter()
+            .getRemoteDevice("AA:BB:CC:DD:EE:FF")
+            .createRfcommSocketToServiceRecord(java.util.UUID.randomUUID())
+        socket.connect()
+        // The shadow's pipe is small, so it is drained as it fills.
+        val written = org.robolectric.Shadows.shadowOf(socket).outputStreamSink
+        kotlin.concurrent.thread(isDaemon = true) {
+            val buffer = ByteArray(512)
+            runCatching { while (written.read(buffer) >= 0) Unit }
+        }
+        val transport = vm.offGridBleEngine.l2capTransport
+        val state = Class.forName(transport.javaClass.name + "\$ChannelState").declaredConstructors
+            .first { it.parameterCount == 4 }.apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val channels = transport.javaClass.getDeclaredField("activeChannels").apply { isAccessible = true }
+            .get(transport) as MutableMap<String, Any>
+        channels["AA:BB"] = state.newInstance(socket, true, peer, 0)
+    }
+
+    /** The types of what was written to GATT for a file sent to a contact, with an L2CAP channel to [channelTo]. */
+    private fun gattTypesWithAChannel(channelTo: (Phone) -> String): List<String> {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        vm.toggleInternetEnabled(false)
+        l2capChannelTo(vm, channelTo(b))
+        val gatt = Collections.synchronizedList(mutableListOf<String>())
+        vm.offGridBleEngine.gattLineTapForTest = { gatt += it }
+        fun types() = gatt.toList().mapNotNull { CompactMeshProtocol.decodeLineAuto(it, "BLE GATT")?.type }
+
+        vm.sendFileAttachment(thread, "a.bin", "application/octet-stream", bytes(5_000))
+        settle(8_000) { vm.offGridBleEngine.pendingFileFrames() == 0 && chunks().size == 3 && types().count { it == "FILE_CHUNK" } >= 3 }
+        return types()
+    }
+
+    @Test
+    fun anL2capChannelToAThirdPhoneDoesNotKeepAFileOffGatt() {
+        val types = gattTypesWithAChannel { "0x1111222233334444" }
+
+        assertEquals("$types", 3, types.count { it == "FILE_CHUNK" })
+        assertTrue("the offer too: $types", "E2EE_DM" in types)
+    }
+
+    @Test
+    fun aRecipientOnAnL2capChannelIsNotSentTheFileAgainOverGatt() {
+        val types = gattTypesWithAChannel { it.id }
+
+        assertEquals("$types", 0, types.count { it == "FILE_CHUNK" })
     }
 
     // --- A lost offer ---------------------------------------------------------------------------

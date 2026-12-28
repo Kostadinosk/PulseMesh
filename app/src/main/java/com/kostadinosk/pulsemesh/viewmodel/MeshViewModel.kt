@@ -945,6 +945,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         offGridBleEngine.isIdentitySetupInProgress = identitySetupGate
         autoHotspotNegotiator.isIdentitySetupInProgress = identitySetupGate
+        offGridBleEngine.fullIdOf = { fullIdOf(it) }
         offGridBleEngine.onImmediatePeerRegistered = { nodeId, callsign, lat, lng, battery, rssi, isHost, transport ->
             registerOrUpdatePeerInstant(
                 peerNodeId = nodeId,
@@ -2599,7 +2600,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 autoHotspotNegotiator.sendCompactPacket(packet, useCompactBinary = useCompactBinary)
             }
             com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier.BLE_L2CAP -> {
-                if (!offGridBleEngine.sendOverL2cap(packet, useCompactBinary = useCompactBinary)) {
+                if (!offGridBleEngine.sendOverL2capToRecipient(packet, useCompactBinary = useCompactBinary)) {
                     offGridBleEngine.sendOverGatt(packet, useCompactBinary = useCompactBinary)
                 }
             }
