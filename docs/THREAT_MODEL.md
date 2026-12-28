@@ -16,6 +16,7 @@
 | **Hiding BLE/Wi-Fi/LoRa physical presence or callsign** | **No** | BLE `0xCAFE`/`0xCAFF` beacons and Wi-Fi Direct SSIDs broadcast unencrypted node IDs, callsigns, battery, and optional GPS coordinates. |
 | **Hiding Double Ratchet message headers & traffic patterns** | **No** | `PMDR3:` headers (`dh`, `n`, `pn`, and handshake `ik`/`ek`/`spkId`), message sizes, and timestamps are visible to relays and local mesh forwarders. |
 | **Hiding IP addresses from the Cloudflare relay** | **No** | When Hybrid Internet Mode is enabled, the relay sees client IPs, `pm3_` topic subscriptions, `@username` inbox fetches, and timing correlation. |
+| **Silent replacement of a contact's key** | **Phones: yes. Web app contacts: partly** | A phone's ID is the hash of its key, so no other key is accepted under it. A web app ID is not: if you checked that contact's safety number, a new key pauses sending until you check again. If you never checked it, a swap is visible ("Security key changed"), not impossible. See 3.1. |
 | **Defense against a compromised OS, malware, or live unlocked seizure** | **No** | Malware with root/accessibility access or an adversary who seizes an unlocked device can read active chat history and session keys. |
 | **Post-quantum confidentiality ("harvest now, decrypt later")** | **No** | `PMDR3:` uses classical NIST `P-256` ECDH/ECDSA (no ML-KEM / hybrid PQ layer yet). |
 
@@ -58,6 +59,16 @@ If the Cloudflare Worker is compromised or operated by an adversary:
   - Read `PMDR3:` DM plaintexts, `PM3:` channel plaintexts, or `PV3:` vault contents.
   - Forge an ECDSA `P-256` `PM_CLAIM_V2` claim signature or a `PM_SPK_V3` signed prekey signature for an identity key it does not control.
   - Silently downgrade a `v2.1.6+` sender to static ECDH (`E2EE_ECDH_V2:`) or plaintext (senders fail closed on invalid prekeys or broken ratchet state).
+
+### 3.1 When a contact's key or @username changes
+
+| What changed | What the app does |
+| :--- | :--- |
+| A contact whose safety number you checked, or the new holder of their @username | The chat says "Security key changed" and nothing is sent until you check the safety number or scan their code again. Waiting messages stay on the phone. |
+| Any other contact or @username | The chat says "Security key changed. This can be a new phone, or someone else." Sending works. Messages written before the change are not sent to the new key by themselves. |
+| A new key with a proof signed by the old one | A note in the chat. |
+
+The warning is only as good as the check. For a contact nobody verified, someone who can offer a key can swap it, and you see that it happened only if you read the warning. A first key is trusted as it arrives. Compare the 60 digit safety number, or scan the code, for anyone who matters.
 
 ---
 
