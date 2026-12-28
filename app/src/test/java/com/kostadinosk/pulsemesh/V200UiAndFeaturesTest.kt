@@ -245,8 +245,7 @@ class V200UiAndFeaturesTest {
                     onToggleTorchMorse = {}, onToggleSiren = {}
                 )
                 SafetyNumberSheetContent(
-                    localNodeId = "0x1", localPublicKey = "K1", peerNodeId = "0x2",
-                    peerCallsign = "Peer", peerPublicKey = "K2", isKeyChangedWarning = false,
+                    localNodeId = "0x1", peerNodeId = "0x2", peerCallsign = "Peer", safetyNumber = null,
                     isVerified = false, appLanguage = "en", onMarkVerified = {},
                     onScanPeerQr = {}, onDismiss = {}
                 )

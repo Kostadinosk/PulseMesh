@@ -3,7 +3,6 @@
 
 package com.kostadinosk.pulsemesh.viewmodel.controllers
 
-import com.kostadinosk.pulsemesh.crypto.SafetyNumberUtil
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.service.EncryptedBackupManager
 import com.kostadinosk.pulsemesh.service.PulseMeshBackupPayload
@@ -13,23 +12,12 @@ import java.security.MessageDigest
 
 /**
  * Cohesive controller extracted from MeshViewModel handling encrypted offline `.pmbackup`
- * export/import, 60-digit Safety Number computation, and Decoy PIN / Burn TTL preferences.
+ * export/import and Decoy PIN / Burn TTL preferences.
  */
 class OfflineBackupController(
     private val prefs: DevicePreferences,
     private val securityController: SecurityController
 ) {
-
-    fun computePeerSafetyNumber(state: MeshUiState, peerNodeId: String): String {
-        val peerPub = state.conversations.firstOrNull { it.peerNodeId == peerNodeId }?.safetyFingerprint?.takeIf { it.isNotBlank() }
-            ?: peerNodeId
-        return SafetyNumberUtil.compute60DigitSafetyNumber(
-            localNodeId = state.localNodeId,
-            localPublicKey = state.ecPublicKey.ifBlank { state.localNodeId },
-            peerNodeId = peerNodeId,
-            peerPublicKey = peerPub
-        )
-    }
 
     fun exportEncryptedBackupEnvelope(state: MeshUiState, passphrase: String): Result<String> {
         return runCatching {

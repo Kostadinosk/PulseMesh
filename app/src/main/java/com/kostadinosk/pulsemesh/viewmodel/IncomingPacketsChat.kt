@@ -389,7 +389,10 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
                 // A different key of a verified contact waits for the user. Nothing is answered until then.
                 if (keyDecision == PeerKeyPolicy.Decision.HOLD_PENDING) return false
                 // A sender with another key is asked to start over, which proves its key. The session stays.
-                if (keyDecision == null || isKeyInUse(keyDecision)) resetSessionOnRequest(identityId)
+                // It also stays for a first message sent again: anyone can do that.
+                if ((keyDecision == null || isKeyInUse(keyDecision)) &&
+                    !securityController.isAnsweredHandshake(identityId, packet.payload)
+                ) resetSessionOnRequest(identityId)
                 val nowResync = System.currentTimeMillis()
                 val resyncKey = "${normSrc}_${packet.packetId}"
                 val lastSent = lastKeyResyncSentMs[resyncKey] ?: 0L

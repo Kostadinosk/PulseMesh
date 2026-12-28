@@ -444,6 +444,36 @@ class TacticalNotificationManager(private val context: Context) {
         cancelChatNotification(context, threadId)
     }
 
+    private fun previewOf(message: String) = when {
+        message.startsWith("[[PM_IMAGE]]:") || message.startsWith("[[PM_IMG]]:") -> "📷 Sent an off-grid tactical photo"
+        message.startsWith("[[PM_VOICENOTE]]:") -> "🎙️ Sent a voice note"
+        message.startsWith("[[PM_VOICEDROP]]:") || message.startsWith("[[PM_AUDIO]]:") -> "🎙️ Sent a voice note"
+        else -> message
+    }
+
+    /**
+     * The message that the notification of [threadId] shows was edited to [newText], or unsent (null). The old text
+     * goes. Nothing happens if the notification shows another message.
+     */
+    @SuppressLint("MissingPermission")
+    fun replaceChatText(threadId: String, oldText: String, newText: String?) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val id = notificationIdForThread(threadId)
+        val shown = manager.activeNotifications.firstOrNull { it.id == id }?.notification ?: return
+        if (shown.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() != previewOf(oldText)) return
+        if (newText == null) {
+            manager.cancel(id)
+            return
+        }
+        val preview = previewOf(newText)
+        val updated = Notification.Builder.recoverBuilder(context, shown)
+            .setContentText(preview)
+            .setStyle(Notification.BigTextStyle().bigText(preview))
+            .setOnlyAlertOnce(true)
+            .build()
+        runCatching { manager.notify(id, updated) }
+    }
+
     @SuppressLint("MissingPermission")
     fun showChatNotification(
         threadId: String,
@@ -455,12 +485,7 @@ class TacticalNotificationManager(private val context: Context) {
         if (!hasNotificationPermission()) return
         ensureChannelsCreated()
 
-        val cleanPreview = when {
-            messagePreview.startsWith("[[PM_IMAGE]]:") || messagePreview.startsWith("[[PM_IMG]]:") -> "📷 Sent an off-grid tactical photo"
-            messagePreview.startsWith("[[PM_VOICENOTE]]:") -> "🎙️ Sent a voice note"
-            messagePreview.startsWith("[[PM_VOICEDROP]]:") || messagePreview.startsWith("[[PM_AUDIO]]:") -> "🎙️ Sent a voice note"
-            else -> messagePreview
-        }
+        val cleanPreview = previewOf(messagePreview)
 
         val notifId = notificationIdForThread(threadId)
         val openChatIntent = Intent(context, MainActivity::class.java).apply {

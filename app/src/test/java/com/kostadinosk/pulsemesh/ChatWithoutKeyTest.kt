@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh
 
+import com.kostadinosk.pulsemesh.viewmodel.acceptChangedPeerKey
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
 import com.kostadinosk.pulsemesh.model.MeshNode
@@ -125,15 +126,18 @@ class ChatWithoutKeyTest : PeerIdentityTestBase() {
         assertTrue("the user is told", vm.uiState.value.conversations.single { it.threadId == "dm_$short" }.isKeyChangedWarning)
         assertEquals("nothing leaves before that", 0, vm.write("dm_$short", "who are you?").size)
         val before = vm.getPendingDtnPacketsSnapshot().map { it.packetId }.toSet()
-        vm.acceptChangedPeerKey(short)
+        vm.acceptChangedPeerKey(short, contact.pk)
         idle()
         val sent = vm.getPendingDtnPacketsSnapshot().filter { it.type == "E2EE_DM" && it.packetId !in before }
         assertTrue("the waiting message goes out", sent.any { opens(vm, contact, it) == "who are you?" })
-        vm.receive(dm(vm, contact, "now it works"), announce(attacker))
+        vm.receive(dm(vm, contact, "now it works"))
         assertTrue("now it works" in vm.contents("dm_$short"))
         val reply = vm.write("dm_$short", "good")
         assertTrue(reply.any { opens(vm, contact, it) == "good" })
         reply.forEach { assertNull(opens(vm, attacker, it)) }
+        // The contact is verified now, so a key that someone else offers pauses the chat.
+        vm.receive(announce(attacker))
+        assertEquals("nothing is sent", 0, vm.write("dm_$short", "secret").size)
     }
 
     @Test

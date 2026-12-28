@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.viewmodel.controllers
 
+import com.kostadinosk.pulsemesh.model.KeyNotice
 import android.content.Context
 import android.util.Log
 import com.kostadinosk.pulsemesh.crypto.DoubleRatchetEngine
@@ -129,6 +130,8 @@ class SecurityController(
      * NEVER falls back to static ECDH (`E2EE_ECDH_V2:`) or downgrades on invalid prekey signatures.
      */
     fun encryptDmResult(peerId: String, peerPubKeyBase64: String, plaintext: String): DmEncryptResult {
+        // Every path to a contact comes through here: nothing is encrypted while their changed key is unchecked.
+        if (prefs.keyNotice(peerId) == KeyNotice.PAUSED) return DmEncryptResult.MissingKeys("Sending paused: security key changed")
         val cleanPeerKey = peerPubKeyBase64.trim()
         if (cleanPeerKey.isEmpty()) {
             return DmEncryptResult.MissingKeys("Peer public key pending")
@@ -190,6 +193,9 @@ class SecurityController(
     fun encryptDm(peerId: String, peerPubKeyBase64: String, plaintext: String): String? {
         return (encryptDmResult(peerId, peerPubKeyBase64, plaintext) as? DmEncryptResult.Success)?.wirePayload
     }
+
+    fun isAnsweredHandshake(peerId: String, payload: String): Boolean =
+        DoubleRatchetEngine.isAnsweredHandshake(normalizePeer(peerId), payload)
 
     fun decryptDmResult(
         peerId: String,

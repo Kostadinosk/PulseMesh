@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.viewmodel
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
@@ -420,9 +421,14 @@ internal fun MeshViewModel.shareHotspotCredentialsWithPairedPeersImpl(
     }
 
     var sentCount = 0
+    val paused = ArrayList<String>()
     for (candidateId in candidatePeerIds) {
         val normPeer = normalizeId(candidateId)
         if (normPeer.isBlank() || normPeer == normSelf) continue
+        if (isSendingPaused(candidateId)) {
+            paused += rowOf(candidateId)?.callsign ?: candidateId
+            continue
+        }
         val peerPub = contactKeyOf(candidateId)
         if (peerPub == null) {
             ConnectionDoctor.logEvent(
@@ -456,6 +462,18 @@ internal fun MeshViewModel.shareHotspotCredentialsWithPairedPeersImpl(
                 ConnectionDoctor.Transport.WIFI,
                 "WIFI_CRED_ENCRYPT_FAILED",
                 "Failed encrypting HOTSPOT_CRED_V2 for ${ConnectionDoctor.redactId(candidateId)}"
+            )
+        }
+    }
+    if (paused.isNotEmpty()) {
+        val names = paused.joinToString(", ")
+        _uiState.update {
+            it.copy(
+                dmSecurityErrorBanner = AppStrings.tr(
+                    it.appLanguage,
+                    "The Wi-Fi details were not sent to $names: their security key changed. Check it in the chat.",
+                    "Τα στοιχεία Wi-Fi δεν στάλθηκαν σε: $names. Το κλειδί ασφαλείας άλλαξε. Ελέγξτε το στη συνομιλία."
+                )
             )
         }
     }

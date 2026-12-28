@@ -66,6 +66,12 @@ export function buildVerificationQrPayload(localNodeId, peerNodeId, safetyNumber
   return `pulsemesh://verify?from=${encodeURIComponent(localNodeId)}&peer=${encodeURIComponent(peerNodeId)}&sn=${compact}`;
 }
 
+/** The digits for a contact, or null while their key or ours is not known: digits made from an ID mean nothing. */
+export async function safetyNumberFor(localNodeId, localPublicKey, peer) {
+  if (!localPublicKey || !peer?.nodeId || !peer.publicKeyBase64) return null;
+  return compute60DigitSafetyNumber(localNodeId, localPublicKey, peer.nodeId, peer.publicKeyBase64);
+}
+
 export function verifyScannedQrPayload(scannedRaw, expectedSafetyNumber) {
   const trimmed = String(scannedRaw || "").trim();
   if (!trimmed.startsWith("pulsemesh://verify")) return false;

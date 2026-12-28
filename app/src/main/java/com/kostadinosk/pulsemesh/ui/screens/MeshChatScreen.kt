@@ -43,6 +43,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.kostadinosk.pulsemesh.model.KeyNotice
+import com.kostadinosk.pulsemesh.ui.components.KeyChangeNotice
+import com.kostadinosk.pulsemesh.viewmodel.unknownContactText
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1324,7 +1327,7 @@ private fun ConversationThreadView(
                         )
                     }
 
-                    val dmVerified = remember(currentConvo?.peerNodeId, currentConvo?.safetyFingerprint) {
+                    val dmVerified = remember(currentConvo?.peerNodeId, currentConvo?.safetyFingerprint, currentConvo?.keyNotice) {
                         val pid = currentConvo?.peerNodeId.orEmpty()
                         if (pid.isBlank()) false else com.kostadinosk.pulsemesh.util.DevicePreferences(context).isContactVerified(pid)
                     }
@@ -1545,6 +1548,12 @@ private fun ConversationThreadView(
                 }
             }
         }
+
+        KeyChangeNotice(
+            notice = currentConvo?.keyNotice ?: KeyNotice.NONE,
+            appLanguage = state.appLanguage,
+            onCheck = { currentConvo?.peerNodeId?.let { onOpenSafetyNumber(it, currentConvo.title) } }
+        )
 
         if (showDeleteThreadDialog) {
             val isBuiltInChannel = currentConvo?.isChannel == true
@@ -2009,8 +2018,25 @@ private fun ConversationThreadView(
             }
         }
 
+        // A chat restored from a backup that belongs to nobody known: nothing can be sent there, so say why.
+        val isUnknownContact = isDm && remember(threadId) {
+            com.kostadinosk.pulsemesh.util.DevicePreferences(context).peerIds.isUnknownContact(threadId.removePrefix("dm_"))
+        }
+        if (isUnknownContact) {
+            Text(
+                text = unknownContactText(state.appLanguage),
+                color = p.textPrimary,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .padding(16.dp)
+                    .testTag("chat_unknown_contact_notice")
+            )
+        }
+
         // Bottom Input Row with Photo/File Sharing, WhatsApp Hold/Slide Voice Note & Send
-        Surface(
+        if (!isUnknownContact) Surface(
             color = if (p.isAero) Color.Transparent else p.card,
             modifier = Modifier
                 .fillMaxWidth()

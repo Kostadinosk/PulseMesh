@@ -28,6 +28,11 @@ internal fun MeshViewModel.acceptDuplexCallImpl(withoutTap: MeshNode? = null) {
     val caller = withoutTap ?: cur.incomingPrivateCall ?: cur.duplexCallState.let {
         if (it.peerNodeId.isNotBlank()) MeshNode(id = it.peerNodeId, callsign = it.peerCallsign) else null
     } ?: return
+    // The contact, or the one who rang an open call, became paused while it rang.
+    if (session.peerId.isNotBlank() && isSendingPaused(session.peerId)) {
+        endCallWithNotice(CallTexts.keyChanged(cur.appLanguage, caller.callsign))
+        return
+    }
 
     // The keys come first: without them the microphone stays closed and there is no call.
     if (session.kind == CallKind.CONTACT && !session.agree(prefs.ecPrivateKey, prefs.ecPublicKey)) {
@@ -280,15 +285,21 @@ internal fun MeshViewModel.sendCallControlBurstImpl(
 internal fun MeshViewModel.startSelectiveGroupCallImpl(
     selectedPeers: List<MeshNode>
 ) {
-    val uniqueTargets = selectedPeers
+    val picked = selectedPeers
         .filter { !it.isSelf && it.id.isNotBlank() }
         .distinctBy { normalizeId(it.id) }
-    if (uniqueTargets.isEmpty()) {
+    if (picked.isEmpty()) {
         startGroupMeshCall()
         return
     }
-    if (uniqueTargets.size == 1) {
-        startDuplexCall(uniqueTargets.first())
+    val (paused, uniqueTargets) = picked.partition { isSendingPaused(it.id) }
+    fun sayWhoIsLeftOut() {
+        if (paused.isEmpty()) return
+        showCallNotice(CallTexts.keyChanged(_uiState.value.appLanguage, paused.joinToString(", ") { it.callsign }))
+    }
+    if (uniqueTargets.size <= 1) {
+        uniqueTargets.firstOrNull()?.let { startDuplexCall(it) }
+        sayWhoIsLeftOut()
         return
     }
 
@@ -317,6 +328,7 @@ internal fun MeshViewModel.startSelectiveGroupCallImpl(
         )
     }
     refreshCallPrivacy()
+    sayWhoIsLeftOut()
 
     val invitePayload = org.json.JSONObject().apply {
         put("callId", session.callId)

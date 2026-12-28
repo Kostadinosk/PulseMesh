@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh
 
+import com.kostadinosk.pulsemesh.viewmodel.acceptChangedPeerKey
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
@@ -358,7 +359,7 @@ class LongChatStorageTest : PeerIdentityTestBase() {
             if (what != "waiting") continue
             assertNotEquals(row, chat, place)
             vm.receive(announce(stranger), dm(vm, stranger, "it is me"))
-            vm.acceptChangedPeerKey("0xB111")
+            vm.acceptChangedPeerKey("0xB111", stranger.pk)
             idle()
             val read = vm.getPendingDtnPacketsSnapshot().filter { it.type == "E2EE_DM" }.map { opens(vm, stranger, it) }
             assertFalse(row, "secret for Anna" in read)

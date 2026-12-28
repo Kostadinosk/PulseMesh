@@ -26,6 +26,7 @@ import javax.crypto.spec.SecretKeySpec
  * authentication over envelope metadata.
  */
 object DoubleRatchetEngine {
+    private const val MAX_ANSWERED_HANDSHAKES = 16
 
     const val ENVELOPE_PREFIX_V3 = "PMDR3:"
     const val ENVELOPE_PREFIX = "PMDR2:"
@@ -54,7 +55,9 @@ object DoubleRatchetEngine {
         val protocolVersion: Int = 2,
         val pendingIkPubB64: String = "",
         val pendingEkPubB64: String = "",
-        val pendingSpkId: String = ""
+        val pendingSpkId: String = "",
+        /** Ephemeral keys of the handshakes this side answered. One of them never starts the session again. */
+        val answeredHandshakes: List<String> = emptyList()
     ) {
         fun toJsonString(): String = JSONObject().apply {
             put("peerId", peerId)
@@ -74,6 +77,7 @@ object DoubleRatchetEngine {
             val sk = JSONObject()
             for ((k, v) in skippedKeys) sk.put(k, v)
             put("skipped", sk)
+            if (answeredHandshakes.isNotEmpty()) put("hs", org.json.JSONArray(answeredHandshakes))
         }.toString()
 
         companion object {
@@ -107,6 +111,7 @@ object DoubleRatchetEngine {
                         sendN = obj.optInt("ns", 0),
                         recvN = obj.optInt("nr", 0),
                         prevSendN = obj.optInt("pn", 0),
+                        answeredHandshakes = obj.optJSONArray("hs")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
                         skippedKeys = skipped,
                         protocolVersion = obj.optInt("pv", 2).coerceIn(2, 3),
                         pendingIkPubB64 = obj.optString("pik", ""),
@@ -410,6 +415,13 @@ object DoubleRatchetEngine {
     @Synchronized
     fun hasSession(peerId: String): Boolean = sessions.containsKey(normPeer(peerId))
 
+    /** True if [payload] carries a handshake that this side has answered already. */
+    fun isAnsweredHandshake(peerId: String, payload: String): Boolean = runCatching {
+        val raw = Base64.decode(payload.trim().removePrefix(ENVELOPE_PREFIX_V3), Base64.DEFAULT)
+        val ek = JSONObject(String(raw, Charsets.UTF_8)).optString("ek").trim()
+        ek in sessions[normPeer(peerId)]?.answeredHandshakes.orEmpty()
+    }.getOrDefault(false)
+
     @Synchronized
     fun getSessionProtocolVersion(peerId: String): Int? = sessions[normPeer(peerId)]?.protocolVersion
 
@@ -571,6 +583,9 @@ object DoubleRatchetEngine {
 
         // 2. Bootstrap or authenticated responder re-sync from X3DH-P256 handshake header
         if (hsIk.isBlank() || hsEk.isBlank() || hsSpkId.isBlank()) return null
+        // A first message sent again would start the session over and throw the current one away.
+        val answered = existing?.answeredHandshakes.orEmpty()
+        if (hsEk in answered) return null
         if (!TacticalE2eeManager.isValidEcPublicKeyBase64(hsIk) ||
             !TacticalE2eeManager.isValidEcPublicKeyBase64(hsEk) ||
             !TacticalE2eeManager.isValidEcPrivateKeyBase64(localIdentityPrivB64)
@@ -603,7 +618,8 @@ object DoubleRatchetEngine {
             recvN = 0,
             prevSendN = 0,
             skippedKeys = preservedSkipped,
-            protocolVersion = 3
+            protocolVersion = 3,
+            answeredHandshakes = (answered + hsEk).takeLast(MAX_ANSWERED_HANDSHAKES)
         )
         initialRk.fill(0)
 

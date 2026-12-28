@@ -243,6 +243,9 @@ enum class VoiceTransportMode(
     )
 }
 
+/** What the chat says about the contact's key. PAUSED: nothing is sent until the user checks. */
+enum class KeyNotice { NONE, CHANGED, PAUSED }
+
 data class ChatConversation(
     val threadId: String,
     val title: String,
@@ -259,7 +262,8 @@ data class ChatConversation(
     val groupId: String? = null,
     val memberIds: List<String> = emptyList(),
     val safetyFingerprint: String = "",
-    val isKeyChangedWarning: Boolean = false
+    val isKeyChangedWarning: Boolean = false,
+    val keyNotice: KeyNotice = KeyNotice.NONE
 )
 
 enum class MapRenderMode(val title: String) {

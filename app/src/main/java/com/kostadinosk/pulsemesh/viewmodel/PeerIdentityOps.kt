@@ -4,6 +4,7 @@
 package com.kostadinosk.pulsemesh.viewmodel
 
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.model.KeyNotice
 import com.kostadinosk.pulsemesh.model.MeshNode
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
@@ -101,8 +102,7 @@ internal fun MeshViewModel.contactKeyOf(id: String): String? {
 }
 
 /** The contact's key changed, or a different one waits for the user's decision. */
-internal fun MeshViewModel.hasKeyWarning(id: String): Boolean =
-    fullIdOf(id).let { prefs.isPeerKeyChanged(it) || prefs.peerKeyChangedAt(it) > 0L }
+internal fun MeshViewModel.hasKeyWarning(id: String): Boolean = prefs.keyNotice(fullIdOf(id)) != KeyNotice.NONE
 
 /** The signature covers `srcEphemeralId` when it is set, and then says nothing about the source ID itself. */
 internal fun signatureCoversSource(packet: WireMeshPacket): Boolean =
@@ -267,7 +267,6 @@ internal fun MeshViewModel.onPeerKeyDecided(peerNodeId: String, decision: Decisi
             targetPeerId = peerNodeId
         )
     }
-    if (decision == Decision.ACCEPT_CHANGED) resyncUndeliveredOutgoingDmsForPeer(peerNodeId)
     return effectiveKey
 }
 
