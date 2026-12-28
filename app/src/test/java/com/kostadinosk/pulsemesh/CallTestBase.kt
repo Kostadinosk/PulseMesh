@@ -100,8 +100,8 @@ abstract class CallTestBase : PeerIdentityTestBase() {
 
         /** Answers the ring that the phone under test sent. */
         fun answer(form: CallForm = CallForm.PHONE): WireMeshPacket {
-            val ring = CallWords.parse(awaitSignal("CALL_RING"))!!
-            assertEquals(CallWords.idOfKey(phone.pk), ring.to)
+            // Not a late repetition of the ring for the call before.
+            val ring = CallWords.parse(awaitSignal("CALL_RING") { CallWords.parse(it)?.to == CallWords.idOfKey(phone.pk) })!!
             callId = ring.callId
             if (form == CallForm.PHONE) derive(false, ring.key)
             return signal("CALL_ACCEPT", CallWords.accept(form, callId, CallWords.idOfKey(myKey), call.publicKeyBase64))
