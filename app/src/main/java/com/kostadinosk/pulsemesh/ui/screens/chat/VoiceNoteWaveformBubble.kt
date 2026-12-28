@@ -203,7 +203,7 @@ fun MessageDeliveryMetaRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (isEncrypted) {
-            Icon(Icons.Default.Lock, contentDescription = "E2EE", tint = tokens.statusOnline, modifier = Modifier.size(11.dp))
+            Icon(Icons.Default.Lock, contentDescription = tr(lang, "Encrypted", "Κρυπτογραφημένο"), tint = tokens.statusOnline, modifier = Modifier.size(11.dp))
         }
         if (transportTag.isNotBlank()) {
             Text(

@@ -286,6 +286,15 @@ async function boot() {
   }
   refreshHeaderIdentity();
 
+  // Without WebCrypto (a plain http page) nothing is encrypted here, so the badge must not say it is.
+  if (!globalThis.crypto?.subtle) {
+    const [summary, details] = document.querySelectorAll("#activeThreadCryptoBadge > *");
+    for (const [el, key] of [[summary, "cryptoBadgeNone"], [details, "cryptoDetailsNone"]]) {
+      el.dataset.i18n = key;
+      el.textContent = t(key);
+    }
+  }
+
   // Register Service Worker for offline PWA + iOS 16.4+ Web Push
   if ("serviceWorker" in navigator && location.protocol === "https:") {
     navigator.serviceWorker.register("./sw.js").catch(() => {});

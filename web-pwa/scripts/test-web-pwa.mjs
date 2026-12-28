@@ -934,3 +934,26 @@ await testPeerKeyRules();
 await testMessageChanges();
 testCompiledBundleParity();
 console.log("ALL WEB PWA TESTS PASSED.");
+
+// The chat screens use plain words, in English and Greek; the audit warning stays in the details and in Settings.
+{
+  const { TRANSLATIONS, label } = await import("../src/i18n.js");
+  const page = (await import("node:fs")).readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const shown = page.slice(page.indexOf("<body")).replace(/<!--[\s\S]*?-->|<svg[\s\S]*?<\/svg>/g, "");
+  const technical = /AES-256|PMDR|PM2|PM3|0xNodeId|KEY_REQ/;
+  const settingsOnly = new Set(["backupNote", "backupExported"]);
+  for (const lang of ["en", "el"]) {
+    const words = TRANSLATIONS[lang];
+    assert.deepEqual(Object.keys(words).filter((k) => !settingsOnly.has(k) && technical.test(words[k])), [], lang);
+  }
+  assert.ok(!technical.test(shown.replace(/<[^>]*data-i18n="backupNote"[^<]*/g, "")), "technical words on the page");
+  assert.equal(TRANSLATIONS.en.cryptoBadge, "Encrypted (tap for details)");
+  assert.equal(TRANSLATIONS.en.verifyKey, "Check safety number");
+  assert.equal(shown.match(/data-i18n="auditTitle"/g)?.length, 2, "audit warning in the details and in Settings");
+  assert.match(TRANSLATIONS.en.auditTitle, /not been independently audited/);
+  // What is stored with a message stays; only the words shown for it are plain.
+  for (const stored of ["PM2 E2EE", "PMDR3 E2EE", "legacy PMDR2: peer has no signed prekey"]) {
+    assert.ok(!technical.test(label(stored)), stored);
+  }
+  console.log("Plain words OK");
+}

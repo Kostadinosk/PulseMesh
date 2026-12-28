@@ -579,7 +579,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             title = "#TacNet-Encrypted",
             isChannel = true,
             isEncrypted = true,
-            lastMessageText = formatConversationPreview(lastEnc?.content) ?: "AES-256-GCM authenticated group.",
+            lastMessageText = formatConversationPreview(lastEnc?.content) ?: say("Encrypted channel.", "Κρυπτογραφημένο κανάλι."),
             lastTimestamp = lastEnc?.timestamp ?: (System.currentTimeMillis() - 80000),
             unreadCount = unreadCountsByThread["channel_encrypted"] ?: 0,
             isPinned = true
@@ -605,7 +605,7 @@ internal fun MeshViewModel.refreshConversationsListImpl(
                 isEncrypted = true,
                 groupId = grp.groupId,
                 memberIds = grp.memberIds,
-                lastMessageText = formatConversationPreview(lastGMsg?.content) ?: "Multi-peer AES-256-GCM group ready.",
+                lastMessageText = formatConversationPreview(lastGMsg?.content) ?: say("Encrypted group ready.", "Η κρυπτογραφημένη ομάδα είναι έτοιμη."),
                 lastTimestamp = lastGMsg?.timestamp ?: grp.createdAt,
                 unreadCount = unreadCountsByThread[gThreadId] ?: 0,
                 isPinned = true,

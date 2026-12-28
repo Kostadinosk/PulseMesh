@@ -910,7 +910,8 @@ dialog[open] { animation: calm-in 200ms var(--calm-ease); }
 }
 .chat-menu:popover-open { display: flex; flex-direction: column; gap: 6px; }
 .chat-menu .btn { justify-content: flex-start; }
-.chat-menu .pill { white-space: normal; max-width: 16rem; }
+.chat-menu .crypto-details { max-width: 16rem; font-size: 0.82rem; }
+.chat-menu .crypto-details summary { min-height: 44px; align-content: center; cursor: pointer; }
 #deleteActiveThreadBtn { color: var(--red); }
 #inChatSearchInput { margin: 0 16px; }
 .chat-note {

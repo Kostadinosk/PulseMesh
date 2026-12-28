@@ -62,9 +62,13 @@
                 <div id="chatMenu" class="chat-menu" popover>
                   <p id="chatPeerInfo"></p>
                   <button type="button" class="btn" id="chatSearchToggleBtn" data-i18n="searchInChat">Search in this chat</button>
-                  <button type="button" class="btn" id="openSafetyNumberBtn" data-i18n="verifyKey" title="Verify 60-digit Safety Number" data-i18n-title="verifyTitle">Verify key</button>
+                  <button type="button" class="btn" id="openSafetyNumberBtn" data-i18n="verifyKey" title="Check the 60-digit safety number" data-i18n-title="verifyTitle">Check safety number</button>
                   <button type="button" class="btn" id="deleteActiveThreadBtn" data-i18n="deleteChat">Delete chat</button>
-                  <span class="pill" id="activeThreadCryptoBadge" title="Cryptography uses standard WebCrypto/JCA primitives and has not been independently audited" data-i18n-title="auditTitle" data-i18n="cryptoBadge">PM3 / PMDR3 E2EE · Not independently audited</span>
+                  <details class="crypto-details" id="activeThreadCryptoBadge">
+                    <summary data-i18n="cryptoBadge">Encrypted (tap for details)</summary>
+                    <p data-i18n="cryptoDetails">Chat messages are encrypted before they leave this device. SOS alerts are not. The Everyone channel is not private: the line above its messages says who can read it.</p>
+                    <p data-i18n="auditTitle">Cryptography uses standard WebCrypto/JCA primitives and has not been independently audited</p>
+                  </details>
                 </div>
               </div>
               <input type="search" id="inChatSearchInput" placeholder="Filter messages in this conversation..." data-i18n-placeholder="filterMessages" aria-label="Filter messages in this conversation" data-i18n-aria-label="filterMessagesAria" hidden />
@@ -127,11 +131,12 @@
             <h2 data-i18n="connectionTitle">Connection</h2>
             <p class="status-note" id="topNodeIdentity"></p>
             <div class="row-wrap">
-              <span class="pill emerald" id="transportStatusPill" data-i18n="e2eeReady" data-i18n-keep>E2EE READY</span>
-              <button type="button" class="btn" id="topQrConnectBtn">QR</button>
-              <button type="button" class="btn" id="topSetupBtn" data-i18n="settingsAccountBtn">@user</button>
-              <button type="button" class="btn" id="topPingBtn" data-i18n="pingBtn">PING</button>
+              <span class="pill emerald" id="transportStatusPill" data-i18n="e2eeReady" data-i18n-keep>Encryption ready</span>
+              <button type="button" class="btn" id="topQrConnectBtn" data-i18n="scanCodeBtn">Scan code</button>
+              <button type="button" class="btn" id="topSetupBtn" data-i18n="settingsAccountBtn">My account</button>
+              <button type="button" class="btn" id="topPingBtn" data-i18n="pingBtn">Find people</button>
             </div>
+            <p class="status-note" data-i18n="auditTitle">Cryptography uses standard WebCrypto/JCA primitives and has not been independently audited</p>
           </div>
 
           <div class="card">
@@ -274,7 +279,7 @@
   <dialog id="newChatDialog" closedby="any" aria-labelledby="newChatTitle">
     <h1 id="newChatTitle" style="font-size:1.15rem;margin:0;" data-i18n="newChat">New chat</h1>
     <div class="row-wrap">
-      <input type="text" id="newDmTargetInput" data-i18n-placeholder="newDmPlaceholder" placeholder="@username or 0xNodeId" aria-label="@username or 0xNodeId" data-i18n-aria-label="dmTargetAria" autocapitalize="none" spellcheck="false" style="flex:1;" autofocus />
+      <input type="text" id="newDmTargetInput" data-i18n-placeholder="newDmPlaceholder" placeholder="Message a person: @name or ID" aria-label="Message a person: @name or ID" data-i18n-aria-label="dmTargetAria" autocapitalize="none" spellcheck="false" style="flex:1;" autofocus />
       <button type="button" class="btn btn-primary" id="startDmBtn" data-i18n="startChat">Start</button>
     </div>
     <button type="button" class="btn" id="newChatQrBtn" data-i18n="scanInvite">Scan a QR code or paste an invite</button>

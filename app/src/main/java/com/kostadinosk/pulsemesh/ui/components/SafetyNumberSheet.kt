@@ -134,7 +134,7 @@ fun SafetyNumberSheetContent(
                 )
                 Column {
                     Text(
-                        text = AppStrings.tr(appLanguage, "Verify Safety Number", "Επαλήθευση Αριθμού Ασφαλείας"),
+                        text = AppStrings.tr(appLanguage, "Check safety number", "Έλεγχος αριθμού ασφαλείας"),
                         color = p.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp

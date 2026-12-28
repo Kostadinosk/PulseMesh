@@ -572,8 +572,8 @@ internal fun MessageBubble(
                     Text(
                         text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
                             appLanguage,
-                            "legacy PMDR2: peer has no signed prekey",
-                            "παλαιό PMDR2: ο συνομιλητής δεν έχει υπογεγραμμένο prekey"
+                            "Older, weaker encryption: their app has not sent the newer key",
+                            "Παλαιότερη, πιο αδύναμη κρυπτογράφηση: η εφαρμογή τους δεν έχει στείλει το νεότερο κλειδί"
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,

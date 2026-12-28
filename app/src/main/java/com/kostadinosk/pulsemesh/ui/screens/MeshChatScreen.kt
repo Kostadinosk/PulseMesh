@@ -834,7 +834,7 @@ private fun ConversationListView(
                     OutlinedTextField(
                         value = manualMemberNodeId,
                         onValueChange = { manualMemberNodeId = it },
-                        label = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Add Extra Node IDs (comma-separated, optional)", "Προσθήκη επιπλέον Node ID (με κόμμα, προαιρετικά)"), color = p.textSecondary, fontSize = 11.sp) },
+                        label = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Add more people by ID (comma-separated, optional)", "Προσθήκη ατόμων με ID (με κόμμα, προαιρετικά)"), color = p.textSecondary, fontSize = 11.sp) },
                         placeholder = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "e.g. 0x9B1C, 0x8C3E", "π.χ. 0x9B1C, 0x8C3E"), fontSize = 11.sp, color = p.textMuted) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -931,7 +931,7 @@ private fun ConversationListView(
                 ) {
                     Text(
                         text = if (state.isInternetEnabled) {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Local off-grid chats work without an account. Enter a friend's optional @username (recommended for Hybrid Relay) to open an E2EE chat or enable cross-device recovery.", "Οι τοπικές συνομιλίες εκτός δικτύου λειτουργούν χωρίς λογαριασμό. Εισάγετε @username φίλου (προτείνεται για Hybrid Relay) για άμεση E2EE συνομιλία.")
+                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Local off-grid chats work without an account. Enter a friend's optional @username (recommended for Hybrid Relay) to open an encrypted chat or enable cross-device recovery.", "Οι τοπικές συνομιλίες εκτός δικτύου λειτουργούν χωρίς λογαριασμό. Εισάγετε @username φίλου (προτείνεται για Hybrid Relay) για άμεση κρυπτογραφημένη συνομιλία.")
                         } else {
                             com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Local off-grid chats work with no @username. Optional @username (recommended): enable Hybrid (+Internet) in Settings or the top bar to reach distant friends.", "Οι τοπικές συνομιλίες λειτουργούν χωρίς @username. Προαιρετικά (προτείνεται): ενεργοποιήστε το Hybrid (+Internet) στις Ρυθμίσεις για μακρινούς φίλους.")
                         },
@@ -1420,7 +1420,7 @@ private fun ConversationThreadView(
                         )
                         if (isDm && dmPeerId.isNotBlank()) {
                             DropdownMenuItem(
-                                text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Safety Number", "Αριθμός Ασφαλείας")) },
+                                text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Check safety number", "Έλεγχος αριθμού ασφαλείας")) },
                                 leadingIcon = { Icon(Icons.Default.VerifiedUser, contentDescription = null) },
                                 modifier = Modifier.testTag("chat_safety_number_btn"),
                                 onClick = {
@@ -2293,7 +2293,7 @@ private fun ConversationThreadView(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "SEND FILE (CHUNKED E2EE)", "ΑΠΟΣΤΟΛΗ ΑΡΧΕΙΟΥ (E2EE)"),
+                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "SEND FILE", "ΑΠΟΣΤΟΛΗ ΑΡΧΕΙΟΥ"),
                             color = p.emerald,
                             fontWeight = FontWeight.ExtraBold,
                             fontFamily = FontFamily.Monospace,

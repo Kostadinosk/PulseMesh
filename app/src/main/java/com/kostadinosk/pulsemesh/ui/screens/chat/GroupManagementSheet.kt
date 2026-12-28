@@ -94,7 +94,7 @@ fun GroupManagementSheet(
                         fontSize = 16.sp
                     )
                     Text(
-                        text = tr(lang, "${group.memberIds.size} members • AES-256 Epoch #${group.keyEpoch}", "${group.memberIds.size} μέλη • AES-256 Εποχή #${group.keyEpoch}"),
+                        text = tr(lang, "${group.memberIds.size} members • Encrypted • key #${group.keyEpoch}", "${group.memberIds.size} μέλη • Κρυπτογραφημένη • κλειδί #${group.keyEpoch}"),
                         color = p.cyan,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
@@ -108,7 +108,7 @@ fun GroupManagementSheet(
                     OutlinedTextField(
                         value = newMemberInput,
                         onValueChange = { newMemberInput = it },
-                        placeholder = { Text(tr(lang, "Node ID (0x...) or @user", "Node ID (0x...) ή @user")) },
+                        placeholder = { Text(tr(lang, "@name or ID", "@όνομα ή ID")) },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
