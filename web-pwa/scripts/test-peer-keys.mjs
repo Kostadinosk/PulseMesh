@@ -9,7 +9,7 @@ import { certifies, decide, deriveNodeId, idHex, sameId } from "../src/crypto/pe
 import { createPeerKeyBook } from "../src/crypto/peerKeyBook.js";
 import { checkReplacement, createReplacementProof } from "../src/crypto/nodeReplacement.js";
 import { admitPacket, createSessionResetLimiter, describePeer, takeSignedPreKey } from "../src/net/peerGate.js";
-import { openDirectMessage } from "../src/net/directMessage.js";
+import { openDirectMessage, openOnce } from "../src/net/directMessage.js";
 import { applyDelete, applyReceipt, moveChat } from "../src/net/chatChanges.js";
 import { signPacket } from "../src/net/signedPacket.js";
 import { nodeReplacedPacket, planIdentityMove, retargetOutbox } from "../src/net/identityMove.js";
@@ -182,7 +182,147 @@ async function meAndAnOldWebApp() {
   };
 }
 
+/**
+ * Me and Bob, both with the current web app. Bob runs under the ID of his key, but his username record still names the
+ * made-up one, so what I write before I hear him goes to both. Each side does what main.js does.
+ */
+async function meAndACurrentWebApp() {
+  const me = await person();
+  const side = await bobUnderHisOldAddress();
+  const { bob, dir } = side;
+  await side.contacts.startByName(dir.records.get("bob"));
+  await dir.add("me", me);
+  const app = (self, name, { contacts, book }) => ({ self, name, contacts, book, sessions: new Map(), messages: [], resyncs: [], receipts: [] });
+  const mine = app(me, "me", side);
+  const his = app(bob, "bob", await contactsWith(dir));
+  let count = 0;
+  const copiesFor = async (from, id, pkt) => Promise.all(
+    oldAddress.copiesTo({ srcNodeId: from.self.id, dstNodeId: id, ...pkt }, from.contacts.delivery(id).destinations).map(
+      async ({ copy, beside }) => oldAddress.senderFirst(
+        oldAddress.inboxForm(await signPacket(from.self.priv, { ...copy, su: from.name, pk: from.self.pub }), beside))));
+  return {
+    ...side, me, mine, his, copiesFor,
+    /** The copies of a new message, as they arrive in the inbox of the other side. */
+    async write(from, to, text, packetId = `web_${count++}`) {
+      const slot = from.contacts.sessionId(to.self.id);
+      const enc = await sealTo(from.self, to.self, text, from.sessions.get(slot));
+      from.sessions.set(slot, enc.session);
+      return copiesFor(from, to.self.id, { type: "E2EE_DM", packetId, payload: enc.payload });
+    },
+    async read(at, pkts) {
+      for (const pkt of pkts) {
+        const received = await at.contacts.receive(pkt);
+        const opened = await openOnce(pkt, {
+          messages: () => at.messages, book: at.book, sessions: at.sessions, sessionId: received.sessionId,
+          altSessionId: received.altSessionId, via: received.via, myPrivB64: at.self.priv, myPubB64: at.self.pub,
+          resolveSpk: () => null
+        });
+        if (opened.failed) at.resyncs.push(pkt.packetId);
+        else at.receipts.push(pkt.packetId);
+        if (!opened.text) continue;
+        const from = await at.contacts.opened(pkt, opened.key);
+        await from.confirming;
+        if (opened.again) continue;
+        at.messages.push({ packetId: pkt.packetId, threadId: `dm_${from.id}`, text: opened.text, isSelf: false, fromKey: opened.key, wire: opened.wire });
+      }
+    },
+    shown: (at) => at.messages.map((m) => m.text)
+  };
+}
+
 export const PEER_KEY_TESTS = {
+  async anAnswerFromTheRealAddressOpensAlthoughTheRecordNamesTheOldOne() {
+    for (const heard of ["not", "unsigned", "signed"]) {
+      const chat = await meAndACurrentWebApp();
+      const { mine, his, bob } = chat;
+      await chat.read(his, await chat.write(mine, his, "one"));
+      if (heard !== "not") await chat.receive(await heartbeat(bob, "bob", { sign: heard === "signed" }));
+      // The next message and his answer cross.
+      const second = await chat.write(mine, his, "two");
+      await chat.read(mine, await chat.write(his, mine, "answer"));
+      await chat.read(his, second);
+      await chat.read(his, await chat.write(mine, his, "three"));
+      await chat.read(mine, await chat.write(his, mine, "bye"));
+      assert.deepEqual([mine.resyncs, his.resyncs], [[], []], heard);
+      assert.deepEqual([chat.shown(mine), chat.shown(his)], [["answer", "bye"], ["one", "two", "three"]], heard);
+    }
+  },
+
+  async aCallSignalFromTheOldAddressDoesNotLoseTheSessionOfAnAnswer() {
+    const chat = await meAndACurrentWebApp();
+    const { mine, his, atOld, madeUp } = chat;
+    await chat.read(his, await chat.write(mine, his, "one"));
+    const answer = await chat.write(his, mine, "answer");
+    // Another device on the same account, under the old address: what I write now has a session of its own.
+    await chat.receive(await packet(atOld, "CALL_END", { payload: "{}", su: "bob" }));
+    assert.deepEqual(chat.contacts.delivery(chat.bob.id).destinations, [madeUp]);
+    await chat.write(mine, his, "two");
+    await chat.read(mine, answer);
+    assert.deepEqual([chat.shown(mine), mine.resyncs], [["answer"], []]);
+  },
+
+  async aCurrentWebAppShowsBothCopiesOnce() {
+    const chat = await meAndACurrentWebApp();
+    const { mine, his, me, bob } = chat;
+    for (const text of ["one", "two", "three"]) await chat.read(his, await chat.write(mine, his, text));
+    assert.deepEqual(chat.shown(his), ["one", "two", "three"]);
+    assert.deepEqual(his.resyncs, []);
+    assert.deepEqual(his.receipts, ["web_0-old", "web_0", "web_1-old", "web_1", "web_2-old", "web_2"], "each copy is confirmed");
+    // The skipped copies left the session alone.
+    await chat.read(mine, await chat.write(his, mine, "answer"));
+    assert.deepEqual(chat.shown(mine), ["answer"]);
+    // Now I write to his real address only, and an unsend still finds what he has from the other copy.
+    assert.deepEqual(chat.contacts.delivery(bob.id).destinations, [bob.id]);
+    const [unsend] = await chat.copiesFor(mine, bob.id, { type: "CHAT_DELETE", payload: "web_1" });
+    his.messages = await applyDelete(his.messages, unsend, me.id);
+    assert.deepEqual(chat.shown(his), ["one", "three"]);
+  },
+
+  async onlyWhatWasShownIsSkipped() {
+    const chat = await meAndACurrentWebApp();
+    const { mine, his, me, bob } = chat;
+    const mallory = await person();
+    // Someone else uses the packet ID first, under his own ID and under mine.
+    const forged = (from, rest) => packet(from, "E2EE_DM", { packetId: "web_0", dstNodeId: bob.id, ...rest });
+    const seal = async () => ({ payload: (await sealTo(mallory, bob, "x")).payload });
+    await chat.read(his, [await forged(mallory, await seal()), await forged({ ...mallory, id: me.id }, await seal())]);
+    assert.ok(!his.messages.some((m) => m.threadId === `dm_${me.id}`));
+    his.messages = [{ packetId: "web_0", threadId: `dm_${mallory.id}`, text: "x", isSelf: false, fromKey: mallory.pub, wire: "w" }];
+    his.resyncs = [];
+    // A message that does not open is not taken as shown, so that it can be sent again.
+    const lost = await chat.copiesFor(mine, bob.id, { type: "E2EE_DM", packetId: "web_0", payload: (await sealTo(me, mallory, "one")).payload });
+    await chat.read(his, lost);
+    assert.deepEqual(his.resyncs, ["web_0-old", "web_0"]);
+    assert.deepEqual(chat.shown(his), ["x"]);
+    mine.sessions.clear();
+    await chat.read(his, await chat.write(mine, his, "one", "web_0"));
+    assert.deepEqual(chat.shown(his), ["x", "one"]);
+    // Sent again in a new session, because its receipt was lost: shown once, and he goes on in the new session.
+    mine.sessions.clear();
+    await chat.read(his, await chat.write(mine, his, "one", "web_0"));
+    assert.deepEqual(chat.shown(his), ["x", "one"]);
+    await chat.read(mine, await chat.write(his, mine, "answer"));
+    assert.deepEqual(chat.shown(mine), ["answer"]);
+    assert.deepEqual(mine.resyncs, []);
+    // Another text under the same packet ID is another message.
+    await chat.read(his, await chat.write(mine, his, "different", "web_0"));
+    assert.deepEqual(chat.shown(his), ["x", "one", "different"]);
+  },
+
+  async copiesThatArriveTogetherAreShownOnce() {
+    const chat = await meAndACurrentWebApp();
+    const { mine, his } = chat;
+    const pkts = await chat.write(mine, his, "one");
+    const options = { messages: () => his.messages, book: his.book, sessions: his.sessions, sessionId: "s", myPrivB64: his.self.priv, myPubB64: his.self.pub, resolveSpk: () => null };
+    // The first one is shown while the second one is being opened.
+    const second = openOnce(pkts[1], { ...options, book: { get: (id) => his.book.get(id), offer: async (...args) => {
+      const first = await openOnce(pkts[0], options);
+      his.messages.push({ packetId: pkts[0].packetId, threadId: "dm_x", text: first.text, isSelf: false, fromKey: first.key, wire: first.wire });
+      return his.book.offer(...args);
+    } } });
+    assert.ok((await second).again);
+  },
+
   async firstMessagesThatCrossDoNotJamAnOldWebApp() {
     for (const crossing of [["one"], ["one", "two"]]) {
       const chat = await meAndAnOldWebApp();

@@ -338,9 +338,10 @@ export function createContacts({
         return old;
       }
       const gate = await admitPacket(pkt, book);
-      const provenAs = book.get(src)?.provenAs;
+      // They may answer from here in a session that began under the old address.
+      const other = book.get(src)?.provenAs || book.get(src)?.madeUp;
       const from = {
-        gate, id: canonicalId(src), sessionId: idHex(src), altSessionId: provenAs ? sessionUnder(provenAs, src) : ""
+        gate, id: canonicalId(src), sessionId: idHex(src), altSessionId: other ? sessionUnder(other, src) : ""
       };
       let confirming = Promise.resolve();
       if (gate.drop) return { ...from, confirming };
@@ -424,10 +425,13 @@ export function createContacts({
       if (delivery(id).blocked) return "addressUnproven";
       return (await this.oldAddressHint(id)) ? "oldAddress" : "oldAddressNoName";
     },
-    /** The ratchet session with this contact belongs to the ID their app runs under. */
+    /**
+     * The ratchet session with this contact belongs to the ID their app runs under. That is an old address only once
+     * they proved that they use it: a record that names it does not show where the answer will come from.
+     */
     sessionId(id) {
       const [first] = delivery(id).destinations;
-      return first && idHex(first) !== idHex(id) ? sessionUnder(first, id) : idHex(id);
+      return first && idHex(first) !== idHex(id) && book.get(id)?.provenAs ? sessionUnder(first, id) : idHex(id);
     },
     /** Where a message to this contact goes, and the key it is sealed to. */
     route(id) {

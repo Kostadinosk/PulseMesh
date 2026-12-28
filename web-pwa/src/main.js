@@ -53,7 +53,7 @@ import { checkReplacement } from "./crypto/nodeReplacement.js";
 import { createSessionResetLimiter, takeSignedPreKey } from "./net/peerGate.js";
 import { createContacts } from "./net/contacts.js";
 import { createMoveAnnouncer } from "./net/moveAnnouncer.js";
-import { openDirectMessage } from "./net/directMessage.js";
+import { openOnce } from "./net/directMessage.js";
 import {
   applyDelete, applyReceipt, canonicalThreads, hasContact, hasMessages, moveChat, resendTargets, unlistedThreads, wroteTo
 } from "./net/chatChanges.js";
@@ -402,6 +402,7 @@ async function boot() {
           const peerKey = normId(threadId.slice(3));
           state.peers.delete(peerKey);
           state.ratchetSessions.delete(contacts.sessionId(peerKey));
+          state.ratchetSessions.delete(peerKey);
           keyBook.forget(threadId.slice(3));
           state.activeThreadId = "channel_primary";
           activeThreadTitleEl.textContent = "#Primary Tactical Mesh";
@@ -604,10 +605,12 @@ async function boot() {
     isSelf = false,
     deliveryStatus = isSelf ? "SENT" : "",
     fromKey = "",
+    wire = "",
     system = false
   }) {
     const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
     if (fromKey) msg.fromKey = fromKey;
+    if (wire) msg.wire = wire;
     if (system) msg.system = true;
     state.messages.push(msg);
     if (state.messages.length > 400) state.messages.shift();
@@ -903,10 +906,13 @@ async function boot() {
 
     let text = String(pkt.payload || "");
     let threadId = "channel_primary";
+    let wire = "";
+    let again = null;
     let fromKey = gate.signed ? keyBook.get(srcId)?.key || "" : "";
     if (pkt.type === "E2EE_DM") {
       if (srcId === "0x0000") return;
-      const opened = await openDirectMessage(signedPkt, {
+      const opened = await openOnce(signedPkt, {
+        messages: () => state.messages,
         book: keyBook,
         sessions: state.ratchetSessions,
         sessionId: received.sessionId,
@@ -925,7 +931,13 @@ async function boot() {
         sendResync(srcId, pkt);
         return;
       }
+      if (opened.again && !opened.text) {
+        confirmDirectMessage(pkt.packetId, opened.again.threadId);
+        return;
+      }
       text = opened.text;
+      wire = opened.wire;
+      again = opened.again;
       fromKey = opened.key;
       const from = await contacts.opened(signedPkt, opened.key);
       srcId = from.id;
@@ -945,25 +957,26 @@ async function boot() {
       // An SOS is always shown. If it is not signed by the key known for its ID, it says so.
       if (pkt.type === "SOS" && !gate.confirmed) text = `${text} ${t("sosUnconfirmed")}`;
       const inPktId = pkt.packetId || `rx_${Date.now()}`;
-      appendMessage({
+      if (!again) appendMessage({
         packetId: inPktId,
         threadId,
         sender: pkt.srcCallsign || srcId,
         text,
         transport: transportHint,
         isSelf: false,
-        fromKey
+        fromKey,
+        wire
       });
-      if (pkt.type === "E2EE_DM" && pkt.packetId) {
-        const ackPkt = { dstNodeId: srcId, type: "CHAT_ACK", payload: pkt.packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
-        sendLocalHostPacket(ackPkt);
-        cfRealtime.send(ackPkt);
-        if (state.activeThreadId === threadId) {
-          const readPkt = { dstNodeId: srcId, type: "CHAT_READ", payload: pkt.packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
-          sendLocalHostPacket(readPkt);
-          cfRealtime.send(readPkt);
-        }
-      }
+      if (pkt.type === "E2EE_DM" && pkt.packetId) confirmDirectMessage(pkt.packetId, threadId);
+    }
+  }
+
+  /** The receipts for a direct message, also for one that arrives again: its first receipt may be lost. */
+  function confirmDirectMessage(packetId, threadId) {
+    for (const type of state.activeThreadId === threadId ? ["CHAT_ACK", "CHAT_READ"] : ["CHAT_ACK"]) {
+      const receipt = { dstNodeId: threadId.slice(3), type, payload: packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+      sendLocalHostPacket(receipt);
+      cfRealtime.send(receipt);
     }
   }
 
@@ -1238,8 +1251,9 @@ async function boot() {
   };
 
   // Store and forward for direct messages: anything not yet confirmed is sent again when the relay connects, when
-  // its recipient shows up, and every minute while the page is open. The packet is already encrypted, and the
-  // receiver ignores a packet ID it has seen, so repeats are harmless.
+  // its recipient shows up, and every minute while the page is open. The packet is already encrypted.
+  // Phones ignore a packet ID they have seen and this app a message it has shown (openOnce). A 2.4.9 web app does
+  // neither, so what is held in its inbox ("ON ITS WAY") is not repeated.
   let outboxRunning = false;
   async function retryOutbox(onlyPeerId = "") {
     if (outboxRunning) return;

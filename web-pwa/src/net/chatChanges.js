@@ -36,12 +36,13 @@ export async function applyReceipt(messages, pkt, contactKey, contactId = "") {
  */
 export async function applyDelete(messages, pkt, contactId = "") {
   const src = String(pkt.srcNodeId || pkt.srcId || "").trim();
-  const target = String(pkt.payload || "").trim();
+  // I may have it under the ID of either copy.
+  const target = ownPacketId(pkt.payload);
   const ep = String(pkt.ep || "").trim();
   if (!src || (ep && !sameId(ep, src))) return messages;
   const remaining = [];
   for (const m of messages) {
-    const proven = !m.isSelf && m.packetId === target && m.fromKey &&
+    const proven = !m.isSelf && ownPacketId(m.packetId) === target && m.fromKey &&
       threadIsWith(m.threadId, contactId || src) && (await verifyCallHeader(m.fromKey, pkt));
     if (!proven) remaining.push(m);
   }
