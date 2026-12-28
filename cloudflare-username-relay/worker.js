@@ -23,6 +23,9 @@
 
 import { isAllowedPushEndpoint, sendWakeup } from "./webpush.js";
 
+// A socket counts as reached only if it pinged this lately: a suspended phone or a lost network leaves it open.
+// Android pings after 20 s without traffic, the web app every 25 s.
+const SOCKET_SEEN_MS = 45 * 1000;
 const USERNAME_RE = /^[a-z0-9_-]{3,24}$/;
 const MAX_ENVELOPE_BYTES = 65536;
 const MAX_BACKUP_BYTES = 524288;
@@ -482,7 +485,7 @@ export class PulseMeshRealtimeHub {
         for (const ws of this.ctx.getWebSockets()) {
           try {
             ws.send(payload);
-            delivered++;
+            if (Date.now() - (ws.deserializeAttachment()?.seenAt || 0) < SOCKET_SEEN_MS) delivered++;
           } catch {
             // Closed sockets are evicted automatically by runtime
           }
@@ -519,6 +522,7 @@ export class PulseMeshRealtimeHub {
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server, [verifiedUser]);
+    server.serializeAttachment({ seenAt: Date.now() });
 
     try {
       server.send(
@@ -562,6 +566,8 @@ export class PulseMeshRealtimeHub {
     }
 
     if (parsed.type === "PING") {
+      // Kept on the socket, so that it survives hibernation. A hidden page says "away": it may be suspended next.
+      ws.serializeAttachment({ seenAt: parsed.away ? 0 : Date.now() });
       try {
         ws.send(JSON.stringify({ type: "PONG", timestamp: Date.now() }));
       } catch {
@@ -1128,7 +1134,7 @@ export default {
       }
 
       // No app is connected: wake the browsers that asked for it, after the answer where the runtime allows.
-      if (!(delivered > 0)) {
+      if (!(delivered > 0) && url.searchParams.get("wake") !== "0") {
         const wakeup = sendWakeup(env, recipient, (url, init) => fetch(url, init))
           .catch((e) => console.warn(`Web push failed: ${e?.name || "Error"}`));
         if (ctx?.waitUntil) ctx.waitUntil(wakeup);

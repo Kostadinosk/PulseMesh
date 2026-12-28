@@ -1286,7 +1286,7 @@ class LiveMeshNetworkService(
                 if (encryptedEnvelope.isBlank()) return@launch
                 val customBase = activeUsernameRelayBaseUrl()
                 if (customBase.isEmpty()) return@launch
-                val primaryUrl = URL("$customBase/v1/inbox/$normRecipient")
+                val primaryUrl = URL("$customBase/v1/inbox/$normRecipient${inboxPostQuery(packet.type)}")
                 val storedCode = runCatching {
                     withRelayConnectionFallback(primaryUrl) { conn ->
                         conn.apply {

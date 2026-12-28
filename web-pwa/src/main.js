@@ -36,6 +36,7 @@ import { drainInbox } from "./net/inbox.js";
 import {
   disableWebPush,
   enableWebPush,
+  inboxPostQuery,
   isIosDevice,
   isStandalonePwa
 } from "./net/webPush.js";
@@ -1789,7 +1790,7 @@ async function boot() {
     const envelope = await encryptInboxEnvelope(JSON.stringify(inboxForm(out, beside)), key, username);
     if (!envelope) return "none";
     try {
-      const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(username)}`, {
+      const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(username)}${inboxPostQuery(out.type)}`, {
         method: "POST",
         headers: { "Content-Type": "text/plain; charset=utf-8" },
         body: envelope
@@ -2684,8 +2685,10 @@ async function boot() {
     try {
       const raw = await file.text();
       const restored = await importEncryptedBackup(raw, pass);
+      const before = { username: state.claimedUsername, authToken: state.authToken };
       state.callsign = restored.operatorCallsign;
       state.claimedUsername = restored.claimedUsername;
+      dropOldAccountPush(before);
       const restoredPub = restored.ecPublicKey || restored.x25519PublicKey;
       const restoredPriv = restored.ecPrivateKey || restored.x25519PrivateKey;
       if (restoredPub && restoredPriv) {
@@ -2858,6 +2861,7 @@ async function boot() {
     e.preventDefault();
     const uname = normalizeUsername(accountUsernameInput.value);
     const secret = accountSecretInput.value.trim();
+    const before = { username: state.claimedUsername, authToken: state.authToken };
     accountSubmitBtn.disabled = true;
     accountStatusBox.textContent = t(accountRecoverMode ? "loggingIn" : "signingUp", { name: uname });
     try {
@@ -2908,6 +2912,7 @@ async function boot() {
         saveConfig({ claimedUsername: state.claimedUsername, authToken: state.authToken, vaultPassphraseV3Upgraded: true });
         accountStatusBox.textContent = t("signedUp", { name: res.username, key: res.recoveryKey });
       }
+      dropOldAccountPush(before);
       refreshHeaderIdentity();
       refreshRelayRecord();
       cfRealtime.connect();
@@ -2918,6 +2923,12 @@ async function boot() {
       accountSubmitBtn.disabled = false;
     }
   });
+
+  // This browser's push subscription belongs to the account it was turned on for, not to the next one.
+  function dropOldAccountPush({ username, authToken }) {
+    if (!username || username === state.claimedUsername) return;
+    disableWebPush({ relayBase: DEFAULT_CLOUDFLARE_RELAY, username, authToken }).catch(() => {});
+  }
 
   // VAPID Web Push controls
   const pushStatusNote = document.getElementById("pushStatusNote");

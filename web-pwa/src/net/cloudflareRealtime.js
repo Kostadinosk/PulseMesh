@@ -256,6 +256,14 @@ export function createCloudflareRealtimeClient({
   let lastRxAt = 0;
   let resumeTimer = null;
 
+  // "away" tells the relay not to count on a hidden page, so that the message is pushed as well.
+  function sendPing() {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const away = typeof document !== "undefined" && document.visibilityState === "hidden";
+      try { ws.send(JSON.stringify({ type: "PING", ts: Date.now(), away })); } catch {}
+    }
+  }
+
   // iOS Safari freezes sockets while the PWA is backgrounded or the phone is locked, and
   // readyState can still say OPEN afterwards. On resume, probe with a PING and reconnect if
   // nothing comes back.
@@ -284,6 +292,7 @@ export function createCloudflareRealtimeClient({
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") checkAlive();
+      else sendPing();
     });
   }
   if (typeof window !== "undefined") {
@@ -353,11 +362,8 @@ export function createCloudflareRealtimeClient({
         retryMs = 2000;
         onStatus?.("connected");
         if (pingTimer) clearInterval(pingTimer);
-        pingTimer = setInterval(() => {
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "PING", ts: Date.now() }));
-          }
-        }, 25000);
+        pingTimer = setInterval(sendPing, 25000);
+        sendPing();
       };
       ws.onmessage = (ev) => {
         lastRxAt = Date.now();

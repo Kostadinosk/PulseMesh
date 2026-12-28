@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import vm from "node:vm";
+import { inboxPostQuery } from "../src/net/webPush.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...p) => readFileSync(join(root, ...p), "utf8");
@@ -33,6 +34,15 @@ const en = await push({});
 assert.equal(en.title, "PulseMesh");
 assert.equal(en.body, "You have a new PulseMesh message");
 assert.equal(en.data.url, "./", "nothing in a push payload is shown or opened");
+assert.equal(en.renotify, true, "a later message alerts again");
+
+// Only what someone wrote, an SOS or a ring wakes a closed browser.
+for (const type of ["CHAT", "E2EE_DM", "GROUP_CHAT", "SOS", "CALL_RING", "CALL_INVITE", "GROUP_CALL_INVITE"]) {
+  assert.equal(inboxPostQuery(type), "", type);
+}
+for (const type of ["CHAT_ACK", "CHAT_READ", "CHAT_DELETE", "MSG_CHANGE", "KEY_REQ", "KEY_ANNOUNCE", "KEY_RESYNC", "CALL_END", "HEARTBEAT"]) {
+  assert.equal(inboxPostQuery(type), "?wake=0", type);
+}
 const el = "Έχετε νέο μήνυμα στο PulseMesh";
 assert.equal((await push({ language: "el-GR" })).body, el);
 assert.equal((await push({ saved: "el" })).body, el);

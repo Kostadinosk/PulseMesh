@@ -64,6 +64,7 @@ import {
 } from "../src/crypto/encryptedBackup.js";
 import { parsePulseMeshQrUri } from "../src/qr/qrScanner.js";
 import { readTileConfig } from "../src/map/tacticalMap.js";
+import { inboxPostQuery } from "../src/net/webPush.js";
 import { testPeerKeyRules } from "./test-peer-keys.mjs";
 import { testCalls } from "./test-calls.mjs";
 import { testWalkieAndChannel } from "./test-walkie.mjs";
@@ -632,7 +633,7 @@ async function testRefusedInboxPostStaysWaiting() {
   const posted = [];
   const deps = {
     state: { claimedUsername: "alice", authToken: "t", nodeId: "0xAAA1", privKeyB64: me.privKeyB64, pubKeyB64: me.pubKeyB64 },
-    contacts, copiesTo, inboxForm, signPacket,
+    contacts, copiesTo, inboxForm, signPacket, inboxPostQuery,
     normalizeInboxUsername: dr.normalizeInboxUsername,
     PRIVATE_SIGNAL_TYPES: new Set(),
     encryptInboxEnvelope: async () => "PMU2:sealed",

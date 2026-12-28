@@ -205,10 +205,46 @@ test("deleting the account removes the push throttle row", async () => {
   assert.deepEqual(rows(env, "rate_limits").filter((r) => r.bucket.startsWith("push_wake:")), []);
 });
 
-test("the hub reports how many sockets took the wakeup", async () => {
-  const hub = new PulseMeshRealtimeHub({
-    getWebSockets: () => [{ send: () => {} }, { send: () => { throw new Error("closed"); } }],
-  }, {});
+function socket({ seenAt, open = true } = {}) {
+  let attachment = seenAt === undefined ? null : { seenAt };
+  return {
+    send: () => { if (!open) throw new Error("closed"); },
+    serializeAttachment: (value) => (attachment = structuredClone(value)),
+    deserializeAttachment: () => attachment,
+  };
+}
+
+async function delivered(sockets) {
+  const hub = new PulseMeshRealtimeHub({ getWebSockets: () => sockets, getTags: () => ["alice"] }, {});
   const res = await hub.fetch(new Request("https://realtime.internal/notify", { method: "POST", body: "{}" }));
-  assert.equal((await res.json()).delivered, 1);
+  return (await res.json()).delivered;
+}
+
+test("only an open socket that pinged lately counts as delivered", async () => {
+  const now = Date.now();
+  // Android pings after 20 s without traffic, the web app every 25 s.
+  assert.equal(await delivered([socket({ seenAt: now - 26_000 })]), 1);
+  assert.equal(await delivered([socket({ seenAt: now - 46_000 }), socket(), socket({ seenAt: now, open: false })]), 0);
+});
+
+test("a PING keeps a socket counted, and one from a hidden page takes it out", async () => {
+  const ws = socket({ seenAt: 0 });
+  const hub = new PulseMeshRealtimeHub({ getWebSockets: () => [ws], getTags: () => ["alice"] }, {});
+  await hub.webSocketMessage(ws, JSON.stringify({ type: "PING" }));
+  assert.equal(await delivered([ws]), 1);
+  await hub.webSocketMessage(ws, JSON.stringify({ type: "PING", away: true }));
+  assert.equal(await delivered([ws]), 0);
+});
+
+test("a post marked wake=0 is stored without a push", async () => {
+  const { env } = await setup();
+  addSubscription(env, "alice");
+  const server = pushServer();
+  await withPushServer(server, async () => {
+    assert.equal((await call(env, "POST", "/v1/inbox/alice?wake=0", { body: "a receipt" })).status, 201);
+    assert.equal(server.calls.length, 0);
+    await post(env);
+  });
+  assert.equal(server.calls.length, 1);
+  assert.equal(rows(env, "inbox").length, 2);
 });

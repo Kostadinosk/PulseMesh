@@ -77,6 +77,7 @@ self.addEventListener("push", (event) => {
           icon: "../assets/pulsemesh-logo.png",
           badge: "../assets/pulsemesh-badge.png",
           tag: "pulsemesh-msg",
+          renotify: true,
           data: { url: "./" }
         });
       })
