@@ -43,8 +43,8 @@ import { createVoiceHub } from "./voice/voiceHub.js";
 import { createTacticalMapController, exportWaypointsToGpx } from "./map/tacticalMap.js";
 import { compute60DigitSafetyNumber } from "./crypto/safetyNumber.js";
 import { exportEncryptedBackup, importEncryptedBackup } from "./crypto/encryptedBackup.js";
-import { flushOutbox, noteSent, requeue } from "./net/outbox.js";
-import { addressedTo } from "./net/oldAddress.js";
+import { flushOutbox, noteSent, requeue, statusFromOutcome } from "./net/outbox.js";
+import { addressedTo, senderFirst, unreadUnder } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
@@ -1136,7 +1136,7 @@ async function boot() {
         if (!plain || !plain.startsWith("{")) continue;
         let inner;
         try { inner = JSON.parse(plain); } catch { continue; }
-        inner.srcNodeId = inner.srcNodeId || inner.srcId || "";
+        inner = senderFirst(inner);
         inner.senderPubKey = inner.pk || inner.senderPubKey || "";
         await handleIncomingWirePacket(inner, "CF INBOX");
       }
@@ -1210,7 +1210,10 @@ async function boot() {
       return chEnvelope && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope: chEnvelope }) ? "room" : "none";
     }
     out.du = username;
-    const envelope = await encryptInboxEnvelope(JSON.stringify(out), key, username);
+    const { destinations } = contacts.delivery(contactId);
+    const second = destinations.length > 1 && idHex(out.dstNodeId) === idHex(contactId);
+    const copy = second ? unreadUnder(out, destinations[0]) : out;
+    const envelope = await encryptInboxEnvelope(JSON.stringify(copy), key, username);
     if (!envelope) return "none";
     try {
       const res = await fetch(`${DEFAULT_CLOUDFLARE_RELAY}/v1/inbox/${encodeURIComponent(username)}`, {
@@ -1622,7 +1625,8 @@ async function boot() {
     const sentLocal = await sendLocalHostPacket(outPkt);
     const outcome = sentLocal ? "local" : await cfRealtime.sendRouted(outPkt);
     if (appended) {
-      noteSent(appended, outcome, wireType === "E2EE_DM" ? delivery : { destinations: [], sure: true });
+      if (wireType === "E2EE_DM") noteSent(appended, outcome, delivery, contacts.delivery(dstNodeId));
+      else appended.deliveryStatus = statusFromOutcome(outcome);
       renderMessages();
     }
   });

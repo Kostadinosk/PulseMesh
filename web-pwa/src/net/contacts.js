@@ -63,8 +63,6 @@ export function createContacts({
   const claims = new Map();
   const pending = new Map();
   const failedAt = new Map();
-  /** Contact -> the old address it just proved, until its username record has been looked at. */
-  const candidates = new Map();
   /** Long IDs heard with a key that does not prove them. */
   const unproven = new Set();
   let lookups = [];
@@ -78,12 +76,12 @@ export function createContacts({
     if (JSON.stringify(delivery(id)) !== before) onRoute(canonicalId(id));
   }
 
-  /** Takes the old address a contact proved, unless the record under its confirmed name says otherwise. */
-  function settle(id) {
-    const from = candidates.get(idHex(id));
-    if (!from || (inboxName(id) && book.get(id).madeUp !== from)) return;
-    candidates.delete(idHex(id));
-    changing(id, () => book.set(id, { provenAs: from, heardAs: "old" }));
+  /**
+   * Records the old address a contact proved. Only a fresh signature shows that it is there now: a message that opens
+   * can be an old one, sent again by someone else.
+   */
+  function settle(id, from, signed) {
+    changing(id, () => book.set(id, { provenAs: from, ...(signed ? { heardAs: "old" } : {}) }));
   }
 
   /** The username that messages to this contact go to, or "". */
@@ -140,8 +138,6 @@ export function createContacts({
     const holdsKey = String(record?.publicKeyBase64 || "").trim() === key;
     const good = holdsKey && normalizeInboxUsername(record.username) === name && (await claimVerifies(record, key));
     const madeUp = good && (await certifies(id, key)) ? await madeUpId(name, key, record) : "";
-    // Their app has published the ID of its key, so it runs under that one.
-    const published = good && !madeUp && (await certifies(record.nodeId, key));
     // The key can have changed while this was checked.
     if (book.get(id)?.key !== key) return;
     const current = inboxName(id);
@@ -160,10 +156,8 @@ export function createContacts({
           book.describe(id, {
             username: name, usernameKey: key, claimed: name, nameClaimedAt: claimedAt, checkedAt: now()
           });
-          book.set(id, { madeUp, ...(published ? { provenAs: "", heardAs: "key" } : {}) });
+          book.set(id, { madeUp });
         });
-        if (published) candidates.delete(idHex(id));
-        settle(id);
       }
       if (madeUp) {
         book.markOld(madeUp, name);
@@ -229,9 +223,8 @@ export function createContacts({
   }
 
   /** [key] was just proven by whoever writes from the old address [from]: a contact under the ID of the key. */
-  function provenFrom(id, from, key, claim) {
-    candidates.set(idHex(id), canonicalId(from));
-    settle(id);
+  function provenFrom(id, from, claim, signed) {
+    settle(id, canonicalId(from), signed);
     // One contact, not two. A saved chat under the old address stays in the list by itself.
     peers.delete(idHex(from));
     return (async () => {
@@ -244,7 +237,6 @@ export function createContacts({
 
   /** Heard under the ID of its key. Only a signature, which cannot be forged, ends the use of an old address. */
   function heardUnderKey(id, proven) {
-    candidates.delete(idHex(id));
     changing(id, () => book.set(id, { heardAs: "key", ...(proven ? { provenAs: "" } : {}) }));
   }
 
@@ -297,10 +289,10 @@ export function createContacts({
     if (gate.trusted) view(id, describePeer(peers.get(idHex(id)) || { callsign: rec?.callsign }, pkt, { ...gate, src: id }));
     let confirming;
     if (proven) {
-      confirming = provenFrom(id, src, key, claim);
+      confirming = provenFrom(id, src, claim, true);
     } else {
       // Not proven: enough to doubt where the contact is, not to send anything there.
-      if (!rec.provenAs) changing(id, () => book.set(id, { heardAs: "old" }));
+      if (!rec.provenAs) changing(id, () => book.set(id, { heardAs: "" }));
       confirming = note(id, claim);
     }
     return { gate, id, via, ...sessions, confirming };
@@ -378,7 +370,7 @@ export function createContacts({
       const id = await deriveNodeId(key);
       await book.offer(id, key, { proven: true });
       view(id, { callsign: pkt.srcCallsign || peers.get(idHex(id))?.callsign || id });
-      return { id, confirming: provenFrom(id, src, key, claim || claims.get(idHex(id)) || "") };
+      return { id, confirming: provenFrom(id, src, claim || claims.get(idHex(id)) || "", false) };
     },
     /** Tries the names that are still unchecked, also those saved by an earlier visit, and re-checks old ones. */
     async retry() {

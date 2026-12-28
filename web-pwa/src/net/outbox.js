@@ -20,15 +20,17 @@ const isConfirmed = (m) => m.deliveryStatus === "RECEIVED" || m.deliveryStatus =
 /**
  * Remembers where a message went. `delivery` is the state of the contact's address (oldAddress.js). While it is not
  * sure which ID their app uses, the message is "NOT CONFIRMED": it must not look as if it were on its way, and it is
- * sent again only when the contact is heard (requeue).
+ * sent again only when the contact is heard (requeue). `current` is the state now, after sending: if it changed
+ * meanwhile, the message waits to go to the new address.
  */
-export function noteSent(m, outcome, { destinations, sure }) {
+export function noteSent(m, outcome, { destinations, sure }, current = { destinations, sure }) {
   m.sentTo = destinations.map(idHex);
   if (isConfirmed(m)) return;
   m.deliveryStatus = !sure && outcome !== "none" ? "NOT CONFIRMED" : statusFromOutcome(outcome);
+  requeue([m], m.outPkt?.dstNodeId, current);
 }
 
-/** After a change of a contact's address: what may have gone to the wrong one waits to be sent again. */
+/** After a change of a contact's address: what may have gone to the wrong one waits for one of its remaining tries. */
 export function requeue(messages, id, { destinations, sure }, now = Date.now()) {
   for (const m of messages) {
     if (!m.isSelf || m.outPkt?.type !== "E2EE_DM" || idHex(m.outPkt.dstNodeId) !== idHex(id) || isConfirmed(m) ||
@@ -40,7 +42,6 @@ export function requeue(messages, id, { destinations, sure }, now = Date.now()) 
     const elsewhere = destinations.some((d) => !(m.sentTo || [idHex(id)]).includes(idHex(d)));
     if (!elsewhere && m.deliveryStatus !== "NOT CONFIRMED") continue;
     m.deliveryStatus = "WAITING";
-    m.tries = 1;
     if (elsewhere) m.lastTry = 0;
   }
 }
@@ -73,7 +74,7 @@ export async function flushOutbox(messages, {
     m.lastTry = now;
     await announce(m.outPkt.dstNodeId);
     const state = delivery(m.outPkt.dstNodeId);
-    noteSent(m, await send(m.outPkt), state);
+    noteSent(m, await send(m.outPkt), state, delivery(m.outPkt.dstNodeId));
   }
   return due.length;
 }

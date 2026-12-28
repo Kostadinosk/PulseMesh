@@ -224,7 +224,7 @@ export const PEER_KEY_TESTS = {
     const pkt = await packet(atOld, "E2EE_DM", { payload: first.payload, su: "bob", sign: false });
     const one = await openAt(contacts, book, me, pkt, sessions);
     assert.deepEqual([one.opened.text, one.id], ["hello", bob.id]);
-    assert.deepEqual(contacts.delivery(bob.id).destinations, [madeUp]);
+    assert.deepEqual(contacts.delivery(bob.id).destinations, [madeUp, bob.id], "not signed: it could be a repeated one");
     assert.deepEqual([...sessions.keys()], [contacts.sessionId(bob.id)]);
     // A stranger's message from the same ID does not disturb that session.
     const mallory = await person();
@@ -256,7 +256,7 @@ export const PEER_KEY_TESTS = {
     wait(61_000);
     await contacts.routeWhenChecked(bob.id, { written: true });
     assert.equal(await contacts.mayWrite(bob.id), true);
-    assert.deepEqual(contacts.delivery(bob.id).destinations, [madeUp]);
+    assert.deepEqual(contacts.delivery(bob.id).destinations, [madeUp, bob.id]);
 
     // A record with another key, one that is not signed, and a proof that is only a claim.
     const mallory = await person();
@@ -328,6 +328,75 @@ export const PEER_KEY_TESTS = {
     const plain = await contactsWith(await directory(["web", web]));
     await plain.contacts.startByName(await relayRecord(web, "web"));
     assert.deepEqual(plain.contacts.delivery(web.id), { destinations: [web.id], blocked: false, sure: true });
+  },
+
+  async aRepeatedOldMessageDoesNotRedirectAContact() {
+    const me = await person();
+    const { contacts, book, receive, bob, madeUp } = await bobUnderHisOldAddress();
+    const sessions = new Map();
+    const { payload } = await sealTo(bob, me, "yes, do it");
+    await openAt(contacts, book, me, await packet(bob, "E2EE_DM", { payload, su: "bob", sign: false }), sessions);
+    await receive(await heartbeat(bob, "bob", { sign: false }));
+    assert.deepEqual(contacts.delivery(bob.id).destinations, [bob.id]);
+    // Anyone who recorded the message can send it again from the ID made from Bob's name.
+    const replay = { srcNodeId: madeUp, srcCallsign: "x", type: "E2EE_DM", payload, pk: bob.pub, packetId: "m1" };
+    assert.equal((await openAt(contacts, book, me, replay, sessions)).id, bob.id);
+    assert.ok(contacts.delivery(bob.id).destinations.includes(bob.id), "his real address is still used");
+    // His own signature from the old address does narrow it, and one from the real ID ends it.
+    await receive(await packet({ ...bob, id: madeUp }, "GPS_BEACON", { su: "bob" }));
+    assert.deepEqual(contacts.delivery(bob.id).destinations, [madeUp]);
+    await receive(await packet(bob, "GPS_BEACON", { su: "bob" }));
+    assert.deepEqual(contacts.delivery(bob.id), { destinations: [bob.id], blocked: false, sure: true });
+  },
+
+  async anOldAddressThatTheRecordDoesNotNameIsNeverSure() {
+    const me = await person();
+    const bob = await person();
+    const madeUp = await madeUpId("bob");
+    // The account was published again with the real ID, and a 2.4.9 web app is still logged into it.
+    const dir = await directory(["bob", bob]);
+    for (const byName of [true, false]) {
+      const { contacts, book, receive } = await contactsWith(dir);
+      if (byName) await contacts.startByName(dir.records.get("bob"));
+      const { payload } = await sealTo(bob, me, "hello");
+      await openAt(contacts, book, me, await packet({ ...bob, id: madeUp }, "E2EE_DM", { payload, su: "bob", sign: false }));
+      assert.equal(contacts.delivery(bob.id).sure, false);
+      assert.equal(await contacts.addressLine(bob.id), "addressUnproven");
+      // An unsigned heartbeat under the real ID can be forged: messages go there, but do not look on their way.
+      await receive(await heartbeat(bob, "", { sign: false }));
+      assert.deepEqual(contacts.delivery(bob.id), { destinations: [bob.id], blocked: false, sure: false });
+      assert.equal(await contacts.addressLine(bob.id), "addressUnsure");
+      await receive(await packet(bob, "GPS_BEACON", { su: "bob" }));
+      assert.deepEqual(contacts.delivery(bob.id), { destinations: [bob.id], blocked: false, sure: true });
+    }
+  },
+
+  async anAddressThatChangesWhileSendingIsUsedNext() {
+    const { contacts, receive, bob, atOld } = await bobUnderHisOldAddress();
+    await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
+    const m = { isSelf: true, ts: Date.now(), tries: 3, lastTry: 0, deliveryStatus: "WAITING", outPkt: { type: "E2EE_DM", dstNodeId: bob.id } };
+    await flushOutbox([m], {
+      delivery: contacts.delivery, announce: async () => {},
+      send: async () => { await receive(await packet(bob, "GPS_BEACON", { su: "bob" })); return "inbox"; }
+    });
+    assert.deepEqual([m.deliveryStatus, m.lastTry], ["WAITING", 0], "it went to the address he just left");
+    assert.equal(m.tries, 4, "a change of address gives no new tries");
+  },
+
+  async onlyOneOfTwoCopiesIsReadByAnOldWebApp() {
+    const me = await person();
+    const signed = await packet(me, "E2EE_DM", { payload: "p", dstNodeId: "0x5CD252FB0CE89324" });
+    const old = "0x1111222233334444";
+    const copy = oldAddress.unreadUnder(signed, old);
+    // 2.4.9 web apps take srcNodeId first and ignore packets from their own ID. Phones take srcId first.
+    assert.equal(copy.srcNodeId || copy.srcId, old);
+    assert.equal(copy.srcId || copy.srcNodeId, me.id);
+    // This app reads it as phones do, and the signature is the sender's.
+    const read = oldAddress.senderFirst(copy);
+    assert.equal(read.srcNodeId, me.id);
+    assert.equal(await dr.verifyCallHeader(me.pub, read), true);
+    assert.equal(oldAddress.senderFirst({ srcNodeId: me.id }).srcNodeId, me.id);
+    assert.equal(oldAddress.senderFirst({}).srcNodeId, "");
   },
 
   async whatIsSentToAnOldAddressIsNamedApart() {

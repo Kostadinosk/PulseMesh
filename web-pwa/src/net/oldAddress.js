@@ -8,8 +8,9 @@
  *
  * Kept in the key book for a contact, all about the ID of its key:
  *   madeUp    the old address that its username record names
- *   provenAs  the old address under which it last proved its key
- *   heardAs   "key" or "old": under which of its IDs it was last heard
+ *   provenAs  the old address under which it last proved its key, until a signed packet from the ID of the key
+ *   heardAs   "key": heard under the ID of its key. "old": its fresh signature came from the old address. Empty: an
+ *             unsigned packet came from there, or nothing was heard
  */
 import { idHex } from "../crypto/peerKeyPolicy.js";
 
@@ -20,11 +21,11 @@ export function deliveryState(id, rec, confirmed) {
   const heardHere = rec?.heardAs === "key";
   const blocked = Boolean(proven) && !wire && !heardHere;
   return {
-    // Unsigned packets can be forged, so after one from the real ID both are used until a signed one settles it.
-    destinations: blocked ? [] : wire ? (heardHere ? [wire, id] : [wire]) : [id],
+    // Unsigned packets can be forged or repeated, so both are used unless its own signature shows where it is.
+    destinations: blocked ? [] : wire ? (rec.heardAs === "old" ? [wire] : [wire, id]) : [id],
     blocked,
-    /** False: nothing is known about which of its two IDs the app uses now. */
-    sure: !blocked && (!rec?.madeUp || Boolean(wire) || heardHere)
+    /** False: it may be under an ID that these destinations leave out. */
+    sure: Boolean(wire) || (!proven && (!rec?.madeUp || heardHere))
   };
 }
 
@@ -50,4 +51,20 @@ export function addressedTo(pkt, destination) {
   // An unsend names a message of mine, which they have under the ID of their copy.
   if (pkt.type === "CHAT_DELETE") out.payload = oldCopyId(pkt.payload);
   return out;
+}
+
+/**
+ * The copy for the real ID, when another one goes to the old address, so that an app under the old address leaves it
+ * alone. Phones look at the destination, but a 2.4.9 web app opens everything in its inbox: the second copy of a
+ * message would not open, and that error makes it read the same inbox again and again and never get past it. It does
+ * ignore what comes from its own ID, which it reads from `srcNodeId`. Phones read `srcId` first. [pkt] is signed
+ * already, over the real source ID.
+ */
+export function unreadUnder(pkt, oldId) {
+  return { ...pkt, srcId: pkt.srcNodeId, srcNodeId: oldId };
+}
+
+/** An inbox packet with its source ID read as phones do. */
+export function senderFirst(pkt) {
+  return { ...pkt, srcNodeId: pkt.srcId || pkt.srcNodeId || "" };
 }
