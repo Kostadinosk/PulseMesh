@@ -32,7 +32,8 @@ export async function parseReplacementProof(raw) {
 
 /**
  * Whether a NODE_REPLACED packet may move a contact. Both IDs must have signed, the new ID must be the hash of the
- * new key, and the old key must be the one we know for the old ID. Returns { oldId, newId, sameKey, timestamp } or null.
+ * new key, and the old key must be the one we know for the old ID. A long old ID must also be the hash of the old key:
+ * under one made from a username, whoever comes first gets to save a key. Returns { oldId, newId, sameKey, timestamp } or null.
  * A four character old ID (web apps up to 2.4.9) is moved only if the key we hold for it is also the new key, and no
  * other contact with that ending is known. Android has the same rule.
  */
@@ -55,7 +56,7 @@ export async function checkReplacement(pkt, book, myNodeId, now = Date.now()) {
       !isShortId(nodeId) && idHex(nodeId) !== idHex(newId) && idHex(nodeId).endsWith(short)
     );
     if (known !== proof.opk || newKey !== proof.opk || hasOther) return null;
-  } else if (!(known ? known === proof.opk : await certifies(oldId, proof.opk))) {
+  } else if ((known && known !== proof.opk) || !(await certifies(oldId, proof.opk))) {
     return null;
   }
   if (proof.ts <= book.lastReplacementAt(oldId) || proof.ts > now + MAX_CLOCK_AHEAD_MS) return null;

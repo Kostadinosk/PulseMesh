@@ -20,6 +20,9 @@ import { createMoveAnnouncer } from "../src/net/moveAnnouncer.js";
 import { flushOutbox } from "../src/net/outbox.js";
 import { lookupPublicUser, publicRecord } from "../src/net/cloudflareRealtime.js";
 import { canonicalThreads, hasContact, unlistedThreads } from "../src/net/chatChanges.js";
+import * as chatChanges from "../src/net/chatChanges.js";
+import * as outbox from "../src/net/outbox.js";
+import * as oldAddress from "../src/net/oldAddress.js";
 
 async function person(nodeId) {
   const kp = await dr.generateIdentityKeyPair();
@@ -78,7 +81,344 @@ const relayRecord = async (p, name, nodeId = p.id, claimedAt = 7) => ({
   sig: await dr.signMessageWithEcKey(p.priv, `PM_CLAIM_V2|${name}|${nodeId}|${p.pub}|${claimedAt}`)
 });
 
+/** A direct message as [from] writes it to [to], in a session of its own or in `session`. */
+async function sealTo(from, to, text, session) {
+  const sess = session || (await dr.initDoubleRatchetInitiator("me", await dr.ecdhSharedBits(from.priv, to.pub), to.pub));
+  return dr.doubleRatchetEncrypt(sess, text);
+}
+
+/** What main.js does with a direct message: opens it and says whose it is. */
+async function openAt(contacts, book, me, pkt, sessions = new Map()) {
+  const received = await contacts.receive(pkt);
+  const opened = await openDirectMessage(pkt, {
+    book, sessions, sessionId: received.sessionId, altSessionId: received.altSessionId, via: received.via,
+    myPrivB64: me.priv, myPubB64: me.pub, resolveSpk: () => null
+  });
+  if (!opened.text) return { opened, received };
+  const from = await contacts.opened(pkt, opened.key);
+  await from.confirming;
+  return { opened, received, id: from.id };
+}
+
+/** Bob's 2.4.9 phone between sign-up and its next start: it runs under the ID made from his name. */
+async function bobUnderHisOldAddress(extra = {}) {
+  const bob = await person();
+  const madeUp = await madeUpId("bob");
+  const dir = await directory();
+  dir.records.set("bob", await relayRecord(bob, "bob", madeUp));
+  const changes = [];
+  const all = await contactsWith(dir, createPeerKeyBook(), { onRoute: (id) => changes.push(id), ...extra });
+  return { ...all, bob, madeUp, dir, changes, atOld: { ...bob, id: madeUp } };
+}
+
 export const PEER_KEY_TESTS = {
+  async aStrangerCannotTakeAChatFromAMadeUpId() {
+    const me = await person();
+    const mallory = await person();
+    const madeUp = await madeUpId("alice");
+    // His key got saved for the made-up ID by one first-use packet.
+    const book = await bookWith({ id: madeUp, pub: mallory.pub }, mallory);
+    const proof = await createReplacementProof(madeUp, mallory.id, mallory.pub, mallory.priv);
+    const announce = await packet(mallory, "NODE_REPLACED", { payload: madeUp, ekeys: proof });
+    assert.equal(await checkReplacement(announce, book, me.id), null);
+    // A long ID that its key proves still moves.
+    const alice = await person();
+    const next = await person();
+    const real = await packet(next, "NODE_REPLACED", {
+      payload: alice.id, ekeys: await createReplacementProof(alice.id, next.id, alice.pub, alice.priv)
+    });
+    assert.ok(await checkReplacement(real, await bookWith(alice, next), me.id));
+  },
+
+  async aMessageIsResentOnlyToTheKeyItWasFor() {
+    const alice = await person();
+    const carol = await person("0x7C7C");
+    const mallory = await person("0x7C7C");
+    const mine = (packetId, threadId, more = {}) => ({ packetId, threadId, isSelf: true, deliveryStatus: "ON ITS WAY", ...more });
+    const ids = async (messages, contact, failed = "") =>
+      (await chatChanges.resendTargets(messages, contact.id, contact.pub, failed)).map((m) => m.packetId);
+    // A long ID that the key proves: nobody else can have that ID.
+    assert.deepEqual(await ids([mine("a", `dm_${alice.id}`)], alice), ["a"]);
+    assert.deepEqual(await ids([mine("a", `dm_${alice.id}`)], { ...alice, pub: mallory.pub }), []);
+    // Four characters are free to take: only the key that the message was written to.
+    const toCarol = [mine("old", "dm_0x7C7C"), mine("new", "dm_0x7C7C", { toKey: carol.pub })];
+    assert.deepEqual(await ids(toCarol, carol), ["new"]);
+    assert.deepEqual(await ids(toCarol, mallory), []);
+    // Taking the chat along to a certified ID does not change that.
+    const next = { ...mallory, id: await deriveNodeId(mallory.pub) };
+    moveChat(toCarol, "0x7C7C", next.id, { oldKey: mallory.pub, newKey: mallory.pub });
+    assert.equal(toCarol[0].threadId, `dm_${next.id}`);
+    assert.deepEqual(await ids(toCarol, next), []);
+    // Carol's own move keeps hers, also over a later change of key that her old key confirms.
+    const hers = [mine("old", "dm_0x7C7C"), mine("new", "dm_0x7C7C", { toKey: carol.pub })];
+    const moved = { ...carol, id: await deriveNodeId(carol.pub) };
+    moveChat(hers, "0x7C7C", moved.id, { oldKey: carol.pub, newKey: carol.pub });
+    assert.deepEqual(await ids(hers, moved), ["new"]);
+    const later = await person();
+    moveChat(hers, moved.id, later.id, { oldKey: carol.pub, newKey: later.pub });
+    assert.deepEqual(await ids(hers, later), ["new"]);
+    // The copy for an old address has an ID of its own; its resync names that one.
+    assert.deepEqual(await ids([mine("a", `dm_${alice.id}`), mine("b", `dm_${alice.id}`)], alice, oldAddress.oldCopyId("b")), ["b"]);
+  },
+
+  async automaticAnswersToStrangersDoNotStarveHonestChecks() {
+    for (const type of ["KEY_REQ", "E2EE_DM"]) {
+      const [me, alice, carol] = [await person(), await person(), await person()];
+      const dir = await directory(["alice", alice], ["carol", carol]);
+      const asked = [];
+      const { contacts, book, receive, wait } = await contactsWith(
+        { lookup: async (n) => { asked.push(n); return dir.lookup(n); } }, createPeerKeyBook(), { hasChat: (id) => idHex(id) === idHex(alice.id) });
+      for (let i = 0; i < 60; i++) {
+        const stranger = await person();
+        if (type === "E2EE_DM") {
+          const pkt = await packet(stranger, type, { payload: (await sealTo(stranger, me, "hi")).payload, su: `junk${i}` });
+          await openAt(contacts, book, me, pkt);
+        } else await receive(await heartbeat(stranger, `junk${i}`, {}));
+        await contacts.routeWhenChecked(stranger.id);
+      }
+      assert.ok(asked.length <= 10, `${type}: ${asked.length} lookups for strangers`);
+      wait(1000);
+      await receive(await heartbeat(alice, "alice"));
+      assert.equal(contacts.route(alice.id).username, "alice", `${type}: a contact with a chat`);
+      await receive(await heartbeat(carol, "carol"));
+      assert.equal(contacts.route(carol.id).username, "");
+      assert.equal((await contacts.routeWhenChecked(carol.id, { written: true })).username, "carol", `${type}: my own message`);
+    }
+  },
+
+  async aChatCountsAsMineOnceIWroteInIt() {
+    const messages = [{ threadId: "dm_0x1A2B", isSelf: false }, { threadId: "dm_0x7C7C", isSelf: true },
+      { threadId: "dm_0x7D7D", isSelf: false, system: true }, { threadId: "channel_primary", isSelf: true }];
+    assert.equal(chatChanges.wroteTo(messages, "0x1A2B"), false, "a stranger's message makes no contact");
+    assert.equal(chatChanges.wroteTo(messages, "0x7c7c"), true);
+    assert.equal(chatChanges.hasMessages(messages, "0x1A2B"), true);
+    assert.equal(chatChanges.hasMessages(messages, "0x7D7D"), false);
+  },
+
+  async aPhoneUnderItsOldAddressGetsReplies() {
+    const { contacts, book, peers, bob, madeUp, atOld, changes } = await bobUnderHisOldAddress();
+    const pkt = await packet(atOld, "GPS_BEACON", { su: "bob" });
+    const received = await contacts.receive(pkt);
+    await received.confirming;
+    assert.equal(received.id, bob.id, "filed under the ID of the key");
+    assert.deepEqual(contacts.route(bob.id), { username: "bob", key: bob.pub });
+    assert.deepEqual(contacts.delivery(bob.id), { destinations: [madeUp], blocked: false, sure: true });
+    assert.equal(await contacts.mayWrite(bob.id), true);
+    assert.equal(await contacts.mayWrite(madeUp), false, "the old thread stays frozen");
+    assert.equal(peers.has(idHex(madeUp)), false, "one contact, not two");
+    assert.ok(contacts.sessionId(bob.id).startsWith(idHex(madeUp)), "the session belongs to the wire ID");
+    assert.ok(changes.includes(bob.id));
+    // Its unsigned packets are from the same contact now.
+    const later = await contacts.receive(await heartbeat(atOld, "bob", { sign: false }));
+    assert.equal(later.id, bob.id);
+    assert.equal(peers.size, 1);
+    assert.equal(book.get(madeUp), undefined);
+  },
+
+  async aDirectMessageProvesAnOldAddressToo() {
+    const me = await person();
+    const { contacts, book, bob, madeUp, atOld } = await bobUnderHisOldAddress();
+    const sessions = new Map();
+    const first = await sealTo(bob, me, "hello");
+    // 2.4.9 phones do not sign their messages.
+    const pkt = await packet(atOld, "E2EE_DM", { payload: first.payload, su: "bob", sign: false });
+    const one = await openAt(contacts, book, me, pkt, sessions);
+    assert.deepEqual([one.opened.text, one.id], ["hello", bob.id]);
+    assert.deepEqual(contacts.delivery(bob.id).destinations, [madeUp]);
+    assert.deepEqual([...sessions.keys()], [contacts.sessionId(bob.id)]);
+    // A stranger's message from the same ID does not disturb that session.
+    const mallory = await person();
+    const other = await openAt(contacts, book, me,
+      await packet({ ...mallory, id: madeUp }, "E2EE_DM", { payload: (await sealTo(mallory, me, "x")).payload, su: "bob" }), sessions);
+    assert.equal(other.id, mallory.id, "a chat of his own");
+    assert.equal(await contacts.mayWrite(mallory.id), false, "the name is not his");
+    const second = await dr.doubleRatchetEncrypt(first.session, "again");
+    const two = await openAt(contacts, book, me, await packet(atOld, "E2EE_DM", { payload: second.payload, sign: false }), sessions);
+    assert.deepEqual([two.opened.text, two.id], ["again", bob.id]);
+    // After its restart the phone goes on with the session under its real ID.
+    const third = await dr.doubleRatchetEncrypt(second.session, "restarted");
+    const three = await openAt(contacts, book, me, await packet(bob, "E2EE_DM", { payload: third.payload, sign: false }), sessions);
+    assert.deepEqual([three.opened.text, three.id], ["restarted", bob.id]);
+  },
+
+  async withoutTheRecordNothingGoesToAnOldAddress() {
+    const me = await person();
+    const { contacts, book, bob, madeUp, atOld, dir, wait } = await bobUnderHisOldAddress();
+    const record = dir.records.get("bob");
+    dir.setDown(true);
+    const got = await openAt(contacts, book, me,
+      await packet(atOld, "E2EE_DM", { payload: (await sealTo(bob, me, "hello")).payload, su: "bob", sign: false }));
+    assert.equal(got.id, bob.id);
+    assert.equal(contacts.delivery(bob.id).blocked, true);
+    assert.equal(await contacts.mayWrite(bob.id), false);
+    // The relay answers again: writing to him checks once more.
+    dir.setDown(false);
+    wait(61_000);
+    await contacts.routeWhenChecked(bob.id, { written: true });
+    assert.equal(await contacts.mayWrite(bob.id), true);
+    assert.deepEqual(contacts.delivery(bob.id).destinations, [madeUp]);
+
+    // A record with another key, one that is not signed, and a proof that is only a claim.
+    const mallory = await person();
+    const forged = [await relayRecord(mallory, "bob", madeUp), { ...record, sig: "AAAA" }, { ...record, nodeId: mallory.id }];
+    for (const bad of forged) {
+      const next = await bobUnderHisOldAddress();
+      next.dir.records.set("bob", bad);
+      await next.receive(await packet({ ...bob, id: madeUp }, "GPS_BEACON", { su: "bob" }));
+      assert.equal(await next.contacts.mayWrite(bob.id), false);
+    }
+    const unsigned = await bobUnderHisOldAddress();
+    await unsigned.receive(await heartbeat(unsigned.atOld, "bob", { sign: false }));
+    assert.equal(await unsigned.contacts.mayWrite(madeUp), false);
+    assert.equal(unsigned.book.get(unsigned.bob.id), undefined, "an unsigned packet makes no chat");
+    const stale = await bobUnderHisOldAddress();
+    await stale.receive(await packet(stale.atOld, "GPS_BEACON", { su: "bob", timestamp: Date.now() - 3600_000 }));
+    assert.equal(stale.book.get(stale.bob.id), undefined, "nor does an old one");
+  },
+
+  async aThiefOfAUsernameGetsOnlyANewChat() {
+    const { contacts, receive, bob, madeUp, atOld, dir, wait } = await bobUnderHisOldAddress();
+    await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
+    const mallory = await person();
+    dir.records.set("bob", await relayRecord(mallory, "bob", madeUp, 9));
+    wait(61 * 60_000);
+    const received = await contacts.receive(await packet({ ...mallory, id: madeUp }, "GPS_BEACON", { su: "bob" }));
+    await received.confirming;
+    assert.equal(received.id, mallory.id);
+    assert.equal(contacts.route(mallory.id).key, mallory.pub);
+    await contacts.retry();
+    assert.equal(await contacts.mayWrite(bob.id), false, "the name is not Bob's any more");
+    assert.equal(contacts.route(bob.id).key, bob.pub);
+    assert.equal(await contacts.mayWrite(madeUp), false);
+  },
+
+  async anotherContactsIdIsNoOldAddress() {
+    const alice = await person();
+    const mallory = await person();
+    const { contacts, book, peers } = await contactsWith(await directory(["alice", alice]), await bookWith(alice));
+    const received = await contacts.receive(await packet({ ...mallory, id: alice.id }, "GPS_BEACON", { su: "alice" }));
+    assert.equal(received.gate.drop, true);
+    assert.equal(book.get(mallory.id), undefined);
+    assert.equal(peers.size, 0);
+  },
+
+  async aRestartedPhoneIsReachedUnderItsRealId() {
+    const { contacts, receive, bob, madeUp, atOld } = await bobUnderHisOldAddress();
+    await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
+    // Its heartbeat is not signed, so it could be forged: both addresses are used.
+    await receive(await heartbeat(bob, "bob", { sign: false }));
+    assert.deepEqual(contacts.delivery(bob.id), { destinations: [madeUp, bob.id], blocked: false, sure: true });
+    await receive(await packet(bob, "GPS_BEACON", { su: "bob" }));
+    assert.deepEqual(contacts.delivery(bob.id).destinations, [bob.id]);
+    assert.equal(contacts.sessionId(bob.id), idHex(bob.id));
+  },
+
+  async aChatByNameSaysWhenTheAddressIsNotSure() {
+    const { contacts, receive, bob, madeUp, atOld, dir } = await bobUnderHisOldAddress();
+    await contacts.startByName(dir.records.get("bob"));
+    assert.deepEqual(contacts.delivery(bob.id), { destinations: [bob.id], blocked: false, sure: false });
+    await receive(await heartbeat(bob, "bob", { sign: false }));
+    assert.equal(contacts.delivery(bob.id).sure, true, "heard under the ID of the key");
+    await receive(await heartbeat(atOld, "bob", { sign: false }));
+    assert.deepEqual(contacts.delivery(bob.id), { destinations: [bob.id], blocked: false, sure: false });
+    await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
+    assert.deepEqual(contacts.delivery(bob.id), { destinations: [madeUp], blocked: false, sure: true });
+    // A record with the real ID settles it.
+    const web = await person();
+    const plain = await contactsWith(await directory(["web", web]));
+    await plain.contacts.startByName(await relayRecord(web, "web"));
+    assert.deepEqual(plain.contacts.delivery(web.id), { destinations: [web.id], blocked: false, sure: true });
+  },
+
+  async whatIsSentToAnOldAddressIsNamedApart() {
+    const pkt = { packetId: "web_1_2", dstNodeId: "0xKEY", type: "E2EE_DM", payload: "p" };
+    assert.equal(oldAddress.addressedTo(pkt, "0xKEY"), pkt);
+    // Phones drop a packet ID they have seen before they look at its address.
+    const copy = oldAddress.addressedTo(pkt, "0xOLD");
+    assert.deepEqual([copy.dstNodeId, copy.packetId !== pkt.packetId, oldAddress.ownPacketId(copy.packetId)], ["0xOLD", true, "web_1_2"]);
+    assert.equal(oldAddress.addressedTo({ ...pkt, type: "CHAT_DELETE", payload: "web_9" }, "0xOLD").payload, oldAddress.oldCopyId("web_9"));
+    assert.equal(oldAddress.addressedTo({ ...pkt, type: "CHAT_ACK", payload: "phone_9" }, "0xOLD").payload, "phone_9");
+    const bob = await person();
+    const madeUp = await madeUpId("bob");
+    const messages = [{ packetId: "web_1_2", threadId: `dm_${bob.id}`, isSelf: true, deliveryStatus: "SENT" }];
+    const receipt = await packet({ ...bob, id: madeUp }, "CHAT_READ", { payload: copy.packetId });
+    assert.equal(await applyReceipt(messages, receipt, bob.pub), false, "without the proof it is another contact");
+    assert.equal(await applyReceipt(messages, receipt, bob.pub, bob.id), true);
+    assert.equal(messages[0].deliveryStatus, "READ");
+    const theirs = [{ packetId: "m1", threadId: `dm_${bob.id}`, isSelf: false, fromKey: bob.pub }];
+    assert.equal((await applyDelete(theirs, await packet({ ...bob, id: madeUp }, "CHAT_DELETE", { payload: "m1" }), bob.id)).length, 0);
+  },
+
+  async aMessageDoesNotLookOnItsWayToAnUnsureAddress() {
+    const id = "0x5CD252FB0CE89324";
+    const old = "0x1111222233334444";
+    const message = () => ({ isSelf: true, threadId: `dm_${id}`, ts: Date.now(), outPkt: { type: "E2EE_DM", dstNodeId: id }, deliveryStatus: "SENT" });
+    const unsure = { destinations: [id], blocked: false, sure: false };
+    const proven = { destinations: [old], blocked: false, sure: true };
+    const m = message();
+    outbox.noteSent(m, "inbox", unsure);
+    assert.equal(m.deliveryStatus, "NOT CONFIRMED");
+    assert.equal(outbox.selectDueOutbox([m], Date.now()).length, 0, "the relay holds it: no repeats meanwhile");
+    outbox.requeue([m], id, proven);
+    assert.deepEqual([m.deliveryStatus, outbox.selectDueOutbox([m], Date.now()).length], ["WAITING", 1]);
+    outbox.noteSent(m, "inbox", proven);
+    assert.equal(m.deliveryStatus, "ON ITS WAY");
+    outbox.requeue([m], id, proven);
+    assert.equal(m.deliveryStatus, "ON ITS WAY", "nothing changed");
+    outbox.requeue([m], id, { ...proven, destinations: [old, id] });
+    assert.equal(m.deliveryStatus, "WAITING", "the phone started again under another ID");
+    // Sent before anything was known, then the contact is heard under the old address.
+    const early = message();
+    outbox.noteSent(early, "inbox", { ...unsure, sure: true });
+    outbox.requeue([early], id, unsure);
+    assert.equal(early.deliveryStatus, "NOT CONFIRMED");
+    const read = { ...message(), deliveryStatus: "READ", sentTo: [id] };
+    outbox.requeue([read], id, proven);
+    outbox.noteSent(read, "inbox", unsure);
+    assert.equal(read.deliveryStatus, "READ");
+    const failed = message();
+    outbox.noteSent(failed, "none", unsure);
+    assert.equal(failed.deliveryStatus, "WAITING");
+  },
+
+  async anOldChatWithoutAKeyIsNotWrittenFrom() {
+    const madeUp = await madeUpId("alice");
+    const mallory = await person();
+    const { contacts, receive } = await contactsWith(await directory(), createPeerKeyBook(),
+      { hasMessages: (id) => idHex(id) === idHex(madeUp) });
+    assert.equal(await contacts.mayWrite(madeUp), false, "a saved chat, no key");
+    assert.equal(await contacts.mayWrite("0x5CD252FB0CE89324"), true, "a new one may ask for the key");
+    assert.equal(await contacts.addressLine(madeUp), "oldAddressNoName");
+    assert.equal(await contacts.oldAddressHint(madeUp), "");
+    // The line never sends the user to a name that this ID is not made from.
+    await receive(await heartbeat({ ...mallory, id: madeUp }, "mallory", { sign: false }));
+    assert.equal(await contacts.oldAddressHint(madeUp), "");
+    await receive(await heartbeat({ ...mallory, id: madeUp }, "alice", { sign: false }));
+    assert.equal(await contacts.oldAddressHint(madeUp), "alice");
+    assert.equal(await contacts.addressLine(madeUp), "oldAddress");
+    assert.equal(await contacts.addressLine("0x1A2B"), "");
+    // An ID that was heard with a key that does not prove it, with no chat.
+    const other = await madeUpId("someone");
+    await receive(await packet({ ...mallory, id: other }, "GPS_BEACON"));
+    assert.equal(await contacts.mayWrite(other), false);
+  },
+
+  async theChatSaysWhyNothingIsSent() {
+    const { contacts, receive, bob, atOld, dir } = await bobUnderHisOldAddress();
+    await contacts.startByName(dir.records.get("bob"));
+    assert.equal(await contacts.addressLine(bob.id), "addressUnsure");
+    await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
+    assert.equal(await contacts.addressLine(bob.id), "");
+    const lost = await bobUnderHisOldAddress();
+    lost.dir.records.delete("bob");
+    await lost.receive(await packet(lost.atOld, "GPS_BEACON", { su: "bob" }));
+    assert.equal(await lost.contacts.addressLine(lost.bob.id), "addressUnproven");
+    for (const key of ["oldAddress", "oldAddressNoName", "addressUnproven", "addressUnsure"]) {
+      assert.ok(TRANSLATIONS.en[key] && TRANSLATIONS.el[key] && TRANSLATIONS.el[key] !== TRANSLATIONS.en[key], key);
+      assert.ok(!/@username|\u2014/.test(TRANSLATIONS.en[key] + TRANSLATIONS.el[key]), key);
+    }
+  },
+
   async nodeIdIsMadeFromTheKey() {
     // The same vector is checked against derive64BitNodeId in WebPeerKeyInteropTest.kt.
     const pub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q==";
@@ -534,7 +874,6 @@ export const PEER_KEY_TESTS = {
     // The same when his record says nothing about that ID.
     const second = await contactsWith(dir);
     await second.receive(await heartbeat({ ...mallory, id: madeUp }, ""));
-    assert.equal(second.book.get(madeUp).key, mallory.pub);
     assert.equal(await second.contacts.mayWrite(madeUp), false, "the key does not prove the ID");
 
     // Nothing waiting in that chat is sent again.
@@ -597,7 +936,7 @@ export const PEER_KEY_TESTS = {
     await receive(await heartbeat(alice, "alice"));
     assert.equal(contacts.route(alice.id).username, "alice", "a contact with a chat");
     await receive(await heartbeat(carol, "carol"));
-    assert.equal((await contacts.routeWhenChecked(carol.id)).username, "carol", "someone being written to");
+    assert.equal((await contacts.routeWhenChecked(carol.id, { written: true })).username, "carol", "someone being written to");
     dir.records.delete("dave");
     wait(1000);
     await contacts.failed(dave.id);

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 /** Store and forward for direct messages sent from the web app. */
+import { idHex } from "../crypto/peerKeyPolicy.js";
+
 export const OUTBOX_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 export const OUTBOX_RETRY_GAP_MS = 45 * 1000;
 export const OUTBOX_MAX_TRIES = 8;
@@ -11,6 +13,36 @@ export function statusFromOutcome(outcome) {
   if (outcome === "local" || outcome === "room") return "SENT";
   if (outcome === "inbox") return "ON ITS WAY";
   return "WAITING";
+}
+
+const isConfirmed = (m) => m.deliveryStatus === "RECEIVED" || m.deliveryStatus === "READ";
+
+/**
+ * Remembers where a message went. `delivery` is the state of the contact's address (oldAddress.js). While it is not
+ * sure which ID their app uses, the message is "NOT CONFIRMED": it must not look as if it were on its way, and it is
+ * sent again only when the contact is heard (requeue).
+ */
+export function noteSent(m, outcome, { destinations, sure }) {
+  m.sentTo = destinations.map(idHex);
+  if (isConfirmed(m)) return;
+  m.deliveryStatus = !sure && outcome !== "none" ? "NOT CONFIRMED" : statusFromOutcome(outcome);
+}
+
+/** After a change of a contact's address: what may have gone to the wrong one waits to be sent again. */
+export function requeue(messages, id, { destinations, sure }, now = Date.now()) {
+  for (const m of messages) {
+    if (!m.isSelf || m.outPkt?.type !== "E2EE_DM" || idHex(m.outPkt.dstNodeId) !== idHex(id) || isConfirmed(m) ||
+        m.deliveryStatus === "WAITING" || now - m.ts >= OUTBOX_MAX_AGE_MS) continue;
+    if (!sure) {
+      m.deliveryStatus = "NOT CONFIRMED";
+      continue;
+    }
+    const elsewhere = destinations.some((d) => !(m.sentTo || [idHex(id)]).includes(idHex(d)));
+    if (!elsewhere && m.deliveryStatus !== "NOT CONFIRMED") continue;
+    m.deliveryStatus = "WAITING";
+    m.tries = 1;
+    if (elsewhere) m.lastTry = 0;
+  }
 }
 
 /** Direct messages that still need sending again: not confirmed, young enough, not tried too often or too recently. */
@@ -30,7 +62,8 @@ export function selectDueOutbox(messages, now, onlyPeerId = "", normId = (x) => 
  * before anything else arrives under the new one.
  */
 export async function flushOutbox(messages, {
-  now = Date.now(), onlyPeerId = "", normId, mayWrite = () => true, announce, send
+  now = Date.now(), onlyPeerId = "", normId, mayWrite = () => true, announce, send,
+  delivery = (id) => ({ destinations: [id], sure: true })
 }) {
   const due = selectDueOutbox(messages, now, onlyPeerId, normId);
   for (const m of due) {
@@ -39,8 +72,8 @@ export async function flushOutbox(messages, {
     m.tries = (m.tries || 1) + 1;
     m.lastTry = now;
     await announce(m.outPkt.dstNodeId);
-    const outcome = await send(m.outPkt);
-    if (m.deliveryStatus !== "RECEIVED" && m.deliveryStatus !== "READ") m.deliveryStatus = statusFromOutcome(outcome);
+    const state = delivery(m.outPkt.dstNodeId);
+    noteSent(m, await send(m.outPkt), state);
   }
   return due.length;
 }

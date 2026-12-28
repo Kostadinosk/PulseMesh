@@ -14,17 +14,22 @@ export const SIGNED_CALL_TYPES = new Set([
 ]);
 
 /** The signature covers `ep` when it is set, and then says nothing about the source ID itself. */
-function coversSource(pkt, src) {
+export function coversSource(pkt, src) {
   const ep = String(pkt.ep || pkt.srcEphemeralId || "").trim();
   return !ep || ep === src;
 }
 
-async function announcedKey(pkt) {
+export async function announcedKey(pkt) {
   const attached = String(pkt.publicKeyBase64 || pkt.senderPubKey || pkt.pk || "").trim();
   const key = pkt.type === "KEY_ANNOUNCE"
     ? String(parseKeyAnnouncePayload(pkt.payload || "", attached)?.identityPublicKeyBase64 || "").trim()
     : attached;
   return key && (await isValidPublicKey(key)) ? key : "";
+}
+
+/** Whether a packet's signature is recent enough to show who holds the key now. */
+export function isFresh(pkt, now = Date.now()) {
+  return Math.abs(now - Number(pkt.timestamp ?? pkt.ts ?? 0)) <= KEY_PROOF_MAX_AGE_MS;
 }
 
 /**
@@ -42,8 +47,7 @@ export async function admitPacket(pkt, book, now = Date.now()) {
   const covers = coversSource(pkt, src);
   const signedByKnown = Boolean(known) && (await verifyCallHeader(known, pkt));
   const signedByAttached = attached === known ? signedByKnown : Boolean(attached) && (await verifyCallHeader(attached, pkt));
-  const fresh = Math.abs(now - Number(pkt.timestamp ?? pkt.ts ?? 0)) <= KEY_PROOF_MAX_AGE_MS;
-  const proven = covers && fresh && signedByAttached;
+  const proven = covers && isFresh(pkt, now) && signedByAttached;
   const isSos = pkt.type === "SOS";
   const result = { src, drop: false, trusted: false, signed: false, confirmed: false, notice: "", decision: null };
   let offered = null;
@@ -96,8 +100,7 @@ export function describePeer(prev, pkt, gate) {
 }
 
 /** Saves the signed prekey of a KEY_ANNOUNCE, only if it is for the key in use and really signed with it. */
-export async function takeSignedPreKey(pkt, book) {
-  const src = String(pkt.srcNodeId || pkt.srcId || "").trim();
+export async function takeSignedPreKey(pkt, book, src = String(pkt.srcNodeId || pkt.srcId || "").trim()) {
   const parsed = parseKeyAnnouncePayload(pkt.payload || "", pkt.senderPubKey || pkt.pk || "");
   const key = book.get(src)?.key;
   if (!key || parsed?.identityPublicKeyBase64 !== key) return;

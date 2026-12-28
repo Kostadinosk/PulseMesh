@@ -50,17 +50,24 @@ async function openWith(peerKey, session, text, { sessionId, myPrivB64, myPubB64
 /**
  * Returns { text, legacy, key, notice } when the message opens, { failed: true } when it does not, and
  * { ignore: true } for something that is no direct message at all.
+ * `altSessionId`: a session with the same contact under its other ID, tried when there is none under this one.
+ * `via`: a long source ID that its key does not prove. Only that key opens the message and nothing is saved for the ID.
  */
-export async function openDirectMessage(pkt, { book, sessions, sessionId, ...me }) {
+export async function openDirectMessage(pkt, { book, sessions, sessionId, altSessionId = "", via = null, ...me }) {
   const text = String(pkt.payload || "");
   if (![DR_PREFIX_V3, DR_PREFIX, DM_PREFIX_ECDH].some((p) => text.startsWith(p)) || !me.myPrivB64) return { ignore: true };
   const src = String(pkt.srcNodeId || pkt.srcId || "").trim();
   const attached = String(pkt.senderPubKey || pkt.pk || "").trim();
   const options = { sessionId, ...me };
+  const session = sessions.get(sessionId) || sessions.get(altSessionId) || null;
+  if (via) {
+    const opened = await openWith(via.key, session, text, options);
+    return opened ? done(opened, via.key, "") : { failed: true };
+  }
   const known = book.get(src);
 
   if (known?.key) {
-    const opened = await openWith(known.key, sessions.get(sessionId) || null, text, options);
+    const opened = await openWith(known.key, session, text, options);
     if (opened) return done(opened, known.key, "");
     if (!attached || attached === known.key || known.verified || (await certifies(src, known.key))) return { failed: true };
   }

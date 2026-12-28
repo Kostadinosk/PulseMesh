@@ -141,6 +141,20 @@ export function createPeerKeyBook({ load = () => null, save = () => {}, hasConta
       }
       if (changed) persist();
     },
+    /** Sets fields of a contact whose key is known; an empty value removes the field. */
+    set(id, patch) {
+      refresh();
+      const rec = peers[idHex(id)];
+      if (!rec) return;
+      let changed = false;
+      for (const [k, v] of Object.entries(patch)) {
+        if ((rec[k] || "") === (v || "")) continue;
+        if (v) rec[k] = v;
+        else delete rec[k];
+        changed = true;
+      }
+      if (changed) persist();
+    },
     /** The username is no longer a way to this contact. It stays as a name to check again. */
     unconfirm(id) {
       refresh();
