@@ -728,7 +728,7 @@ async function testRealtimeLoginUsesSingleUseCodes() {
     close() { this.readyState = 3; this.onclose?.(); }
   };
   globalThis.setTimeout = (fn, ms) => {
-    if (ms < 1000) return realTimeout(fn, ms);
+    if (ms < 1000 || ms === 8000) return realTimeout(fn, ms); // 8000: the wait for a login code
     delays.push(ms);
     timers.push(fn);
     return 0;
@@ -774,6 +774,62 @@ async function testRealtimeLoginUsesSingleUseCodes() {
     globalThis.setTimeout = realTimeout;
   }
   console.log("PASS testRealtimeLoginUsesSingleUseCodes");
+}
+
+async function testUndecryptableInboxRowsStayOnRelay() {
+  const { drainInbox } = await import("../src/net/inbox.js");
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  let rows = [1, 2, 3].map((id) => ({ id, envelope: id === 2 ? "new-key" : "old-key" }));
+  const fetchImpl = async (url, init) => {
+    const u = new URL(url);
+    if (init.method === "DELETE") {
+      rows = rows.filter((r) => r.id > Number(u.searchParams.get("upToId")));
+      return new Response("{}");
+    }
+    return new Response(JSON.stringify({ messages: rows.filter((r) => r.id > Number(u.searchParams.get("after"))) }));
+  };
+  const delivered = [];
+  const drain = (key) => drainInbox({
+    relayBase: "https://relay.test", user: "alice", authToken: "t", privKeyB64: key, pubKeyB64: `${key}-pub`, storage, fetchImpl,
+    decrypt: async (envelope, priv) => (envelope === priv ? "{}" : null),
+    handle: async () => delivered.push(key)
+  });
+  assert.equal((await drain("old-key")).held, true);
+  assert.deepEqual(rows.map((r) => r.id), [2, 3], "nothing from the unreadable row on is deleted");
+  assert.equal(delivered.length, 2);
+  assert.equal((await drain("old-key")).held, true);
+  assert.equal(delivered.length, 2, "not delivered twice");
+  delivered.length = 0;
+  // Signed in again: the held row is read again with the new key.
+  await drain("new-key");
+  assert.ok(delivered.length >= 1);
+  assert.ok(!rows.some((r) => r.id === 2), "read now, so it is deleted");
+  console.log("PASS testUndecryptableInboxRowsStayOnRelay");
+}
+
+async function testHungLoginCodeDoesNotBlockReconnects() {
+  const { createCloudflareRealtimeClient } = await import("../src/net/cloudflareRealtime.js");
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  const keys = await dr.generateIdentityKeyPair();
+  const realTimeout = globalThis.setTimeout;
+  const retries = [];
+  globalThis.setTimeout = (fn, ms) => (ms === 2000 ? retries.push(fn) : realTimeout(fn, ms));
+  const client = createCloudflareRealtimeClient({
+    relayBase: "https://relay.test",
+    getCredentials: () => ({ username: "alice", authToken: "t", privKeyB64: keys.privKeyB64 }),
+    fetchImpl: () => new Promise(() => {}),
+    challengeTimeoutMs: 50
+  });
+  try {
+    client.connect();
+    await new Promise((r) => realTimeout(r, 300));
+    assert.equal(retries.length, 1, "a challenge without an answer is given up and tried again");
+  } finally {
+    client.disconnect();
+    globalThis.setTimeout = realTimeout;
+  }
+  console.log("PASS testHungLoginCodeDoesNotBlockReconnects");
 }
 
 async function testSealedSignalForChannelRoom() {
@@ -827,6 +883,8 @@ await testOutboxStoreAndForward();
 await testRefusedInboxPostStaysWaiting();
 await testAccountClaimFitsRelayLimits();
 await testRealtimeLoginUsesSingleUseCodes();
+await testHungLoginCodeDoesNotBlockReconnects();
+await testUndecryptableInboxRowsStayOnRelay();
 await testCalls();
 await testWalkieAndChannel();
 await testPeerKeyRules();

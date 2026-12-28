@@ -52,6 +52,13 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
     @Volatile private var putCode = 200
     @Volatile private var putStored = false
     @Volatile private var isDown = false
+    /** As the released relay: an update stores neither the node ID nor the salt. */
+    @Volatile private var isOldRelay = false
+    /** The vault endpoint answers 500. */
+    @Volatile private var isVaultDown = false
+    @Volatile private var onPut: () -> Unit = {}
+    private val inbox = Collections.synchronizedList(mutableListOf<Pair<Long, String>>())
+    private val acked = Collections.synchronizedList(mutableListOf<Long>())
     private lateinit var relay: ServerSocket
 
     @Before
@@ -76,8 +83,12 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
         fun line() = buildString { while (true) { val c = input.read(); if (c < 0 || c == '\n'.code) break; if (c != '\r'.code) append(c.toChar()) } }
         val (method, path) = line().split(" ")
         var length = 0
+        var token = ""
+        var proof = ""
         while (true) {
             val header = line().ifEmpty { break }
+            if (header.startsWith("X-PulseMesh-Auth:", ignoreCase = true)) token = header.substringAfter(":").trim()
+            if (header.startsWith("X-PulseMesh-Unlock-Proof:", ignoreCase = true)) proof = header.substringAfter(":").trim()
             if (header.startsWith("Content-Length:", ignoreCase = true)) length = header.substringAfter(":").trim().toInt()
         }
         val bytes = ByteArray(length).also { var n = 0; while (n < length) n += input.read(it, n, length - n) }
@@ -88,23 +99,53 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
         val name = parts[0]
         val record = users[name]
         var code = 200
+        // Only the account's token may change or read what is private.
+        val hasToken = token.isNotEmpty() && record != null &&
+            TacticalE2eeManager.hashAuthToken(token) == record.optString("authVerifierHash")
+        fun refused() = "{}".also { code = 401 }
         val reply: String? = when {
             path == "/v1/users/claim" -> "{\"ok\":true}".also { users[JSONObject(body).getString("username")] = JSONObject(body) }
-            path.startsWith("/v1/inbox") -> "{\"messages\":[]}"
+            path.startsWith("/v1/inbox/") -> {
+                if (method == "POST" && path.endsWith("/ack")) {
+                    val upTo = JSONObject(body).getLong("upToId")
+                    acked += upTo
+                    inbox.removeAll { it.first <= upTo }
+                    "{}"
+                } else if (method == "GET") {
+                    val after = path.substringAfter("after=", "0").toLong()
+                    JSONObject().put("messages", JSONArray(inbox.filter { it.first > after }.map {
+                        JSONObject().put("id", it.first).put("envelope", it.second)
+                    })).toString()
+                } else "{}"
+            }
             !path.startsWith("/v1/users/") -> null
             parts.size == 1 && method == "GET" -> record?.let { JSONObject(it.toString()).apply {
-                listOf("pinVault", "recoveryVault", "saltHex", "authVerifierHash", "unlockVerifierHash").forEach { f -> remove(f) }
+                listOf("pinVault", "recoveryVault", "saltHex", "authVerifierHash", "unlockVerifierHash", "recoveryVerifierHash")
+                    .forEach { f -> remove(f) }
             }.toString() }
             parts.size == 1 && method == "PUT" && record != null -> {
                 val sent = JSONObject(body)
-                puts += sent
-                if (putCode == 200 || putStored) sent.keys().forEach { record.put(it, sent.get(it)) }
-                code = putCode
-                "{}"
+                if (!hasToken) refused()
+                else if (sent.optString("nodeId").isBlank() || sent.optString("sig").isBlank()) {
+                    code = 400
+                    "{\"error\":\"${if (isOldRelay) "Invalid claim signature" else "Missing nodeId"}\"}"
+                } else {
+                    puts += sent
+                    onPut()
+                    if (putCode == 200 || putStored) sent.keys().forEach {
+                        if (!isOldRelay || (it != "nodeId" && it != "saltHex")) record.put(it, sent.get(it))
+                    }
+                    code = putCode
+                    "{}"
+                }
             }
-            parts.getOrNull(1) == "vault" -> record?.toString()
+            parts.getOrNull(1) == "vault" -> record?.let {
+                val hashes = listOf(it.optString("unlockVerifierHash"), it.optString("recoveryVerifierHash")).filter(String::isNotBlank)
+                val isProven = proof.isNotEmpty() && TacticalE2eeManager.hashVaultUnlockProof(proof) in hashes
+                if (isVaultDown) "{}".also { code = 500 } else if (hasToken || isProven) it.toString() else refused()
+            }
             parts.getOrNull(1) == "challenge" -> "{\"nonce\":\"n1\"}"
-            parts.getOrNull(1) == "backup" -> "{}"
+            parts.getOrNull(1) == "backup" -> if (hasToken || method == "GET") "{}" else refused()
             else -> null
         }
         if (code == 0) return
@@ -133,11 +174,13 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
         return result.getCompleted()
     }
 
-    private fun MeshViewModel.enter(name: String = "ann", isLogin: Boolean = false): MeshViewModel {
+    private fun MeshViewModel.enter(
+        name: String = "ann", isLogin: Boolean = false, secret: String = passphrase, recoveryKey: String = ""
+    ): MeshViewModel {
         toggleInternetEnabled(true)
         setUsernameRelayUrl(DevicePreferences.testRelayUrl!!)
         var result: Pair<Boolean, String>? = null
-        claimOrRecoverUsername(name, pin = passphrase, isRecoveryMode = isLogin) { ok, msg -> result = ok to msg }
+        claimOrRecoverUsername(name, pin = secret, recoveryKeyInput = recoveryKey, isRecoveryMode = isLogin) { ok, msg -> result = ok to msg }
         waitFor("signed in") { result != null }
         assertEquals("$name: ${result?.second}", true, result?.first)
         return this
@@ -292,23 +335,7 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
         assertNotEquals(old, vm.prefs.ecPublicKey)
     }
 
-    private fun MeshViewModel.changePassword(next: String): Pair<Boolean, String> {
-        var result: Pair<Boolean, String>? = null
-        changeAccountPassword(passphrase, next) { ok, msg -> result = ok to msg }
-        waitFor("answered") { result != null }
-        return result!!
-    }
-
-    @Test
-    fun `a password that the relay refuses is not changed`() {
-        val vm = signedUp()
-        val vault = vm.prefs.getUsernameClaim("ann")!!.pinVault
-        putCode = 500
-        val (ok, msg) = vm.changePassword("Better-Horse!9753")
-        assertEquals(false, ok)
-        assertTrue(msg, "not changed" in msg)
-        assertEquals(vault, vm.prefs.getUsernameClaim("ann")!!.pinVault)
-    }
+    private fun MeshViewModel.changePassword(next: String) = password(passphrase, next)
 
     @Test
     fun `a changed password opens the relay's vault and the Recovery Key stays`() {
@@ -348,6 +375,183 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
         val junk = JSONObject(mine.toPublicWireJson().toString()).put("pinVault", "PV3:x").put("saltHex", "00")
         vm.receive(packet(other, "USERNAME_CLAIM", junk.toString(), dst = "BROADCAST"))
         assertEquals(mine.pinVault, vm.prefs.getUsernameClaim("ann")!!.pinVault)
+    }
+
+    /** What one phone holds. Two phones are two of these, swapped in and out of the same preferences. */
+    private fun snapshot(): Map<String, Any?> = HashMap(saved().all)
+
+    private fun restore(phone: Map<String, Any?>): MeshViewModel {
+        val edit = saved().edit().clear()
+        phone.forEach { (key, value) ->
+            @Suppress("UNCHECKED_CAST")
+            when (value) {
+                is String -> edit.putString(key, value)
+                is Boolean -> edit.putBoolean(key, value)
+                is Int -> edit.putInt(key, value)
+                is Long -> edit.putLong(key, value)
+                is Float -> edit.putFloat(key, value)
+                is Set<*> -> edit.putStringSet(key, value as Set<String>)
+            }
+        }
+        edit.commit()
+        return newViewModel()
+    }
+
+    private fun relayKeyAndVaults() = listOf("publicKeyBase64", "pinVault", "recoveryVault").map { relayRecord().optString(it) }
+
+    private fun MeshViewModel.password(current: String, next: String): Pair<Boolean, String> {
+        var result: Pair<Boolean, String>? = null
+        changeAccountPassword(current, next) { ok, msg -> result = ok to msg }
+        waitFor("answered") { result != null }
+        return result!!
+    }
+
+    @Test
+    fun `a phone with the old key cannot overwrite what another phone rotated`() {
+        val a = signedUp()
+        val b = snapshot()
+        assertEquals(KeyRotationResult.Done, a.await { a.rotateAccountKeys(passphrase) })
+        val after = relayKeyAndVaults()
+        val old = restore(b)
+        old.await { old.reconcileRelayIdentity() }
+        assertNotEquals(KeyRotationResult.Done, old.await { old.rotateAccountKeys(passphrase) })
+        assertEquals(false, old.password(passphrase, "Better-Horse!9753").first)
+        assertEquals(after, relayKeyAndVaults())
+        // Signing in again takes the account's key.
+        old.enter(isLogin = true)
+        assertEquals(after[0], old.prefs.ecPublicKey)
+    }
+
+    @Test
+    fun `a phone with the old password cannot bring it back`() {
+        val a = signedUp()
+        val b = snapshot()
+        assertTrue(a.password(passphrase, "Better-Horse!9753").first)
+        val after = relayKeyAndVaults()
+        val old = restore(b)
+        assertNotEquals(KeyRotationResult.Done, old.await { old.rotateAccountKeys(passphrase) })
+        assertEquals(false, old.password(passphrase, "Third-Horse!8642").first)
+        assertEquals(after, relayKeyAndVaults())
+    }
+
+    @Test
+    fun `messages that wait for the old key arrive and what cannot be opened stays on the relay`() {
+        val vm = signedUp()
+        val kim = phone()
+        val oldId = vm.uiState.value.localNodeId
+        val inner = dm(vm, kim, "sent before the rotation", id = "waiting1")
+        val json = JSONObject().put("id", inner.packetId).put("srcId", inner.srcNodeId).put("srcName", "Kim").put("type", "E2EE_DM")
+            .put("payload", inner.payload).put("dstId", oldId).put("pk", kim.pk).toString()
+        val envelope = TacticalE2eeManager.encryptUsernameInboxEnvelope(json, vm.prefs.ecPublicKey, "ann")
+        val unreadable = TacticalE2eeManager.encryptUsernameInboxEnvelope(json, phone().pk, "ann")
+        assertEquals(KeyRotationResult.Done, vm.await { vm.rotateAccountKeys(passphrase) })
+        inbox += 1L to envelope
+        inbox += 2L to unreadable
+        inbox += 3L to envelope
+        vm.await { vm.meshNetworkService.pollCustomRelayInboxOnce(DevicePreferences.testRelayUrl!!, "ann") }
+        waitFor("delivered") { "sent before the rotation" in vm.allIncomingDms() }
+        assertEquals("what cannot be opened is still there", listOf(2L, 3L), inbox.map { it.first })
+    }
+
+    @Test
+    fun `after a server error the old password still works`() {
+        val vm = signedUp()
+        putCode = 500
+        assertEquals(false, vm.password(passphrase, "Better-Horse!9753").first)
+        putCode = 200
+        assertNotNull(opened(passphrase))
+        assertTrue(vm.password(passphrase, "Third-Horse!8642").first)
+    }
+
+    @Test
+    fun `a password change without an answer is read back`() {
+        val vm = signedUp()
+        putCode = 0
+        putStored = true
+        val (ok, msg) = vm.password(passphrase, "Better-Horse!9753")
+        assertTrue(msg, ok)
+        val claim = vm.prefs.getUsernameClaim("ann")!!
+        assertNotNull(opened("Better-Horse!9753", claim.pinVault, claim.saltHex))
+    }
+
+    @Test
+    fun `a password change that cannot be read back is not called unchanged and is finished later`() {
+        val vm = signedUp()
+        val recordBefore = relayRecord().toString()
+        putCode = 0
+        putStored = true
+        // The record can be read before the change, not after it.
+        onPut = { isVaultDown = true }
+        val (ok, msg) = vm.password(passphrase, "Better-Horse!9753")
+        assertEquals(false, ok)
+        assertTrue(msg, "not known" in msg)
+        assertNotEquals(recordBefore, relayRecord().toString())
+        isVaultDown = false
+        vm.await { vm.reconcileRelayIdentity() }
+        val claim = vm.prefs.getUsernameClaim("ann")!!
+        assertNotNull(opened("Better-Horse!9753", claim.pinVault, claim.saltHex))
+    }
+
+    @Test
+    fun `a password change finishes a rotation that waits for its answer`() {
+        val vm = signedUp()
+        putCode = 0
+        putStored = true
+        assertEquals(KeyRotationResult.Offline, vm.await { vm.rotateAccountKeys(passphrase) })
+        val pending = vm.prefs.pendingKeyPair()!!.publicKeyBase64
+        putCode = 200
+        val (ok, msg) = vm.password(passphrase, "Better-Horse!9753")
+        assertTrue(msg, ok)
+        assertEquals(pending, vm.prefs.ecPublicKey)
+        assertEquals(pending, relayRecord().getString("publicKeyBase64"))
+        assertEquals(vm.prefs.ecPrivateKey, opened("Better-Horse!9753")!!.privateKeyBase64)
+    }
+
+    @Test
+    fun `the released relay is not given a new key or ID`() {
+        isOldRelay = true
+        val vm = signedUp()
+        relayRecord().put("nodeId", "0x1122334455667788")
+        val record = relayKeyAndVaults()
+        assertNotEquals(KeyRotationResult.Done, vm.await { vm.rotateAccountKeys(passphrase) })
+        vm.await { vm.reconcileRelayIdentity() }
+        assertEquals(record, relayKeyAndVaults())
+        assertNull(vm.prefs.pendingKeyPair())
+    }
+
+    @Test
+    fun `on the released relay the record still verifies after a password change and a login`() {
+        signedUp()
+        // As 2.4.9 signed up: the record has the ID made from the name.
+        val named = TacticalE2eeManager.deriveNodeIdFromCallsign("ann")
+        val claim = UsernameClaimRecord.fromJson(relayRecord())!!.copy(nodeId = named)
+        relayRecord().put("nodeId", named).put("sig", TacticalE2eeManager.signUsernameClaim(claim, newViewModel().prefs.ecPrivateKey).signatureBase64)
+        isOldRelay = true
+        val vm = newViewModel()
+        assertTrue(vm.password(passphrase, "Better-Horse!9753").first)
+        assertTrue("after the password", signatureVerifies())
+        setUp()
+        newViewModel().persistentChatManager.wipeAllHistoryForDuress()
+        setUp()
+        val next = newViewModel()
+        next.enter(isLogin = true, secret = "Better-Horse!9753")
+        waitFor("published") { puts.size >= 2 }
+        assertTrue("after the login", signatureVerifies())
+    }
+
+    @Test
+    fun `the new Recovery Key is still there after a restart and opens the account on a new phone`() {
+        val vm = signedUp()
+        assertEquals(KeyRotationResult.Done, vm.await { vm.rotateAccountKeys(passphrase) })
+        val recoveryKey = vm.uiState.value.accountRecoveryKey
+        assertEquals(recoveryKey, newViewModel().uiState.value.accountRecoveryKey)
+        val key = vm.prefs.ecPublicKey
+        setUp()
+        newViewModel().persistentChatManager.wipeAllHistoryForDuress()
+        setUp()
+        val next = newViewModel()
+        next.enter(isLogin = true, secret = "", recoveryKey = recoveryKey)
+        assertEquals(key, next.prefs.ecPublicKey)
     }
 
     @Test

@@ -210,9 +210,24 @@ export async function fetchTurnIceServers({
 }
 
 // A socket cannot send headers, and a token in the URL ends up in logs: it is opened with a signed one-time code.
-export async function buildRealtimeUrl({ relayBase, username, privKeyB64, room, fetchImpl = fetch }) {
-  const res = await fetchImpl(`${relayBase}/v1/users/${encodeURIComponent(username)}/challenge`, { method: "POST" });
-  const { nonce } = res.ok ? await res.json() : {};
+export async function buildRealtimeUrl({ relayBase, username, privKeyB64, room, fetchImpl = fetch, timeoutMs = 8000 }) {
+  // A request without an answer would keep every reconnect waiting. Not AbortSignal.timeout: Safari before 16.
+  const abort = new AbortController();
+  let timer = null;
+  const givenUp = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      abort.abort();
+      reject(new Error("timeout"));
+    }, timeoutMs);
+  });
+  const ask = async () => {
+    const res = await fetchImpl(`${relayBase}/v1/users/${encodeURIComponent(username)}/challenge`, {
+      method: "POST",
+      signal: abort.signal
+    });
+    return { res, nonce: res.ok ? (await res.json()).nonce : "" };
+  };
+  const { res, nonce } = await Promise.race([ask(), givenUp]).finally(() => clearTimeout(timer));
   if (!nonce) throw new Error(`HTTP ${res.status}`);
   const sig = await signMessageWithEcKey(privKeyB64, `PM_AUTH_CHALLENGE|${username}|${nonce}`);
   const query = new URLSearchParams({ username, nonce, sig, room });
@@ -224,7 +239,8 @@ export function createCloudflareRealtimeClient({
   getCredentials,
   onMessage,
   onStatus,
-  fetchImpl
+  fetchImpl,
+  challengeTimeoutMs
 }) {
   let ws = null;
   let opening = null;
@@ -314,7 +330,8 @@ export function createCloudflareRealtimeClient({
         username: creds.username,
         privKeyB64: creds.privKeyB64,
         room: room || `inbox:${creds.username}`,
-        fetchImpl
+        fetchImpl,
+        timeoutMs: challengeTimeoutMs
       });
     } catch {}
     // Disconnected meanwhile.

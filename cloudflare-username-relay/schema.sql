@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
     claimed_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     backup_blob TEXT NOT NULL DEFAULT '',
-    backup_updated_at INTEGER NOT NULL DEFAULT 0
+    backup_updated_at INTEGER NOT NULL DEFAULT 0,
+    recovery_verifier_hash TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS inbox (

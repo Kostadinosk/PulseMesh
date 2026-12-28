@@ -220,6 +220,9 @@ data class MeshUiState(
     val showVaultPassphraseUpgradePrompt: Boolean = false,
     // The relay still has another key than this phone: the account passphrase is needed to publish the new one.
     val needsKeyRotationFinish: Boolean = false,
+    // Another phone changed this account's key.
+    val needsSignInAgain: Boolean = false,
+    val unsavedRecoveryKey: String = "",
     val usernameRelayUrl: String = "",
     val usernameRelayTestStatus: String = "",
     val lastAccountBackupSyncStatus: String = "",
@@ -368,6 +371,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     // Declared before init, which already looks at the relay.
     internal val keyRotationLock = kotlinx.coroutines.sync.Mutex()
     internal var isRelayIdentityChecked = false
+    internal var relayIdentityCheck: Job? = null
 
     internal val detectedHw = HardwareDetector.detectHardware(application)
     internal val initialSelectedProfile = HardwareDetector.resolveAutoMatchedProfile(detectedHw)
@@ -376,6 +380,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal val _uiState = MutableStateFlow(
         MeshUiState(
             localNodeId = prefs.nodeId,
+            unsavedRecoveryKey = prefs.unsavedRecoveryKey,
             operatorCallsign = prefs.operatorCallsign,
             localDeviceModel = initialSelectedProfile.modelName,
             isPureOffGrid = prefs.isPureOffGrid,
@@ -427,7 +432,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             isHotspotAutoPopupEnabled = prefs.isHotspotAutoPopupEnabled,
             autoCheckInIntervalMin = prefs.autoCheckInIntervalMin,
             claimedUsername = prefs.claimedUsername,
-            accountRecoveryKey = "",
+            accountRecoveryKey = prefs.unsavedRecoveryKey,
             hasAccountPin = prefs.accountPinHash.isNotBlank(),
             isUsernameOnHold = prefs.isUsernameOnHold,
             pendingUsernameHold = prefs.pendingUsernameHold,
@@ -676,6 +681,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         },
         getInboxCursor = { prefs.lastUsernameInboxCursor },
         setInboxCursor = { cursor -> prefs.lastUsernameInboxCursor = cursor },
+        previousPrivateKeys = { prefs.previousPrivateKeys() },
+        getInboxHeldFrom = { prefs.inboxHeldFrom },
+        setInboxHeldFrom = { prefs.inboxHeldFrom = it },
         onDirectPacketStored = { id -> markOutgoingRelayed(id) },
         onInternetRestored = {
             if (prefs.isUsernameOnHold && _uiState.value.isInternetEnabled) {
@@ -1931,7 +1939,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 showUsernamePopup = false,
                 usernamePopupTitle = "",
                 usernamePopupMessage = "",
-                accountRecoveryKey = ""
+                accountRecoveryKey = "",
+                unsavedRecoveryKey = ""
             )
         }
     }
@@ -1978,7 +1987,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     internal suspend fun syncAccountBackupNowInternal(): Boolean {
         val uname = prefs.claimedUsername
-        if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return false
+        // A phone with an old key must not replace the account's backup.
+        if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled || _uiState.value.needsSignInAgain) return false
         val maxJsonChars = if (prefs.usernameRelayUrl.isNotBlank()) 450_000 else 180_000
         val (encrypted, snapshot) = encryptedAccountBackup(maxJsonChars)
         if (encrypted.isBlank()) return false
@@ -3558,6 +3568,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     fun endPrivateCall() {
         endDuplexCall()
     }
+
+    fun confirmRecoveryKeySaved() {
+        prefs.unsavedRecoveryKey = ""
+        _uiState.update { it.copy(unsavedRecoveryKey = "", accountRecoveryKey = "") }
+    }
+
+    fun dismissSignInAgain() = _uiState.update { it.copy(needsSignInAgain = false) }
 
     fun dismissKeyRotationFinish() = _uiState.update { it.copy(needsKeyRotationFinish = false) }
 

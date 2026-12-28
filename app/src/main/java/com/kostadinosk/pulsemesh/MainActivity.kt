@@ -1267,6 +1267,17 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
+                if (state.needsSignInAgain) {
+                    com.kostadinosk.pulsemesh.ui.screens.SignInAgainDialog(state.appLanguage, state.claimedUsername) {
+                        viewModel.dismissSignInAgain()
+                    }
+                }
+                if (state.unsavedRecoveryKey.isNotBlank() && !state.showUsernamePopup) {
+                    com.kostadinosk.pulsemesh.ui.screens.SaveRecoveryKeyDialog(state.appLanguage, state.unsavedRecoveryKey) {
+                        viewModel.confirmRecoveryKeySaved()
+                    }
+                }
+
                 if (showConnectHub) {
                     ConnectShareSheet(
                         state = state,

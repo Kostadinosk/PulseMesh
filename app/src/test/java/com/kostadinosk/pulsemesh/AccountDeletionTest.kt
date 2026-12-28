@@ -138,6 +138,12 @@ class AccountDeletionTest : PeerIdentityTestBase() {
         if (name == uiState.value.claimedUsername) deleteAllAccountInformation(name, "", "")
         else deleteAllAccountInformation(name, passphrase, recovery.getValue(name))
 
+    /** As after signing out: the next account gets a key, and so an ID, that is not the earlier account's. */
+    private fun ownKeyForTheNextAccount() = newViewModel().prefs.run {
+        claimedUsername = ""
+        rotateEncryptionKey()
+    }
+
     private fun isNoticed(msg: String) = "another account used this phone" in msg
 
     /** Ann signs up here, then Bob logs in, who has a key of his own. */
@@ -203,7 +209,30 @@ class AccountDeletionTest : PeerIdentityTestBase() {
     }
 
     @Test
-    fun `two accounts with one key do not take each other's chats`() {
+    fun `two accounts on one phone do not take each other's chats`() {
+        for (gone in listOf("ann", "bob")) {
+            setUp()
+            newViewModel().persistentChatManager.wipeAllHistoryForDuress()
+            users.clear()
+            val vm = newViewModel().enter("ann", isLogin = false)
+            vm.chat("ann1", "0x1111")
+            newViewModel().chat("ann2", "0x1111")
+            ownKeyForTheNextAccount()
+            val second = newViewModel().enter("bob", isLogin = false)
+            second.chat("bob1", "0x2222")
+            val third = newViewModel()
+            third.chat("bob2", "0x2222")
+            val (ok, msg) = third.erase(gone)
+            assertTrue(msg, ok && isNoticed(msg))
+            val left = newViewModel().left()
+            val other = if (gone == "ann") "bob" else "ann"
+            assertTrue("$gone: $left", left.containsAll(of(other + "1") + of(other + "2")))
+            assertTrue("$gone: $left", left.none { it in of(gone + "1") })
+        }
+    }
+
+    @Test
+    fun `two accounts that share one key do not take each other's chats`() {
         for (gone in listOf("ann", "bob")) {
             setUp()
             newViewModel().persistentChatManager.wipeAllHistoryForDuress()
@@ -294,11 +323,12 @@ class AccountDeletionTest : PeerIdentityTestBase() {
         val vm = newViewModel().enter("ann", isLogin = false)
         val claim = vm.prefs.getUsernameClaim("ann")!!
         vm.chat("ann1", "0x1111")
-        vm.enter("bob", isLogin = false)
-        vm.chat("bob1", "0x2222")
+        ownKeyForTheNextAccount()
+        val bob = newViewModel().enter("bob", isLogin = false)
+        bob.chat("bob1", "0x2222")
         val next = newViewModel()
         next.chat("bob2", "0x2222")
-        assertTrue(isNoticed(next.erase("ann").second))
+        assertTrue(next.erase("ann").first)
         next.receive(packet(phone(), "USERNAME_CLAIM", claim.toPublicWireJson().toString(), dst = "BROADCAST"))
         val (ok, msg) = newViewModel().erase("bob")
         assertTrue(msg, ok && !isNoticed(msg))

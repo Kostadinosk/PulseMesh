@@ -40,12 +40,13 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
 ## Upgrading an existing deployment
 In this order:
 1. Back up the database: `npx wrangler d1 export pulsemesh_registry --remote --output=backup.sql` (keep the file private).
-2. Run each migration file that this database has not had yet, once, in this order. One that already has the `sender_tag` column needs only the second:
+2. Run each migration file that this database has not had yet, once, in this order. One that already has the `sender_tag` column does not need the first:
    ```bash
    npx wrangler d1 execute pulsemesh_registry --remote --file=./migrations/2026-12-inbox-sender-tag.sql
    npx wrangler d1 execute pulsemesh_registry --remote --file=./migrations/2026-12-deleted-names.sql
+   npx wrangler d1 execute pulsemesh_registry --remote --file=./migrations/2026-12-recovery-verifier.sql
    ```
 3. Set `IP_HASH_SECRET` as above, if it is not set yet.
 4. `npx wrangler deploy`, then check `/v1/health` as above.
 
-The old Worker keeps working after the migration. Without the first migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the second it does not remember deleted names and `/v1/health` says `"ok":false`. Without the secret it keeps only a 16-bit tag, which cannot name an address, and `/v1/health` says `"ok":false`.
+The old Worker keeps working after the migration. Without the first migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the second it does not remember deleted names and `/v1/health` says `"ok":false`. Without the third a new device cannot sign in with the Recovery Key alone. Without the secret it keeps only a 16-bit tag, which cannot name an address, and `/v1/health` says `"ok":false`.

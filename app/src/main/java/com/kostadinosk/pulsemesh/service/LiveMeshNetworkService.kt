@@ -56,6 +56,9 @@ class LiveMeshNetworkService(
     private val resolvePeerPublicKeyByUsername: (String) -> String = { "" },
     private val getInboxCursor: () -> Long = { 0L },
     private val setInboxCursor: (Long) -> Unit = {},
+    private val previousPrivateKeys: () -> List<String> = { emptyList() },
+    private val getInboxHeldFrom: () -> Long = { 0L },
+    private val setInboxHeldFrom: (Long) -> Unit = {},
     private val onInternetRestored: (() -> Unit)? = null,
     /** Called when the relay accepted a direct (@username) packet into the recipient's inbox. */
     private val onDirectPacketStored: (String) -> Unit = {}
@@ -1343,18 +1346,24 @@ class LiveMeshNetworkService(
             val json = JSONObject(body)
             val messages = json.optJSONArray("messages") ?: return@withContext
             var maxId = afterCursor
+            var heldFrom = getInboxHeldFrom()
             for (i in 0 until messages.length()) {
                 val item = messages.optJSONObject(i) ?: continue
                 val id = item.optLong("id", 0L)
                 val envelope = item.optString("envelope", "")
-                if (envelope.isNotBlank()) {
-                    processDecryptedUsernameEnvelope(envelope, myUsername)
+                if (envelope.isNotBlank() && !processDecryptedUsernameEnvelope(envelope, myUsername)) {
+                    if (heldFrom == 0L || id < heldFrom) {
+                        heldFrom = id
+                        setInboxHeldFrom(id)
+                    }
                 }
                 if (id > maxId) maxId = id
             }
             if (maxId > afterCursor) {
                 setInboxCursor(maxId)
-                ackCustomRelayInbox(customBase, myUsername, maxId)
+                // What did not open stays on the relay. The ack is "up to", so it stops before the first such one.
+                val ackUpTo = if (heldFrom > 0L) minOf(maxId, heldFrom - 1) else maxId
+                if (ackUpTo > 0L) ackCustomRelayInbox(customBase, myUsername, ackUpTo)
             }
         } catch (_: Exception) {
         } finally {
@@ -1413,14 +1422,18 @@ class LiveMeshNetworkService(
         }
     }
 
-    internal suspend fun processDecryptedUsernameEnvelope(rawEnvelope: String, myUsername: String) {
-        if (!isInternetEnabled()) return
+    /** False if the envelope could not be opened. */
+    internal suspend fun processDecryptedUsernameEnvelope(rawEnvelope: String, myUsername: String): Boolean {
+        if (!isInternetEnabled()) return false
+        val messageStr = (listOf(myPrivateKeyBase64()) + previousPrivateKeys()).firstNotNullOfOrNull {
+            com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.decryptUsernameInboxEnvelope(rawEnvelope, it, myUsername)
+        } ?: return false
+        deliverUsernameEnvelope(messageStr, myUsername)
+        return true
+    }
+
+    private suspend fun deliverUsernameEnvelope(messageStr: String, myUsername: String) {
         try {
-            val messageStr = com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.decryptUsernameInboxEnvelope(
-                rawEnvelope,
-                myPrivateKeyBase64(),
-                myUsername
-            ) ?: return
             if (!messageStr.startsWith("{")) return
 
             val inner = JSONObject(messageStr)

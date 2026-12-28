@@ -8,9 +8,9 @@ import com.kostadinosk.pulsemesh.crypto.AccountVaultPayload
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
-import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.NetworkGuard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -20,12 +20,20 @@ import org.json.JSONObject
 /*
  * A registered account's key is on the relay too: in its public record and inside the two vaults. A new key is kept as
  * pending until the relay has it, so the phone and the relay do not end up with different keys.
+ *
+ * The relay's record is read before every write. If it has another key than this phone, another phone changed it:
+ * this one writes nothing and asks to sign in again. The one exception is a key that this phone changed itself and
+ * never published (before 2.5.0): then the saved vault still holds the relay's key.
  */
 
 sealed interface KeyRotationResult {
     object Done : KeyRotationResult
     object WrongPassphrase : KeyRotationResult
     object Offline : KeyRotationResult
+    /** Another phone changed the account's key: sign in again. */
+    object RotatedElsewhere : KeyRotationResult
+    /** The relay cannot store a new ID or salt yet. */
+    object RelayTooOld : KeyRotationResult
     data class RelayRefused(val code: Int) : KeyRotationResult
 }
 
@@ -83,13 +91,66 @@ internal fun MeshViewModel.canReachRelay(): Boolean =
 internal fun claimSignature(privateKey: String, username: String, nodeId: String, publicKey: String, claimedAt: Long): String =
     TacticalE2eeManager.signMessageWithEcKey(privateKey, "PM_CLAIM_V2|$username|$nodeId|$publicKey|$claimedAt")
 
-/** The saved claim with its vault. If the phone lost the vault, the relay's copy is asked for with the passphrase. */
-private suspend fun MeshViewModel.vaultClaim(username: String, passphrase: String): UsernameClaimRecord? {
-    prefs.getUsernameClaim(username)?.takeIf { it.pinVault.isNotBlank() }?.let { return it }
-    return meshNetworkService.fetchVaultWithUnlockProof(
-        username, unlockProof = TacticalE2eeManager.deriveVaultUnlockProof(username, passphrase)
-    )?.takeIf { it.pinVault.isNotBlank() }
+/** The account's vaults as the relay has them now. [code] 0: the relay did not answer. */
+internal class RelayVault(val code: Int, val salt: String = "", val pinVault: String = "", val recoveryVault: String = "")
+
+internal suspend fun MeshViewModel.fetchRelayVault(username: String): RelayVault = withContext(Dispatchers.IO) {
+    runCatching {
+        val url = java.net.URL("${prefs.usernameRelayUrl.trimEnd('/')}/v1/users/$username/vault")
+        val conn = NetworkGuard.openHttp(url).apply {
+            requestMethod = "POST"
+            connectTimeout = 6_000
+            readTimeout = 6_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("X-PulseMesh-Auth", prefs.accountAuthToken)
+        }
+        try {
+            conn.outputStream.use { it.write("{}".toByteArray()) }
+            val code = conn.responseCode
+            if (code !in 200..299) return@runCatching RelayVault(code)
+            val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            RelayVault(code, o.optString("saltHex"), o.optString("pinVault"), o.optString("recoveryVault"))
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(RelayVault(0))
 }
+
+/**
+ * Whether an update stores the node ID and the salt. The released relay keeps the old ones, so a record signed over a
+ * new ID would not verify and vaults under a new salt would not open. Asked with a request that changes nothing on
+ * either relay. Null: no answer.
+ */
+internal suspend fun MeshViewModel.relayStoresNodeId(username: String): Boolean? = withContext(Dispatchers.IO) {
+    runCatching {
+        val url = java.net.URL("${prefs.usernameRelayUrl.trimEnd('/')}/v1/users/$username")
+        val conn = NetworkGuard.openHttp(url).apply {
+            requestMethod = "PUT"
+            connectTimeout = 6_000
+            readTimeout = 6_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("X-PulseMesh-Auth", prefs.accountAuthToken)
+        }
+        try {
+            val body = JSONObject().put("nodeId", "").put("publicKeyBase64", prefs.ecPublicKey).put("sig", "")
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            when (conn.responseCode) {
+                400 -> JSONObject(conn.errorStream.bufferedReader().use { it.readText() }).optString("error") == "Missing nodeId"
+                else -> null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+}
+
+/** True if the relay's key is this phone's, or one that only this phone has moved away from. */
+internal fun MeshViewModel.isOwnRelayKey(username: String, relayKey: String): Boolean = relayKey == prefs.ecPublicKey ||
+    prefs.getUsernameClaim(username)?.takeIf { it.pinVault.isNotBlank() }?.publicKeyBase64 == relayKey
+
+internal fun MeshViewModel.askToSignInAgain() = _uiState.update { it.copy(needsSignInAgain = true) }
 
 internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRotationResult {
     val username = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
@@ -100,29 +161,40 @@ internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRot
     }
     val secret = passphrase.trim()
     return keyRotationLock.withLock {
-        // An earlier rotation whose result is not known is finished or dropped first.
-        val earlier = prefs.pendingKeyPair()?.publicKeyBase64
-        if (earlier != null) {
+        // An earlier change whose result is not known is finished or dropped first.
+        if (hasPendingAccountChange()) {
+            val earlier = prefs.pendingKeyPair()?.publicKeyBase64
             reconcileLocked()
+            if (hasPendingAccountChange()) return@withLock KeyRotationResult.Offline
             if (prefs.ecPublicKey == earlier) return@withLock KeyRotationResult.Done
-            if (prefs.pendingKeyPair() != null) return@withLock KeyRotationResult.Offline
         }
-        val saved = prefs.getUsernameClaim(username)
-        if (saved?.pinVault.isNullOrBlank() && !canReachRelay()) return@withLock KeyRotationResult.Offline
-        val claim = vaultClaim(username, secret)
-        val salt = claim?.saltHex.orEmpty().ifBlank { prefs.accountSaltHex }
-        val opened = claim?.let { TacticalE2eeManager.decryptAccountVault(username, salt, secret, it.pinVault) }
-        if (claim == null || opened == null) return@withLock KeyRotationResult.WrongPassphrase
         if (!canReachRelay()) return@withLock KeyRotationResult.Offline
         val record = fetchRelayRecord(username)
         if (record.code == 0) return@withLock KeyRotationResult.Offline
         if (record.code !in 200..299) return@withLock KeyRotationResult.RelayRefused(record.code)
+        if (!isOwnRelayKey(username, record.publicKey)) {
+            askToSignInAgain()
+            return@withLock KeyRotationResult.RotatedElsewhere
+        }
+        // The passphrase has to open the vault the relay has now, not one that this phone saved earlier.
+        val vault = fetchRelayVault(username)
+        if (vault.code == 0) return@withLock KeyRotationResult.Offline
+        if (vault.code !in 200..299) return@withLock KeyRotationResult.RelayRefused(vault.code)
+        if (TacticalE2eeManager.decryptAccountVault(username, vault.salt, secret, vault.pinVault) == null) {
+            return@withLock KeyRotationResult.WrongPassphrase
+        }
+        when (relayStoresNodeId(username)) {
+            null -> return@withLock KeyRotationResult.Offline
+            false -> return@withLock KeyRotationResult.RelayTooOld
+            true -> Unit
+        }
 
         val kp = TacticalE2eeManager.generateKeyPair()
         val nodeId = TacticalE2eeManager.derive64BitNodeId(kp.publicKeyBase64)
         // The old recovery vault holds the old key, and the Recovery Key is not stored: the account gets a new one.
         val recoveryKey = TacticalE2eeManager.generateRecoveryKey()
         val displayName = record.displayName.ifBlank { prefs.operatorCallsign.ifBlank { "@$username" } }
+        val salt = vault.salt
         val payload = AccountVaultPayload(
             privateKeyBase64 = kp.privateKeyBase64,
             publicKeyBase64 = kp.publicKeyBase64,
@@ -132,8 +204,9 @@ internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRot
             recoveryKey = "",
             encryptionKeyEpoch = prefs.encryptionKeyEpoch + 1
         )
-        val next = claim.copy(
-            username = username,
+        val base = prefs.getUsernameClaim(username)
+            ?: UsernameClaimRecord(username, displayName, nodeId, kp.publicKeyBase64, salt, claimedAt = record.claimedAt)
+        val next = base.copy(
             displayName = displayName,
             nodeId = nodeId,
             publicKeyBase64 = kp.publicKeyBase64,
@@ -144,8 +217,10 @@ internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRot
             recoveryVault = TacticalE2eeManager.encryptAccountVault(
                 username, salt, TacticalE2eeManager.normalizeRecoveryKey(recoveryKey), payload
             ),
+            pinHash = "",
             recoveryHash = TacticalE2eeManager.hashRecoveryKey(username, recoveryKey),
-            unlockVerifierHash = TacticalE2eeManager.hashVaultUnlockProof(TacticalE2eeManager.deriveVaultUnlockProof(username, secret)),
+            unlockVerifierHash = unlockVerifierOf(username, secret),
+            recoveryVerifierHash = unlockVerifierOf(username, TacticalE2eeManager.normalizeRecoveryKey(recoveryKey)),
             signatureBase64 = claimSignature(kp.privateKeyBase64, username, nodeId, kp.publicKeyBase64, record.claimedAt),
             // The signed prekey belongs to the old key. A new one is made at commit.
             spkId = "", spkPublicKeyBase64 = "", spkSignatureBase64 = ""
@@ -160,6 +235,7 @@ internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRot
             .put("pinVault", next.pinVault)
             .put("recoveryVault", next.recoveryVault)
             .put("unlockVerifierHash", next.unlockVerifierHash)
+            .put("recoveryVerifierHash", next.recoveryVerifierHash)
             .put("sig", next.signatureBase64)
         when (val code = putRelayRecord(username, body)) {
             in 200..299 -> {
@@ -168,7 +244,7 @@ internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRot
             }
             0 -> KeyRotationResult.Offline
             else -> {
-                // A server error can come after the change was stored: the next start looks.
+                // A server error can come after the change was stored: the next look decides.
                 if (code < 500) prefs.discardPendingKeyPair()
                 KeyRotationResult.RelayRefused(code)
             }
@@ -176,65 +252,100 @@ internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRot
     }
 }
 
+internal fun unlockVerifierOf(username: String, secret: String): String =
+    TacticalE2eeManager.hashVaultUnlockProof(TacticalE2eeManager.deriveVaultUnlockProof(username, secret))
+
+internal fun MeshViewModel.hasPendingAccountChange(): Boolean = prefs.pendingKeyPair() != null || prefs.pendingClaim() != null
+
+/** A new Recovery Key is kept, and shown again after a restart, until the user says it is saved. */
+internal fun MeshViewModel.showNewRecoveryKey(recoveryKey: String) {
+    if (recoveryKey.isBlank()) return
+    prefs.unsavedRecoveryKey = recoveryKey
+    _uiState.update { it.copy(accountRecoveryKey = recoveryKey, unsavedRecoveryKey = recoveryKey) }
+}
+
 /** The relay has the pending key: it becomes this phone's key, and the backup is uploaded again under it. */
 private suspend fun MeshViewModel.commitRotation() {
     val recoveryKey = prefs.pendingClaim()?.second.orEmpty()
     rotateEncryptionKeys { prefs.commitPendingKeyPair() }
     val username = prefs.claimedUsername
-    val message = AppStrings.tr(
-        _uiState.value.appLanguage,
-        "Your encryption keys were changed. Save your new Recovery Key, the old one no longer works: $recoveryKey",
-        "Τα κλειδιά κρυπτογράφησης άλλαξαν. Αποθηκεύστε το νέο κλειδί ανάκτησης, το παλιό δεν ισχύει πια: $recoveryKey"
-    )
-    _uiState.update {
-        it.copy(
-            needsKeyRotationFinish = false,
-            accountRecoveryKey = recoveryKey,
-            usernamePopupTitle = AppStrings.tr(it.appLanguage, "NEW RECOVERY KEY", "ΝΕΟ ΚΛΕΙΔΙ ΑΝΑΚΤΗΣΗΣ"),
-            usernamePopupMessage = message,
-            showUsernamePopup = true
-        )
-    }
+    _uiState.update { it.copy(needsKeyRotationFinish = false, needsSignInAgain = false) }
+    showNewRecoveryKey(recoveryKey)
     prefs.getUsernameClaim(username)?.let { broadcastUsernameClaimOnMesh(it) }
     meshNetworkService.refreshUsernameInboxListener()
     syncAccountBackupNowInternal()
 }
 
-/** Makes this phone and the relay agree about the account's key and ID. */
-internal suspend fun MeshViewModel.reconcileRelayIdentity() = keyRotationLock.withLock { reconcileLocked() }
+/** A password change that the relay has: the phone takes it over. */
+internal fun MeshViewModel.applyPasswordChange(claim: UsernameClaimRecord, newRecoveryKey: String) {
+    prefs.accountSaltHex = claim.saltHex
+    prefs.accountPinHash = ""
+    if (newRecoveryKey.isNotBlank()) prefs.accountRecoveryHash = claim.recoveryHash
+    prefs.saveUsernameClaim(claim)
+    prefs.discardPendingKeyPair()
+    prefs.vaultPassphraseV3Upgraded = true
+    _uiState.update { it.copy(showVaultPassphraseUpgradePrompt = false) }
+    showNewRecoveryKey(newRecoveryKey)
+}
 
-private suspend fun MeshViewModel.reconcileLocked() {
+/** Makes this phone and the relay agree about the account. False if the relay could not be asked. */
+internal suspend fun MeshViewModel.reconcileRelayIdentity(): Boolean = keyRotationLock.withLock { reconcileLocked() }
+
+internal suspend fun MeshViewModel.reconcileLocked(): Boolean {
     val username = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
-    if (username.isBlank() || prefs.isUsernameOnHold || !canReachRelay()) return
+    if (username.isBlank() || prefs.isUsernameOnHold || !canReachRelay()) return false
     val record = fetchRelayRecord(username)
     if (record.code == 404) prefs.discardPendingKeyPair()
-    if (record.code !in 200..299 || record.publicKey.isBlank()) return
-    if (record.publicKey == prefs.pendingKeyPair()?.publicKeyBase64) {
-        commitRotation()
-        return
+    if (record.code == 404) return true
+    if (record.code !in 200..299 || record.publicKey.isBlank()) return false
+    val pendingKey = prefs.pendingKeyPair()
+    if (pendingKey != null) {
+        if (record.publicKey == pendingKey.publicKeyBase64) {
+            commitRotation()
+            return true
+        }
+        prefs.discardPendingKeyPair()
+    } else prefs.pendingClaim()?.let { (claim, recoveryKey) ->
+        val vault = fetchRelayVault(username)
+        if (vault.code !in 200..299) return false
+        if (vault.pinVault == claim.pinVault) applyPasswordChange(claim, recoveryKey) else prefs.discardPendingKeyPair()
     }
-    prefs.discardPendingKeyPair()
     if (record.publicKey != prefs.ecPublicKey) {
-        _uiState.update { it.copy(needsKeyRotationFinish = true) }
-        return
+        if (isOwnRelayKey(username, record.publicKey)) _uiState.update { it.copy(needsKeyRotationFinish = true) }
+        else askToSignInAgain()
+        return true
     }
+    _uiState.update { it.copy(needsSignInAgain = false) }
     val nodeId = TacticalE2eeManager.derive64BitNodeId(prefs.ecPublicKey)
-    if (PeerKeyPolicy.idHex(record.nodeId) == PeerKeyPolicy.idHex(nodeId)) return
+    if (PeerKeyPolicy.idHex(record.nodeId) == PeerKeyPolicy.idHex(nodeId)) return true
+    when (relayStoresNodeId(username)) {
+        null -> return false
+        false -> return true
+        true -> Unit
+    }
     val signature = claimSignature(prefs.ecPrivateKey, username, nodeId, prefs.ecPublicKey, record.claimedAt)
     val body = JSONObject()
         .put("nodeId", nodeId)
         .put("displayName", record.displayName.ifBlank { "@$username" })
         .put("publicKeyBase64", prefs.ecPublicKey)
         .put("sig", signature)
-    if (putRelayRecord(username, body) !in 200..299) return
+    if (putRelayRecord(username, body) !in 200..299) return false
     prefs.getUsernameClaim(username)?.let {
         prefs.saveUsernameClaim(it.copy(nodeId = nodeId, claimedAt = record.claimedAt, signatureBase64 = signature))
     }
+    return true
 }
 
-/** Once per start, and again while a rotation waits for its answer. */
+/** Once per start, tried again until the relay was reached, and whenever a change waits for its answer. */
 internal fun MeshViewModel.reconcileRelayIdentityWhenOnline() {
-    if (isRelayIdentityChecked && prefs.pendingKeyPair() == null) return
-    isRelayIdentityChecked = true
-    viewModelScope.launch { reconcileRelayIdentity() }
+    if (relayIdentityCheck?.isActive == true || (isRelayIdentityChecked && !hasPendingAccountChange())) return
+    relayIdentityCheck = viewModelScope.launch {
+        var wait = 30_000L
+        while (!reconcileRelayIdentity()) {
+            if (prefs.claimedUsername.isBlank() || wait > 600_000L) return@launch
+            delay(wait)
+            wait *= 2
+        }
+        isRelayIdentityChecked = true
+    }
 }

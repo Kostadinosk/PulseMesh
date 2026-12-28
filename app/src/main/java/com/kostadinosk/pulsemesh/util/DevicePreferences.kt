@@ -313,6 +313,23 @@ class DevicePreferences(context: Context) {
             .remove("x25519_pub")
             .apply()
 
+    /** Keys this phone had before, newest first: messages that waited for them can still be opened. */
+    fun previousPrivateKeys(): List<String> = prefs.getString(PREVIOUS_KEYS, null)
+        ?.let { KeystoreMasterKeyManager.unwrapString(appContext, it) }?.split("\n")?.filter { it.isNotBlank() }.orEmpty()
+
+    /** The first waiting relay message that could not be opened. It and what follows are not acknowledged. */
+    var inboxHeldFrom: Long
+        get() = if (System.currentTimeMillis() - prefs.getLong("inbox_held_at", 0L) > INBOX_HOLD_MS) 0L
+        else prefs.getLong("inbox_held_from", 0L)
+        set(value) = prefs.edit().putLong("inbox_held_from", value).putLong("inbox_held_at", System.currentTimeMillis()).apply()
+
+    var unsavedRecoveryKey: String
+        get() = prefs.getString(UNSAVED_RECOVERY, null)?.let { KeystoreMasterKeyManager.unwrapString(appContext, it) }.orEmpty()
+        set(value) {
+            val wrapped = if (value.isBlank()) "" else KeystoreMasterKeyManager.wrapString(appContext, value)
+            prefs.edit().putString(UNSAVED_RECOVERY, wrapped).apply()
+        }
+
     var ecPrivateKey: String
         get() {
             val wrapped = prefs.getString("ks_ec_priv_v15", null)
@@ -330,9 +347,23 @@ class DevicePreferences(context: Context) {
         }
         set(value) {
             val clean = value.trim()
+            val old = ecPrivateKey
+            if (old.isNotBlank() && clean.isNotEmpty() && old != clean) keepPreviousKey(old)
             val wrapped = if (clean.isNotEmpty()) KeystoreMasterKeyManager.wrapString(appContext, clean) else ""
             prefs.edit().putString("ks_ec_priv_v15", wrapped).remove("x25519_priv").apply()
         }
+
+    private fun keepPreviousKey(old: String) {
+        val kept = (listOf(old) + previousPrivateKeys()).distinct().take(MAX_PREVIOUS_KEYS)
+        val edit = prefs.edit().putString(PREVIOUS_KEYS, KeystoreMasterKeyManager.wrapString(appContext, kept.joinToString("\n")))
+        // What could not be opened is read once more: the new key may be the one it was sealed to.
+        val held = inboxHeldFrom
+        if (held > 0L) {
+            edit.remove("inbox_held_from")
+        }
+        edit.apply()
+        if (held > 0L) lastUsernameInboxCursor = minOf(lastUsernameInboxCursor, held - 1)
+    }
 
     var fingerprint: String
         get() = prefs.getString("ec_p256_fp", null)
@@ -1907,6 +1938,7 @@ class DevicePreferences(context: Context) {
             recoveryHash = saved.recoveryHash,
             authVerifierHash = saved.authVerifierHash,
             unlockVerifierHash = saved.unlockVerifierHash,
+            recoveryVerifierHash = saved.recoveryVerifierHash,
             signatureBase64 = record.signatureBase64.ifBlank { saved.signatureBase64 }
         )
     }
@@ -2122,6 +2154,12 @@ class DevicePreferences(context: Context) {
                 .remove("account_salt_hex")
                 .remove(PENDING_KEY)
                 .remove(PENDING_CLAIM)
+                .remove(PREVIOUS_KEYS)
+                .remove(UNSAVED_RECOVERY)
+                .remove("inbox_held_from")
+            .remove(PREVIOUS_KEYS)
+            .remove(UNSAVED_RECOVERY)
+            .remove("inbox_held_from")
                 .remove("account_pin_hash")
                 .remove("account_recovery_key")
                 .remove("account_recovery_hash")
@@ -2166,6 +2204,9 @@ class DevicePreferences(context: Context) {
             .remove("account_salt_hex")
             .remove(PENDING_KEY)
             .remove(PENDING_CLAIM)
+            .remove(PREVIOUS_KEYS)
+            .remove(UNSAVED_RECOVERY)
+            .remove("inbox_held_from")
             .remove("account_pin_hash")
             .remove("account_recovery_key")
             .remove("account_recovery_hash")
@@ -2240,6 +2281,10 @@ class DevicePreferences(context: Context) {
     }
 }
 
+private const val PREVIOUS_KEYS = "ks_previous_keys_v1"
+private const val MAX_PREVIOUS_KEYS = 3
+private const val INBOX_HOLD_MS = 31L * 24 * 60 * 60 * 1000 // the relay drops messages after 30 days
+private const val UNSAVED_RECOVERY = "ks_unsaved_recovery_v1"
 private const val PENDING_KEY = "ks_pending_key_v1"
 private const val PENDING_CLAIM = "ks_pending_claim_v1"
 private const val LOCAL_ACCOUNTS = "local_accounts_v1"
