@@ -221,6 +221,9 @@ class KeyPauseTest : CallTestBase() {
         val invited = sent.mapNotNull(::json).filter { it.optString("type") == "GROUP_CALL_INVITE" }.map { it.optString("dstId") }.toSet()
         assertEquals(setOf(vm.node(a).id, vm.node(b).id), invited)
         assertTrue(vm.notice, "security key" in vm.notice)
+        // A call that rings on would time out during a later test.
+        vm.endDuplexCall()
+        settle(200)
     }
 
     @Test

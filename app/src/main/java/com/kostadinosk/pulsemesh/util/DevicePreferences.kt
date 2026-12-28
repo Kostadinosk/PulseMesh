@@ -909,12 +909,12 @@ class DevicePreferences(context: Context) {
     fun restorePeerPublicKeys(keys: Map<String, String>) {
         keys.forEach { (rawId, pubKey) ->
             // The mark is about the key that is here, not about the one in the backup.
-            if (isPeerExplicitlyVerified(rawId) || keyNotice(rawId) == KeyNotice.PAUSED) return@forEach
+            if (isPeerExplicitlyVerified(rawId)) return@forEach
             val hadWarning = keyNotice(rawId) != KeyNotice.NONE
             val before = getPeerPublicKey(rawId)
             if (!trustAndUpdatePeerPublicKey(rawId, pubKey, settle = false, isChecked = false)) return@forEach
             // Nobody checked anything, so no warning ends here.
-            if ((before != null && before != pubKey.trim()) || (hadWarning && keyNotice(rawId) == KeyNotice.NONE)) {
+            if (before != null && (before != pubKey.trim() || (hadWarning && keyNotice(rawId) == KeyNotice.NONE))) {
                 prefs.edit().putLong(PeerIdBook.CHANGED_AT + normalizePeerKeyId(rawId), System.currentTimeMillis()).apply()
             }
         }
