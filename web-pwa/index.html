@@ -36,10 +36,10 @@
     <div class="workspace-body">
       <main class="app-main">
         <!-- TAB 1 (DEFAULT START): CHATS, SEARCH, VOICE NOTES, ATTACHMENTS & SAFETY NUMBERS -->
-        <section class="tab-pane active scroller" id="pane-chats" aria-label="Encrypted Chats">
+        <section class="tab-pane active scroller" id="pane-chats" aria-label="Encrypted Chats" data-i18n-aria-label="paneChatsAria">
           <div class="chat-layout">
             <aside class="thread-sidebar">
-              <input type="search" id="globalChatSearchInput" data-i18n-placeholder="searchChats" placeholder="Search chats and people" aria-label="Search chats and people" />
+              <input type="search" id="globalChatSearchInput" data-i18n-placeholder="searchChats" placeholder="Search chats and people" aria-label="Search chats and people" data-i18n-aria-label="searchChats" />
               <div class="thread-sheet">
                 <div class="thread-list scroller" id="threadListContainer"></div>
                 <div class="peer-list" id="peerListContainer" hidden></div>
@@ -49,31 +49,31 @@
 
             <div class="chat-view">
               <div class="chat-head">
-                <button type="button" class="btn btn-icon" id="chatBackBtn" aria-label="Back to chats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+                <button type="button" class="btn btn-icon" id="chatBackBtn" aria-label="Back to chats" data-i18n-aria-label="backToChats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
                 <span class="av" id="chatAvatar" aria-hidden="true"></span>
                 <div class="chat-name">
-                  <h2 id="activeThreadTitle">Everyone</h2>
+                  <h2 id="activeThreadTitle" data-i18n="everyone" data-i18n-keep>Everyone</h2>
                   <p id="chatStatusLine"></p>
                 </div>
-                <button type="button" class="btn btn-icon" id="chatCallBtn" aria-label="Call" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg></button>
+                <button type="button" class="btn btn-icon" id="chatCallBtn" aria-label="Call" data-i18n-aria-label="callAria" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg></button>
                 <button type="button" class="btn btn-sos" id="chatSosBtn" data-i18n="sosBtn">SOS</button>
-                <button type="button" class="btn btn-icon" id="chatMenuBtn" aria-label="Chat options" popovertarget="chatMenu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3.2"/></svg></button>
+                <button type="button" class="btn btn-icon" id="chatMenuBtn" aria-label="Chat options" data-i18n-aria-label="chatOptions" popovertarget="chatMenu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3.2"/></svg></button>
                 <div id="chatMenu" class="chat-menu" popover>
                   <p id="chatPeerInfo"></p>
                   <button type="button" class="btn" id="chatSearchToggleBtn" data-i18n="searchInChat">Search in this chat</button>
-                  <button type="button" class="btn" id="openSafetyNumberBtn" data-i18n="verifyKey" title="Verify 60-digit Safety Number">Verify key</button>
+                  <button type="button" class="btn" id="openSafetyNumberBtn" data-i18n="verifyKey" title="Verify 60-digit Safety Number" data-i18n-title="verifyTitle">Verify key</button>
                   <button type="button" class="btn" id="deleteActiveThreadBtn" data-i18n="deleteChat">Delete chat</button>
-                  <span class="pill" id="activeThreadCryptoBadge" title="Cryptography uses standard WebCrypto/JCA primitives and has not been independently audited">PM3 / PMDR3 E2EE · Not independently audited</span>
+                  <span class="pill" id="activeThreadCryptoBadge" title="Cryptography uses standard WebCrypto/JCA primitives and has not been independently audited" data-i18n-title="auditTitle" data-i18n="cryptoBadge">PM3 / PMDR3 E2EE · Not independently audited</span>
                 </div>
               </div>
-              <input type="search" id="inChatSearchInput" placeholder="Filter messages in this conversation..." aria-label="Filter messages in this conversation" hidden />
+              <input type="search" id="inChatSearchInput" placeholder="Filter messages in this conversation..." data-i18n-placeholder="filterMessages" aria-label="Filter messages in this conversation" data-i18n-aria-label="filterMessagesAria" hidden />
               <p class="chat-note" id="chatNote"></p>
               <div class="message-log scroller" id="messageLogContainer"></div>
               <form id="chatSendForm" class="composer">
-                <label class="btn btn-icon" for="chatMediaFileInput" aria-label="Share compressed photo or file" title="Share compressed photo or file"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11l-7.5 7.5a4.5 4.5 0 0 1-6.4-6.4L13 4.5a3 3 0 0 1 4.2 4.2l-7.5 7.5"/></svg></label>
+                <label class="btn btn-icon" for="chatMediaFileInput" aria-label="Share compressed photo or file" data-i18n-aria-label="shareFileAria" title="Share compressed photo or file" data-i18n-title="shareFileAria"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11l-7.5 7.5a4.5 4.5 0 0 1-6.4-6.4L13 4.5a3 3 0 0 1 4.2 4.2l-7.5 7.5"/></svg></label>
                 <input type="file" id="chatMediaFileInput" accept="image/*,.gpx,.kml,.txt,.json,.pmbackup" hidden />
-                <input type="text" id="chatMessageInput" data-i18n-placeholder="chatInputPlaceholder" placeholder="Message" aria-label="Message" maxlength="500" />
-                <button type="button" class="btn btn-icon" id="chatVoiceNoteBtn" aria-label="Record voice note" title="Record voice note"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+                <input type="text" id="chatMessageInput" data-i18n-placeholder="chatInputPlaceholder" placeholder="Message" aria-label="Message" data-i18n-aria-label="messageAria" maxlength="500" />
+                <button type="button" class="btn btn-icon" id="chatVoiceNoteBtn" aria-label="Record voice note" data-i18n-aria-label="voiceNoteAria" title="Record voice note" data-i18n-title="voiceNoteAria"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
                 <button type="submit" class="btn btn-send"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-7-6 15-3-6z"/></svg><span class="sr-only" data-i18n="sendBtn">Send</span></button>
               </form>
             </div>
@@ -81,7 +81,7 @@
         </section>
 
         <!-- TAB 2: EDGE-TO-EDGE OFFLINE TACTICAL MAP 2.0 -->
-        <section class="tab-pane map-pane" id="pane-map" aria-label="Tactical Map">
+        <section class="tab-pane map-pane" id="pane-map" aria-label="Tactical Map" data-i18n-aria-label="paneMapAria">
           <div class="map-canvas-wrap">
             <canvas id="tacticalMapCanvas"></canvas>
             <div class="map-hud">
@@ -89,42 +89,43 @@
               <button type="button" class="btn" id="mapLayerTopoBtn" data-i18n="mapLayerTopo">Topo</button>
               <button type="button" class="btn" id="mapLayerRadarBtn" data-i18n="mapLayerRadar">Radar</button>
               <button type="button" class="btn" id="mapRulerBtn" data-i18n="mapRulerToggle">Ruler</button>
-              <label class="btn" for="mapImportGpxInput">Import GPX</label>
+              <label class="btn" for="mapImportGpxInput" data-i18n="importGpx">Import GPX</label>
               <input type="file" id="mapImportGpxInput" accept=".gpx,.xml" hidden />
               <button type="button" class="btn" id="mapExportGpxBtn" data-i18n="mapExportGpx">Export GPX</button>
-              <button type="button" class="btn" id="mapZoomInBtn" aria-label="Zoom in">+</button>
-              <button type="button" class="btn" id="mapZoomOutBtn" aria-label="Zoom out">-</button>
+              <button type="button" class="btn" id="mapZoomInBtn" aria-label="Zoom in" data-i18n-aria-label="zoomIn">+</button>
+              <button type="button" class="btn" id="mapZoomOutBtn" aria-label="Zoom out" data-i18n-aria-label="zoomOut">-</button>
               <span class="pill" id="mapStatusPill" data-i18n="mapDropHint">Tap map to place waypoint or measure ruler leg</span>
             </div>
           </div>
         </section>
 
         <!-- TAB 3: VOICE HUB, WEBRTC CALLS, AUDIO OUTPUT ROUTING & PTT -->
-        <section class="tab-pane scroller" id="pane-voice" aria-label="Voice Hub and Walkie-Talkie">
+        <section class="tab-pane scroller" id="pane-voice" aria-label="Voice Hub and Walkie-Talkie" data-i18n-aria-label="paneVoiceAria">
           <div class="card">
             <h2 data-i18n="voiceHubTitle">Voice Hub &amp; Walkie-Talkie Deck</h2>
             <div class="row-wrap">
-              <select id="voicePeerSelect" aria-label="Select peer for WebRTC voice call" style="flex:1;"></select>
-              <select id="audioOutputSelect" aria-label="Select call audio output device" style="flex:1;">
-                <option value="default">Audio Route: Headset / Default</option>
+              <select id="voicePeerSelect" aria-label="Select peer for WebRTC voice call" data-i18n-aria-label="voicePeerAria" style="flex:1;"></select>
+              <select id="audioOutputSelect" aria-label="Select call audio output device" data-i18n-aria-label="audioOutAria" style="flex:1;">
+                <option value="default" data-i18n="audioRouteDefault">Audio Route: Headset / Default</option>
               </select>
               <button type="button" class="btn btn-emerald" id="startWebRtcCallBtn" data-i18n="callPeerBtn">WebRTC Call</button>
               <button type="button" class="btn btn-primary" id="pttHoldBtn" data-i18n="pttHoldBtn">HOLD TO TALK (PTT)</button>
               <label class="btn" for="httpMicFileInput" data-i18n="pttSpeakClipBtn">Speak Clip (HTTP Mic fallback)</label>
               <input type="file" id="httpMicFileInput" accept="audio/*" capture="user" hidden />
             </div>
-            <p class="status-note" id="voiceStatusBox">WebRTC P2P Opus + Cloudflare Calls TURN ready.</p>
+            <p class="status-note privacy-label"><svg class="ic lock-open" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg><span id="walkiePrivacy" data-i18n="walkieOnline" data-i18n-keep>Not encrypted. Anyone nearby, or online with this channel's key, can listen.</span></p>
+            <p class="status-note" id="voiceStatusBox" data-i18n="voiceReady" data-i18n-keep>WebRTC P2P Opus + Cloudflare Calls TURN ready.</p>
             <audio id="remoteCallAudio" autoplay></audio>
           </div>
         </section>
 
         <!-- TAB 4: SETTINGS, 4 THEME PRESETS, .PMBACKUP, VAPID PUSH, iOS ROOT CA & APK BEAM -->
-        <section class="tab-pane scroller" id="pane-settings" aria-label="Settings">
+        <section class="tab-pane scroller" id="pane-settings" aria-label="Settings" data-i18n-aria-label="paneSettingsAria">
           <div class="card">
             <h2 data-i18n="connectionTitle">Connection</h2>
             <p class="status-note" id="topNodeIdentity"></p>
             <div class="row-wrap">
-              <span class="pill emerald" id="transportStatusPill">E2EE READY</span>
+              <span class="pill emerald" id="transportStatusPill" data-i18n="e2eeReady" data-i18n-keep>E2EE READY</span>
               <button type="button" class="btn" id="topQrConnectBtn">QR</button>
               <button type="button" class="btn" id="topSetupBtn" data-i18n="settingsAccountBtn">@user</button>
               <button type="button" class="btn" id="topPingBtn" data-i18n="pingBtn">PING</button>
@@ -145,9 +146,9 @@
             </div>
             <div class="row-wrap">
               <div class="field" style="flex:1;">
-                <label for="setPresetSelect">Visual Style Preset</label>
+                <label for="setPresetSelect" data-i18n="visualPreset">Visual Style Preset</label>
                 <select id="setPresetSelect">
-                  <option value="liquid-glass">Liquid Glass (Default)</option>
+                  <option value="liquid-glass" data-i18n="presetGlass">Liquid Glass (Default)</option>
                   <option value="practical">Practical Tactical</option>
                   <option value="messenger">Clean Messenger</option>
                   <option value="field-ops">Field Ops HUD</option>
@@ -155,11 +156,11 @@
                 </select>
               </div>
               <div class="field" style="flex:1;">
-                <label for="setThemeSelect" data-i18n="themeLabel">Brightness (System / Dark / Light)</label>
+                <label for="setThemeSelect" data-i18n="themeField">Brightness (System / Dark / Light)</label>
                 <select id="setThemeSelect">
-                  <option value="system">System (Auto)</option>
-                  <option value="dark">Dark</option>
-                  <option value="light">Light</option>
+                  <option value="system" data-i18n="optSystem">System (Auto)</option>
+                  <option value="dark" data-i18n="optDark">Dark</option>
+                  <option value="light" data-i18n="optLight">Light</option>
                 </select>
               </div>
               <div class="field" style="flex:1;">
@@ -171,22 +172,22 @@
               </div>
             </div>
             <div class="row-wrap">
-              <button type="button" class="btn btn-emerald" id="saveSettingsBtn">Save Settings</button>
-              <button type="button" class="btn btn-primary" id="openAccountDialogBtn" data-i18n="usernameOptionalTitle">Optional (Recommended): @username</button>
+              <button type="button" class="btn btn-emerald" id="saveSettingsBtn" data-i18n="saveSettings">Save Settings</button>
+              <button type="button" class="btn btn-primary" id="openAccountDialogBtn" data-i18n="accountRecommended">Optional (Recommended): @username</button>
               <button type="button" class="btn" id="purgePeersBtn" data-i18n="purgeBotsBtn">Purge Stale Peers</button>
             </div>
           </div>
 
           <div class="card">
-            <h2>Encrypted Offline Backup (.pmbackup)</h2>
-            <p class="status-note">Interoperable with Android PulseMesh v2.0 (PBKDF2 600,000 + AES-256-GCM).</p>
+            <h2 data-i18n="backupTitle">Encrypted Offline Backup (.pmbackup)</h2>
+            <p class="status-note" data-i18n="backupNote">Interoperable with Android PulseMesh v2.0 (PBKDF2 600,000 + AES-256-GCM).</p>
             <div class="row-wrap">
-              <input type="password" id="backupPassphraseInput" placeholder="Backup passphrase (8+ chars)..." autocomplete="new-password" style="flex:1;" />
-              <button type="button" class="btn btn-emerald" id="exportBackupBtn">Export .pmbackup</button>
-              <label class="btn" for="importBackupFileInput">Import .pmbackup</label>
+              <input type="password" id="backupPassphraseInput" placeholder="Backup passphrase (8+ chars)..." data-i18n-placeholder="backupPassPlaceholder" autocomplete="new-password" style="flex:1;" />
+              <button type="button" class="btn btn-emerald" id="exportBackupBtn" data-i18n="exportBackup">Export .pmbackup</button>
+              <label class="btn" for="importBackupFileInput" data-i18n="importBackup">Import .pmbackup</label>
               <input type="file" id="importBackupFileInput" accept=".pmbackup,.txt" hidden />
             </div>
-            <p class="status-note" id="backupStatusNote">Ready to export or restore encrypted identity backup.</p>
+            <p class="status-note" id="backupStatusNote" data-i18n="backupReady" data-i18n-keep>Ready to export or restore encrypted identity backup.</p>
           </div>
 
           <div class="card">
@@ -200,21 +201,21 @@
 
           <div class="card">
             <h2 data-i18n="iosCaTitle">Pinned 30-Day Local TLS Leaf Certificate &amp; Portal Token</h2>
-            <p class="status-note" id="portalTlsFpBox">Connect to an Android Hotspot host to verify its 30-day leaf TLS SHA-256 fingerprint.</p>
+            <p class="status-note" id="portalTlsFpBox" data-i18n="portalFpHint" data-i18n-keep>Connect to an Android Hotspot host to verify its 30-day leaf TLS SHA-256 fingerprint.</p>
             <div class="row-wrap">
               <a class="btn" href="/api/cert.der" download="PulseMesh-Portal-Leaf.der" data-i18n="downloadCaBtn">Inspect Leaf Cert (.DER)</a>
             </div>
             <div class="row-wrap" style="margin-top:8px;">
-              <input type="password" id="portalTokenInput" placeholder="Paste Portal Session Token..." autocomplete="off" style="flex:1;" />
-              <button type="button" class="btn btn-primary" id="applyPortalTokenBtn">Unlock Portal</button>
+              <input type="password" id="portalTokenInput" placeholder="Paste Portal Session Token..." data-i18n-placeholder="portalTokenPlaceholder" autocomplete="off" style="flex:1;" />
+              <button type="button" class="btn btn-primary" id="applyPortalTokenBtn" data-i18n="unlockPortal">Unlock Portal</button>
             </div>
-            <p class="status-note" id="portalTokenStatus">Scan the Android host Portal QR to auto-authenticate without typing a token.</p>
+            <p class="status-note" id="portalTokenStatus" data-i18n="portalTokenHint" data-i18n-keep>Scan the Android host Portal QR to auto-authenticate without typing a token.</p>
             <details>
               <summary data-i18n="iosCaSummary">Why PulseMesh uses a short-lived pinned leaf certificate</summary>
               <ol style="padding-left:18px;font-size:12px;line-height:1.6;color:var(--text-sec);">
-                <li>PulseMesh never asks you to install a persistent unconstrained Root CA on your phone.</li>
-                <li>Compare the 30-day leaf certificate SHA-256 fingerprint above with the host device's Connect &amp; Share screen before accepting the local HTTPS prompt on <code>:8443</code>.</li>
-                <li>All local API calls and WebSocket sessions require the host's per-session random token from the Portal QR.</li>
+                <li data-i18n="caLi1">PulseMesh never asks you to install a persistent unconstrained Root CA on your phone.</li>
+                <li><span data-i18n="caLi2a">Compare the 30-day leaf certificate SHA-256 fingerprint above with the host device's Connect &amp; Share screen before accepting the local HTTPS prompt on </span><code>:8443</code>.</li>
+                <li data-i18n="caLi3">All local API calls and WebSocket sessions require the host's per-session random token from the Portal QR.</li>
               </ol>
             </details>
           </div>
@@ -223,14 +224,14 @@
             <h2 data-i18n="apkBeamTitle">Offline P2P APK Beaming (Zero Internet)</h2>
             <div class="row-wrap">
               <a class="btn btn-primary" href="/download/pulsemesh.apk" download="pulsemesh.apk" data-i18n="apkBeamBtn">Download Android APK</a>
-              <a class="btn" href="/download/pulsemesh.apk.sha256" target="_blank" rel="noopener">SHA-256 Checksum</a>
+              <a class="btn" href="/download/pulsemesh.apk.sha256" target="_blank" rel="noopener" data-i18n="shaChecksum">SHA-256 Checksum</a>
             </div>
             <p class="status-note" id="apkBeamInfoBox" data-i18n="apkBeamShaMissing">Host hotspot active; connect to Android host to beam APK.</p>
           </div>
         </section>
       </main>
 
-      <nav class="bottom-nav" aria-label="Primary Navigation">
+      <nav class="bottom-nav" aria-label="Primary Navigation" data-i18n-aria-label="navAria">
         <button type="button" class="nav-btn active" data-tab="chats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-i18n="tabChats">Chats</span><em id="navUnread" hidden></em></button>
         <button type="button" class="nav-btn" data-tab="map"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span data-i18n="tabMap">Map</span></button>
         <button type="button" class="nav-btn" data-tab="voice"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg><span data-i18n="tabVoice">Calls</span></button>
@@ -241,19 +242,19 @@
 
   <!-- NATIVE MODAL DIALOG: QR CAMERA SCANNER & INVITE LINK CONNECT HUB -->
   <dialog id="qrConnectDialog" closedby="any" aria-labelledby="qrConnectTitle">
-    <h1 id="qrConnectTitle" style="font-size:1.15rem;margin:0;">Connect &amp; Share (QR / Invite URI)</h1>
-    <p class="status-note" id="qrScannerStatus">Scan a PulseMesh QR code with your camera or paste a pulsemesh:// invite URI.</p>
+    <h1 id="qrConnectTitle" style="font-size:1.15rem;margin:0;" data-i18n="qrTitle">Connect &amp; Share (QR / Invite URI)</h1>
+    <p class="status-note" id="qrScannerStatus" data-i18n="qrHint" data-i18n-keep>Scan a PulseMesh QR code with your camera or paste a pulsemesh:// invite URI.</p>
     <video id="qrCameraVideo" class="qr-video" playsinline muted hidden></video>
     <div class="row-wrap">
-      <button type="button" class="btn btn-primary" id="startQrCamBtn" style="flex:1;">Start Camera Scanner</button>
-      <button type="button" class="btn" id="copyMyInviteBtn" style="flex:1;">Copy My Invite URI</button>
+      <button type="button" class="btn btn-primary" id="startQrCamBtn" style="flex:1;" data-i18n="startCamera">Start Camera Scanner</button>
+      <button type="button" class="btn" id="copyMyInviteBtn" style="flex:1;" data-i18n="copyInvite">Copy My Invite URI</button>
     </div>
     <div class="row-wrap">
-      <input type="text" id="qrManualUriInput" name="invite_uri" placeholder="Paste pulsemesh://join?... or @user" autocorrect="off" autocapitalize="none" spellcheck="false" style="flex:1;" />
-      <button type="button" class="btn btn-emerald" id="applyQrUriBtn">Connect</button>
+      <input type="text" id="qrManualUriInput" name="invite_uri" placeholder="Paste pulsemesh://join?... or @user" data-i18n-placeholder="pasteInvite" autocorrect="off" autocapitalize="none" spellcheck="false" style="flex:1;" />
+      <button type="button" class="btn btn-emerald" id="applyQrUriBtn" data-i18n="connect">Connect</button>
     </div>
     <form method="dialog" style="margin:0;">
-      <button type="submit" value="close" class="btn" style="width:100%;">Close</button>
+      <button type="submit" value="close" class="btn" style="width:100%;" data-i18n="close">Close</button>
     </form>
   </dialog>
 
@@ -271,7 +272,7 @@
   <dialog id="newChatDialog" closedby="any" aria-labelledby="newChatTitle">
     <h1 id="newChatTitle" style="font-size:1.15rem;margin:0;" data-i18n="newChat">New chat</h1>
     <div class="row-wrap">
-      <input type="text" id="newDmTargetInput" data-i18n-placeholder="newDmPlaceholder" placeholder="@username or 0xNodeId" aria-label="@username or 0xNodeId" autocapitalize="none" spellcheck="false" style="flex:1;" autofocus />
+      <input type="text" id="newDmTargetInput" data-i18n-placeholder="newDmPlaceholder" placeholder="@username or 0xNodeId" aria-label="@username or 0xNodeId" data-i18n-aria-label="dmTargetAria" autocapitalize="none" spellcheck="false" style="flex:1;" autofocus />
       <button type="button" class="btn btn-primary" id="startDmBtn" data-i18n="startChat">Start</button>
     </div>
     <button type="button" class="btn" id="newChatQrBtn" data-i18n="scanInvite">Scan a QR code or paste an invite</button>
@@ -282,23 +283,24 @@
 
   <!-- NATIVE MODAL DIALOG: OFFLINE EMERGENCY KIT & SOS -->
   <dialog id="sosDialog" closedby="any" aria-labelledby="sosDialogTitle">
-    <h1 id="sosDialogTitle" style="font-size:1.15rem;margin:0;">Offline Emergency Kit &amp; SOS</h1>
-    <p class="status-note">Broadcast high-priority SOS over mesh/relay, trigger rescue siren, or send an "I'm Safe" check-in.</p>
-    <button type="button" class="btn btn-danger" id="sosBroadcastBtn">BROADCAST SOS BEACON</button>
-    <button type="button" class="btn" id="sosSirenBtn">Toggle Rescue Siren (Web Audio)</button>
-    <button type="button" class="btn btn-emerald" id="sosImSafeBtn">Send "I'm Safe" Check-In</button>
+    <h1 id="sosDialogTitle" style="font-size:1.15rem;margin:0;" data-i18n="sosTitle">Offline Emergency Kit &amp; SOS</h1>
+    <p class="status-note" data-i18n="sosNote">Broadcast high-priority SOS over mesh/relay, trigger rescue siren, or send an "I'm Safe" check-in.</p>
+    <button type="button" class="btn btn-danger" id="sosBroadcastBtn" data-i18n="sosBroadcast">BROADCAST SOS BEACON</button>
+    <button type="button" class="btn" id="sosCancelBtn" data-i18n="sosCancel" hidden>Cancel my SOS</button>
+    <button type="button" class="btn" id="sosSirenBtn" data-i18n="sirenToggle" data-i18n-keep>Toggle Rescue Siren (Web Audio)</button>
+    <button type="button" class="btn btn-emerald" id="sosImSafeBtn" data-i18n="imSafe">Send "I'm Safe" Check-In</button>
     <form method="dialog" style="margin:0;">
-      <button type="submit" value="close" class="btn" style="width:100%;">Close</button>
+      <button type="submit" value="close" class="btn" style="width:100%;" data-i18n="close">Close</button>
     </form>
   </dialog>
 
   <!-- NATIVE MODAL DIALOG: 60-DIGIT SAFETY NUMBER VERIFICATION -->
   <dialog id="safetyNumberDialog" closedby="any" aria-labelledby="safetyNumberTitle">
-    <h1 id="safetyNumberTitle" style="font-size:1.15rem;margin:0;">Verify 60-Digit Safety Number</h1>
-    <p class="status-note" id="safetyPeerSubtitle">Compare these 12 five-digit blocks with your peer to verify end-to-end encryption.</p>
+    <h1 id="safetyNumberTitle" style="font-size:1.15rem;margin:0;" data-i18n="safetyTitle">Verify 60-Digit Safety Number</h1>
+    <p class="status-note" id="safetyPeerSubtitle" data-i18n="safetyHint" data-i18n-keep>Compare these 12 five-digit blocks with your peer to verify end-to-end encryption.</p>
     <div class="safety-grid" id="safetyNumberGrid"></div>
     <form method="dialog" style="margin:0;">
-      <button type="submit" value="verified" class="btn btn-emerald" style="width:100%;">Done</button>
+      <button type="submit" value="verified" class="btn btn-emerald" style="width:100%;" data-i18n="done">Done</button>
     </form>
   </dialog>
 
@@ -308,7 +310,7 @@
     <p class="status-note" data-i18n="usernameOptionalNote">You can use PulseMesh completely anonymously offline. Choose Sign Up to create a new @username or Log In to unlock an existing account.</p>
     <form id="accountAuthForm" method="post" action="#account" aria-labelledby="accountDialogTitle">
       <fieldset class="mode-radio-group">
-        <legend class="mode-radio-legend">Account Action</legend>
+        <legend class="mode-radio-legend" data-i18n="accountAction">Account Action</legend>
         <div class="mode-radio-row">
           <div class="mode-radio-option">
             <input type="radio" id="modeReserveRadio" name="accountMode" value="signup" checked />
@@ -322,20 +324,20 @@
       </fieldset>
       <div class="field">
         <label for="accountUsernameInput" data-i18n="usernameInputLabel">@username (3-24 chars)</label>
-        <span id="accountUsernameHint" class="status-note" style="display:block;font-size:0.8rem;margin-bottom:4px;">3 to 24 letters, digits, hyphens, or underscores.</span>
+        <span id="accountUsernameHint" class="status-note" style="display:block;font-size:0.8rem;margin-bottom:4px;" data-i18n="usernameHint">3 to 24 letters, digits, hyphens, or underscores.</span>
         <input type="text" id="accountUsernameInput" name="username" placeholder="@kostas" minlength="3" maxlength="25" pattern="^@?[A-Za-z0-9_\-]{3,24}$" autocomplete="username" spellcheck="false" autocorrect="off" autocapitalize="none" enterkeyhint="next" aria-describedby="accountUsernameHint" data-error="accountUsernameError" aria-invalid="false" required autofocus />
-        <div id="accountUsernameError" class="field-error-msg"><span role="img" aria-label="Error">!</span> Enter a 3 to 24 character @username using letters, numbers, hyphens, or underscores.</div>
+        <div id="accountUsernameError" class="field-error-msg"><span role="img" aria-label="Error" data-i18n-aria-label="errorAria">!</span> <span data-i18n="usernameError">Enter a 3 to 24 character @username using letters, numbers, hyphens, or underscores.</span></div>
       </div>
       <div class="field">
         <label for="accountSecretInput" data-i18n="pinInputLabel">Strong Passphrase (12+ chars) or PMRK-... Key</label>
-        <span id="accountSecretHint" class="status-note" style="display:block;font-size:0.8rem;margin-bottom:4px;">Create a 12+ character non-numeric passphrase (short PINs are never used for vaults).</span>
+        <span id="accountSecretHint" class="status-note" style="display:block;font-size:0.8rem;margin-bottom:4px;" data-i18n="secretHintSignup" data-i18n-keep>Create a 12+ character non-numeric passphrase (short PINs are never used for vaults).</span>
         <div class="row-wrap" style="gap:6px;align-items:center;">
-          <input type="password" id="accountSecretInput" name="password" placeholder="12+ char passphrase or PMRK-..." minlength="12" maxlength="128" pattern="^(?!\d+$).{12,128}$" autocomplete="new-password" enterkeyhint="done" aria-describedby="accountSecretHint" data-error="accountSecretError" aria-invalid="false" required style="flex:1;" />
-          <button type="button" class="btn" id="toggleAccountSecretBtn" aria-pressed="false" aria-label="Show password" style="min-height:48px;padding:0 12px;">Show</button>
+          <input type="password" id="accountSecretInput" name="password" placeholder="12+ char passphrase or PMRK-..." data-i18n-placeholder="secretPlaceholder" minlength="12" maxlength="128" pattern="^(?!\d+$).{12,128}$" autocomplete="new-password" enterkeyhint="done" aria-describedby="accountSecretHint" data-error="accountSecretError" aria-invalid="false" required style="flex:1;" />
+          <button type="button" class="btn" id="toggleAccountSecretBtn" aria-pressed="false" aria-label="Show password" data-i18n-aria-label="showPassword" style="min-height:48px;padding:0 12px;" data-i18n="show" data-i18n-keep>Show</button>
         </div>
-        <div id="accountSecretError" class="field-error-msg"><span role="img" aria-label="Error">!</span> Enter a non-numeric passphrase of at least 12 characters.</div>
+        <div id="accountSecretError" class="field-error-msg"><span role="img" aria-label="Error" data-i18n-aria-label="errorAria">!</span> <span data-i18n="secretError">Enter a non-numeric passphrase of at least 12 characters.</span></div>
       </div>
-      <p class="status-note" id="accountStatusBox" role="status" aria-live="polite">Mode: Sign Up for a new @username</p>
+      <p class="status-note" id="accountStatusBox" role="status" aria-live="polite" data-i18n="modeSignupStatus" data-i18n-keep>Mode: Sign Up for a new @username</p>
       <div class="row-wrap">
         <button type="submit" class="btn btn-emerald" id="accountSubmitBtn" style="flex:1;" data-i18n="claimSubmitBtn">Sign Up</button>
         <button type="button" class="btn" id="closeAccountDialogBtn" data-i18n="skipSetupBtn">Continue Without Setup</button>
@@ -345,42 +347,44 @@
 
   <!-- NATIVE MODAL DIALOG: DESTRUCTIVE CONFIRMATION (DELETE CHAT / DELETE OR UNSEND MESSAGE) -->
   <dialog id="confirmActionDialog" closedby="any" aria-labelledby="confirmActionTitle">
-    <h1 id="confirmActionTitle" style="font-size:1.15rem;margin:0;">Confirm Action</h1>
-    <p class="status-note" id="confirmActionBody">Remove this item?</p>
+    <h1 id="confirmActionTitle" style="font-size:1.15rem;margin:0;" data-i18n="confirmTitle" data-i18n-keep>Confirm Action</h1>
+    <p class="status-note" id="confirmActionBody" data-i18n="confirmBody" data-i18n-keep>Remove this item?</p>
     <form method="dialog" class="row-wrap" style="margin:0;">
-      <button type="submit" value="cancel" class="btn" style="flex:1;" autofocus>Cancel</button>
-      <button type="submit" value="delete_local" class="btn btn-danger" id="confirmLocalBtn" style="flex:1;">Delete for me</button>
-      <button type="submit" value="unsend_all" class="btn btn-danger" id="confirmUnsendBtn" style="flex:1;" hidden>Unsend for everyone</button>
+      <button type="submit" value="cancel" class="btn" style="flex:1;" autofocus data-i18n="cancel">Cancel</button>
+      <button type="submit" value="delete_local" class="btn btn-danger" id="confirmLocalBtn" style="flex:1;" data-i18n="deleteForMe" data-i18n-keep>Delete for me</button>
+      <button type="submit" value="unsend_all" class="btn btn-danger" id="confirmUnsendBtn" style="flex:1;" hidden data-i18n="unsendAll">Unsend for everyone</button>
     </form>
   </dialog>
 
   <!-- NATIVE MODAL DIALOG: ACTIVE VOICE CALL -->
   <dialog id="callDialog" closedby="closerequest" aria-labelledby="callDialogTitle">
-    <h1 id="callDialogTitle" style="font-size:1.15rem;margin:0;">VOICE CALL</h1>
-    <p id="callPeerLabel" style="font-size:18px;font-weight:800;">Peer</p>
+    <h1 id="callDialogTitle" style="font-size:1.15rem;margin:0;" data-i18n="voiceCall">VOICE CALL</h1>
+    <p id="callPeerLabel" style="font-size:18px;font-weight:800;" data-i18n="peer" data-i18n-keep>Peer</p>
     <p id="callTimerLabel" style="font-family:var(--font-mono);font-size:22px;color:var(--cyan);">00:00</p>
-    <select id="callActiveRouteSelect" aria-label="Switch call audio route"></select>
+    <p id="callPrivacy" class="status-note privacy-label" role="status"><svg class="ic lock-closed" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><svg class="ic lock-open" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg><span data-i18n="callSettingUp" data-i18n-keep>Setting up encryption...</span></p>
+    <p id="callSosNote" class="status-note sos-note" role="alert" hidden></p>
+    <select id="callActiveRouteSelect" aria-label="Switch call audio route" data-i18n-aria-label="callRouteAria"></select>
     <div class="row-wrap" id="callRingButtons" style="display:none;">
-      <button type="button" class="btn" id="callAcceptBtn" style="flex:1;">Accept</button>
-      <button type="button" class="btn btn-danger" id="callDeclineBtn" style="flex:1;">Decline</button>
+      <button type="button" class="btn" id="callAcceptBtn" style="flex:1;" data-i18n="accept">Accept</button>
+      <button type="button" class="btn btn-danger" id="callDeclineBtn" style="flex:1;" data-i18n="decline">Decline</button>
     </div>
     <div class="row-wrap">
-      <button type="button" class="btn" id="callMuteBtn" style="flex:1;">Mute</button>
-      <button type="button" class="btn btn-danger" id="callHangupBtn" style="flex:1;">End Call</button>
+      <button type="button" class="btn" id="callMuteBtn" style="flex:1;" data-i18n="mute" data-i18n-keep>Mute</button>
+      <button type="button" class="btn btn-danger" id="callHangupBtn" style="flex:1;" data-i18n="endCall">End Call</button>
     </div>
   </dialog>
 
   <!-- NATIVE MODAL DIALOG: v2.1.8 EXISTING ACCOUNT 12-CHAR PASSPHRASE UPGRADE PROMPT -->
   <dialog id="vaultUpgradeDialog" closedby="any" aria-labelledby="vaultUpgradeTitle">
-    <h1 id="vaultUpgradeTitle" style="font-size:1.15rem;margin:0;">Upgrade Account Passphrase (v2.1.8)</h1>
-    <p class="status-note" id="vaultUpgradeNote">PulseMesh 2.1.8 requires a non-numeric passphrase of at least 12 characters for your identity vault.</p>
+    <h1 id="vaultUpgradeTitle" style="font-size:1.15rem;margin:0;" data-i18n="vaultTitle">Upgrade Account Passphrase (v2.1.8)</h1>
+    <p class="status-note" id="vaultUpgradeNote" data-i18n="vaultNote" data-i18n-keep>PulseMesh 2.1.8 requires a non-numeric passphrase of at least 12 characters for your identity vault.</p>
     <form id="vaultUpgradeForm" class="field" style="margin:0;">
-      <label for="vaultUpgradeInput">New Strong Passphrase (12+ chars)</label>
-      <input type="password" id="vaultUpgradeInput" name="new_password" placeholder="At least 12 non-numeric characters" minlength="12" maxlength="128" autocomplete="new-password" required />
+      <label for="vaultUpgradeInput" data-i18n="vaultLabel">New Strong Passphrase (12+ chars)</label>
+      <input type="password" id="vaultUpgradeInput" name="new_password" placeholder="At least 12 non-numeric characters" data-i18n-placeholder="vaultPlaceholder" minlength="12" maxlength="128" autocomplete="new-password" required />
       <p class="status-note" id="vaultUpgradeStatus" role="status" aria-live="polite"></p>
       <div class="row-wrap">
-        <button type="submit" class="btn btn-emerald" id="vaultUpgradeSubmitBtn" style="flex:1;">Update Passphrase</button>
-        <button type="button" class="btn" id="vaultUpgradeLaterBtn">Later</button>
+        <button type="submit" class="btn btn-emerald" id="vaultUpgradeSubmitBtn" style="flex:1;" data-i18n="vaultUpdate">Update Passphrase</button>
+        <button type="button" class="btn" id="vaultUpgradeLaterBtn" data-i18n="later">Later</button>
       </div>
     </form>
   </dialog>

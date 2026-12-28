@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +37,7 @@ import com.kostadinosk.pulsemesh.ui.theme.*
  */
 @Composable
 fun GattTwoWayLinkDiagnosticCard(
+    lang: String = "en",
     connectedServerDevices: List<String>,
     connectedGattClients: List<String>,
     isTwoWaySymmetric: Boolean,
@@ -55,9 +57,9 @@ fun GattTwoWayLinkDiagnosticCard(
         else -> p.textSecondary
     }
     val statusBadgeText = when {
-        isTwoWaySymmetric -> "2-WAY SYMMETRIC LINK"
-        isAsymmetricStale -> "STALE / 1-WAY LINK"
-        else -> "AWAITING GATT PEER"
+        isTwoWaySymmetric -> AppStrings.tr(lang, "2-WAY SYMMETRIC LINK", "ΑΜΦΙΔΡΟΜΗ ΣΥΝΔΕΣΗ")
+        isAsymmetricStale -> AppStrings.tr(lang, "STALE / 1-WAY LINK", "ΑΔΡΑΝΗΣ / ΜΟΝΟΔΡΟΜΗ ΣΥΝΔΕΣΗ")
+        else -> AppStrings.tr(lang, "AWAITING GATT PEER", "ΑΝΑΜΟΝΗ ΓΙΑ ΚΟΜΒΟ GATT")
     }
     val cardBorderColor = if (isTwoWaySymmetric) p.emerald else if (isAsymmetricStale) p.amber else p.border
 
@@ -95,21 +97,21 @@ fun GattTwoWayLinkDiagnosticCard(
                         AeroGlossBadgeIcon(
                             imageVector = Icons.Default.SyncAlt,
                             accentColor = statusColor,
-                            contentDescription = "2-Way GATT",
+                            contentDescription = AppStrings.tr(lang, "2-Way GATT", "Αμφίδρομο GATT"),
                             badgeSize = 26.dp,
                             iconSize = 14.dp,
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.SyncAlt,
-                            contentDescription = "2-Way GATT",
+                            contentDescription = AppStrings.tr(lang, "2-Way GATT", "Αμφίδρομο GATT"),
                             tint = statusColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "2-WAY BLE GATT PIPE DIAGNOSTIC",
+                        text = AppStrings.tr(lang, "2-WAY BLE GATT PIPE DIAGNOSTIC", "ΔΙΑΓΝΩΣΤΙΚΟ ΑΜΦΙΔΡΟΜΟΥ BLE GATT"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = statusColor,
                             fontWeight = FontWeight.Bold,
@@ -160,7 +162,7 @@ fun GattTwoWayLinkDiagnosticCard(
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text(
-                            text = "INBOUND SERVER (${connectedServerDevices.size})",
+                            text = AppStrings.tr(lang, "INBOUND SERVER (${connectedServerDevices.size})", "ΕΙΣΕΡΧΟΜΕΝΕΣ (${connectedServerDevices.size})"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = if (connectedServerDevices.isNotEmpty()) p.emerald else p.textMuted,
                                 fontWeight = FontWeight.Bold,
@@ -172,7 +174,7 @@ fun GattTwoWayLinkDiagnosticCard(
                             text = if (connectedServerDevices.isNotEmpty()) {
                                 connectedServerDevices.joinToString("\n")
                             } else {
-                                "0 inbound peers"
+                                AppStrings.tr(lang, "0 inbound peers", "0 εισερχόμενοι κόμβοι")
                             },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = p.textPrimary,
@@ -198,7 +200,7 @@ fun GattTwoWayLinkDiagnosticCard(
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text(
-                            text = "OUTBOUND CLIENT (${connectedGattClients.size})",
+                            text = AppStrings.tr(lang, "OUTBOUND CLIENT (${connectedGattClients.size})", "ΕΞΕΡΧΟΜΕΝΕΣ (${connectedGattClients.size})"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = if (connectedGattClients.isNotEmpty()) p.cyan else p.textMuted,
                                 fontWeight = FontWeight.Bold,
@@ -210,7 +212,7 @@ fun GattTwoWayLinkDiagnosticCard(
                             text = if (connectedGattClients.isNotEmpty()) {
                                 connectedGattClients.joinToString("\n")
                             } else {
-                                "0 outbound clients"
+                                AppStrings.tr(lang, "0 outbound clients", "0 εξερχόμενοι κόμβοι")
                             },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = p.textPrimary,
@@ -241,13 +243,13 @@ fun GattTwoWayLinkDiagnosticCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
-                    contentDescription = "Force Re-Discovery",
+                    contentDescription = AppStrings.tr(lang, "Force Re-Discovery", "Νέα ανίχνευση"),
                     tint = refreshContentColor,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isAsymmetricStale) "FORCE 2-WAY GATT RE-DISCOVERY" else "REFRESH 2-WAY GATT LINK",
+                    text = if (isAsymmetricStale) AppStrings.tr(lang, "FORCE 2-WAY GATT RE-DISCOVERY", "ΑΝΑΓΚΑΣΤΙΚΗ ΝΕΑ ΑΝΙΧΝΕΥΣΗ GATT") else AppStrings.tr(lang, "REFRESH 2-WAY GATT LINK", "ΑΝΑΝΕΩΣΗ ΣΥΝΔΕΣΗΣ GATT"),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -258,6 +260,7 @@ fun GattTwoWayLinkDiagnosticCard(
 
 @Composable
 fun LiveBleDiagnosticPanel(
+    lang: String = "en",
     txState: BleTxDiagnosticState,
     isRxSnifferActive: Boolean,
     scannedDevices: List<RawBleDeviceRecord>,
@@ -314,14 +317,14 @@ fun LiveBleDiagnosticPanel(
                         AeroGlossBadgeIcon(
                             imageVector = Icons.Default.BluetoothSearching,
                             accentColor = p.cyan,
-                            contentDescription = "BLE Diagnostic",
+                            contentDescription = AppStrings.tr(lang, "BLE Diagnostic", "Διαγνωστικό BLE"),
                             badgeSize = 34.dp,
                             iconSize = 18.dp,
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.BluetoothSearching,
-                            contentDescription = "BLE Diagnostic",
+                            contentDescription = AppStrings.tr(lang, "BLE Diagnostic", "Διαγνωστικό BLE"),
                             tint = p.cyan,
                             modifier = Modifier.size(20.dp)
                         )
@@ -329,14 +332,14 @@ fun LiveBleDiagnosticPanel(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "LIVE RADIO HARDWARE SELF-TEST & BLE SNIFFER",
+                            text = AppStrings.tr(lang, "LIVE RADIO HARDWARE SELF-TEST & BLE SNIFFER", "ΖΩΝΤΑΝΟΣ ΕΛΕΓΧΟΣ ΡΑΔΙΟΥ ΚΑΙ ΑΝΙΧΝΕΥΤΗΣ BLE"),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 color = p.cyan,
                                 fontWeight = FontWeight.Bold
                             )
                         )
                         Text(
-                            text = "1-PHONE HARDWARE PROOF: SILICON TX BEACON & RAW RX AIRWAVE CAPTURE",
+                            text = AppStrings.tr(lang, "1-PHONE HARDWARE PROOF: SILICON TX BEACON & RAW RX AIRWAVE CAPTURE", "ΑΠΟΔΕΙΞΗ ΜΕ 1 ΤΗΛΕΦΩΝΟ: ΕΚΠΟΜΠΗ ΦΑΡΟΥ TX ΚΑΙ ΛΗΨΗ RX"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = p.textSecondary,
                                 fontSize = 10.sp
@@ -360,7 +363,7 @@ fun LiveBleDiagnosticPanel(
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (isRadioActive) "RADIO ONLINE" else "STANDBY",
+                        text = if (isRadioActive) AppStrings.tr(lang, "RADIO ONLINE", "ΡΑΔΙΟ ΕΝΕΡΓΟ") else AppStrings.tr(lang, "STANDBY", "ΣΕ ΑΝΑΜΟΝΗ"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = if (isRadioActive) p.emerald else p.textMuted,
                             fontWeight = FontWeight.Bold,
@@ -373,6 +376,7 @@ fun LiveBleDiagnosticPanel(
             Spacer(modifier = Modifier.height(10.dp))
 
             GattTwoWayLinkDiagnosticCard(
+                lang = lang,
                 connectedServerDevices = connectedServerDevices,
                 connectedGattClients = connectedGattClients,
                 isTwoWaySymmetric = isTwoWaySymmetric,
@@ -411,7 +415,7 @@ fun LiveBleDiagnosticPanel(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "A) LIVE TX PROOF (BluetoothLeAdvertiser)",
+                                text = AppStrings.tr(lang, "A) LIVE TX PROOF (BluetoothLeAdvertiser)", "Α) ΖΩΝΤΑΝΗ ΑΠΟΔΕΙΞΗ TX (BluetoothLeAdvertiser)"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = p.emerald,
                                     fontWeight = FontWeight.Bold,
@@ -442,7 +446,7 @@ fun LiveBleDiagnosticPanel(
                                 )
                         ) {
                             Text(
-                                text = if (txState.isAdvertising) "STOP TX BEACON" else "START LIVE TX BEACON",
+                                text = if (txState.isAdvertising) AppStrings.tr(lang, "STOP TX BEACON", "ΔΙΑΚΟΠΗ ΦΑΡΟΥ TX") else AppStrings.tr(lang, "START LIVE TX BEACON", "ΕΝΑΡΞΗ ΦΑΡΟΥ TX"),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -462,7 +466,7 @@ fun LiveBleDiagnosticPanel(
 
                     if (txState.isAdvertising) {
                         Text(
-                            text = "Beacon frames pushed: ${txState.txPacketsCount} packets (Coded PHY S=8 / Vendor IE 0xDD payload)",
+                            text = AppStrings.tr(lang, "Beacon frames pushed: ${txState.txPacketsCount} packets (Coded PHY S=8 / Vendor IE 0xDD payload)", "Πλαίσια φάρου που στάλθηκαν: ${txState.txPacketsCount} πακέτα (Coded PHY S=8 / Vendor IE 0xDD)"),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.cyan, fontSize = 10.sp)
                         )
                     }
@@ -501,7 +505,7 @@ fun LiveBleDiagnosticPanel(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "B) LIVE RX PROOF (Raw BLE Airwave Sniffer)",
+                                text = AppStrings.tr(lang, "B) LIVE RX PROOF (Raw BLE Airwave Sniffer)", "Β) ΖΩΝΤΑΝΗ ΑΠΟΔΕΙΞΗ RX (ανιχνευτής BLE)"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = p.cyan,
                                     fontWeight = FontWeight.Bold,
@@ -519,7 +523,7 @@ fun LiveBleDiagnosticPanel(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.height(30.dp)
                                 ) {
-                                    Text("CLEAR", fontSize = 10.sp, color = p.textSecondary)
+                                    Text(AppStrings.tr(lang, "CLEAR", "ΕΚΚΑΘΑΡΙΣΗ"), fontSize = 10.sp, color = p.textSecondary)
                                 }
                             }
 
@@ -541,7 +545,7 @@ fun LiveBleDiagnosticPanel(
                                     )
                             ) {
                                 Text(
-                                    text = if (isRxSnifferActive) "STOP SNIFFER" else "START RAW SNIFFER",
+                                    text = if (isRxSnifferActive) AppStrings.tr(lang, "STOP SNIFFER", "ΔΙΑΚΟΠΗ ΑΝΙΧΝΕΥΤΗ") else AppStrings.tr(lang, "START RAW SNIFFER", "ΕΝΑΡΞΗ ΑΝΙΧΝΕΥΤΗ"),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -553,9 +557,9 @@ fun LiveBleDiagnosticPanel(
 
                     Text(
                         text = if (isRxSnifferActive) {
-                            "Sniffing raw RF airwaves without UUID filter: $totalRxPackets packets captured across ${scannedDevices.size} nearby Bluetooth devices (MacBooks, AirTags, phones, accessories)."
+                            AppStrings.tr(lang, "Sniffing raw RF airwaves without UUID filter: $totalRxPackets packets captured across ${scannedDevices.size} nearby Bluetooth devices (MacBooks, AirTags, phones, accessories).", "Ανίχνευση χωρίς φίλτρο UUID: $totalRxPackets πακέτα από ${scannedDevices.size} κοντινές συσκευές Bluetooth (MacBook, AirTag, τηλέφωνα, αξεσουάρ).")
                         } else {
-                            "Sniffer Idle — Tap 'START RAW SNIFFER' to prove physical radio receiver is capturing nearby Bluetooth signals in this room."
+                            AppStrings.tr(lang, "Sniffer Idle — Tap 'START RAW SNIFFER' to prove physical radio receiver is capturing nearby Bluetooth signals in this room.", "Ανιχνευτής ανενεργός. Πατήστε 'ΕΝΑΡΞΗ ΑΝΙΧΝΕΥΤΗ' για να δείτε ότι ο δέκτης πιάνει κοντινά σήματα Bluetooth.")
                         },
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = if (isRxSnifferActive) p.textPrimary else p.textSecondary,
@@ -592,7 +596,7 @@ fun LiveBleDiagnosticPanel(
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
-                                                text = "${dev.address} • ${dev.packetsReceived} pkts",
+                                                text = AppStrings.tr(lang, "${dev.address} • ${dev.packetsReceived} pkts", "${dev.address} • ${dev.packetsReceived} πακέτα"),
                                                 color = p.textMuted,
                                                 fontSize = 10.sp
                                             )

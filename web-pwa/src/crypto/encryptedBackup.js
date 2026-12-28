@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { t } from "../i18n.js";
+
 /**
  * PulseMesh v2.0 Encrypted Offline Backup (.pmbackup)
  * Interoperable byte-for-byte with Android EncryptedBackupManager.kt:
@@ -48,7 +50,7 @@ async function deriveAesKey(passphrase, salt, iterations) {
 
 export async function exportEncryptedBackup(payload, passphrase, iterations = DEFAULT_ITERATIONS) {
   if (!passphrase || passphrase.length < 8) {
-    throw new Error("Backup passphrase must be at least 8 characters.");
+    throw new Error(t("backupPass8"));
   }
   const plainBytes = encoder.encode(JSON.stringify({
     v: 2,
@@ -87,11 +89,11 @@ export async function exportEncryptedBackup(payload, passphrase, iterations = DE
 export async function importEncryptedBackup(encodedEnvelope, passphrase, iterations = DEFAULT_ITERATIONS) {
   const trimmed = String(encodedEnvelope || "").trim();
   if (!trimmed.startsWith(BACKUP_MAGIC_PREFIX)) {
-    throw new Error("Invalid .pmbackup header (expected PMBK2:).");
+    throw new Error(t("backupHeader"));
   }
   const raw = fromBase64(trimmed.slice(BACKUP_MAGIC_PREFIX.length));
   if (raw.length <= SALT_LEN + IV_LEN + 16) {
-    throw new Error("Truncated .pmbackup payload.");
+    throw new Error(t("backupTruncated"));
   }
   const salt = raw.slice(0, SALT_LEN);
   const iv = raw.slice(SALT_LEN, SALT_LEN + IV_LEN);

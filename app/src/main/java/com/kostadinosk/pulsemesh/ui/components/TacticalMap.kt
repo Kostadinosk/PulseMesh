@@ -1330,6 +1330,7 @@ fun TacticalMap(
         // -----------------------------------------------------------------
         if (showDownloadDialog) {
             InteractiveMapAreaSelectorDialog(
+                lang = appLanguage,
                 initialLat = userLat ?: centerLat,
                 initialLon = userLon ?: centerLon,
                 initialZoom = zoomLevel,

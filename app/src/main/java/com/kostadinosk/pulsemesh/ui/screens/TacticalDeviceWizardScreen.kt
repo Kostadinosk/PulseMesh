@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -54,6 +55,7 @@ private data class WizardThemeOption(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TacticalDeviceWizardScreen(
+    lang: String = "en",
     initialCallsign: String,
     initialNodeId: String,
     initialSelectedProfile: PhoneModelProfile,
@@ -96,40 +98,40 @@ fun TacticalDeviceWizardScreen(
         if (clean.isBlank()) initialNodeId else TacticalE2eeManager.deriveNodeIdFromCallsign(clean)
     }
 
-    val themeOptions = remember {
+    val themeOptions = remember(lang) {
         listOf(
             WizardThemeOption(
                 theme = AppTheme.TACTICAL_DARK,
-                title = "Tactical Dark",
-                subtitle = "High-contrast OLED dark slate with emerald & cyan accents",
+                title = AppStrings.tr(lang, "Tactical Dark", "Tactical σκούρο"),
+                subtitle = AppStrings.tr(lang, "High-contrast OLED dark slate with emerald & cyan accents", "Σκούρο OLED υψηλής αντίθεσης με σμαραγδί και κυανό"),
                 previewColors = listOf(Color(0xFF0A0E14), Color(0xFF00E676), Color(0xFF00B0FF)),
                 icon = Icons.Default.DarkMode
             ),
             WizardThemeOption(
                 theme = AppTheme.FRUTIGER_AERO,
                 title = "Frutiger Aero",
-                subtitle = "Translucent sky glass panels & sunlit daylight clarity",
+                subtitle = AppStrings.tr(lang, "Translucent sky glass panels & sunlit daylight clarity", "Διάφανα γυάλινα πάνελ και καθαρότητα στο φως της ημέρας"),
                 previewColors = listOf(Color(0xFFB3E5FF), Color(0xFF0088E6), Color(0xFF0BA354)),
                 icon = Icons.Default.WbSunny
             ),
             WizardThemeOption(
                 theme = AppTheme.FRUTIGER_AERO_DARK,
-                title = "Dark Aero",
-                subtitle = "Midnight sapphire glass with aurora teal highlights",
+                title = AppStrings.tr(lang, "Dark Aero", "Σκούρο Aero"),
+                subtitle = AppStrings.tr(lang, "Midnight sapphire glass with aurora teal highlights", "Βαθύ ζαφειρένιο γυαλί με τιρκουάζ λάμψεις"),
                 previewColors = listOf(Color(0xFF072137), Color(0xFF38CFFF), Color(0xFF19E68C)),
                 icon = Icons.Default.NightsStay
             ),
             WizardThemeOption(
                 theme = AppTheme.TACTICAL_LIGHT,
-                title = "Daylight Light",
-                subtitle = "Crisp outdoor sun-readable light mode",
+                title = AppStrings.tr(lang, "Daylight Light", "Φωτεινό ημέρας"),
+                subtitle = AppStrings.tr(lang, "Crisp outdoor sun-readable light mode", "Καθαρό φωτεινό θέμα, ευανάγνωστο στον ήλιο"),
                 previewColors = listOf(Color(0xFFF2F5F9), Color(0xFFD97706), Color(0xFF008F4C)),
                 icon = Icons.Default.LightMode
             ),
             WizardThemeOption(
                 theme = AppTheme.ORIGINAL,
-                title = "Original",
-                subtitle = "Classic PulseMesh amber & emerald palette",
+                title = AppStrings.tr(lang, "Original", "Αρχικό"),
+                subtitle = AppStrings.tr(lang, "Classic PulseMesh amber & emerald palette", "Κλασική παλέτα PulseMesh, κεχριμπαρί και σμαραγδί"),
                 previewColors = listOf(Color(0xFF101620), Color(0xFF00E676), Color(0xFFFF9100)),
                 icon = Icons.Default.Radio
             )
@@ -154,14 +156,14 @@ fun TacticalDeviceWizardScreen(
             ) {
                 Column {
                     Text(
-                        text = "PULSEMESH SETUP",
+                        text = AppStrings.tr(lang, "PULSEMESH SETUP", "ΡΥΘΜΙΣΗ PULSEMESH"),
                         color = p.cyan,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
                     Text(
-                        text = if (currentStep == 0) "Step 1 of 2 • Identity & Look" else "Step 2 of 2 • Radio Mode",
+                        text = if (currentStep == 0) AppStrings.tr(lang, "Step 1 of 2 • Identity & Look", "Βήμα 1 από 2 • Ταυτότητα και εμφάνιση") else AppStrings.tr(lang, "Step 2 of 2 • Radio Mode", "Βήμα 2 από 2 • Λειτουργία ραδιοφώνου"),
                         color = p.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp
@@ -169,7 +171,7 @@ fun TacticalDeviceWizardScreen(
                 }
                 if (onDismiss != null) {
                     TextButton(onClick = onDismiss) {
-                        Text("SKIP", color = p.textMuted, fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(lang, "SKIP", "ΠΑΡΑΛΕΙΨΗ"), color = p.textMuted, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -211,13 +213,13 @@ fun TacticalDeviceWizardScreen(
                                 Icon(Icons.Default.Verified, contentDescription = null, tint = p.emerald, modifier = Modifier.size(20.dp))
                                 Column {
                                     Text(
-                                        text = "${Build.MANUFACTURER} ${Build.MODEL} Auto-Configured",
+                                        text = AppStrings.tr(lang, "${Build.MANUFACTURER} ${Build.MODEL} Auto-Configured", "${Build.MANUFACTURER} ${Build.MODEL}: ρυθμίστηκε αυτόματα"),
                                         color = p.textPrimary,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp
                                     )
                                     Text(
-                                        text = "Android API ${Build.VERSION.SDK_INT} • BLE, L2CAP, Wi-Fi Aware & 50-baud FSK ready",
+                                        text = AppStrings.tr(lang, "Android API ${Build.VERSION.SDK_INT} • BLE, L2CAP, Wi-Fi Aware & 50-baud FSK ready", "Android API ${Build.VERSION.SDK_INT} • Έτοιμα BLE, L2CAP, Wi-Fi Aware και FSK 50 baud"),
                                         color = p.textSecondary,
                                         fontSize = 11.sp
                                     )
@@ -239,7 +241,7 @@ fun TacticalDeviceWizardScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "YOUR CALLSIGN",
+                                    text = AppStrings.tr(lang, "YOUR CALLSIGN", "ΤΟ ΔΙΑΚΡΙΤΙΚΟ ΣΑΣ"),
                                     color = p.cyan,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
@@ -248,14 +250,14 @@ fun TacticalDeviceWizardScreen(
                                 OutlinedTextField(
                                     value = callsign,
                                     onValueChange = { if (it.length <= 24) callsign = it },
-                                    label = { Text("Display Name / Callsign") },
+                                    label = { Text(AppStrings.tr(lang, "Display Name / Callsign", "Εμφανιζόμενο όνομα / διακριτικό")) },
                                     singleLine = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("wizard_callsign_input")
                                 )
                                 Text(
-                                    text = "Mesh Node ID: $derivedNodeId • E2EE EC P-256/ECDH generated on-device",
+                                    text = AppStrings.tr(lang, "Mesh Node ID: $derivedNodeId • E2EE EC P-256/ECDH generated on-device", "Node ID mesh: $derivedNodeId • Κλειδιά E2EE EC P-256/ECDH δημιουργήθηκαν στη συσκευή"),
                                     color = p.textMuted,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp
@@ -271,7 +273,7 @@ fun TacticalDeviceWizardScreen(
                                             .testTag("wizard_username_on_hold_badge")
                                     ) {
                                         Text(
-                                            text = "@$initialClaimedUsername is ON HOLD locally until an online relay claim completes.",
+                                            text = AppStrings.tr(lang, "@$initialClaimedUsername is ON HOLD locally until an online relay claim completes.", "Το @$initialClaimedUsername είναι ΣΕ ΑΝΑΜΟΝΗ τοπικά μέχρι να ολοκληρωθεί η κράτηση σε αναμεταδότη με σύνδεση."),
                                             color = p.amber,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -285,14 +287,14 @@ fun TacticalDeviceWizardScreen(
                                     contentPadding = PaddingValues(0.dp)
                                 ) {
                                     Text(
-                                        text = if (showAccountSection) "▾ Hide Optional (Recommended) @username" else "▸ Optional (Recommended): Claim or Restore @username",
+                                        text = if (showAccountSection) AppStrings.tr(lang, "▾ Hide Optional (Recommended) @username", "▾ Απόκρυψη προαιρετικού (προτείνεται) @username") else AppStrings.tr(lang, "▸ Optional (Recommended): Claim or Restore @username", "▸ Προαιρετικό (προτείνεται): κράτηση ή επαναφορά @username"),
                                         color = p.cyan,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
                                 Text(
-                                    text = "Local off-grid mesh works without one. Claiming @username enables encrypted cross-device backup & distant Hybrid Relay messaging.",
+                                    text = AppStrings.tr(lang, "Local off-grid mesh works without one. Claiming @username enables encrypted cross-device backup & distant Hybrid Relay messaging.", "Το τοπικό mesh εκτός δικτύου λειτουργεί και χωρίς αυτό. Η κράτηση @username ενεργοποιεί κρυπτογραφημένο αντίγραφο μεταξύ συσκευών και μηνύματα σε μακρινές επαφές μέσω υβριδικού αναμεταδότη."),
                                     color = p.textMuted,
                                     fontSize = 10.sp
                                 )
@@ -301,14 +303,14 @@ fun TacticalDeviceWizardScreen(
                                     OutlinedTextField(
                                         value = usernameInput,
                                         onValueChange = { usernameInput = it.trim().take(24) },
-                                        label = { Text("@username (e.g. alex_k)") },
+                                        label = { Text(AppStrings.tr(lang, "@username (e.g. alex_k)", "@username (π.χ. alex_k)")) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     OutlinedTextField(
                                         value = pinInput,
                                         onValueChange = { if (it.length <= 128) pinInput = it },
-                                        label = { Text(if (isRecoveryMode) "Passphrase or Legacy Secret" else "Passphrase (12+ chars, non-numeric)") },
+                                        label = { Text(if (isRecoveryMode) AppStrings.tr(lang, "Passphrase or Legacy Secret", "Φράση πρόσβασης ή παλιό μυστικό") else AppStrings.tr(lang, "Passphrase (12+ chars, non-numeric)", "Φράση πρόσβασης (12+ χαρακτήρες, όχι μόνο αριθμοί)")) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -316,7 +318,7 @@ fun TacticalDeviceWizardScreen(
                                         OutlinedTextField(
                                             value = recoveryKeyInput,
                                             onValueChange = { recoveryKeyInput = it.trim() },
-                                            label = { Text("Recovery Key (PMRK-...)") },
+                                            label = { Text(AppStrings.tr(lang, "Recovery Key (PMRK-...)", "Κλειδί Ανάκτησης (PMRK-...)")) },
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -331,7 +333,7 @@ fun TacticalDeviceWizardScreen(
                                             border = BorderStroke(1.dp, if (!isRecoveryMode) p.cyan else p.border),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("SIGN UP", color = if (!isRecoveryMode) p.cyan else p.textSecondary, fontSize = 11.sp)
+                                            Text(AppStrings.tr(lang, "SIGN UP", "ΕΓΓΡΑΦΗ"), color = if (!isRecoveryMode) p.cyan else p.textSecondary, fontSize = 11.sp)
                                         }
                                         OutlinedButton(
                                             onClick = { isRecoveryMode = true; accountFeedback = "" },
@@ -339,7 +341,7 @@ fun TacticalDeviceWizardScreen(
                                             border = BorderStroke(1.dp, if (isRecoveryMode) p.cyan else p.border),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("LOG IN", color = if (isRecoveryMode) p.cyan else p.textSecondary, fontSize = 11.sp)
+                                            Text(AppStrings.tr(lang, "LOG IN", "ΣΥΝΔΕΣΗ"), color = if (isRecoveryMode) p.cyan else p.textSecondary, fontSize = 11.sp)
                                         }
                                     }
                                     val wizardSecretReady = if (isRecoveryMode) {
@@ -360,7 +362,7 @@ fun TacticalDeviceWizardScreen(
                                         shape = btnShape,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(if (isReservingUsername) "WORKING..." else if (isRecoveryMode) "LOG IN" else "SIGN UP", fontSize = 11.sp)
+                                        Text(if (isReservingUsername) AppStrings.tr(lang, "WORKING...", "ΕΠΕΞΕΡΓΑΣΙΑ...") else if (isRecoveryMode) AppStrings.tr(lang, "LOG IN", "ΣΥΝΔΕΣΗ") else AppStrings.tr(lang, "SIGN UP", "ΕΓΓΡΑΦΗ"), fontSize = 11.sp)
                                     }
                                     if (accountFeedback.isNotBlank()) {
                                         Text(accountFeedback, color = p.emerald, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -383,7 +385,7 @@ fun TacticalDeviceWizardScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "CHOOSE APPEARANCE",
+                                    text = AppStrings.tr(lang, "CHOOSE APPEARANCE", "ΕΠΙΛΟΓΗ ΕΜΦΑΝΙΣΗΣ"),
                                     color = p.cyan,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
@@ -436,8 +438,8 @@ fun TacticalDeviceWizardScreen(
                     // STEP 2: Pure Off-Grid vs Hybrid Internet Mode
                     item {
                         TransportPostureCard(
-                            title = "Pure Off-Grid Mesh (Zero Internet)",
-                            subtitle = "100% local BLE, L2CAP, Wi-Fi Aware NAN, Hotspot WebSocket & Experimental 50-baud FSK. Zero outbound internet requests or update pings.",
+                            title = AppStrings.tr(lang, "Pure Off-Grid Mesh (Zero Internet)", "Καθαρό mesh εκτός δικτύου (χωρίς Internet)"),
+                            subtitle = AppStrings.tr(lang, "100% local BLE, L2CAP, Wi-Fi Aware NAN, Hotspot WebSocket & Experimental 50-baud FSK. Zero outbound internet requests or update pings.", "100% τοπικά BLE, L2CAP, Wi-Fi Aware NAN, Hotspot WebSocket και πειραματικό FSK 50 baud. Κανένα εξερχόμενο αίτημα Internet ή έλεγχος ενημερώσεων."),
                             selected = isPureOffGrid,
                             accent = p.emerald,
                             icon = Icons.Default.BluetoothSearching,
@@ -449,8 +451,8 @@ fun TacticalDeviceWizardScreen(
                     }
                     item {
                         TransportPostureCard(
-                            title = "Hybrid Mesh + Encrypted Internet Relay",
-                            subtitle = "Uses local off-grid radios first, plus optional AES-256-GCM relay for distant @username friends, WebRTC STUN, and automatic startup update checks.",
+                            title = AppStrings.tr(lang, "Hybrid Mesh + Encrypted Internet Relay", "Υβριδικό mesh + κρυπτογραφημένος αναμεταδότης Internet"),
+                            subtitle = AppStrings.tr(lang, "Uses local off-grid radios first, plus optional AES-256-GCM relay for distant @username friends, WebRTC STUN, and automatic startup update checks.", "Χρησιμοποιεί πρώτα τα τοπικά ραδιόφωνα, και προαιρετικά αναμεταδότη AES-256-GCM για μακρινούς φίλους @username, WebRTC STUN και αυτόματο έλεγχο ενημερώσεων στην εκκίνηση."),
                             selected = !isPureOffGrid,
                             accent = p.cyan,
                             icon = Icons.Default.CloudDone,
@@ -472,14 +474,14 @@ fun TacticalDeviceWizardScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "OPTIONAL: PRE-CACHE OFFLINE MAP",
+                                    text = AppStrings.tr(lang, "OPTIONAL: PRE-CACHE OFFLINE MAP", "ΛΗΨΗ ΧΑΡΤΗ ΕΚ ΤΩΝ ΠΡΟΤΕΡΩΝ"),
                                     color = p.textSecondary,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp
                                 )
                                 Text(
-                                    text = "Download offline street/trail tiles for your area before heading off-grid (you can also do this anytime from the Map tab).",
+                                    text = AppStrings.tr(lang, "Download offline street/trail tiles for your area before heading off-grid (you can also do this anytime from the Map tab).", "Κατεβάστε χάρτες δρόμων/μονοπατιών της περιοχής σας πριν βγείτε εκτός δικτύου (μπορείτε και αργότερα από την καρτέλα Χάρτης)."),
                                     color = p.textMuted,
                                     fontSize = 12.sp
                                 )
@@ -489,7 +491,7 @@ fun TacticalDeviceWizardScreen(
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("SELECT MAP AREA TO CACHE", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(lang, "SELECT MAP AREA TO CACHE", "ΕΠΙΛΟΓΗ ΠΕΡΙΟΧΗΣ ΧΑΡΤΗ"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -517,7 +519,7 @@ fun TacticalDeviceWizardScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("BACK", fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(lang, "BACK", "ΠΙΣΩ"), fontWeight = FontWeight.Bold)
                         }
                     } else {
                         Spacer(Modifier.width(1.dp))
@@ -545,7 +547,7 @@ fun TacticalDeviceWizardScreen(
                         modifier = Modifier.testTag("wizard_primary_action_btn")
                     ) {
                         Text(
-                            text = if (currentStep == 0) "NEXT" else "LAUNCH PULSEMESH",
+                            text = if (currentStep == 0) AppStrings.tr(lang, "NEXT", "ΕΠΟΜΕΝΟ") else AppStrings.tr(lang, "LAUNCH PULSEMESH", "ΕΚΚΙΝΗΣΗ PULSEMESH"),
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.width(6.dp))
@@ -562,6 +564,7 @@ fun TacticalDeviceWizardScreen(
 
     if (showMapPreCacheDialog) {
         InteractiveMapAreaSelectorDialog(
+            lang = lang,
             initialLat = 37.9838,
             initialLon = 23.7275,
             onDismissRequest = { showMapPreCacheDialog = false }

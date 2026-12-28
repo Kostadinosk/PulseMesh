@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.settings
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import com.kostadinosk.pulsemesh.util.DevicePreferences
  */
 @Composable
 fun SettingsQuickAccessCard(
+    lang: String = "en",
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalPulseTokens.current
@@ -52,7 +54,7 @@ fun SettingsQuickAccessCard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Quick Accessibility & Visuals",
+            text = AppStrings.tr(lang, "Quick Accessibility & Visuals", "Γρήγορη προσβασιμότητα και εμφάνιση"),
             color = p.textPrimary,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp
@@ -64,7 +66,7 @@ fun SettingsQuickAccessCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.ui_reduce_transparency), color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("Use solid high-contrast surfaces instead of blur", color = p.textSecondary, fontSize = 11.sp, maxLines = 2)
+                Text(AppStrings.tr(lang, "Use solid high-contrast surfaces instead of blur", "Συμπαγείς επιφάνειες υψηλής αντίθεσης αντί για θόλωμα"), color = p.textSecondary, fontSize = 11.sp, maxLines = 2)
             }
             Switch(
                 checked = reduceTransparency,
@@ -82,7 +84,7 @@ fun SettingsQuickAccessCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.ui_reduce_motion), color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("Disable bubbles, morphing, and shimmer animations", color = p.textSecondary, fontSize = 11.sp, maxLines = 2)
+                Text(AppStrings.tr(lang, "Disable bubbles, morphing, and shimmer animations", "Απενεργοποίηση φυσαλίδων, μεταμορφώσεων και λάμψεων"), color = p.textSecondary, fontSize = 11.sp, maxLines = 2)
             }
             Switch(
                 checked = reduceMotion,

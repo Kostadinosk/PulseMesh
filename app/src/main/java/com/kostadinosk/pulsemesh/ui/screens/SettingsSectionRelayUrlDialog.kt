@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -29,6 +30,7 @@ internal fun SettingsRelayUrlDialog(
     relayUrlInputState: MutableState<String>,
     relayDialogFeedbackState: MutableState<String>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var showRelayUrlDialog by showRelayUrlDialogState
     var relayUrlInput by relayUrlInputState
@@ -40,7 +42,7 @@ internal fun SettingsRelayUrlDialog(
             containerColor = p.card,
             title = {
                 Text(
-                    text = "INTERNET RELAY",
+                    text = AppStrings.tr(lang, "INTERNET RELAY", "ΑΝΑΜΕΤΑΔΟΤΗΣ INTERNET"),
                     color = p.cyan,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp,
@@ -50,12 +52,12 @@ internal fun SettingsRelayUrlDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "PulseMesh uses one relay. It forwards end-to-end encrypted messages and cannot read them, " +
-                            "but it does see who sends to whom and when. Turn it off to stay fully off-grid.",
+                        text = AppStrings.tr(lang, "PulseMesh uses one relay. It forwards end-to-end encrypted messages and cannot read them, ", "Το PulseMesh χρησιμοποιεί έναν αναμεταδότη. Προωθεί μηνύματα με κρυπτογράφηση από άκρο σε άκρο και δεν μπορεί να τα διαβάσει, ") +
+                            AppStrings.tr(lang, "but it does see who sends to whom and when. Turn it off to stay fully off-grid.", "αλλά βλέπει ποιος στέλνει σε ποιον και πότε. Απενεργοποιήστε τον για να μείνετε εντελώς εκτός δικτύου."),
                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary, fontSize = 11.sp)
                     )
                     Text(
-                        text = if (relayOn) "Relay: on" else "Relay: off",
+                        text = if (relayOn) AppStrings.tr(lang, "Relay: on", "Αναμεταδότης: ενεργός") else AppStrings.tr(lang, "Relay: off", "Αναμεταδότης: ανενεργός"),
                         style = MaterialTheme.typography.labelSmall.copy(color = p.textPrimary, fontSize = 11.sp),
                         modifier = Modifier.testTag("settings_relay_status")
                     )
@@ -80,7 +82,7 @@ internal fun SettingsRelayUrlDialog(
                     modifier = Modifier.testTag("settings_relay_url_save_button")
                 ) {
                     Text(
-                        text = if (relayOn) "TURN OFF" else "TURN ON",
+                        text = if (relayOn) AppStrings.tr(lang, "TURN OFF", "ΑΠΕΝΕΡΓΟΠΟΙΗΣΗ") else AppStrings.tr(lang, "TURN ON", "ΕΝΕΡΓΟΠΟΙΗΣΗ"),
                         color = if (p.isLight || p.isAero) Color.White else Color.Black,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.sp
@@ -89,7 +91,7 @@ internal fun SettingsRelayUrlDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showRelayUrlDialog = false }) {
-                    Text("Close", color = p.textSecondary)
+                    Text(AppStrings.tr(lang, "Close", "Κλείσιμο"), color = p.textSecondary)
                 }
             }
         )

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -37,6 +38,7 @@ internal fun SettingsAccountDialog(
     accountDialogStatusState: MutableState<String>,
     accountDialogSuccessState: MutableState<Boolean>,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     var showUsernameAccountDialog by showUsernameAccountDialogState
     var accountDialogRecoveryMode by accountDialogRecoveryModeState
@@ -53,7 +55,7 @@ internal fun SettingsAccountDialog(
             shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = if (accountDialogRecoveryMode) "RECOVER / LOGIN @USERNAME" else "RESERVE UNIQUE @USERNAME",
+                    text = if (accountDialogRecoveryMode) AppStrings.tr(lang, "RECOVER / LOGIN @USERNAME", "ΑΝΑΚΤΗΣΗ / ΣΥΝΔΕΣΗ @USERNAME") else AppStrings.tr(lang, "RESERVE UNIQUE @USERNAME", "ΚΡΑΤΗΣΗ ΜΟΝΑΔΙΚΟΥ @USERNAME"),
                     color = p.cyan,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp,
@@ -79,7 +81,7 @@ internal fun SettingsAccountDialog(
                             border = androidx.compose.foundation.BorderStroke(1.dp, if (!accountDialogRecoveryMode) p.emerald else p.border),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("CLAIM NEW", color = if (!accountDialogRecoveryMode) p.emerald else p.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(lang, "CLAIM NEW", "ΝΕΟΣ ΛΟΓΑΡΙΑΣΜΟΣ"), color = if (!accountDialogRecoveryMode) p.emerald else p.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = { accountDialogRecoveryMode = true },
@@ -89,14 +91,14 @@ internal fun SettingsAccountDialog(
                             border = androidx.compose.foundation.BorderStroke(1.dp, if (accountDialogRecoveryMode) p.cyan else p.border),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("RECOVER / LOGIN", color = if (accountDialogRecoveryMode) p.cyan else p.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(lang, "RECOVER / LOGIN", "ΑΝΑΚΤΗΣΗ / ΣΥΝΔΕΣΗ"), color = if (accountDialogRecoveryMode) p.cyan else p.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
                     OutlinedTextField(
                         value = accountUsernameInput,
                         onValueChange = { accountUsernameInput = it.lowercase().replace(" ", "") },
-                        label = { Text("Unique Username (3-20 chars)", color = p.textSecondary) },
+                        label = { Text(AppStrings.tr(lang, "Unique Username (3-20 chars)", "Μοναδικό όνομα χρήστη (3-20 χαρακτήρες)"), color = p.textSecondary) },
                         prefix = { Text("@", color = p.cyan, fontWeight = FontWeight.Bold) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -112,7 +114,7 @@ internal fun SettingsAccountDialog(
 
                     if (accountDialogRecoveryMode) {
                         Text(
-                            text = "Log in with your 4-6 digit PIN OR your Recovery Key to move all your E2EE keys, chats, contacts, groups & settings to this device.",
+                            text = AppStrings.tr(lang, "Log in with your 4-6 digit PIN OR your Recovery Key to move all your E2EE keys, chats, contacts, groups & settings to this device.", "Συνδεθείτε με το 4-6ψήφιο PIN σας Ή με το Κλειδί Ανάκτησης για να μεταφέρετε όλα τα κλειδιά E2EE, τις συνομιλίες, τις επαφές, τις ομάδες και τις ρυθμίσεις σας σε αυτή τη συσκευή."),
                             style = MaterialTheme.typography.bodySmall.copy(color = p.cyan, fontSize = 10.sp)
                         )
                         Row(
@@ -129,7 +131,7 @@ internal fun SettingsAccountDialog(
                                     .weight(1f)
                                     .testTag("settings_login_with_pin_tab")
                             ) {
-                                Text("WITH PIN", color = if (!accountDialogRecoveryWithKey) p.emerald else p.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(lang, "WITH PIN", "ΜΕ PIN"), color = if (!accountDialogRecoveryWithKey) p.emerald else p.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = { accountDialogRecoveryWithKey = true },
@@ -141,7 +143,7 @@ internal fun SettingsAccountDialog(
                                     .weight(1f)
                                     .testTag("settings_login_with_key_tab")
                             ) {
-                                Text("WITH RECOVERY KEY", color = if (accountDialogRecoveryWithKey) p.amber else p.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(lang, "WITH RECOVERY KEY", "ΜΕ ΚΛΕΙΔΙ ΑΝΑΚΤΗΣΗΣ"), color = if (accountDialogRecoveryWithKey) p.amber else p.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -150,7 +152,7 @@ internal fun SettingsAccountDialog(
                         OutlinedTextField(
                             value = accountPinInput,
                             onValueChange = { ch -> accountPinInput = ch.take(64) },
-                            label = { Text(if (accountDialogRecoveryMode) "Enter Password or PIN" else "Create Password or 4-8 Digit PIN", color = p.textSecondary) },
+                            label = { Text(if (accountDialogRecoveryMode) AppStrings.tr(lang, "Enter Password or PIN", "Πληκτρολογήστε κωδικό ή PIN") else AppStrings.tr(lang, "Create Password or 4-8 Digit PIN", "Δημιουργήστε κωδικό ή PIN 4-8 ψηφίων"), color = p.textSecondary) },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = p.emerald,
@@ -168,7 +170,7 @@ internal fun SettingsAccountDialog(
                         OutlinedTextField(
                             value = accountRecoveryKeyInput,
                             onValueChange = { accountRecoveryKeyInput = it.uppercase().trim() },
-                            label = { Text("Recovery Key (PMRK-XXXX-XXXX-XXXX)", color = p.textSecondary) },
+                            label = { Text(AppStrings.tr(lang, "Recovery Key (PMRK-XXXX-XXXX-XXXX)", "Κλειδί Ανάκτησης (PMRK-XXXX-XXXX-XXXX)"), color = p.textSecondary) },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = p.amber,
@@ -215,7 +217,7 @@ internal fun SettingsAccountDialog(
                     modifier = Modifier.testTag("settings_username_submit_button")
                 ) {
                     Text(
-                        text = if (state.isReservingUsername) "MOVING DATA..." else if (accountDialogRecoveryMode) "LOGIN & MOVE DATA" else "CLAIM @USERNAME",
+                        text = if (state.isReservingUsername) AppStrings.tr(lang, "MOVING DATA...", "ΜΕΤΑΦΟΡΑ ΔΕΔΟΜΕΝΩΝ...") else if (accountDialogRecoveryMode) AppStrings.tr(lang, "LOGIN & MOVE DATA", "ΣΥΝΔΕΣΗ ΚΑΙ ΜΕΤΑΦΟΡΑ") else AppStrings.tr(lang, "CLAIM @USERNAME", "ΚΡΑΤΗΣΗ @USERNAME"),
                         color = if (p.isLight || p.isAero) Color.White else Color.Black,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.sp
@@ -224,7 +226,7 @@ internal fun SettingsAccountDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showUsernameAccountDialog = false }) {
-                    Text("Cancel", color = p.textSecondary)
+                    Text(AppStrings.tr(lang, "Cancel", "Ακύρωση"), color = p.textSecondary)
                 }
             }
         )

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -56,6 +57,7 @@ fun RootBoosterScreen(
     onToggleUltrasonicModem: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val cardShape = tacticalCardShape(isSimpleMode = true, isOriginal = p.isOriginal, isAero = p.isAero)
     val btnShape = tacticalButtonShape(isSimpleMode = true, isOriginal = p.isOriginal, isAero = p.isAero)
@@ -92,7 +94,7 @@ fun RootBoosterScreen(
                         ) {
                             Icon(Icons.Default.Hub, contentDescription = null, tint = p.cyan, modifier = Modifier.size(18.dp))
                             Text(
-                                text = "SMART LINK-COST ROUTER & PMB2",
+                                text = AppStrings.tr(lang, "SMART LINK-COST ROUTER & PMB2", "ΕΞΥΠΝΟΣ ΔΡΟΜΟΛΟΓΗΤΗΣ ΚΑΙ PMB2"),
                                 color = p.cyan,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
@@ -104,7 +106,7 @@ fun RootBoosterScreen(
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = "${state.activePeerCount} PEER(S)",
+                                text = AppStrings.tr(lang, "${state.activePeerCount} PEER(S)", "${state.activePeerCount} ΚΟΜΒΟΙ"),
                                 color = p.emerald,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
@@ -125,19 +127,19 @@ fun RootBoosterScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         DiagMetricChip(
-                            label = "PMB2 SAVED",
+                            label = AppStrings.tr(lang, "PMB2 SAVED", "ΕΞΟΙΚΟΝΟΜΗΣΗ PMB2"),
                             value = "${state.binaryBytesSaved} B",
                             accent = p.emerald,
                             modifier = Modifier.weight(1f)
                         )
                         DiagMetricChip(
-                            label = "PMB2 PEERS",
+                            label = AppStrings.tr(lang, "PMB2 PEERS", "ΚΟΜΒΟΙ PMB2"),
                             value = "${state.pmb2PeerCount}",
                             accent = p.cyan,
                             modifier = Modifier.weight(1f)
                         )
                         DiagMetricChip(
-                            label = "FAILOVERS",
+                            label = AppStrings.tr(lang, "FAILOVERS", "ΕΝΑΛΛΑΓΕΣ"),
                             value = "${state.routerFailoverCount}",
                             accent = p.amber,
                             modifier = Modifier.weight(1f)
@@ -150,12 +152,12 @@ fun RootBoosterScreen(
                     ) {
                         DiagMetricChip(
                             label = "BLE L2CAP",
-                            value = if (state.localL2capPsm > 0) "PSM ${state.localL2capPsm} (${state.activeL2capChannelsCount})" else "STANDBY",
+                            value = if (state.localL2capPsm > 0) AppStrings.tr(lang, "PSM ${state.localL2capPsm} (${state.activeL2capChannelsCount})", "PSM ${state.localL2capPsm} (${state.activeL2capChannelsCount})") else AppStrings.tr(lang, "STANDBY", "ΣΕ ΑΝΑΜΟΝΗ"),
                             accent = p.cyan,
                             modifier = Modifier.weight(1f)
                         )
                         DiagMetricChip(
-                            label = "WS PORTAL",
+                            label = AppStrings.tr(lang, "WS PORTAL", "ΠΥΛΗ WS"),
                             value = "${state.webPortalStatus.wsClientCount} WS / ${state.webPortalStatus.activeClientCount} WEB",
                             accent = p.emerald,
                             modifier = Modifier.weight(1f)
@@ -178,7 +180,7 @@ fun RootBoosterScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "REAL HARDWARE TRANSPORTS (${Build.MANUFACTURER} ${Build.MODEL} • API ${Build.VERSION.SDK_INT})",
+                        text = AppStrings.tr(lang, "REAL HARDWARE TRANSPORTS (${Build.MANUFACTURER} ${Build.MODEL} • API ${Build.VERSION.SDK_INT})", "ΠΡΑΓΜΑΤΙΚΕΣ ΜΕΤΑΦΟΡΕΣ ΥΛΙΚΟΥ (${Build.MANUFACTURER} ${Build.MODEL} • API ${Build.VERSION.SDK_INT})"),
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -186,11 +188,11 @@ fun RootBoosterScreen(
                     )
 
                     RealRadioToggleRow(
-                        title = "Wi-Fi Aware (NAN) IPv6 Data-Path",
+                        title = AppStrings.tr(lang, "Wi-Fi Aware (NAN) IPv6 Data-Path", "Διαδρομή δεδομένων IPv6 Wi-Fi Aware (NAN)"),
                         subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            "Zero-Hotspot Android 10+ P2P data-path (auto-pauses when Hotspot hosts)"
+                            AppStrings.tr(lang, "Zero-Hotspot Android 10+ P2P data-path (auto-pauses when Hotspot hosts)", "P2P Android 10+ χωρίς Hotspot (παύει αυτόματα όταν λειτουργεί Hotspot)")
                         } else {
-                            "Requires Android 10+ (API 29+)"
+                            AppStrings.tr(lang, "Requires Android 10+ (API 29+)", "Απαιτεί Android 10+ (API 29+)")
                         },
                         checked = state.wifiAwareEnabled,
                         enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
@@ -200,8 +202,8 @@ fun RootBoosterScreen(
                     HorizontalDivider(color = p.border.copy(alpha = 0.5f))
 
                     RealRadioToggleRow(
-                        title = "Acoustic 50-baud FSK RX (Experimental, 1200/2200 Hz, ~6 B/s)",
-                        subtitle = "Air-gap speaker/mic modem compatible with Android, iPhone & Web PWA (CRC-16)",
+                        title = AppStrings.tr(lang, "Acoustic 50-baud FSK RX (Experimental, 1200/2200 Hz, ~6 B/s)", "Ακουστική λήψη FSK 50 baud (πειραματικό, 1200/2200 Hz, ~6 B/s)"),
+                        subtitle = AppStrings.tr(lang, "Air-gap speaker/mic modem compatible with Android, iPhone & Web PWA (CRC-16)", "Μόντεμ ηχείου/μικροφώνου χωρίς σύνδεση, συμβατό με Android, iPhone και Web PWA (CRC-16)"),
                         checked = state.bell202ModemEnabled,
                         enabled = true,
                         onCheckedChange = { onToggleUltrasonicModem() }
@@ -210,8 +212,8 @@ fun RootBoosterScreen(
                     HorizontalDivider(color = p.border.copy(alpha = 0.5f))
 
                     RealRadioToggleRow(
-                        title = "BLE Coded PHY (Long Range when supported)",
-                        subtitle = "Requests Android LE Coded PHY advertising on Bluetooth 5.0+ chipsets",
+                        title = AppStrings.tr(lang, "BLE Coded PHY (Long Range when supported)", "BLE Coded PHY (μεγάλη εμβέλεια όπου υποστηρίζεται)"),
+                        subtitle = AppStrings.tr(lang, "Requests Android LE Coded PHY advertising on Bluetooth 5.0+ chipsets", "Ζητά διαφήμιση Android LE Coded PHY σε chipset Bluetooth 5.0+"),
                         checked = state.bleCodedPhyEnabled,
                         enabled = true,
                         onCheckedChange = { onToggleBleCoded() }
@@ -223,6 +225,7 @@ fun RootBoosterScreen(
         // 3. Live BLE TX Proof & Real Raw Airwave RX Sniffer
         item {
             LiveBleDiagnosticPanel(
+                lang = state.appLanguage,
                 txState = state.bleTxState,
                 isRxSnifferActive = state.isBleRxSnifferActive,
                 scannedDevices = state.scannedBleDevices,
@@ -257,7 +260,7 @@ fun RootBoosterScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "OS RADIO & ROOT PROBE (READ-ONLY)",
+                            text = AppStrings.tr(lang, "OS RADIO & ROOT PROBE (READ-ONLY)", "ΕΛΕΓΧΟΣ ΡΑΔΙΟΥ ΚΑΙ ROOT (ΜΟΝΟ ΑΝΑΓΝΩΣΗ)"),
                             color = p.textSecondary,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -271,7 +274,7 @@ fun RootBoosterScreen(
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text(
-                                text = if (state.isRootVerifying) "CHECKING..." else "CHECK SU",
+                                text = if (state.isRootVerifying) AppStrings.tr(lang, "CHECKING...", "ΕΛΕΓΧΟΣ...") else AppStrings.tr(lang, "CHECK SU", "ΕΛΕΓΧΟΣ SU"),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -279,9 +282,9 @@ fun RootBoosterScreen(
                     }
                     Text(
                         text = if (state.isRootGranted) {
-                            "Superuser uid=0 verified. PulseMesh disables Wi-Fi power_save when rooted; legal RF TX power remains governed by your chipset firmware."
+                            AppStrings.tr(lang, "Superuser uid=0 verified. PulseMesh disables Wi-Fi power_save when rooted; legal RF TX power remains governed by your chipset firmware.", "Επαληθεύτηκε superuser uid=0. Το PulseMesh απενεργοποιεί το Wi-Fi power_save σε συσκευές με root. Η νόμιμη ισχύς εκπομπής RF ορίζεται πάντα από το firmware του chipset σας.")
                         } else {
-                            "Standard Unrooted Android Mode. All PulseMesh transports (BLE, L2CAP, Wi-Fi Aware, Hotspot WebSocket, Acoustic 50-baud FSK) work at full capability without root."
+                            AppStrings.tr(lang, "Standard Unrooted Android Mode. All PulseMesh transports (BLE, L2CAP, Wi-Fi Aware, Hotspot WebSocket, Acoustic 50-baud FSK) work at full capability without root.", "Κανονική λειτουργία Android χωρίς root. Όλες οι μεταφορές του PulseMesh (BLE, L2CAP, Wi-Fi Aware, Hotspot WebSocket, ακουστικό FSK 50 baud) λειτουργούν πλήρως χωρίς root.")
                         },
                         color = p.textSecondary,
                         fontSize = 12.sp

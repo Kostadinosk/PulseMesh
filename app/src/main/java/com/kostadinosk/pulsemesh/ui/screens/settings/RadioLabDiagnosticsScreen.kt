@@ -97,7 +97,7 @@ fun RadioLabDiagnosticsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Connection Doctor (v2.2.2): per-transport state, active ScanFilters, 60s counters & reason-code log
-        ConnectionDoctorCard()
+        ConnectionDoctorCard(lang = lang)
 
         // Header
         Row(
@@ -133,6 +133,7 @@ fun RadioLabDiagnosticsScreen(
         // Runtime Hardware Capability Report + Regional Codename Detection
         state.hardwareReport?.let { hw ->
             HardwareSummaryCard(
+                lang = lang,
                 hw = hw,
                 onOpenBatterySettings = {
                     val launched = HardwareCapabilityDetector.launchOemBatterySettings(context, hw.batteryBypassGuide)
@@ -165,13 +166,13 @@ fun RadioLabDiagnosticsScreen(
                         fontSize = 12.sp
                     )
                 }
-                CapabilityRow("BLE 5 Coded PHY (Long Range)", hw.ble5CodedPhySupported)
-                CapabilityRow("BLE 2M PHY & Extended Adv", hw.ble2MPhySupported || hw.bleExtendedAdvSupported)
-                CapabilityRow("Wi-Fi Aware (NAN)", hw.wifiAwareSupported)
-                CapabilityRow("Wi-Fi Direct (P2P)", hw.wifiDirectSupported)
-                CapabilityRow("NFC Host Card Emulation (HCE)", hw.nfcHceSupported)
-                CapabilityRow("USB-OTG Host (LoRa Serial)", hw.usbHostOtgSupported)
-                CapabilityRow("Barometric Pressure Sensor", hw.barometerSupported)
+                CapabilityRow(lang, AppStrings.tr(lang, "BLE 5 Coded PHY (Long Range)", "BLE 5 Coded PHY (μεγάλη εμβέλεια)"), hw.ble5CodedPhySupported)
+                CapabilityRow(lang, AppStrings.tr(lang, "BLE 2M PHY & Extended Adv", "BLE 2M PHY και εκτεταμένη διαφήμιση"), hw.ble2MPhySupported || hw.bleExtendedAdvSupported)
+                CapabilityRow(lang, "Wi-Fi Aware (NAN)", hw.wifiAwareSupported)
+                CapabilityRow(lang, "Wi-Fi Direct (P2P)", hw.wifiDirectSupported)
+                CapabilityRow(lang, AppStrings.tr(lang, "NFC Host Card Emulation (HCE)", "Προσομοίωση κάρτας NFC (HCE)"), hw.nfcHceSupported)
+                CapabilityRow(lang, AppStrings.tr(lang, "USB-OTG Host (LoRa Serial)", "USB-OTG Host (σειριακό LoRa)"), hw.usbHostOtgSupported)
+                CapabilityRow(lang, AppStrings.tr(lang, "Barometric Pressure Sensor", "Αισθητήρας βαρομετρικής πίεσης"), hw.barometerSupported)
             }
         }
 
@@ -216,6 +217,7 @@ fun RadioLabDiagnosticsScreen(
 
         // Live BLE TX/RX Sniffer Panel
         LiveBleDiagnosticPanel(
+            lang = lang,
             txState = state.bleTxState,
             isRxSnifferActive = state.isBleRxSnifferActive,
             scannedDevices = state.scannedBleDevices,
@@ -250,7 +252,7 @@ fun RadioLabDiagnosticsScreen(
                 ) {
                     Icon(Icons.Default.Terminal, contentDescription = null, tint = if (state.isRootGranted) tokens.statusOnline else p.textMuted, modifier = Modifier.size(16.dp))
                     Text(
-                        text = if (state.isRootGranted) "Root Wi-Fi Power-Save Active" else "Optional Root Diagnostics",
+                        text = if (state.isRootGranted) AppStrings.tr(lang, "Root Wi-Fi Power-Save Active", "Η εξοικονόμηση ενέργειας Wi-Fi απενεργοποιήθηκε με root") else AppStrings.tr(lang, "Optional Root Diagnostics", "Προαιρετικά διαγνωστικά root"),
                         color = p.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
@@ -261,12 +263,12 @@ fun RadioLabDiagnosticsScreen(
                     enabled = !state.isRootVerifying,
                     shape = tokens.pillShape
                 ) {
-                    Text(if (state.isRootVerifying) "Checking..." else "Probe su", fontSize = 11.sp)
+                    Text(if (state.isRootVerifying) AppStrings.tr(lang, "Checking...", "Έλεγχος...") else AppStrings.tr(lang, "Probe su", "Έλεγχος su"), fontSize = 11.sp)
                 }
             }
             if (state.isRootGranted) {
                 Text(
-                    text = "Superuser uid=0 verified. Wi-Fi power_save is disabled for steadier local P2P relays; legal RF TX power remains governed by your chipset.",
+                    text = AppStrings.tr(lang, "Superuser uid=0 verified. Wi-Fi power_save is disabled for steadier local P2P relays; legal RF TX power remains governed by your chipset.", "Επαληθεύτηκε superuser uid=0. Το Wi-Fi power_save είναι απενεργοποιημένο για πιο σταθερή τοπική P2P αναμετάδοση. Η νόμιμη ισχύς εκπομπής RF ορίζεται πάντα από το chipset σας."),
                     color = tokens.statusOnline,
                     fontSize = 11.sp
                 )
@@ -286,7 +288,7 @@ fun RadioLabDiagnosticsScreen(
                 }
             } else {
                 Text(
-                    text = "Standard unrooted mode. All PulseMesh transports (BLE, L2CAP, Wi-Fi Aware, Wi-Fi Direct, Hotspot, LoRa) run without root.",
+                    text = AppStrings.tr(lang, "Standard unrooted mode. All PulseMesh transports (BLE, L2CAP, Wi-Fi Aware, Wi-Fi Direct, Hotspot, LoRa) run without root.", "Κανονική λειτουργία χωρίς root. Όλες οι μεταφορές του PulseMesh (BLE, L2CAP, Wi-Fi Aware, Wi-Fi Direct, Hotspot, LoRa) λειτουργούν χωρίς root."),
                     color = p.textMuted,
                     fontSize = 11.sp
                 )
@@ -297,7 +299,7 @@ fun RadioLabDiagnosticsScreen(
 }
 
 @Composable
-private fun CapabilityRow(label: String, supported: Boolean) {
+private fun CapabilityRow(lang: String, label: String, supported: Boolean) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
     Row(
@@ -308,7 +310,7 @@ private fun CapabilityRow(label: String, supported: Boolean) {
         Text(label, color = p.textSecondary, fontSize = 11.sp)
         Icon(
             imageVector = if (supported) Icons.Default.CheckCircle else Icons.Default.Cancel,
-            contentDescription = if (supported) "Supported" else "Unavailable",
+            contentDescription = if (supported) AppStrings.tr(lang, "Supported", "Υποστηρίζεται") else AppStrings.tr(lang, "Unavailable", "Μη διαθέσιμο"),
             tint = if (supported) tokens.statusOnline else p.textMuted,
             modifier = Modifier.size(16.dp)
         )

@@ -104,6 +104,9 @@ export function createPeerKeyBook({ load = () => null, save = () => {}, hasConta
       rec.key = key;
       if (before !== key) PREKEY_FIELDS.forEach((f) => delete rec[f]);
       if (userChoice) rec.verified = true;
+      // A key that was replaced without the user: no calls until they have looked (safety number or QR code).
+      if (userChoice) delete rec.keyChanged;
+      else if (before && before !== key && !rec.verified) rec.keyChanged = "1";
       // The key in use is here (again): nothing is waiting.
       delete rec.pending;
     }

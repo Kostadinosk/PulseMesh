@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ internal fun ColumnScope.SettingsModePill(
     onToggleSimpleMode: () -> Unit,
     modifier: Modifier,
 ) {
+    val lang = state.appLanguage
     val p = LocalPulsePalette.current
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
     val btnShape = tacticalButtonShape(state.isSimpleMode, p.isOriginal, p.isAero)
@@ -64,14 +66,14 @@ internal fun ColumnScope.SettingsModePill(
                         AeroGlossBadgeIcon(
                             imageVector = if (state.isSimpleMode) Icons.Default.CheckCircle else Icons.Default.Tune,
                             accentColor = if (state.isSimpleMode) p.cyan else p.amber,
-                            contentDescription = "App Mode",
+                            contentDescription = AppStrings.tr(lang, "App Mode", "Λειτουργία εφαρμογής"),
                             badgeSize = 32.dp,
                             iconSize = 17.dp,
                         )
                     } else {
                         Icon(
                             imageVector = if (state.isSimpleMode) Icons.Default.CheckCircle else Icons.Default.Tune,
-                            contentDescription = "App Mode",
+                            contentDescription = AppStrings.tr(lang, "App Mode", "Λειτουργία εφαρμογής"),
                             tint = if (state.isSimpleMode) p.cyan else p.amber,
                             modifier = Modifier.size(20.dp)
                         )
@@ -80,9 +82,9 @@ internal fun ColumnScope.SettingsModePill(
                     Column {
                         Text(
                             text = if (state.isSimpleMode) {
-                                if (isGreek) "Διάταξη: Απλή Λειτουργία" else "UI Layout: Easy Mode"
+                                AppStrings.tr(lang, "UI Layout: Easy Mode", "Διάταξη: Απλή Λειτουργία")
                             } else {
-                                if (isGreek) "Διάταξη: Λειτουργία Pro" else "UI Layout: Pro Mode"
+                                AppStrings.tr(lang, "UI Layout: Pro Mode", "Διάταξη: Λειτουργία Pro")
                             },
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
@@ -90,7 +92,7 @@ internal fun ColumnScope.SettingsModePill(
                             )
                         )
                         Text(
-                            text = if (isGreek) "Πάτησε για εναλλαγή Easy / Pro" else "Tap to switch instantly between Easy Mode and Pro Mode",
+                            text = AppStrings.tr(lang, "Tap to switch instantly between Easy Mode and Pro Mode", "Πάτησε για εναλλαγή Easy / Pro"),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = p.textSecondary,
                                 fontSize = 11.sp
@@ -111,7 +113,7 @@ internal fun ColumnScope.SettingsModePill(
                             .padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = if (state.isSimpleMode) "MODE: EASY" else "MODE: PRO",
+                            text = if (state.isSimpleMode) AppStrings.tr(lang, "MODE: EASY", "ΛΕΙΤΟΥΡΓΙΑ: ΑΠΛΗ") else AppStrings.tr(lang, "MODE: PRO", "ΛΕΙΤΟΥΡΓΙΑ: PRO"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = if (state.isSimpleMode) p.cyan else p.amber,
                                 fontWeight = FontWeight.Bold,

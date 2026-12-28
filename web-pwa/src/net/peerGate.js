@@ -48,7 +48,8 @@ export async function admitPacket(pkt, book, now = Date.now()) {
   const signedByKnown = Boolean(known) && (await verifyCallHeader(known, pkt));
   const signedByAttached = attached === known ? signedByKnown : Boolean(attached) && (await verifyCallHeader(attached, pkt));
   const proven = covers && isFresh(pkt, now) && signedByAttached;
-  const isSos = pkt.type === "SOS";
+  // A clear is judged like an SOS: it never changes a key, and counts only from who it says.
+  const isSos = pkt.type === "SOS" || pkt.type === "SOS_CLEAR";
   const result = { src, drop: false, trusted: false, signed: false, confirmed: false, notice: "", decision: null };
   let offered = null;
 

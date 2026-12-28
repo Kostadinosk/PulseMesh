@@ -57,18 +57,26 @@ import com.kostadinosk.pulsemesh.util.ThemePreset
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 
 enum class SettingsDestination(
-    val titleEn: String,
-    val titleEl: String,
     val keywords: String,
     val icon: ImageVector
 ) {
-    PROFILE("Profile & @username", "Προφίλ & @username", "profile callsign username qr nfc identity", Icons.Default.Badge),
-    RADIOS("Radios & Power Profiles", "Ράδιο & Ενέργεια", "ble wifi hotspot lora meshtastic meshcore cot battery expedition power", Icons.Default.Radio),
-    SECURITY("Security & Privacy", "Ασφάλεια & Ιδιωτικότητα", "e2ee encryption safety number key pin lock decoy duress location privacy", Icons.Default.Security),
-    SAFETY("Safety, SOS & Weather", "Ασφάλεια Πεδίου & SOS", "sos emergency ice medical dead man geofence barometer weather checkin", Icons.Default.HealthAndSafety),
-    APPEARANCE("Appearance & Language", "Εμφάνιση & Γλώσσα", "theme preset dark light aero tactical messenger language greek english", Icons.Default.Palette),
-    RADIO_LAB("Radio Lab & Diagnostics", "Εργαστήριο & Διαγνωστικά", "ble sniffer rssi chart link cost hardware codename battery bypass root", Icons.Default.Science),
-    UPDATES_DATA("Updates & Encrypted Backup", "Ενημερώσεις & Αντίγραφα", "update apk sha256 backup pmbackup export import archive", Icons.Default.SystemUpdate)
+    PROFILE("profile callsign username qr nfc identity προφίλ διακριτικό όνομα ταυτότητα", Icons.Default.Badge),
+    RADIOS("ble wifi hotspot lora meshtastic meshcore cot battery expedition power ραδιόφωνο μπαταρία ενέργεια αποστολή", Icons.Default.Radio),
+    SECURITY("e2ee encryption safety number key pin lock decoy duress location privacy κρυπτογράφηση αριθμός ασφαλείας κλειδί κλείδωμα δόλωμα εξαναγκασμός θέση ιδιωτικότητα", Icons.Default.Security),
+    SAFETY("sos emergency ice medical dead man geofence barometer weather checkin έκτακτη ανάγκη ιατρικά βαρόμετρο καιρός", Icons.Default.HealthAndSafety),
+    APPEARANCE("theme preset dark light aero tactical messenger language greek english θέμα σκούρο φωτεινό γλώσσα ελληνικά αγγλικά", Icons.Default.Palette),
+    RADIO_LAB("ble sniffer rssi chart link cost hardware codename battery bypass root ανιχνευτής διάγραμμα υλικό μπαταρία", Icons.Default.Science),
+    UPDATES_DATA("update apk sha256 backup pmbackup export import archive ενημέρωση αντίγραφο εξαγωγή εισαγωγή", Icons.Default.SystemUpdate);
+
+    fun title(lang: String): String = when (this) {
+        PROFILE -> AppStrings.tr(lang, "Profile & @username", "Προφίλ & @username")
+        RADIOS -> AppStrings.tr(lang, "Radios & Power Profiles", "Ράδιο & Ενέργεια")
+        SECURITY -> AppStrings.tr(lang, "Security & Privacy", "Ασφάλεια & Ιδιωτικότητα")
+        SAFETY -> AppStrings.tr(lang, "Safety, SOS & Weather", "Ασφάλεια Πεδίου & SOS")
+        APPEARANCE -> AppStrings.tr(lang, "Appearance & Language", "Εμφάνιση & Γλώσσα")
+        RADIO_LAB -> AppStrings.tr(lang, "Radio Lab & Diagnostics", "Εργαστήριο & Διαγνωστικά")
+        UPDATES_DATA -> AppStrings.tr(lang, "Updates & Encrypted Backup", "Ενημερώσεις & Αντίγραφα")
+    }
 }
 
 /**
@@ -110,12 +118,12 @@ fun ModularSettingsHub(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = AppStrings.tr(lang, "Back", "Πίσω"),
                             tint = p.textPrimary
                         )
                     }
                     Text(
-                        text = AppStrings.tr(lang, activeDestination.titleEn, activeDestination.titleEl),
+                        text = activeDestination.title(lang),
                         color = p.textPrimary,
                         fontFamily = tokens.labelFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -143,8 +151,8 @@ fun ModularSettingsHub(
         }
         if (q.isBlank()) baseList
         else baseList.filter {
-            it.titleEn.lowercase().contains(q) ||
-                it.titleEl.lowercase().contains(q) ||
+            it.title("en").lowercase().contains(q) ||
+                it.title("el").lowercase().contains(q) ||
                 it.keywords.contains(q)
         }
     }
@@ -183,7 +191,7 @@ fun ModularSettingsHub(
                     maxLines = 1
                 )
                 Text(
-                    text = "${state.localNodeId} • ${state.themePreset.displayName} • ${state.batteryPowerProfile.label}",
+                    text = "${state.localNodeId} • ${state.themePreset.displayName} • ${AppStrings.option(lang, state.batteryPowerProfile.label)}",
                     color = p.textSecondary,
                     fontSize = 11.sp,
                     maxLines = 2
@@ -202,7 +210,7 @@ fun ModularSettingsHub(
             trailingIcon = {
                 if (searchQuery.isNotBlank()) {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = p.textSecondary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(lang, "Clear", "Διαγραφή"), tint = p.textSecondary, modifier = Modifier.size(16.dp))
                     }
                 }
             },
@@ -222,7 +230,7 @@ fun ModularSettingsHub(
         com.kostadinosk.pulsemesh.ui.components.PrivacyIndicatorPill(
             locationShareMode = state.locationShareMode,
             isInternetRelayActive = state.isInternetEnabled,
-            activeLinkLabel = if (state.isInternetEnabled) "Hybrid" else "Off-Grid Mesh",
+            activeLinkLabel = if (state.isInternetEnabled) AppStrings.tr(lang, "Hybrid", "Υβριδικό") else AppStrings.tr(lang, "Off-Grid Mesh", "Mesh εκτός δικτύου"),
             modifier = Modifier.fillMaxWidth()
         )
         Row(
@@ -235,13 +243,13 @@ fun ModularSettingsHub(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (advancedMode) "Mode: Advanced" else "Mode: Simple",
+                    text = if (advancedMode) AppStrings.tr(lang, "Mode: Advanced", "Λειτουργία: προχωρημένη") else AppStrings.tr(lang, "Mode: Simple", "Λειτουργία: απλή"),
                     color = p.textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 )
                 Text(
-                    text = if (advancedMode) "Showing Radios, Radio Lab, DTN, LoRa & experimental transports" else "Focused everyday view; enable Advanced for Radio Lab & LoRa",
+                    text = if (advancedMode) AppStrings.tr(lang, "Showing Radios, Radio Lab, DTN, LoRa & experimental transports", "Εμφανίζονται ραδιόφωνα, εργαστήριο, DTN, LoRa και πειραματικές μεταφορές") else AppStrings.tr(lang, "Focused everyday view; enable Advanced for Radio Lab & LoRa", "Εστιασμένη καθημερινή προβολή· ενεργοποιήστε την προχωρημένη για εργαστήριο και LoRa"),
                     color = p.textSecondary,
                     fontSize = 11.sp,
                     maxLines = 2
@@ -260,13 +268,13 @@ fun ModularSettingsHub(
         // Grouped Destination Cards
         filtered.forEach { dest ->
             val subtitle = when (dest) {
-                SettingsDestination.PROFILE -> if (state.claimedUsername.isNotBlank()) "@${state.claimedUsername} • QR & NFC" else "Callsign, optional @username & QR"
-                SettingsDestination.RADIOS -> "${state.batteryPowerProfile.label} • ${if (state.loraBridgeState.isConnected) "LoRa ON" else "BLE/Wi-Fi/LoRa"}"
-                SettingsDestination.SECURITY -> "Double Ratchet E2EE • Safety Numbers • ${state.locationShareMode.name}"
-                SettingsDestination.SAFETY -> "SOS Kit, ICE Card, Dead-Man & Geofence"
-                SettingsDestination.APPEARANCE -> "${state.themePreset.displayName} (${state.themeBrightness.displayName}) • ${lang.uppercase()}"
-                SettingsDestination.RADIO_LAB -> state.hardwareReport?.resolvedMarketingName ?: "BLE Sniffer, RSSI & Hardware Matrix"
-                SettingsDestination.UPDATES_DATA -> if (state.availableUpdate != null) "Update v${state.availableUpdate.latestVersion} available!" else "Verified Updater & Encrypted .pmbackup"
+                SettingsDestination.PROFILE -> if (state.claimedUsername.isNotBlank()) AppStrings.tr(lang, "@${state.claimedUsername} • QR & NFC", "@${state.claimedUsername} • QR & NFC") else AppStrings.tr(lang, "Callsign, optional @username & QR", "Διακριτικό, προαιρετικό @username και QR")
+                SettingsDestination.RADIOS -> "${AppStrings.option(lang, state.batteryPowerProfile.label)} • ${if (state.loraBridgeState.isConnected) AppStrings.tr(lang, "LoRa ON", "LoRa ενεργό") else "BLE/Wi-Fi/LoRa"}"
+                SettingsDestination.SECURITY -> AppStrings.tr(lang, "Double Ratchet E2EE • Safety Numbers • ${AppStrings.option(lang, state.locationShareMode.name)}", "Double Ratchet E2EE • Αριθμοί ασφαλείας • ${AppStrings.option(lang, state.locationShareMode.name)}")
+                SettingsDestination.SAFETY -> AppStrings.tr(lang, "SOS Kit, ICE Card, Dead-Man & Geofence", "Κιτ SOS, κάρτα ICE, Dead-Man και Geofence")
+                SettingsDestination.APPEARANCE -> "${state.themePreset.displayName} (${AppStrings.option(lang, state.themeBrightness.displayName)}) • ${lang.uppercase()}"
+                SettingsDestination.RADIO_LAB -> state.hardwareReport?.resolvedMarketingName ?: AppStrings.tr(lang, "BLE Sniffer, RSSI & Hardware Matrix", "Ανιχνευτής BLE, RSSI και πίνακας υλικού")
+                SettingsDestination.UPDATES_DATA -> if (state.availableUpdate != null) AppStrings.tr(lang, "Update v${state.availableUpdate.latestVersion} available!", "Διαθέσιμη ενημέρωση v${state.availableUpdate.latestVersion}!") else AppStrings.tr(lang, "Verified Updater & Encrypted .pmbackup", "Επαληθευμένη ενημέρωση και κρυπτογραφημένο .pmbackup")
             }
             val accent: Color = when (dest) {
                 SettingsDestination.PROFILE -> tokens.accentPrimary
@@ -291,7 +299,7 @@ fun ModularSettingsHub(
                 Icon(dest.icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = AppStrings.tr(lang, dest.titleEn, dest.titleEl),
+                        text = dest.title(lang),
                         color = p.textPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp

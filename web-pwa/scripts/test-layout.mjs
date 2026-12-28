@@ -190,6 +190,44 @@ const tests = {
     assert.deepEqual(errors, []);
     await context.close();
   },
+  async "a signed SOS_CLEAR takes the SOS off the alert and the row"() {
+    const { context, page, hotspot, errors } = await openHosted(390, 844);
+    const pair = await generateIdentityKeyPair();
+    const srcNodeId = await deriveNodeId(pair.pubKeyB64);
+    const packet = (type, packetId, payload, key = pair.privKeyB64) =>
+      signPacket(key, { type, packetId, srcNodeId, srcCallsign: "Alex", dstNodeId: "ALL", payload, pk: pair.pubKeyB64 });
+    hotspot.deliver(await packet("SOS", "sosA", "Fell at the bridge"));
+    const alert = page.locator("#sosAlertDialog");
+    await alert.waitFor({ timeout: 3000 });
+    hotspot.deliver({ type: "SOS_CLEAR", packetId: "forged", srcNodeId, dstNodeId: "ALL", payload: "cleared" });
+    await page.waitForTimeout(400);
+    assert.ok(await alert.isVisible(), "an unsigned clear silences nothing");
+    hotspot.deliver(await packet("SOS_CLEAR", "clrA", "SOS CLEARED by Alex"));
+    await until(page, async () => !(await alert.isVisible()), "the alert stayed");
+    const preview = page.locator('.thread-item[data-thread-id="channel_primary"] .sos');
+    await until(page, async () => (await preview.count()) === 0, "the Everyone row stayed red");
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "my own SOS can be cancelled, and hotspot guests are told that calls are not private there"() {
+    const { context, page, hotspot, errors } = await openHosted(390, 844);
+    await page.click("#topSosBtn");
+    assert.ok(!(await visible(page, "#sosCancelBtn")), "nothing to cancel yet");
+    await page.click("#sosBroadcastBtn");
+    await page.click("#topSosBtn");
+    await page.click("#sosCancelBtn");
+    await until(page, async () => hotspot.sent.some((p) => p.type === "SOS_CLEAR"), "no SOS_CLEAR was sent");
+    await page.click("#topSosBtn");
+    assert.ok(!(await visible(page, "#sosCancelBtn")));
+    await page.keyboard.press("Escape");
+    await tab(page, "voice");
+    assert.match(await page.locator("#walkiePrivacy").textContent(), /Not encrypted\. Anyone nearby can listen/);
+    await page.click("#startWebRtcCallBtn");
+    await page.waitForTimeout(300);
+    assert.ok(!hotspot.sent.some((p) => String(p.type).startsWith("CALL_")), "a guest sent a call signal");
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
   async "a key warning marks its chat and the Chats tab"() {
     const { context, page, hotspot } = await openHosted(390, 844, { seed: [] });
     const first = await generateIdentityKeyPair();

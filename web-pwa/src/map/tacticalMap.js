@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { t } from "../i18n.js";
+
 /**
  * Lightweight EPSG:3857 Offline Tactical Map (IndexedDB tile cache, Dark/Topo/Radar styles,
  * bearing/distance ruler, breadcrumbs, waypoint drop, and GPX 1.1 export).
@@ -174,8 +176,8 @@ export function createTacticalMapController({ canvas, getState, onDropWaypoint, 
       if (!hasSource) {
         ctx.fillStyle = "rgba(226, 238, 255, 0.85)";
         ctx.textAlign = "center";
-        ctx.fillText("Map tiles are not available right now.", w / 2, h / 2 - 8);
-        ctx.fillText("Positions, waypoints and the ruler still work.", w / 2, h / 2 + 12);
+        ctx.fillText(t("noTiles"), w / 2, h / 2 - 8);
+        ctx.fillText(t("stillWork"), w / 2, h / 2 + 12);
         ctx.textAlign = "start";
       } else if (cfg.url) {
         ctx.fillStyle = "rgba(255,255,255,0.8)";
@@ -282,13 +284,13 @@ export function createTacticalMapController({ canvas, getState, onDropWaypoint, 
         if (!rulerA || rulerB) {
           rulerA = coords;
           rulerB = null;
-          onRulerUpdate?.("Ruler A set - tap point B");
+          onRulerUpdate?.(t("rulerA"));
         } else {
           rulerB = coords;
           const dist = haversineMeters(rulerA.lat, rulerA.lon, rulerB.lat, rulerB.lon);
           const brg = initialBearingDeg(rulerA.lat, rulerA.lon, rulerB.lat, rulerB.lon);
           const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${Math.round(dist)} m`;
-          onRulerUpdate?.(`RULER: ${distStr} @ ${Math.round(brg)}°`);
+          onRulerUpdate?.(t("rulerResult", { d: distStr, b: Math.round(brg) }));
         }
         render();
       } else {
@@ -324,7 +326,7 @@ export function createTacticalMapController({ canvas, getState, onDropWaypoint, 
         rulerB = null;
         onRulerUpdate?.("");
       } else {
-        onRulerUpdate?.("Ruler ON - tap point A");
+        onRulerUpdate?.(t("rulerOn"));
       }
       render();
       return rulerMode;

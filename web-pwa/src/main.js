@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { getLanguage, setLanguage, t } from "./i18n.js";
+import { getLanguage, label, setLanguage, t } from "./i18n.js";
 import {
   buildKeyAnnouncePayload,
   decryptChannelPayload,
@@ -47,6 +47,7 @@ import { flushOutbox, noteSent, requeue, statusFromOutcome } from "./net/outbox.
 import { copiesTo, inboxForm, senderFirst } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
+import { createOwnSos, createSosBook } from "./emergency/sosBook.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
 import { canonicalId, idHex, isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
 import { checkReplacement } from "./crypto/nodeReplacement.js";
@@ -313,7 +314,7 @@ async function boot() {
         lon: coords.lon
       };
       state.waypoints.push(wp);
-      mapStatusPill.textContent = `Dropped ${wp.title} @ ${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}`;
+      mapStatusPill.textContent = t("droppedPin", { title: wp.title, lat: coords.lat.toFixed(4), lon: coords.lon.toFixed(4) });
       mapCtrl.render();
       sendLocalHostPacket({
         type: "WAYPOINT",
@@ -344,7 +345,7 @@ async function boot() {
     a.download = "pulsemesh_tactical.gpx";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    mapStatusPill.textContent = `Exported GPX (${state.waypoints.length} pins)`;
+    mapStatusPill.textContent = t("exportedGpx", { n: state.waypoints.length });
   });
 
   if (navigator.geolocation) {
@@ -398,11 +399,9 @@ async function boot() {
   function promptDeleteThread(threadId, label) {
     const isPrimary = threadId === "channel_primary";
     openConfirmModal({
-      title: isPrimary ? "Clear Channel Messages?" : "Delete Chat?",
-      body: isPrimary
-        ? `Clear all local messages in ${label}?`
-        : `Delete conversation with ${label} from this device?`,
-      localLabel: isPrimary ? "Clear Messages" : "Delete Chat",
+      title: t(isPrimary ? "clearChannelTitle" : "deleteChatTitle"),
+      body: t(isPrimary ? "clearBody" : "deleteBody", { label }),
+      localLabel: t(isPrimary ? "clearMessages" : "deleteChat"),
       showUnsend: false,
       onConfirm: () => {
         state.messages = state.messages.filter((m) => m.threadId !== threadId);
@@ -471,7 +470,7 @@ async function boot() {
     if (!voicePeerSelect.options.length) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "No peers discovered yet";
+      opt.textContent = t("noPeers");
       voicePeerSelect.appendChild(opt);
     }
 
@@ -513,22 +512,33 @@ async function boot() {
 
   const sosAlert = document.getElementById("sosAlertDialog");
   const sosAlertList = document.getElementById("sosAlertList");
-  const alerted = new Set();
+  const sosBook = createSosBook();
+  const callSosNote = document.getElementById("callSosNote");
 
-  /** An SOS from someone else is shown over whatever is on screen. */
-  function raiseSosAlert(packetId, sender, text) {
-    if (alerted.has(packetId)) return;
-    alerted.add(packetId);
-    const item = document.createElement("li");
+  /** An SOS from someone else is shown over whatever is on screen, but never over the buttons of a call. */
+  function raiseSosAlert(from, sender, text) {
+    const item = [...sosAlertList.children].find((li) => li.dataset.from === from) || document.createElement("li");
+    item.dataset.from = from;
     const who = document.createElement("b");
     who.textContent = sender;
     const what = document.createElement("div");
     what.textContent = text;
-    item.append(who, what);
+    item.replaceChildren(who, what);
     sosAlertList.appendChild(item);
-    if (!sosAlert.open) sosAlert.showModal();
+    showSosAlert();
   }
-  sosAlert.addEventListener("close", () => { sosAlertList.textContent = ""; });
+  /** During a call the SOS is written into the call's own dialog, and the alert opens when the call is over. */
+  function showSosAlert() {
+    const inCall = document.getElementById("callDialog").open;
+    const latest = sosAlertList.lastElementChild;
+    callSosNote.textContent = inCall && latest ? `${t("sosAlertTitle")}: ${latest.textContent}` : "";
+    callSosNote.hidden = !callSosNote.textContent;
+    if (!inCall && latest && !sosAlert.open) sosAlert.showModal();
+  }
+  sosAlert.addEventListener("close", () => {
+    sosBook.dismiss();
+    sosAlertList.textContent = "";
+  });
   document.getElementById("sosAlertOpenBtn").addEventListener("click", () => {
     for (const dialog of document.querySelectorAll("dialog[open]:not(#callDialog)")) dialog.close();
     state.activeThreadId = "channel_primary";
@@ -757,27 +767,25 @@ async function boot() {
       // A private chat needs no names on its bubbles. Notices, and what was not sent forward secret, still say so.
       const isNotice = m.system || m.sender === "System" || m.sender === "Security";
       const named = isNotice || (!m.isSelf && m.threadId === "channel_primary");
-      const note = isNotice || /legacy/i.test(m.transport) ? m.transport : "";
+      const note = isNotice || /legacy/i.test(m.transport) ? label(m.transport) : "";
       const meta = document.createElement("div");
       meta.className = "msg-meta";
-      meta.title = m.transport;
-      meta.textContent = [timeOfDay(m.ts), note, m.isSelf && m.deliveryStatus ? m.deliveryStatus.toLowerCase() : ""].filter(Boolean).join(" \u00b7 ");
+      meta.title = label(m.transport);
+      meta.textContent = [timeOfDay(m.ts), note, m.isSelf && m.deliveryStatus ? label(m.deliveryStatus.toLowerCase()) : ""].filter(Boolean).join(" \u00b7 ");
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn msg-del";
-      delBtn.setAttribute("aria-label", "Delete or unsend message");
+      delBtn.setAttribute("aria-label", t("delOrUnsend"));
       const trashIcon = document.createElement("span");
       trashIcon.setAttribute("aria-hidden", "true");
       trashIcon.textContent = "🗑";
       delBtn.appendChild(trashIcon);
       delBtn.addEventListener("click", () => {
         openConfirmModal({
-          title: "Delete Message?",
-          body: m.isSelf
-            ? "Remove this message just on your device, or unsend it for everyone?"
-            : "Remove this message from your device?",
-          localLabel: "Delete for me",
+          title: t("delMsgTitle"),
+          body: t(m.isSelf ? "delMsgSelf" : "delMsgOther"),
+          localLabel: t("deleteForMe"),
           // Others only take an unsend in a private chat, where the signature shows who wrote the message.
           showUnsend: Boolean(m.isSelf && m.packetId && m.threadId.startsWith("dm_")),
           onConfirm: (choice) => {
@@ -802,7 +810,7 @@ async function boot() {
       if (named) {
         const sender = document.createElement("div");
         sender.className = "msg-sender";
-        sender.textContent = m.sender;
+        sender.textContent = label(m.sender);
         bubble.appendChild(sender);
       }
       const body = document.createElement("div");
@@ -828,14 +836,17 @@ async function boot() {
     wire = "",
     system = false,
     unread = false,
-    sos = false
+    sos = false,
+    sosFrom = "",
+    sosAt = 0,
+    sosConfirmed = false
   }) {
     const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
     if (fromKey) msg.fromKey = fromKey;
     if (wire) msg.wire = wire;
     if (system) msg.system = true;
     if (unread) msg.unread = true;
-    if (sos) msg.sos = true;
+    if (sos) Object.assign(msg, { sos: true, sosFrom, sosAt, sosConfirmed });
     state.messages.push(msg);
     if (state.messages.length > 400) state.messages.shift();
     renderMessages();
@@ -896,6 +907,7 @@ async function boot() {
 
   async function sendToPortal(pkt) {
     const body = {
+      ...(pkt.packetId ? { packetId: pkt.packetId } : {}),
       srcNodeId: state.nodeId,
       srcCallsign: state.callsign,
       dstNodeId: pkt.dstNodeId || "ALL",
@@ -922,7 +934,7 @@ async function boot() {
   }
 
   const VOICE_SIGNAL_TYPES = new Set([
-    "RTC_OFFER", "RTC_ANSWER", "RTC_ICE", "CALL_END", "CALL_RING", "CALL_ACCEPT", "CALL_RINGING",
+    "RTC_OFFER", "RTC_ANSWER", "RTC_ICE", "CALL_END", "CALL_RING", "CALL_ACCEPT", "CALL_ACCEPT_ACK", "CALL_RINGING",
     "CALL_DECLINE", "CALL_BUSY", "WEBRTC_SIGNAL"
   ]);
 
@@ -1076,7 +1088,26 @@ async function boot() {
     if (transportHint === "HOTSPOT WS" && srcId !== "0x0000" && !refused) nearbyAt.set(normId(srcId), Date.now());
 
     if (isVoice) {
-      voiceHub.handleIncomingSignal(srcId, pkt.type, pkt.payload || "");
+      // The signature covers the source ID as it was written, so the packet goes on as it was signed.
+      if (!refused) voiceHub.handleSignal(srcId, signedPkt);
+      return;
+    }
+
+    if (pkt.type === "SOS_CLEAR") {
+      const clear = { srcId, timestamp: Number(pkt.timestamp ?? pkt.ts) || Date.now(), confirmed: gate.confirmed };
+      const ended = sosBook.clear(state.messages, clear);
+      if (!ended.length) return;
+      for (const li of [...sosAlertList.children]) if (li.dataset.from === srcId) li.remove();
+      if (!sosAlertList.children.length && sosAlert.open) sosAlert.close();
+      showSosAlert();
+      appendMessage({
+        packetId: pkt.packetId || undefined,
+        sender: pkt.srcCallsign || srcId,
+        text: String(pkt.payload || ""),
+        transport: transportHint,
+        unread: !onScreen("channel_primary")
+      });
+      renderPeersAndThreads();
       return;
     }
 
@@ -1188,9 +1219,17 @@ async function boot() {
       // An SOS is always shown. If it is not signed by the key known for its ID, it says so.
       if (pkt.type === "SOS" && !gate.confirmed) text = `${text} ${t("sosUnconfirmed")}`;
       const inPktId = pkt.packetId || `rx_${Date.now()}`;
-      if (pkt.type === "SOS") raiseSosAlert(inPktId, pkt.srcCallsign || srcId, text);
+      let sos = null;
+      if (pkt.type === "SOS") {
+        sos = sosBook.receive({ srcId, packetId: pkt.packetId, payload: pkt.payload || "", confirmed: gate.confirmed });
+        if (!sos.isNew) return;
+        if (sos.alert) raiseSosAlert(srcId, pkt.srcCallsign || srcId, text);
+      }
       if (!again) appendMessage({
         sos: pkt.type === "SOS",
+        sosFrom: srcId,
+        sosAt: Number(pkt.timestamp ?? pkt.ts) || Date.now(),
+        sosConfirmed: gate.confirmed,
         packetId: inPktId,
         threadId,
         sender: pkt.srcCallsign || srcId,
@@ -1219,9 +1258,9 @@ async function boot() {
     if (!state.isLocalHost) return;
     const tokenStatusEl = document.getElementById("portalTokenStatus");
     if (!portalAuthToken) {
-      transportPill.textContent = "HOTSPOT PORTAL (TOKEN REQUIRED)";
+      transportPill.textContent = t("pillTokenReq");
       if (tokenStatusEl) {
-        tokenStatusEl.textContent = "Scan the host Portal QR or paste the session token below to unlock local API & WebSocket.";
+        tokenStatusEl.textContent = t("portalScan");
       }
       return;
     }
@@ -1237,9 +1276,9 @@ async function boot() {
         })
       });
       if (regRes.status === 401 || regRes.status === 403) {
-        transportPill.textContent = "HOTSPOT PORTAL (INVALID TOKEN)";
+        transportPill.textContent = t("pillTokenBad");
         if (tokenStatusEl) {
-          tokenStatusEl.textContent = "Session token rejected (401). Rescan the Android host's Portal QR code.";
+          tokenStatusEl.textContent = t("tokenRejected");
         }
         return;
       }
@@ -1252,7 +1291,7 @@ async function boot() {
           } catch {}
         }
         if (tokenStatusEl) {
-          tokenStatusEl.textContent = `Session authenticated and bound to ${state.nodeId}.`;
+          tokenStatusEl.textContent = t("sessionBound", { id: state.nodeId });
         }
       }
     } catch {}
@@ -1300,15 +1339,16 @@ async function boot() {
       const info = await infoRes.json();
       if (!info || !info.pulsemeshHost) return;
       state.isLocalHost = true;
-      transportPill.textContent = `HOTSPOT HOST (${info.callsign || "Android"})`;
+      transportPill.textContent = t("pillHost", { name: info.callsign || "Android" });
+      const walkie = document.getElementById("walkiePrivacy");
+      walkie.textContent = t("walkieNearby");
+      walkie.dataset.i18n = "walkieNearby";
 
       const tlsFpEl = document.getElementById("portalTlsFpBox");
       if (tlsFpEl && info.tlsFingerprintSha256) {
         const hostFp = String(info.tlsFingerprintSha256).trim();
         const matchesExpected = !expectedPortalTlsFp || hostFp.toUpperCase() === expectedPortalTlsFp.toUpperCase();
-        tlsFpEl.textContent = matchesExpected
-          ? `30-Day Leaf TLS SHA-256: ${hostFp}`
-          : `WARNING: Host TLS fingerprint mismatch! Host=${hostFp}`;
+        tlsFpEl.textContent = t(matchesExpected ? "fpOk" : "fpMismatch", { fp: hostFp });
       }
 
       // Probe Offline P2P APK Beaming metadata
@@ -1318,7 +1358,7 @@ async function boot() {
         .then((apk) => {
           if (apk && apk.available) {
             const mb = (Number(apk.sizeBytes || 0) / (1024 * 1024)).toFixed(2);
-            apkBox.textContent = `Ready: ${apk.fileName || "pulsemesh.apk"} (${mb} MB) • SHA-256: ${String(apk.sha256 || "").slice(0, 16)}...`;
+            apkBox.textContent = t("apkReady", { file: apk.fileName || "pulsemesh.apk", mb, sha: String(apk.sha256 || "").slice(0, 16) });
           }
         })
         .catch(() => {});
@@ -1448,7 +1488,7 @@ async function boot() {
         roomPacket = key ? await sealSignalForChannelRoom(out, key) : null;
         if (!roomPacket) {
           const st = document.getElementById("qrScannerStatus");
-          if (st) st.textContent = "No key for this contact yet, so the call was not sent. Wait for them to appear or scan their QR.";
+          if (st) st.textContent = t("callNoKey");
           return "none";
         }
       }
@@ -1473,7 +1513,11 @@ async function boot() {
       return "none";
     }
   }
-  const sendRawIfAllowed = async (pkt) => { if (await contacts.mayWrite(pkt?.dstNodeId)) copiesOf(pkt).forEach(({ copy }) => cfSendRaw(copy)); };
+  // Call signals never go out raw: unsigned they count for nothing, and their set-up names my network addresses.
+  const sendRawIfAllowed = async (pkt) => {
+    if (PRIVATE_SIGNAL_TYPES.has(pkt?.type)) return;
+    if (await contacts.mayWrite(pkt?.dstNodeId)) copiesOf(pkt).forEach(({ copy }) => cfSendRaw(copy));
+  };
   cfRealtime.send = (pkt) => {
     routeRelayPacket(pkt);
     sendRawIfAllowed(pkt);
@@ -1526,7 +1570,7 @@ async function boot() {
   let channelStatus = "idle";
   function updateTransportPill() {
     if (state.isLocalHost) return;
-    transportPill.textContent = `CF REALTIME: ${String(cfStatus).toUpperCase()} \u00b7 CHANNEL: ${String(channelStatus).toUpperCase()}`;
+    transportPill.textContent = t("cfPill", { a: label(cfStatus).toUpperCase(), b: label(channelStatus).toUpperCase() });
   }
 
   const CHANNEL_PRESENCE_TYPES = new Set(["HEARTBEAT", "GPS_BEACON", "KEY_ANNOUNCE", "NODE_REPLACED"]);
@@ -1635,18 +1679,61 @@ async function boot() {
   const voiceStatusBox = document.getElementById("voiceStatusBox");
   const remoteAudioEl = document.getElementById("remoteCallAudio");
 
+  const CALL_MARKS_KEY = "pm_call_marks_v1";
+  const callMarks = new Set(storedJson(localStorage, CALL_MARKS_KEY).load() || []);
+  const callPrivacy = document.getElementById("callPrivacy");
+  const nameOf = (id) => state.peers.get(normId(id))?.callsign || id;
+
+  /** Says why there is no call, on the calls page and in the contact's chat. */
+  function callNotice(peerId, key) {
+    voiceStatusBox.textContent = t(key, { name: nameOf(peerId) });
+    if (keyBook.get(peerId)) systemLine(peerId, key, "VOICE CALL");
+  }
+
   const voiceHub = createVoiceHub({
     getCredentials: () => ({
       relayBase: DEFAULT_CLOUDFLARE_RELAY,
       username: state.claimedUsername,
       authToken: state.authToken
     }),
-    sendSignal: (peerId, type, payload) => {
-      const pkt = { dstNodeId: peerId, type, payload, srcNodeId: state.nodeId, srcCallsign: state.callsign };
-      if (!sendLocalHostPacket(pkt)) {
-        cfRealtime.send(pkt);
+    me: () => ({ nodeId: state.nodeId, pubKeyB64: state.pubKeyB64 }),
+    contact: (peerId) => {
+      const rec = keyBook.get(peerId);
+      const thread = `dm_${canonicalId(peerId)}`;
+      return {
+        key: rec?.key || "",
+        name: nameOf(peerId),
+        blocked: rec?.pending ? "waiting" : rec?.keyChanged ? "changed" : "",
+        // Somebody whose QR code was scanned, or with whom there is a chat. Being heard nearby is not enough.
+        isContact: Boolean(rec?.verified) || state.messages.some((m) => !m.system && normId(m.threadId) === normId(thread))
+      };
+    },
+    isHotspotPage: () => state.isLocalHost,
+    marks: {
+      has: (key) => callMarks.has(key),
+      add: (key) => {
+        if (callMarks.has(key)) return;
+        callMarks.add(key);
+        storedJson(localStorage, CALL_MARKS_KEY).save([...callMarks].slice(-200));
       }
     },
+    sendSignal: async (peerId, type, payload) => {
+      const pkt = { dstNodeId: peerId, type, payload, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+      if (await sendLocalHostPacket(pkt)) return "local";
+      return cfRealtime.sendRouted(pkt);
+    },
+    announceKey: async (peerId) => {
+      const spk = await ensureActiveSignedPreKey(false);
+      cfRealtime.send({
+        dstNodeId: peerId, type: "KEY_ANNOUNCE", payload: buildKeyAnnouncePayload(state.pubKeyB64, spk),
+        senderPubKey: state.pubKeyB64, srcNodeId: state.nodeId, srcCallsign: state.callsign
+      });
+    },
+    askKey: (peerId) => cfRealtime.send({
+      dstNodeId: peerId, type: "KEY_REQ", payload: state.pubKeyB64 || "", senderPubKey: state.pubKeyB64 || "",
+      srcNodeId: state.nodeId, srcCallsign: state.callsign
+    }),
+    onNotice: callNotice,
     onRemoteAudioStream: (stream) => {
       remoteAudioEl.srcObject = stream;
     },
@@ -1656,39 +1743,47 @@ async function boot() {
       callTimerLabel.textContent = `${mm}:${ss}`;
       const ringingBtns = document.getElementById("callRingButtons");
       if (ringingBtns) ringingBtns.style.display = cs.status === "ringing" ? "flex" : "none";
-      if (cs.status === "ringing") {
-        callPeerLabel.textContent = (state.peers.get(normId(cs.peerId))?.callsign) || cs.peerId || "Peer";
-        if (!callDialog.open) callDialog.showModal();
-        voiceStatusBox.textContent = "Incoming call";
-      } else if (cs.status === "calling" || cs.status === "connecting" || cs.status === "connected") {
-        callPeerLabel.textContent = cs.peerId || "Peer";
-        if (!callDialog.open) callDialog.showModal();
-        voiceStatusBox.textContent = `Call ${cs.status.toUpperCase()} (${mm}:${ss})`;
-      } else {
+      if (cs.status === "idle") {
+        remoteAudioEl.srcObject = null;
         if (callDialog.open) callDialog.close();
-        voiceStatusBox.textContent = cs.error || "Voice Hub ready (WebRTC Opus + TURN).";
+        voiceStatusBox.textContent = cs.error ? t(cs.error, { name: nameOf(cs.peerId) }) : t("hubReady");
+      } else {
+        callPeerLabel.textContent = cs.name || t("peer");
+        // Written only when it changes, so that a screen reader hears each state once.
+        const privacy = t(cs.encrypted ? "callEncrypted" : "callSettingUp");
+        const privacyText = callPrivacy.querySelector("span");
+        if (privacyText.textContent !== privacy) privacyText.textContent = privacy;
+        callPrivacy.classList.toggle("locked", Boolean(cs.encrypted));
+        if (!callDialog.open) {
+          // The call goes on top of an SOS alert, which comes back after it.
+          callDialog.showModal();
+          if (sosAlert.open) showSosAlert();
+        }
+        voiceStatusBox.textContent = cs.status === "ringing"
+          ? t("incomingCall")
+          : t("callStatus", { status: label(cs.status).toUpperCase(), time: `${mm}:${ss}` });
       }
     }
   });
+  // Escape must not hide the buttons of a call that goes on.
+  callDialog.addEventListener("cancel", (e) => e.preventDefault());
+  callDialog.addEventListener("close", showSosAlert);
 
   document.getElementById("startWebRtcCallBtn").addEventListener("click", () => {
     const target = voicePeerSelect.value;
     if (!target) {
-      voiceStatusBox.textContent = "Discover or add a peer before placing a WebRTC call.";
+      voiceStatusBox.textContent = t("needPeer");
       return;
     }
     voiceHub.startCall(target);
   });
   document.getElementById("callMuteBtn").addEventListener("click", (e) => {
     const muted = voiceHub.toggleMute();
-    e.currentTarget.textContent = muted ? "Unmute" : "Mute";
+    e.currentTarget.textContent = t(muted ? "unmute" : "mute");
   });
   document.getElementById("callHangupBtn").addEventListener("click", () => voiceHub.endCall(true));
   document.getElementById("callAcceptBtn")?.addEventListener("click", () => voiceHub.acceptIncoming());
-  document.getElementById("callDeclineBtn")?.addEventListener("click", () => {
-    voiceHub.declineIncoming();
-    if (callDialog.open) callDialog.close();
-  });
+  document.getElementById("callDeclineBtn")?.addEventListener("click", () => voiceHub.declineIncoming());
 
   // v2.1.2 Audio Output Routing Selector (Headset / Bluetooth / Speaker via setSinkId where supported)
   const audioOutputSelect = document.getElementById("audioOutputSelect");
@@ -1715,13 +1810,13 @@ async function boot() {
         sel.textContent = "";
         const defOpt = document.createElement("option");
         defOpt.value = "default";
-        defOpt.textContent = "Headset / System Default";
+        defOpt.textContent = t("headsetDefault");
         sel.appendChild(defOpt);
         for (const out of outputs) {
           if (!out.deviceId || out.deviceId === "default") continue;
           const opt = document.createElement("option");
           opt.value = out.deviceId;
-          opt.textContent = out.label || `Audio Output (${out.deviceId.slice(0, 6)})`;
+          opt.textContent = out.label || t("audioOutput", { id: out.deviceId.slice(0, 6) });
           sel.appendChild(opt);
         }
         if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
@@ -1772,7 +1867,7 @@ async function boot() {
         appendMessage({
           threadId: here(),
           sender: "System",
-          text: "Requested peer public key (KEY_REQ). Retry once key exchange completes.",
+          text: t("keyRequested"),
           transport: "ZERO-TRUST",
           isSelf: false,
           system: true
@@ -1821,7 +1916,7 @@ async function boot() {
         appendMessage({
           threadId: here(),
           sender: "Security",
-          text: `secure session could not be established (${errName})`,
+          text: t("sessionFailed", { err: errName }),
           transport: "SESSION FAILED",
           isSelf: false
         });
@@ -1835,7 +1930,7 @@ async function boot() {
         appendMessage({
           threadId: here(),
           sender: "Security",
-          text: "Set a team channel passphrase (8+ chars) or scan a PMCK3 channel key QR in Settings before sending encrypted channel broadcasts.",
+          text: t("needChannelKey"),
           transport: "KEY REQUIRED",
           isSelf: false
         });
@@ -1918,7 +2013,7 @@ async function boot() {
   // Top PING & SOS buttons
   document.getElementById("topPingBtn").addEventListener("click", () => {
     sendLocalHostPacket({ type: "HEARTBEAT", dstNodeId: "ALL", payload: "PING" });
-    mapStatusPill.textContent = "Mesh ping transmitted.";
+    mapStatusPill.textContent = t("pingSent");
   });
   // v2.0.0 Theme Preset & 3-State Color Scheme Override (per modern-web-guidance dark-mode-toggle)
   const colorSchemeMeta = document.querySelector("meta[name=\"color-scheme\"]");
@@ -1960,23 +2055,44 @@ async function boot() {
   // v2.0.0 Emergency SOS Kit Dialog (Broadcast SOS, Web Audio Rescue Siren, "I am Safe" Check-In)
   const sosDialog = document.getElementById("sosDialog");
   const webSiren = createWebEmergencySiren();
+  const ownSos = createOwnSos({ load: () => loadConfig().sosActive, save: (on) => saveConfig({ sosActive: on }) });
+  const sosCancelBtn = document.getElementById("sosCancelBtn");
+  /** Over the hotspot and over the relay, like the SOS itself. */
+  function sendToAll(pkt) {
+    sendLocalHostPacket(pkt);
+    cfRealtime.send({ ...pkt, srcNodeId: state.nodeId, srcCallsign: state.callsign });
+  }
+  function cancelOwnSos() {
+    const clear = ownSos.cancel(state.callsign);
+    if (!clear) return;
+    appendMessage({ packetId: clear.packetId, sender: state.callsign, text: clear.payload, transport: "SOS", isSelf: true });
+    sendToAll(clear);
+  }
   document.getElementById("topSosBtn").addEventListener("click", () => {
+    sosCancelBtn.hidden = !ownSos.isActive();
     sosDialog?.showModal();
   });
   document.getElementById("sosBroadcastBtn")?.addEventListener("click", () => {
-    const sosText = `EMERGENCY SOS from ${state.callsign} (${state.nodeId}) • GPS ${state.lat?.toFixed(5) || "0"}, ${state.lon?.toFixed(5) || "0"}`;
-    appendMessage({ threadId: "channel_primary", sender: state.callsign, text: sosText, transport: "SOS", isSelf: true });
-    sendLocalHostPacket({ type: "SOS", dstNodeId: "ALL", payload: sosText });
-    cfRealtime.send({ dstNodeId: "ALL", type: "SOS", payload: sosText, srcNodeId: state.nodeId, srcCallsign: state.callsign });
+    const sosText = `EMERGENCY SOS from ${state.callsign} (${state.nodeId}) • GPS ${state.userLat?.toFixed(5) || "0"}, ${state.userLon?.toFixed(5) || "0"}`;
+    const packetId = `sos_${Date.now()}`;
+    ownSos.raise();
+    appendMessage({ packetId, threadId: "channel_primary", sender: state.callsign, text: sosText, transport: "SOS", isSelf: true });
+    sendToAll({ packetId, type: "SOS", dstNodeId: "ALL", payload: sosText });
+    sosDialog?.close();
+  });
+  sosCancelBtn.addEventListener("click", () => {
+    webSiren.stop();
+    cancelOwnSos();
     sosDialog?.close();
   });
   document.getElementById("sosSirenBtn")?.addEventListener("click", (e) => {
     webSiren.toggle();
-    e.currentTarget.textContent = webSiren.isActive() ? "STOP RESCUE SIREN" : "Toggle Rescue Siren (Web Audio)";
+    e.currentTarget.textContent = t(webSiren.isActive() ? "sirenStop" : "sirenToggle");
   });
   document.getElementById("sosImSafeBtn")?.addEventListener("click", () => {
     webSiren.stop();
-    const safeText = buildSafeCheckInText(state.callsign, state.lat, state.lon);
+    cancelOwnSos();
+    const safeText = buildSafeCheckInText(state.callsign, state.userLat, state.userLon);
     appendMessage({ threadId: "channel_primary", sender: state.callsign, text: safeText, transport: "CHECK-IN", isSelf: true });
     sendLocalHostPacket({ type: "CHAT", dstNodeId: "ALL", payload: safeText });
     sosDialog?.close();
@@ -2023,12 +2139,12 @@ async function boot() {
       renderMessages();
       selectTab("chats");
       openChat();
-      qrStatus.textContent = `Connected to ${parsed.callsign} (${peer.nodeId})`;
+      qrStatus.textContent = t("connectedTo", { name: parsed.callsign, id: peer.nodeId });
       qrDialog?.close();
     } else if (parsed.kind === "verify") {
-      qrStatus.textContent = `Safety Number QR scanned for ${parsed.peer} (${parsed.safetyNumber.slice(0, 10)}...)`;
+      qrStatus.textContent = t("safetyScanned", { peer: parsed.peer, num: parsed.safetyNumber.slice(0, 10) });
     } else {
-      qrStatus.textContent = "Unrecognized QR format. Expected pulsemesh://join?... or @username.";
+      qrStatus.textContent = t("qrUnknown");
     }
   };
   const camScanner = createCameraQrScanner(qrVideo, applyParsedQr, (msg) => {
@@ -2054,10 +2170,10 @@ async function boot() {
     const uri = `pulsemesh://join?id=${encodeURIComponent(state.nodeId)}&name=${encodeURIComponent(state.callsign)}${u}${k}${spkPart}${wsPart}`;
     try {
       await navigator.clipboard.writeText(uri);
-      qrStatus.textContent = "Copied your PulseMesh invite URI to clipboard.";
+      qrStatus.textContent = t("inviteCopied");
     } catch {
       if (qrManualInput) qrManualInput.value = uri;
-      qrStatus.textContent = "Invite URI placed in the input box below.";
+      qrStatus.textContent = t("invitePlaced");
     }
   });
   document.getElementById("applyQrUriBtn")?.addEventListener("click", () => {
@@ -2077,10 +2193,11 @@ async function boot() {
     const peer = state.peers.get(normId(peerId));
     const sn = await safetyNumberFor(state.nodeId, state.pubKeyB64, peer);
     if (safetySub) {
+      // Looking at the number is how a user checks a key that changed.
+      if (sn && peer) keyBook.set(peer.nodeId, { keyChanged: "" });
       safetySub.textContent = sn
-        ? `Compare these 12 five-digit blocks with ${peer.callsign || peerId} (the same as in the Android app).`
-        : "No safety number yet, because their key is not known here. Scan the code on their phone. / " +
-          "Δεν υπάρχει ακόμα αριθμός ασφαλείας, γιατί το κλειδί τους δεν είναι γνωστό εδώ. Σαρώστε τον κωδικό στο τηλέφωνό τους.";
+        ? t("safetyCompare", { name: peer?.callsign || peerId })
+        : t("safetyNoKey");
     }
     if (safetyGrid) {
       safetyGrid.innerHTML = "";
@@ -2121,7 +2238,7 @@ async function boot() {
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      appendMessage({ threadId: state.activeThreadId, sender: "System", text: "Voice note recording requires HTTPS or iOS Root CA trust.", transport: "AUDIO", isSelf: false });
+      appendMessage({ threadId: state.activeThreadId, sender: "System", text: t("voiceNoteHttps"), transport: "AUDIO", isSelf: false });
       return;
     }
     const noteThread = state.activeThreadId;
@@ -2134,7 +2251,7 @@ async function boot() {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(recordedChunks, { type: activeRecorder.mimeType || "audio/webm" });
         const url = URL.createObjectURL(blob);
-        appendMessage({ threadId: movedThreads.get(noteThread) || noteThread, sender: state.callsign, text: `[Voice Note ${(blob.size / 1024).toFixed(1)} KB]`, transport: "VOICE NOTE", isSelf: true });
+        appendMessage({ threadId: movedThreads.get(noteThread) || noteThread, sender: state.callsign, text: t("voiceNoteMsg", { kb: (blob.size / 1024).toFixed(1) }), transport: "VOICE NOTE", isSelf: true });
         const log = document.getElementById("messageLogContainer");
         if (log && state.activeThreadId === (movedThreads.get(noteThread) || noteThread)) {
           const audioEl = document.createElement("audio");
@@ -2148,7 +2265,7 @@ async function boot() {
       activeRecorder.start();
       voiceNoteBtn.textContent = "⏹";
     } catch (err) {
-      appendMessage({ threadId: noteThread, sender: "System", text: `Mic error: ${err.message || err}`, transport: "AUDIO", isSelf: false });
+      appendMessage({ threadId: noteThread, sender: "System", text: t("micError", { err: err.message || err }), transport: "AUDIO", isSelf: false });
     }
   });
 
@@ -2159,7 +2276,7 @@ async function boot() {
     appendMessage({
       threadId: state.activeThreadId,
       sender: state.callsign,
-      text: `[Attachment: ${file.name} (${(file.size / 1024).toFixed(1)} KB)]`,
+      text: t("attachment", { name: file.name, kb: (file.size / 1024).toFixed(1) }),
       transport: "FILE",
       isSelf: true
     });
@@ -2195,7 +2312,7 @@ async function boot() {
       }
     }
     mapCtrl.render();
-    mapStatusPill.textContent = `Imported ${imported} GPX points from ${file.name}.`;
+    mapStatusPill.textContent = t("gpxImported", { n: imported, name: file.name });
   });
 
   // v2.0.0 Encrypted Offline .pmbackup Export & Import
@@ -2217,9 +2334,9 @@ async function boot() {
       a.href = URL.createObjectURL(blob);
       a.download = `pulsemesh_${state.callsign.replace(/[^a-zA-Z0-9_-]/g, "") || "node"}.pmbackup`;
       a.click();
-      if (backupStatusNote) backupStatusNote.textContent = "Exported AES-256-GCM encrypted .pmbackup.";
+      if (backupStatusNote) backupStatusNote.textContent = t("backupExported");
     } catch (err) {
-      if (backupStatusNote) backupStatusNote.textContent = err.message || "Export failed.";
+      if (backupStatusNote) backupStatusNote.textContent = err.message || t("exportFailed");
     }
   });
   document.getElementById("importBackupFileInput")?.addEventListener("change", async (e) => {
@@ -2257,9 +2374,9 @@ async function boot() {
         privKeyB64: state.privKeyB64
       });
       refreshHeaderIdentity();
-      if (backupStatusNote) backupStatusNote.textContent = `Restored ${state.callsign} (${state.nodeId}) from .pmbackup.`;
+      if (backupStatusNote) backupStatusNote.textContent = t("restored", { name: state.callsign, id: state.nodeId });
     } catch (err) {
-      if (backupStatusNote) backupStatusNote.textContent = `Restore failed: ${err.message || err}`;
+      if (backupStatusNote) backupStatusNote.textContent = t("restoreFailed", { err: err.message || err });
     }
   });
 
@@ -2317,14 +2434,10 @@ async function boot() {
     accountSecretInput.setAttribute("minlength", accountRecoverMode ? "4" : "12");
     accountSecretInput.setAttribute("pattern", accountRecoverMode ? "^.{4,128}$" : "^(?!\\d+$).{12,128}$");
     if (accountSecretHint) {
-      accountSecretHint.textContent = accountRecoverMode
-        ? "Enter your 12+ character passphrase, legacy secret, or PMRK-... Recovery Key."
-        : "Create a 12+ character non-numeric passphrase (short PINs are never used for vaults).";
+      accountSecretHint.textContent = t(accountRecoverMode ? "secretHintLogin" : "secretHintSignup");
     }
     accountSubmitBtn.textContent = accountRecoverMode ? t("signInSubmitBtn") : t("claimSubmitBtn");
-    accountStatusBox.textContent = accountRecoverMode
-      ? "Mode: Log In to an existing @username account"
-      : "Mode: Sign Up for a new @username account";
+    accountStatusBox.textContent = t(accountRecoverMode ? "modeLoginStatusExisting" : "modeSignupStatusNew");
   }
 
   function openAccountDialog() {
@@ -2332,7 +2445,7 @@ async function boot() {
     accountUsernameInput.value = state.claimedUsername || "";
     accountSecretInput.value = "";
     accountSecretInput.type = "password";
-    if (toggleAccountSecretBtn) toggleAccountSecretBtn.textContent = "Show";
+    if (toggleAccountSecretBtn) toggleAccountSecretBtn.textContent = t("show");
     accountDialog.showModal();
   }
 
@@ -2385,9 +2498,9 @@ async function boot() {
     toggleAccountSecretBtn.addEventListener("click", () => {
       const showing = accountSecretInput.type === "text";
       accountSecretInput.type = showing ? "password" : "text";
-      toggleAccountSecretBtn.textContent = showing ? "Show" : "Hide";
+      toggleAccountSecretBtn.textContent = t(showing ? "show" : "hide");
       toggleAccountSecretBtn.setAttribute("aria-pressed", showing ? "false" : "true");
-      toggleAccountSecretBtn.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+      toggleAccountSecretBtn.setAttribute("aria-label", t(showing ? "showPassword" : "hidePassword"));
     });
   }
   if (closeAccountDialogBtn) {
@@ -2408,7 +2521,7 @@ async function boot() {
     const uname = normalizeUsername(accountUsernameInput.value);
     const secret = accountSecretInput.value.trim();
     accountSubmitBtn.disabled = true;
-    accountStatusBox.textContent = accountRecoverMode ? `Logging in as @${uname}...` : `Signing up @${uname}...`;
+    accountStatusBox.textContent = t(accountRecoverMode ? "loggingIn" : "signingUp", { name: uname });
     try {
       if (accountRecoverMode) {
         const previous = { nodeId: state.nodeId, privKeyB64: state.privKeyB64, pubKeyB64: state.pubKeyB64 };
@@ -2442,7 +2555,7 @@ async function boot() {
           pubKeyB64: state.pubKeyB64,
           vaultPassphraseV3Upgraded: secret.length >= 12 && !/^\d+$/.test(secret)
         });
-        accountStatusBox.textContent = `Logged in as @${username}!`;
+        accountStatusBox.textContent = t("loggedIn", { name: username });
       } else {
         const res = await claimUsernameAccount({
           username: uname,
@@ -2455,14 +2568,14 @@ async function boot() {
         state.claimedUsername = res.username;
         state.authToken = res.authToken;
         saveConfig({ claimedUsername: state.claimedUsername, authToken: state.authToken, vaultPassphraseV3Upgraded: true });
-        accountStatusBox.textContent = `Signed up @${res.username}! Save Recovery Key: ${res.recoveryKey}`;
+        accountStatusBox.textContent = t("signedUp", { name: res.username, key: res.recoveryKey });
       }
       refreshHeaderIdentity();
       refreshRelayRecord();
       cfRealtime.connect();
       startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
     } catch (err) {
-      accountStatusBox.textContent = `Error: ${err?.message || "Request failed"}`;
+      accountStatusBox.textContent = t("errorMsg", { err: err?.message || t("requestFailed") });
     } finally {
       accountSubmitBtn.disabled = false;
     }
@@ -2477,9 +2590,9 @@ async function boot() {
         username: state.claimedUsername,
         authToken: state.authToken
       });
-      pushStatusNote.textContent = `Web Push enabled for @${state.claimedUsername} (${isStandalonePwa() ? "Standalone PWA" : "Browser"}).`;
+      pushStatusNote.textContent = t("pushEnabled", { name: state.claimedUsername, kind: isStandalonePwa() ? t("standalonePwa") : t("browser") });
     } catch (err) {
-      pushStatusNote.textContent = err?.message || "Failed to enable Web Push.";
+      pushStatusNote.textContent = err?.message || t("pushFailed");
     }
   });
   document.getElementById("disablePushBtn").addEventListener("click", async () => {
@@ -2488,7 +2601,7 @@ async function boot() {
       username: state.claimedUsername,
       authToken: state.authToken
     });
-    pushStatusNote.textContent = "Web Push disabled.";
+    pushStatusNote.textContent = t("pushDisabled");
   });
 
   renderPeersAndThreads();
@@ -2507,7 +2620,7 @@ async function boot() {
     vaultUpgradeForm?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const nextPass = String(vaultUpgradeInput?.value || "").trim();
-      if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = "Re-encrypting PV3 vault...";
+      if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("reencrypting");
       try {
         const upRes = await updateAccountVaultPassphrase({
           relayBase: DEFAULT_CLOUDFLARE_RELAY,
@@ -2520,10 +2633,10 @@ async function boot() {
           newPassphrase: nextPass
         });
         saveConfig({ vaultPassphraseV3Upgraded: true });
-        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = `Upgraded @${upRes.username}! New Recovery Key: ${upRes.recoveryKey}`;
+        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("upgraded", { name: upRes.username, key: upRes.recoveryKey });
         setTimeout(() => vaultUpgradeDialog?.close(), 1200);
       } catch (err) {
-        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = `Error: ${err?.message || "Update failed"}`;
+        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("errorMsg", { err: err?.message || t("updateFailed") });
       }
     });
     // The upgrade popup is retired: existing accounts keep unlocking with their current passphrase.
