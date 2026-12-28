@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.service.RelayLocationPolicy
+import com.kostadinosk.pulsemesh.service.SendProbe
 import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.util.DevicePreferences
@@ -131,6 +132,24 @@ class RelayLocationPolicyTest {
         assertEquals("MESH_HEARTBEAT", json.getString("payload"))
         val sent = own.copy(payload = json.getString("payload"), headerSig = json.getString("sig"))
         assertTrue(SignedMeshPacketGuard.verifyPacketHeader(sent, vm.prefs.ecPublicKey))
+    }
+
+    @Test
+    fun `map tile requests and tiles never go to the internet room`() {
+        val vm = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
+        vm._uiState.update { it.copy(isInternetEnabled = true) }
+        val sent = java.util.concurrent.CopyOnWriteArrayList<SendProbe.Sent>()
+        SendProbe.listener = { sent += it }
+        try {
+            for (type in listOf("TILE_REQ", "MAP_TILE_SYNC", "CHAT")) {
+                vm.meshNetworkService.broadcastPacket(chat("""{"z":15,"x":18530,"y":12630}""").copy(type = type, packetId = "p_$type"))
+            }
+            val room = sent.filter { it.link == SendProbe.Link.ROOM }
+            assertEquals(1, room.size)
+            assertTrue(room.single().text.contains("p_CHAT"))
+        } finally {
+            SendProbe.listener = null
+        }
     }
 
     @Test

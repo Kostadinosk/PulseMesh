@@ -32,6 +32,9 @@ internal fun relayStatusText(internetOn: Boolean, relayConfigured: Boolean, hasU
         else -> "Internet relay: connected"
     }
 
+/** Which map tiles are asked for and sent shows the viewed area. They stay between neighbours. */
+private val MESH_ONLY_TYPES = setOf("TILE_REQ", "MAP_TILE_SYNC")
+
 /**
  * Live Hybrid Cross-Device Mesh Network Service using ntfy.sh JSON Pub/Sub.
  * Strictly guarded by isInternetEnabled(): when Off-Grid Mode is active (isInternetEnabled == false),
@@ -570,7 +573,7 @@ class LiveMeshNetworkService(
      * Broadcasts a real encrypted JSON mesh packet to all active devices on the channel
      */
     fun broadcastPacket(packet: WireMeshPacket) {
-        if (!isInternetEnabled()) return
+        if (!isInternetEnabled() || packet.type in MESH_ONLY_TYPES) return
         SendProbe.note(SendProbe.Link.ROOM, packet)
         seenPacketIds.put(packetCopyKey(packet))
         scope.launch(Dispatchers.IO) {
