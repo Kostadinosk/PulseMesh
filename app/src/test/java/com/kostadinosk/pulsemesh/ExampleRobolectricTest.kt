@@ -9,6 +9,7 @@ import com.kostadinosk.pulsemesh.model.MapRenderMode
 import com.kostadinosk.pulsemesh.model.VoiceTransportMode
 import com.kostadinosk.pulsemesh.util.RootDetector
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -20,6 +21,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+  @After
+  fun stopPhones() = stopTestPhones()
 
   @Test
   fun `read string from context`() {
@@ -61,7 +65,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify mesh view model state initialization and profile update`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
     val state = viewModel.uiState.value
 
     assertTrue(state.nodes.isNotEmpty())
@@ -124,7 +128,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify 1-tap hands-free duplex call state transitions`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
 
     val peerNode = com.kostadinosk.pulsemesh.model.MeshNode(
         id = "0x9B1C",
@@ -197,7 +201,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify pure off-grid transport toggle and packet counters`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
     viewModel.setMeshPassphrase("iso_offgrid_${System.nanoTime()}")
     viewModel.toggleInternetEnabled(false) // fresh installs start hybrid (v2.2.6); begin from off-grid
 
@@ -214,7 +218,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify whatsapp style conversations and persistent chat storage`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
 
     // Check pinned channels exist
     val convos = viewModel.uiState.value.conversations
@@ -347,7 +351,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify hybrid mode toggling and transport synchronization`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
     viewModel.setMeshPassphrase("iso_hybrid_${System.nanoTime()}")
 
     // Fresh installs start hybrid (v2.2.6); begin this test from off-grid
@@ -509,7 +513,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify proven 12-byte 0xCAFE BLE Manufacturer Data beacon and 0xCAFF Callsign scan response`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val phone1Vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val phone1Vm = testPhone(app).also { it.enforceCallSignatures = false }
 
     val beacon12 = com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.pack12ByteCafeBeacon(
         nodeIdHex = "0x9B1C",
@@ -548,7 +552,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify strict CALL_ACCEPT without auto-connect, voice that never answers a call, and strict filter against placeholders`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
 
     // 1. Verify hard security filter rejects "---", "———", "Peer Node", "Remote Operator", "Unknown", "Bot"
     for (fakeCallsign in listOf("---", "———", "—", "--", "N/A", "Peer Node", "Remote Operator", "Unknown", "Bot", "Peer-0x1234")) {
@@ -680,7 +684,7 @@ class ExampleRobolectricTest {
         getBatteryPercent = { 85 }
     )
 
-    val phone2ViewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val phone2ViewModel = testPhone(app).also { it.enforceCallSignatures = false }
     phone2ViewModel.saveDeviceProfile(
         callsign = "Bravo-2",
         nodeId = "0x2222",
@@ -849,7 +853,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify multi-hop flood routing TTL=7 dedup, hop increment, targeted call vs group call, and 16kHz audio downsampling`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val nodeBViewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val nodeBViewModel = testPhone(app).also { it.enforceCallSignatures = false }
     nodeBViewModel.saveDeviceProfile(
         callsign = "Node-Bravo",
         nodeId = "0x2222",
@@ -973,7 +977,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify multi-peer group chat creation and random per-group key ECDH wrapping`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
 
     val group = viewModel.createMeshGroup("Squad Alpha", listOf("0x9B1C", "0x8C3E"))
     assertTrue(group.groupId.isNotBlank())
@@ -1044,7 +1048,7 @@ class ExampleRobolectricTest {
 
     // Store-and-Forward DTN Outbox persistence (up to 50 packets)
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
     viewModel.sendMessageInThread("channel_primary", "DTN Mule Test Packet #1")
 
     val dtnSnapshot = viewModel.getPendingDtnPacketsSnapshot()
@@ -1064,7 +1068,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify decoupled instant sub-1s peer registration, deterministic GATT role staggering, 45s peer pruning, and shared tactical map pins`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
     viewModel.saveDeviceProfile(
         callsign = "Kilo-1",
         nodeId = "0x4444",
@@ -1132,7 +1136,7 @@ class ExampleRobolectricTest {
     assertEquals(expectedWifiAwareDefault, viewModel.uiState.value.wifiAwareEnabled)
 
     // 5. Verify Shared Tactical Map Pin broadcast & reception (RALLY, HAZARD, SUPPLY, SOS)
-    val peerVm = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val peerVm = testPhone(app).also { it.enforceCallSignatures = false }
     peerVm.saveDeviceProfile(
         callsign = "Charlie-3",
         nodeId = "0x7777",
@@ -1173,7 +1177,7 @@ class ExampleRobolectricTest {
   @Test
   fun `verify zero GATT heartbeats, 1500ms UI state throttling, relay flood suppression, CHAT_ACK delivery, and 300ms pure-BLE voice codec`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
     viewModel.saveDeviceProfile(
         callsign = "Kilo-1",
         nodeId = "0x1111",
@@ -1326,7 +1330,7 @@ class ExampleRobolectricTest {
 
     // 3. 5 packets/sec per-source relay flood rate limiter
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val viewModel = testPhone(app).also { it.enforceCallSignatures = false }
     viewModel.saveDeviceProfile(
         callsign = "Relay-1",
         nodeId = "0x1111",
@@ -1406,7 +1410,7 @@ class ExampleRobolectricTest {
     assertTrue("Decoded interpolated PCM must carry signal energy", maxDecoded > 1000)
 
     // 3. Verify 1-slot bleVoiceTxChannel (DROP_OLDEST) keeps only newest VOICE frame when congested
-    val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val vm = testPhone(app).also { it.enforceCallSignatures = false }
     vm.saveDeviceProfile(
       callsign = "Kilo-1",
       nodeId = "0x1111",
@@ -1510,7 +1514,7 @@ class ExampleRobolectricTest {
   @Test
   fun testPulseMeshV11Upgrades() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val vm = MeshViewModel(app).also { it.enforceCallSignatures = false }
+    val vm = testPhone(app).also { it.enforceCallSignatures = false }
 
     // 1. Dead-reckoning step advance North (0 deg) increases latitude
     val (nLat, nLon) = com.kostadinosk.pulsemesh.service.TacticalSensorService.stepAdvanceLatLon(37.9838, 23.7275, 0f, strideMeters = 1.0)

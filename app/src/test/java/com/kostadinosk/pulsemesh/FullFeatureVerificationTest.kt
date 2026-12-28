@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +41,9 @@ import java.util.zip.GZIPInputStream
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class FullFeatureVerificationTest {
+
+    @After
+    fun stopPhones() = stopTestPhones()
 
     @Test
     fun `verify live PulseMeshWebServer HTTP 1_1 GZIP Keep-Alive API endpoints and registration`() {
@@ -187,7 +191,7 @@ class FullFeatureVerificationTest {
     @Test
     fun `verify accurate hop counting, multi-hop relay rules, gateway flag, and offline map gateway access`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
         val selfId = vm.uiState.value.localNodeId
 
         // 1. Direct neighbor (wire hops = 0) -> displayed as 1 hop
@@ -293,7 +297,7 @@ class FullFeatureVerificationTest {
             )
         )
 
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
 
         // 1. Unauthenticated deletion (no login, no PIN/recovery) -> DENIED
         val (ok1, msg1) = vm.deleteAllAccountInformation(uname, "", "")
@@ -344,7 +348,7 @@ class FullFeatureVerificationTest {
         )
 
         // 2. Self-chat prevention & CHAT_ACK immediate UI update
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
         val selfId = vm.uiState.value.localNodeId
         vm.selectThread("dm_$selfId")
         assertNotEquals("Must never select self DM thread", "dm_$selfId", vm.uiState.value.selectedThreadId)
@@ -377,7 +381,7 @@ class FullFeatureVerificationTest {
     @Test
     fun `verify v1_3_0 SOS cancel removes red map pins locally and remotely`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
         vm.setManualGpsLocation(37.9838, 23.7275)
 
         // 1. Trigger local SOS -> drops red SOS waypoint
@@ -550,7 +554,7 @@ class FullFeatureVerificationTest {
         assertTrue("Rapid -3.8 hPa drop must trigger STORM WARNING", storm)
         assertEquals("STORM WARNING", label)
 
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
         vm.setManualGpsLocation(37.9838, 23.7275)
 
         // Geofence perimeter breach detection
@@ -621,7 +625,7 @@ class FullFeatureVerificationTest {
     @Test
     fun `verify v1_3_1 duplicate retry CHAT dedupes bubbles and markPacketDelivered handles WEB PORTAL`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
         vm.selectThread("channel_primary")
 
         val pkt = WireMeshPacket(

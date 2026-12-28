@@ -17,11 +17,15 @@ import com.kostadinosk.pulsemesh.service.NodeReplacementProof
 import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import org.junit.After
 import org.junit.Before
 import org.robolectric.Shadows
 
 /** Phones, browsers and the packets they send, for tests about who a packet is really from. */
 abstract class PeerIdentityTestBase {
+
+    @After
+    fun stopPhones() = stopTestPhones()
 
     /** A phone: its ID is the hash of its key, as in every release since 64-bit IDs. */
     class Phone(val keys: E2eeKeyPair, val id: String = TacticalE2eeManager.derive64BitNodeId(keys.publicKeyBase64)) {
@@ -97,7 +101,7 @@ abstract class PeerIdentityTestBase {
 
     protected fun idle() = Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-    protected open fun newViewModel() = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
+    protected open fun newViewModel() = testPhone(ApplicationProvider.getApplicationContext<Application>())
 
     protected fun MeshViewModel.receive(vararg packets: WireMeshPacket) = packets.forEach { handleIncomingPacket(it); idle() }
 

@@ -19,6 +19,7 @@ import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.QrPairingAction
 import com.kostadinosk.pulsemesh.util.QrPairingRouter
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +37,9 @@ import java.security.MessageDigest
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class V155Phase2And3Test {
+
+    @After
+    fun stopPhones() = stopTestPhones()
 
     @Test
     fun testReedSolomonFecCorrectsUpToFourErrorsAndRejectsFive() {
@@ -255,7 +259,7 @@ class V155Phase2And3Test {
     @Test
     fun testQrJoinUriAndViewModelPairingAndCotBridge() {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(ctx)
+        val vm = testPhone(ctx)
         val kp = TacticalE2eeManager.generateKeyPair()
 
         // pulsemesh://join with group invite + inviter pubkey

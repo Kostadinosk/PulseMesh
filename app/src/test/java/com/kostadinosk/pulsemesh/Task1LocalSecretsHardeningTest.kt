@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -50,6 +51,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 @RunWith(RobolectricTestRunner::class)
 class Task1LocalSecretsHardeningTest {
+
+    @After
+    fun stopPhones() = stopTestPhones()
 
     @Test
     fun `verify golden HKDF Wi-Fi Aware and Direct derivation matches web-pwa and rejects invalid secrets`() {
@@ -141,7 +145,7 @@ class Task1LocalSecretsHardeningTest {
     fun `verify QR pairing carries per-pair secret and cleartext HOTSPOT_AUTO_JOIN is rejected by default`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val prefs = DevicePreferences(app)
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
         val secret = TacticalE2eeManager.generatePairLinkSecretBase64()
 
         val peerUri = "pulsemesh://peer?id=0x7788&callsign=Bravo&ws=$secret&tlsfp=11:22:33"

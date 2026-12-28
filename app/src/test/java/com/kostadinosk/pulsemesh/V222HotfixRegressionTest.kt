@@ -23,6 +23,7 @@ import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.controllers.DmEncryptResult
 import com.kostadinosk.pulsemesh.viewmodel.controllers.SecurityController
 import kotlinx.coroutines.flow.update
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -36,6 +37,9 @@ import org.robolectric.Shadows
 
 @RunWith(RobolectricTestRunner::class)
 class V222HotfixRegressionTest {
+
+    @After
+    fun stopPhones() = stopTestPhones()
 
     private class FakeBleRadio : BleRadioTransport {
         private var filters: List<BleFilterSpec> = emptyList()
@@ -164,7 +168,7 @@ class V222HotfixRegressionTest {
     @Test
     fun `two-node E2E simulation covers discovery, key exchange, queued DM flush, signed call, unsigned SOS block, and E2EE Wi-Fi invite`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = MeshViewModel(app)
+        val vm = testPhone(app)
         val prefs = vm.prefs
 
         // Simulate Node B (unpaired, never QR-scanned)
