@@ -16,8 +16,10 @@ All notable changes to PulseMesh are documented in this file.
 - Guests of the hotspot page can use the walkie-talkie, but cannot make private calls.
 - If the security key of a contact changed, check it in the chat before you call.
 - The walkie-talkie cannot be used during a call.
-- **Web app:** calls with 2.5.0 phones are encrypted and work over the relay again (call signals were never sent there). The web app rings only for somebody in your chats or whose QR code you scanned.
-- **Web app:** you can cancel your SOS, and it follows when someone cancels theirs. An SOS no longer covers the buttons of a call or reopens again and again.
+- **Web app:** calls with 2.5.0 phones are encrypted and work over the relay again (call signals were never sent there). The web app never rings for a stranger it has not heard before.
+- **Web app:** the walkie-talkie button works. It is open to everyone on the channel, and the page says so.
+- **Web app:** an SOS and its cancellation from a phone now arrive over the internet relay.
+- **Web app:** you can cancel your SOS, and it follows when someone cancels theirs. An SOS no longer covers the buttons of a call, and a copy of one does not alert twice. An unsigned SOS cannot replace a signed one.
 
 ## [2.4.9] - 2026-12-15
 

@@ -4,35 +4,31 @@
 /** Which SOS opens the alert, what a SOS_CLEAR silences, and this user's own SOS. */
 import { sameId } from "../crypto/peerKeyPolicy.js";
 
-/** Who the user has closed the alert on this often within this time does not open it again until it has passed. */
-const MAX_CLOSED = 2;
-const QUIET_MS = 10 * 60_000;
 const SAME_PACKET_MS = 10 * 60_000;
 const MAX_SEEN = 500;
 
+const sender = (srcId, confirmed) => `${String(srcId).toUpperCase()}:${Boolean(confirmed)}`;
+
+/** The SOS to show for a chat: the latest, but an unproven one never stands in place of its sender's proven one. */
+export function previewSos(rows) {
+  const latest = rows.at(-1);
+  if (!latest || latest.sosConfirmed) return latest || null;
+  return rows.findLast((m) => m.sosConfirmed && sameId(m.sosFrom, latest.sosFrom)) || latest;
+}
+
 export function createSosBook({ now = () => Date.now() } = {}) {
   const seen = new Map();
-  const closed = new Map();
-  const recentCloses = (name) => (closed.get(name) || []).filter((at) => now() - at < QUIET_MS);
-  let shown = new Set();
-  const sender = (sos) => `${String(sos.srcId).toUpperCase()}:${Boolean(sos.confirmed)}`;
 
   return {
-    /** `isNew`: not a copy of one already here. `alert`: it may open, or join, the alert. */
+    /** False only for a copy of one already here: the same packet, or without a packet ID the same words. */
     receive(sos) {
-      // Per sender, so that nobody else's packet hides theirs. Without a packet ID the text tells copies apart.
-      const key = `${sender(sos)}|${sos.packetId || sos.payload}`;
-      if (seen.has(key) && (sos.packetId || now() - seen.get(key) < SAME_PACKET_MS)) return { isNew: false, alert: false };
+      // Per sender, so that nobody else's packet hides theirs.
+      const from = sender(sos.srcId, sos.confirmed);
+      const key = sos.packetId ? `${from}|id|${sos.packetId}` : `${from}|text|${sos.payload}`;
+      if (seen.has(key) && (sos.packetId || now() - seen.get(key) < SAME_PACKET_MS)) return false;
       seen.set(key, now());
       if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value);
-      const alert = recentCloses(sender(sos)).length < MAX_CLOSED;
-      if (alert) shown.add(sender(sos));
-      return { isNew: true, alert };
-    },
-    /** The user closed the alert. */
-    dismiss() {
-      for (const name of shown) closed.set(name, [...recentCloses(name), now()]);
-      shown = new Set();
+      return true;
     },
     /**
      * Ends what [clear] may end in [messages], and returns those rows. It has to be signed by its sender, and it
@@ -40,6 +36,10 @@ export function createSosBook({ now = () => Date.now() } = {}) {
      */
     clear(messages, clear) {
       if (!clear.confirmed) return [];
+      // The same words after a clear are a new SOS.
+      for (const key of [...seen.keys()]) {
+        if ([true, false].some((c) => key.startsWith(`${sender(clear.srcId, c)}|text|`))) seen.delete(key);
+      }
       const ended = messages.filter((m) => m.sos && m.sosFrom && sameId(m.sosFrom, clear.srcId) && !(m.sosAt > clear.timestamp));
       for (const m of ended) m.sos = false;
       return ended;
@@ -49,14 +49,23 @@ export function createSosBook({ now = () => Date.now() } = {}) {
 
 /** Whether this user has an SOS out, kept across a reload so that it can still be cancelled. */
 export function createOwnSos({ load, save }) {
+  let raises = 0;
+  const made = new WeakMap();
   return {
     isActive: () => Boolean(load()),
-    raise: () => save(true),
-    /** The packet that cancels it, or null if there is none. */
+    raise: () => {
+      raises += 1;
+      save(true);
+    },
+    /** The packet that cancels it, or null if there is none. It stays out until `sent` says the packet went. */
     cancel(callsign) {
       if (!load()) return null;
-      save(false);
-      return { packetId: `sosclr_${Date.now()}`, type: "SOS_CLEAR", dstNodeId: "ALL", payload: `SOS CLEARED by ${callsign}` };
+      const pkt = { packetId: `sosclr_${Date.now()}`, type: "SOS_CLEAR", dstNodeId: "ALL", payload: `SOS CLEARED by ${callsign}` };
+      made.set(pkt, raises);
+      return pkt;
+    },
+    sent(pkt) {
+      if (made.get(pkt) === raises) save(false);
     }
   };
 }

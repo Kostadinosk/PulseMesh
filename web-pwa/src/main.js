@@ -47,7 +47,9 @@ import { flushOutbox, noteSent, requeue, statusFromOutcome } from "./net/outbox.
 import { copiesTo, inboxForm, senderFirst } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
-import { createOwnSos, createSosBook } from "./emergency/sosBook.js";
+import { createOwnSos, createSosBook, previewSos } from "./emergency/sosBook.js";
+import { createVoicePlayer, createWalkie, takesVoice } from "./voice/walkie.js";
+import { takesFromChannel } from "./net/channelFilter.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
 import { canonicalId, idHex, isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
 import { checkReplacement } from "./crypto/nodeReplacement.js";
@@ -56,7 +58,7 @@ import { createContacts } from "./net/contacts.js";
 import { createMoveAnnouncer } from "./net/moveAnnouncer.js";
 import { openOnce } from "./net/directMessage.js";
 import {
-  applyDelete, applyReceipt, canonicalThreads, hasContact, hasMessages, moveChat, resendTargets, unlistedThreads, wroteTo
+  applyDelete, applyReceipt, canonicalThreads, hasContact, hasMessages, moveChat, resendTargets, unlistedThreads, wroteTo, trimMessages
 } from "./net/chatChanges.js";
 import { signPacket } from "./net/signedPacket.js";
 import { nodeReplacedPacket, planIdentityMove, retargetOutbox } from "./net/identityMove.js";
@@ -131,7 +133,7 @@ async function boot() {
   function loadStoredMessages() {
     try {
       const raw = JSON.parse(localStorage.getItem(MSG_STORE_KEY) || "[]");
-      return Array.isArray(raw) ? raw.filter((m) => m && m.packetId && m.threadId).slice(-400) : [];
+      return Array.isArray(raw) ? trimMessages(raw.filter((m) => m && m.packetId && m.threadId)) : [];
     } catch {
       return [];
     }
@@ -515,10 +517,15 @@ async function boot() {
   const sosBook = createSosBook();
   const callSosNote = document.getElementById("callSosNote");
 
-  /** An SOS from someone else is shown over whatever is on screen, but never over the buttons of a call. */
-  function raiseSosAlert(from, sender, text) {
-    const item = [...sosAlertList.children].find((li) => li.dataset.from === from) || document.createElement("li");
-    item.dataset.from = from;
+  /**
+   * An SOS from someone else is shown over whatever is on screen, but never over the buttons of a call. An unproven
+   * one gets its own entry and leaves the proven one under that ID as it is.
+   */
+  function raiseSosAlert(sos, sender, text) {
+    const item = [...sosAlertList.children]
+      .find((li) => li.dataset.from === sos.from && li.dataset.proven === String(sos.proven))
+      || document.createElement("li");
+    Object.assign(item.dataset, { from: sos.from, proven: String(sos.proven), at: String(sos.at) });
     const who = document.createElement("b");
     who.textContent = sender;
     const what = document.createElement("div");
@@ -530,14 +537,16 @@ async function boot() {
   /** During a call the SOS is written into the call's own dialog, and the alert opens when the call is over. */
   function showSosAlert() {
     const inCall = document.getElementById("callDialog").open;
-    const latest = sosAlertList.lastElementChild;
+    const items = [...sosAlertList.children];
+    const latest = items.findLast((li) => li.dataset.proven === "true") || items.at(-1);
     callSosNote.textContent = inCall && latest ? `${t("sosAlertTitle")}: ${latest.textContent}` : "";
     callSosNote.hidden = !callSosNote.textContent;
     if (!inCall && latest && !sosAlert.open) sosAlert.showModal();
   }
   sosAlert.addEventListener("close", () => {
-    sosBook.dismiss();
-    sosAlertList.textContent = "";
+    // Closed by the sender's clear, not by the user: there was nothing left in it.
+    if (sosAlert.returnValue !== "cleared") sosAlertList.textContent = "";
+    sosAlert.returnValue = "";
   });
   document.getElementById("sosAlertOpenBtn").addEventListener("click", () => {
     for (const dialog of document.querySelectorAll("dialog[open]:not(#callDialog)")) dialog.close();
@@ -603,7 +612,7 @@ async function boot() {
       name.textContent = threadName(id);
       const preview = document.createElement("span");
       // An SOS stays on its row until it has been seen, also when newer messages follow it.
-      const sos = state.messages.findLast((x) => x.threadId === id && x.sos && x.unread) || (m?.sos ? m : null);
+      const sos = previewSos(state.messages.filter((x) => x.threadId === id && x.sos && x.unread)) || (m?.sos ? m : null);
       preview.textContent = sos ? `${sos.sender}: ${sos.text}` : id === "channel_primary" ? channelNote() : m?.text || t("noMessages");
       if (sos) preview.className = "sos";
       middle.append(name, preview);
@@ -731,7 +740,7 @@ async function boot() {
     clearTimeout(persistTimer);
     persistTimer = setTimeout(() => {
       try {
-        localStorage.setItem(MSG_STORE_KEY, JSON.stringify(state.messages.slice(-400)));
+        localStorage.setItem(MSG_STORE_KEY, JSON.stringify(state.messages));
       } catch {
         // Storage full or blocked: chats stay in memory for this visit.
       }
@@ -848,7 +857,7 @@ async function boot() {
     if (unread) msg.unread = true;
     if (sos) Object.assign(msg, { sos: true, sosFrom, sosAt, sosConfirmed });
     state.messages.push(msg);
-    if (state.messages.length > 400) state.messages.shift();
+    trimMessages(state.messages);
     renderMessages();
     return msg;
   }
@@ -1065,8 +1074,11 @@ async function boot() {
     // What this packet may do to the contact is decided before anything changes.
     let gate = { trusted: false, signed: false, confirmed: false, decision: null, notice: "" };
     let received = null;
+    let keysBefore = null;
     if (srcId !== "0x0000") {
       const knewThem = state.peers.has(normId(srcId));
+      // Whether a ring is from a stranger depends on the keys held before it: the ring brings one itself.
+      if (pkt.type === "CALL_RING") keysBefore = new Set(keyBook.all().map((r) => r.key));
       received = await contacts.receive(signedPkt);
       gate = received.gate;
       srcId = received.id;
@@ -1089,7 +1101,7 @@ async function boot() {
 
     if (isVoice) {
       // The signature covers the source ID as it was written, so the packet goes on as it was signed.
-      if (!refused) voiceHub.handleSignal(srcId, signedPkt);
+      if (!refused) voiceHub.handleSignal(srcId, signedPkt, Boolean(keysBefore?.has(keyBook.get(srcId)?.key)));
       return;
     }
 
@@ -1097,8 +1109,10 @@ async function boot() {
       const clear = { srcId, timestamp: Number(pkt.timestamp ?? pkt.ts) || Date.now(), confirmed: gate.confirmed };
       const ended = sosBook.clear(state.messages, clear);
       if (!ended.length) return;
-      for (const li of [...sosAlertList.children]) if (li.dataset.from === srcId) li.remove();
-      if (!sosAlertList.children.length && sosAlert.open) sosAlert.close();
+      for (const li of [...sosAlertList.children]) {
+        if (li.dataset.from === srcId && !(Number(li.dataset.at) > clear.timestamp)) li.remove();
+      }
+      if (!sosAlertList.children.length && sosAlert.open) sosAlert.close("cleared");
       showSosAlert();
       appendMessage({
         packetId: pkt.packetId || undefined,
@@ -1219,16 +1233,15 @@ async function boot() {
       // An SOS is always shown. If it is not signed by the key known for its ID, it says so.
       if (pkt.type === "SOS" && !gate.confirmed) text = `${text} ${t("sosUnconfirmed")}`;
       const inPktId = pkt.packetId || `rx_${Date.now()}`;
-      let sos = null;
+      const sentAt = Number(pkt.timestamp ?? pkt.ts) || Date.now();
       if (pkt.type === "SOS") {
-        sos = sosBook.receive({ srcId, packetId: pkt.packetId, payload: pkt.payload || "", confirmed: gate.confirmed });
-        if (!sos.isNew) return;
-        if (sos.alert) raiseSosAlert(srcId, pkt.srcCallsign || srcId, text);
+        if (!sosBook.receive({ srcId, packetId: pkt.packetId, payload: pkt.payload || "", confirmed: gate.confirmed })) return;
+        raiseSosAlert({ from: srcId, proven: gate.confirmed, at: sentAt }, pkt.srcCallsign || srcId, text);
       }
       if (!again) appendMessage({
         sos: pkt.type === "SOS",
         sosFrom: srcId,
-        sosAt: Number(pkt.timestamp ?? pkt.ts) || Date.now(),
+        sosAt: sentAt,
         sosConfirmed: gate.confirmed,
         packetId: inPktId,
         threadId,
@@ -1325,6 +1338,12 @@ async function boot() {
           return;
         }
         if (msg?.event === "auth_required" || msg?.event === "error") {
+          return;
+        }
+        if (msg?.event === "voice") {
+          if (!msg.isCallAudio && !isInCall() && !sameId(msg.srcNodeId, state.nodeId)) {
+            voicePlayer.play(msg.srcNodeId, msg.payload);
+          }
           return;
         }
         handleIncomingWirePacket(msg, "HOTSPOT WS");
@@ -1573,7 +1592,6 @@ async function boot() {
     transportPill.textContent = t("cfPill", { a: label(cfStatus).toUpperCase(), b: label(channelStatus).toUpperCase() });
   }
 
-  const CHANNEL_PRESENCE_TYPES = new Set(["HEARTBEAT", "GPS_BEACON", "KEY_ANNOUNCE", "NODE_REPLACED"]);
   const cfChannel = createCloudflareRealtimeClient({
     relayBase: DEFAULT_CLOUDFLARE_RELAY,
     getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken }),
@@ -1599,12 +1617,19 @@ async function boot() {
         return;
       }
       const type = inner.type || inner.t || "HEARTBEAT";
-      const toMe = isForMe(inner.dstNodeId || inner.dstId || inner.dst || "");
-      if (!CHANNEL_PRESENCE_TYPES.has(type) && !(toMe && type !== "VOICE" && type !== "VOICE_STREAM" && type !== "CALL_AUDIO")) return;
+      const dst = inner.dstNodeId || inner.dstId || inner.dst || "";
+      const from = inner.srcNodeId || inner.srcId || inner.src || "";
+      if (takesVoice({ type, dstNodeId: dst || "ALL" }, isInCall())) {
+        if (!sameId(from, state.nodeId)) voicePlayer.play(from, inner.payload || inner.p);
+        return;
+      }
+      if (!takesFromChannel(type, dst, isForMe(dst))) return;
       const pkt = {
         ...inner,
         type,
-        srcNodeId: inner.srcNodeId || inner.srcId || inner.src || "",
+        packetId: inner.packetId || inner.id,
+        dstNodeId: dst,
+        srcNodeId: from,
         srcCallsign: inner.srcCallsign || inner.srcName || inner.cs || "",
         senderPubKey: inner.pk || inner.senderPubKey || ""
       };
@@ -1672,6 +1697,60 @@ async function boot() {
     }
   }, 18000);
 
+  // The open walkie-talkie. Over the hotspot the phone passes it on; otherwise it goes into the channel room.
+  let inCall = false;
+  const isInCall = () => inCall;
+  const voicePlayer = createVoicePlayer();
+  document.addEventListener("pointerdown", () => voicePlayer.unlock(), { once: true });
+  const pttBtn = document.getElementById("pttHoldBtn");
+  const walkie = createWalkie({
+    nodeId: () => state.nodeId,
+    send: async (pkt) => {
+      if (state.isLocalHost) return sendLocalHostPacket(pkt);
+      const envelope = await encryptChannelPayload(
+        JSON.stringify({ ...pkt, srcNodeId: state.nodeId, srcCallsign: state.callsign, ttl: 5, hops: 0, timestamp: Date.now() }),
+        effectiveChannelSecret(state.passphrase)
+      );
+      return Boolean(envelope) && cfChannel.send({ type: "PM_CHANNEL_FRAME", envelope });
+    },
+    isInCall,
+    onNotice: (key) => { voiceStatusNote(t(key)); },
+    onTalking: (talking) => {
+      pttBtn.setAttribute("aria-pressed", String(talking));
+      voiceStatusNote(t(talking ? "walkieTalking" : "hubReady"));
+    }
+  });
+  const voiceStatusNote = (text) => { document.getElementById("voiceStatusBox").textContent = text; };
+  pttBtn.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    pttBtn.setPointerCapture(e.pointerId);
+    voicePlayer.unlock();
+    walkie.press();
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture", "keyup", "blur"]) {
+    pttBtn.addEventListener(type, () => walkie.release());
+  }
+  pttBtn.addEventListener("keydown", (e) => {
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) walkie.press();
+  });
+  // A long press on a phone must not open the browser's menu and end the talking.
+  pttBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") walkie.release(); });
+  document.getElementById("httpMicFileInput").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const context = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      const audio = await context.decodeAudioData(await file.arrayBuffer());
+      await walkie.say(audio.getChannelData(0), audio.sampleRate);
+    } catch {
+      voiceStatusNote(t("micError", { err: file.name }));
+    } finally {
+      context.close();
+    }
+  });
+
   // Unified Voice Hub + Active Call native <dialog>
   const callDialog = document.getElementById("callDialog");
   const callPeerLabel = document.getElementById("callPeerLabel");
@@ -1699,13 +1778,10 @@ async function boot() {
     me: () => ({ nodeId: state.nodeId, pubKeyB64: state.pubKeyB64 }),
     contact: (peerId) => {
       const rec = keyBook.get(peerId);
-      const thread = `dm_${canonicalId(peerId)}`;
       return {
         key: rec?.key || "",
         name: nameOf(peerId),
-        blocked: rec?.pending ? "waiting" : rec?.keyChanged ? "changed" : "",
-        // Somebody whose QR code was scanned, or with whom there is a chat. Being heard nearby is not enough.
-        isContact: Boolean(rec?.verified) || state.messages.some((m) => !m.system && normId(m.threadId) === normId(thread))
+        blocked: rec?.pending ? "waiting" : rec?.keyChanged ? "changed" : ""
       };
     },
     isHotspotPage: () => state.isLocalHost,
@@ -1738,6 +1814,8 @@ async function boot() {
       remoteAudioEl.srcObject = stream;
     },
     onStateChange: (cs) => {
+      inCall = cs.status !== "idle";
+      if (inCall) walkie.release();
       const mm = String(Math.floor((cs.elapsedSec || 0) / 60)).padStart(2, "0");
       const ss = String((cs.elapsedSec || 0) % 60).padStart(2, "0");
       callTimerLabel.textContent = `${mm}:${ss}`;
@@ -2062,14 +2140,24 @@ async function boot() {
     sendLocalHostPacket(pkt);
     cfRealtime.send({ ...pkt, srcNodeId: state.nodeId, srcCallsign: state.callsign });
   }
-  function cancelOwnSos() {
+  const sosStatus = document.getElementById("sosStatus");
+  /** True once there is nothing left to cancel. Without a way out the SOS stays, and so does the button. */
+  async function cancelOwnSos() {
     const clear = ownSos.cancel(state.callsign);
-    if (!clear) return;
+    if (!clear) return true;
+    const local = await sendLocalHostPacket(clear);
+    const routed = await cfRealtime.sendRouted({ ...clear, srcNodeId: state.nodeId, srcCallsign: state.callsign });
+    if (!local && routed === "none") {
+      sosStatus.textContent = t("sosNotCancelled");
+      return false;
+    }
+    ownSos.sent(clear);
     appendMessage({ packetId: clear.packetId, sender: state.callsign, text: clear.payload, transport: "SOS", isSelf: true });
-    sendToAll(clear);
+    return true;
   }
   document.getElementById("topSosBtn").addEventListener("click", () => {
     sosCancelBtn.hidden = !ownSos.isActive();
+    sosStatus.textContent = "";
     sosDialog?.showModal();
   });
   document.getElementById("sosBroadcastBtn")?.addEventListener("click", () => {
@@ -2080,22 +2168,21 @@ async function boot() {
     sendToAll({ packetId, type: "SOS", dstNodeId: "ALL", payload: sosText });
     sosDialog?.close();
   });
-  sosCancelBtn.addEventListener("click", () => {
+  sosCancelBtn.addEventListener("click", async () => {
     webSiren.stop();
-    cancelOwnSos();
-    sosDialog?.close();
+    if (await cancelOwnSos()) sosDialog?.close();
   });
   document.getElementById("sosSirenBtn")?.addEventListener("click", (e) => {
     webSiren.toggle();
     e.currentTarget.textContent = t(webSiren.isActive() ? "sirenStop" : "sirenToggle");
   });
-  document.getElementById("sosImSafeBtn")?.addEventListener("click", () => {
+  document.getElementById("sosImSafeBtn")?.addEventListener("click", async () => {
     webSiren.stop();
-    cancelOwnSos();
+    const cancelled = await cancelOwnSos();
     const safeText = buildSafeCheckInText(state.callsign, state.userLat, state.userLon);
     appendMessage({ threadId: "channel_primary", sender: state.callsign, text: safeText, transport: "CHECK-IN", isSelf: true });
     sendLocalHostPacket({ type: "CHAT", dstNodeId: "ALL", payload: safeText });
-    sosDialog?.close();
+    if (cancelled) sosDialog?.close();
   });
 
   // v2.0.0 QR Camera Scanner & Invite URI Connect Hub Dialog

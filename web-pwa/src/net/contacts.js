@@ -284,8 +284,9 @@ export function createContacts({
       return { gate: { ...gate, drop: true }, id, via, ...sessions, confirming: Promise.resolve() };
     }
     gate.decision = (await book.offer(id, key)).decision;
-    gate.confirmed = pkt.type === "SOS" && signed && (!known?.key || known.key === key);
-    gate.trusted = pkt.type !== "SOS" || gate.confirmed;
+    const isSos = pkt.type === "SOS" || pkt.type === "SOS_CLEAR";
+    gate.confirmed = isSos && signed && (!known?.key || known.key === key);
+    gate.trusted = !isSos || gate.confirmed;
     if (gate.trusted) view(id, describePeer(peers.get(idHex(id)) || { callsign: rec?.callsign }, pkt, { ...gate, src: id }));
     let confirming;
     if (proven) {

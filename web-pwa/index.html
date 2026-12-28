@@ -109,7 +109,7 @@
                 <option value="default" data-i18n="audioRouteDefault">Audio Route: Headset / Default</option>
               </select>
               <button type="button" class="btn btn-emerald" id="startWebRtcCallBtn" data-i18n="callPeerBtn">WebRTC Call</button>
-              <button type="button" class="btn btn-primary" id="pttHoldBtn" data-i18n="pttHoldBtn">HOLD TO TALK (PTT)</button>
+              <button type="button" class="btn btn-primary" id="pttHoldBtn" aria-pressed="false" data-i18n="pttHoldBtn">HOLD TO TALK (PTT)</button>
               <label class="btn" for="httpMicFileInput" data-i18n="pttSpeakClipBtn">Speak Clip (HTTP Mic fallback)</label>
               <input type="file" id="httpMicFileInput" accept="audio/*" capture="user" hidden />
             </div>
@@ -287,6 +287,7 @@
     <p class="status-note" data-i18n="sosNote">Broadcast high-priority SOS over mesh/relay, trigger rescue siren, or send an "I'm Safe" check-in.</p>
     <button type="button" class="btn btn-danger" id="sosBroadcastBtn" data-i18n="sosBroadcast">BROADCAST SOS BEACON</button>
     <button type="button" class="btn" id="sosCancelBtn" data-i18n="sosCancel" hidden>Cancel my SOS</button>
+    <p class="status-note" id="sosStatus" role="status"></p>
     <button type="button" class="btn" id="sosSirenBtn" data-i18n="sirenToggle" data-i18n-keep>Toggle Rescue Siren (Web Audio)</button>
     <button type="button" class="btn btn-emerald" id="sosImSafeBtn" data-i18n="imSafe">Send "I'm Safe" Check-In</button>
     <form method="dialog" style="margin:0;">

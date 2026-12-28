@@ -544,6 +544,16 @@ export const PEER_KEY_TESTS = {
     assert.equal(stale.book.get(stale.bob.id), undefined, "nor does an old one");
   },
 
+  async anOldAddressClearsItsSosAsItRaisedIt() {
+    const { contacts, receive, atOld, bob } = await bobUnderHisOldAddress();
+    await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));
+    for (const type of ["SOS", "SOS_CLEAR"]) {
+      const got = await contacts.receive(await packet(atOld, type, { su: "bob", payload: "help" }));
+      assert.equal(got.id, bob.id, type);
+      assert.equal(got.gate.confirmed, true, type);
+    }
+  },
+
   async aThiefOfAUsernameGetsOnlyANewChat() {
     const { contacts, receive, bob, madeUp, atOld, dir, wait } = await bobUnderHisOldAddress();
     await receive(await packet(atOld, "GPS_BEACON", { su: "bob" }));

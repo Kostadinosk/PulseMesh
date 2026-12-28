@@ -39,6 +39,7 @@ export function createVoiceHub({
   let call = null;
   let queue = Promise.resolve();
   const finished = [];
+  const strangerCalls = [];
   const lastNote = new Map();
   const lastKeyReply = new Map();
 
@@ -87,7 +88,7 @@ export function createVoiceHub({
   }
 
   /** Ends the current call, tells the other side if [word] is given, and says why if [notice] is. */
-  function end({ type = "CALL_END", word = "END", notice = "", error = "" } = {}) {
+  function end({ type = "CALL_END", word = "END", notice = "" } = {}) {
     const c = call;
     if (!c) return;
     const { peerId, callId } = c;
@@ -99,8 +100,10 @@ export function createVoiceHub({
       }
     }
     if (notice) onNotice(peerId, notice);
-    emit(notice || error ? { error: notice || error, peerId } : {});
+    emit(notice ? { error: notice, peerId } : {});
   }
+
+  const hasMicrophone = () => Boolean(globalThis.navigator?.mediaDevices?.getUserMedia);
 
   const after = (c, ms, fn) => c.timers.push(setTimeout(() => { if (call === c) fn(); }, ms));
 
@@ -116,6 +119,7 @@ export function createVoiceHub({
       askKey(peerId);
       return onNotice(peerId, "callNoPeerKey");
     }
+    if (!hasMicrophone()) return onNotice(peerId, "callNoMic");
     const c = newCall({ callId: newCallId(), peerId, peerKey: info.key });
     call = c;
     emit();
@@ -137,6 +141,7 @@ export function createVoiceHub({
   }
 
   async function accept(c) {
+    if (!hasMicrophone()) return end({ type: "CALL_DECLINE", word: "DECLINE", notice: "callNoMic" });
     c.timers.forEach(clearTimeout);
     c.timers = [];
     c.phase = "connecting";
@@ -205,17 +210,22 @@ export function createVoiceHub({
         end();
       }
     };
-    if (globalThis.navigator?.mediaDevices?.getUserMedia) {
-      const stream = await navigator.mediaDevices.getUserMedia({
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
-      if (call !== c) {
-        stream.getTracks().forEach((track) => track.stop());
-        return null;
-      }
-      c.stream = stream;
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    } catch {
+      // Without a microphone there is no call, rather than one that looks as if it worked.
+      if (call === c) end({ notice: "callNoMic" });
+      return null;
     }
+    if (call !== c) {
+      stream.getTracks().forEach((track) => track.stop());
+      return null;
+    }
+    c.stream = stream;
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     return pc;
   }
 
@@ -229,7 +239,7 @@ export function createVoiceHub({
       await pc.setLocalDescription(offer);
       if (call === c) send(c.peerId, "WEBRTC_SIGNAL", JSON.stringify({ kind: "offer", callId: c.callId, sdp: offer.sdp }));
     } catch {
-      if (call === c) end({ error: "callHttps" });
+      if (call === c) end({ notice: "callNotConnected" });
     }
   }
 
@@ -246,7 +256,7 @@ export function createVoiceHub({
       c.applied = true;
       await releaseCandidates(c);
     } catch {
-      if (call === c) end({ error: "offerFailed" });
+      if (call === c) end({ notice: "callNotConnected" });
     }
   }
 
@@ -280,12 +290,17 @@ export function createVoiceHub({
     announceKey(peerId);
   }
 
-  async function onRing(peerId, words, pkt) {
+  async function onRing(peerId, words, pkt, knownBefore) {
     if (words.form === "OPEN" || words.word !== "RING") return;
     const isCallPeer = call && sameId(call.peerId, peerId);
     const info = contact(peerId);
-    // Never from a stranger. Somebody this user is calling is none.
-    if (!info.isContact && !isCallPeer) return;
+    // As on a phone, whoever's key is held rings. Never a stranger, whose key came with this very ring, also not
+    // when the same ring comes again.
+    if (!isCallPeer && (!knownBefore || (words.callId && strangerCalls.includes(words.callId)))) {
+      if (words.callId) strangerCalls.push(words.callId);
+      if (strangerCalls.length > MAX_FINISHED) strangerCalls.shift();
+      return;
+    }
     if (!(await isSignedBy(info.key, pkt))) return;
     if (words.form === "OLD") {
       if (marks.has(info.key)) return;
@@ -397,14 +412,14 @@ export function createVoiceHub({
     }
   }
 
-  async function onSignal(peerId, pkt) {
+  async function onSignal(peerId, pkt, knownBefore) {
     if (isHotspotPage()) return;
     const type = pkt.type;
     if (type === "WEBRTC_SIGNAL") return onWebRtc(peerId, pkt);
     if (type === "CALL_ACCEPT") return onAccept(peerId, pkt);
     if (type === "CALL_RING") {
       const words = parseCallWords(pkt.payload);
-      return words ? onRing(peerId, words, pkt) : undefined;
+      return words ? onRing(peerId, words, pkt, knownBefore) : undefined;
     }
     const words = await wordsForCall(peerId, pkt);
     if (!words) return;
@@ -421,9 +436,12 @@ export function createVoiceHub({
     }
   }
 
-  /** [pkt] is the packet as it was signed. Signals are taken one after the other, so that they cannot overtake. */
-  function handleSignal(peerId, pkt) {
-    queue = queue.then(() => onSignal(peerId, pkt)).catch((err) => console.warn("call signal", err?.message));
+  /**
+   * [pkt] is the packet as it was signed, [knownBefore] whether its sender's key was held before it arrived. Signals
+   * are taken one after the other, so that they cannot overtake.
+   */
+  function handleSignal(peerId, pkt, knownBefore = false) {
+    queue = queue.then(() => onSignal(peerId, pkt, knownBefore)).catch((err) => console.warn("call signal", err?.message));
     return queue;
   }
 

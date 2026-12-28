@@ -6,7 +6,7 @@ import * as dr from "../src/crypto/doubleRatchet.js";
 import { signPacket } from "../src/net/signedPacket.js";
 import { parseCallWords, idOfKey, ringText, acceptText, otherText } from "../src/voice/callWords.js";
 import { createVoiceHub } from "../src/voice/voiceHub.js";
-import { createSosBook, createOwnSos } from "../src/emergency/sosBook.js";
+import { createSosBook, createOwnSos, previewSos } from "../src/emergency/sosBook.js";
 
 const vectors = JSON.parse(fs.readFileSync(new URL("../../app/src/test/resources/call_vectors.json", import.meta.url), "utf8"));
 const { callId, caller: phoneVector, callee: webVector, PMW1, PMC1 } = vectors;
@@ -93,7 +93,10 @@ async function setup({ me, peers, hotspot = () => false, timing = {} }) {
     onRemoteAudioStream: () => {},
     timing: { ringMs: 5000, connectMs: 5000, repeatScale: 0, ...timing }
   });
-  const receive = async (from, type, payload, extra) => { await hub.handleSignal(from.id, await signed(from, type, payload, extra)); await tick(); };
+  const receive = async (from, type, payload, extra, knownBefore = true) => {
+    await hub.handleSignal(from.id, await signed(from, type, payload, extra), knownBefore);
+    await tick();
+  };
   const of = (type) => sent.filter((m) => m.type === type);
   const signals = () => of("WEBRTC_SIGNAL").map((m) => JSON.parse(m.payload));
   return { hub, sent, states, notices, announced, book, marks, receive, of, signals, status: () => states.at(-1)?.status };
@@ -213,13 +216,18 @@ async function testRefusals() {
   const phone = await person();
   const stranger = await person();
   const heard = await person();
-  // Never a ring from a stranger, also not from somebody who has only been heard.
-  let t = await setup({ me, peers: [{ ...heard, entry: { isContact: false } }] });
+  // Never a ring from a stranger: somebody whose key was not held before the ring, also when they ring again.
+  let t = await setup({ me, peers: [stranger] });
+  await t.receive(stranger, "CALL_RING", ringFrom(stranger, callId, me), {}, false);
   await t.receive(stranger, "CALL_RING", ringFrom(stranger, callId, me));
-  await t.receive(heard, "CALL_RING", ringFrom(heard, callId, me));
-  await t.receive(heard, "CALL_RING", "RING");
+  await t.receive(stranger, "CALL_RING", "RING", {}, false);
   assert.equal(t.sent.length, 0);
   assert.equal(t.states.length, 0);
+  // Somebody only heard nearby, whose key is held, rings as on a phone.
+  t = await setup({ me, peers: [heard] });
+  await t.receive(heard, "CALL_RING", ringFrom(heard, callId, me));
+  assert.equal(t.status(), "ringing");
+  t.hub.endCall(false);
   // A ring for another key, and the old form.
   t = await setup({ me, peers: [phone] });
   await t.receive(phone, "CALL_RING", ringFrom(phone, callId, stranger));
@@ -274,6 +282,37 @@ async function testRefusals() {
   console.log("PASS testRefusals");
 }
 
+async function testNoMicrophone() {
+  const me = await person();
+  const phone = await person();
+  const real = navigator.mediaDevices;
+  try {
+    navigator.mediaDevices = null;
+    let t = await setup({ me, peers: [phone] });
+    await t.hub.startCall(phone.id);
+    await tick();
+    assert.equal(t.sent.length, 0, "no ring without a microphone");
+    await t.receive(phone, "CALL_RING", ringFrom(phone, callId, me));
+    t.hub.acceptIncoming();
+    await tick();
+    assert.equal(t.of("CALL_ACCEPT").length, 0);
+    assert.equal(t.of("CALL_DECLINE").length, 1);
+    assert.deepEqual(t.notices, ["callNoMic", "callNoMic"]);
+    // Refused when asked: the call ends, and it is never shown as encrypted.
+    navigator.mediaDevices = { getUserMedia: async () => { throw new Error("denied"); } };
+    t = await setup({ me, peers: [phone] });
+    await t.receive(phone, "CALL_RING", ringFrom(phone, id2, me));
+    t.hub.acceptIncoming();
+    await tick(100);
+    assert.equal(t.status(), "idle");
+    assert.deepEqual(t.notices, ["callNoMic"]);
+    assert.equal(t.signals().length, 0);
+  } finally {
+    navigator.mediaDevices = real;
+  }
+  console.log("PASS testNoMicrophone");
+}
+
 async function testBothCallAtOnce() {
   let [low, high] = [await person(), await person()];
   if (low.hex > high.hex) [low, high] = [high, low];
@@ -319,22 +358,17 @@ async function testCallsThatDoNotConnect() {
 function testSosBook() {
   let now = 1_000_000;
   const book = createSosBook({ now: () => now });
-  const sos = { packetId: "s1", srcId: "0xA", payload: "help", confirmed: true, timestamp: 10 };
-  assert.deepEqual(book.receive(sos), { isNew: true, alert: true });
-  assert.deepEqual(book.receive(sos), { isNew: false, alert: false });
+  const sos = { packetId: "s1", srcId: "0xA", payload: "help", confirmed: true };
+  assert.equal(book.receive(sos), true);
+  assert.equal(book.receive(sos), false);
   // Without a packet ID the same SOS counts once.
   const bare = { srcId: "0xB", payload: "help", confirmed: false };
-  assert.equal(book.receive(bare).alert, true);
-  assert.deepEqual(book.receive(bare), { isNew: false, alert: false });
-  // Closed once, an update still opens it. Closed twice, the same sender cannot open it again for a while.
-  book.dismiss();
-  now += 60_000;
-  assert.equal(book.receive({ ...sos, packetId: "s1b" }).alert, true);
-  book.dismiss();
-  assert.deepEqual(book.receive({ ...sos, packetId: "s2" }), { isNew: true, alert: false });
-  assert.equal(book.receive({ ...sos, packetId: "s3", srcId: "0xC" }).alert, true, "another sender");
-  now += 10 * 60_000;
-  assert.equal(book.receive({ ...sos, packetId: "s4" }).alert, true);
+  assert.equal(book.receive(bare), true);
+  assert.equal(book.receive(bare), false);
+  // A new SOS is never held back, however often the alert was closed, and the same words after a clear are new.
+  for (let i = 2; i < 8; i++) assert.equal(book.receive({ ...sos, packetId: `s${i}` }), true);
+  book.clear([], { srcId: "0xB", timestamp: 5, confirmed: true });
+  assert.equal(book.receive(bare), true);
 
   const rows = [
     { sos: true, sosFrom: "0xA", sosAt: 10, sosConfirmed: true },
@@ -345,16 +379,32 @@ function testSosBook() {
   assert.equal(book.clear(rows, { srcId: "0xA", timestamp: 50, confirmed: true }).length, 1);
   assert.deepEqual(rows.map((r) => r.sos), [false, true, true], "a newer SOS and another person's stay");
 
+  // Somebody else's unproven SOS under a sender's ID does not take the place of theirs on the row.
+  const real = { sosFrom: "0xA", sosConfirmed: true, text: "real" };
+  const forged = { sosFrom: "0xA", sosConfirmed: false, text: "forged" };
+  assert.equal(previewSos([real, forged]), real);
+  assert.equal(previewSos([forged]), forged);
+  assert.equal(previewSos([]), null);
+
   const saved = {};
   const own = createOwnSos({ load: () => saved.on, save: (v) => { saved.on = v; } });
   assert.equal(own.cancel("Kim"), null, "nothing to cancel");
   own.raise();
-  const clear = createOwnSos({ load: () => saved.on, save: (v) => { saved.on = v; } }).cancel("Kim");
+  const reloaded = createOwnSos({ load: () => saved.on, save: (v) => { saved.on = v; } });
+  const clear = reloaded.cancel("Kim");
   assert.equal(clear.type, "SOS_CLEAR");
   assert.equal(clear.dstNodeId, "ALL");
   assert.match(clear.payload, /Kim/);
   assert.ok(clear.packetId);
+  assert.equal(reloaded.isActive(), true, "not before the clear has gone out");
+  reloaded.sent(clear);
   assert.equal(own.isActive(), false);
+  // A clear that goes out late does not end a newer SOS.
+  own.raise();
+  const stale = own.cancel("Kim");
+  own.raise();
+  own.sent(stale);
+  assert.equal(own.isActive(), true);
   console.log("PASS testSosBook");
 }
 
@@ -371,6 +421,7 @@ export async function testCalls() {
   await testPhoneCallsWeb();
   await testWebCallsWeb();
   await testRefusals();
+  await testNoMicrophone();
   await testBothCallAtOnce();
   await testCallsThatDoNotConnect();
   testSosBook();

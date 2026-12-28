@@ -570,7 +570,7 @@ The web app has no sealed frames: it uses WebRTC, whose keys are bound to the tw
 3. The phone accepts one offer that arrives before the web app's accept, while it still rings, as that accept.
 4. If WebRTC is not connected after 20 seconds, or fails, the call ends. It never goes on with frames of the mesh.
 
-The web app rings only for somebody whose QR code was scanned or with whom it has a chat. A contact's key that was replaced without the user's doing stops calls until the user has looked at the safety number or scanned their code.
+The web app rings, as a phone does, for a sender whose key it holds, but not for one whose key arrived with that very ring, nor when that ring is repeated. A contact's key that was replaced without the user's doing stops calls until the user has looked at the safety number or scanned their code.
 
 What a client for `PMW1` has to do is to make and check the signatures and texts under `PMW1` in the vectors: `phoneRing`, `webAccept`, `phoneAck` and `webOffer` for a call from the phone, `webRing` and `phoneAccept` for a call to it, `end`, and `refused`, a list of texts that must be ignored. The types `WEBRTC_OFFER`, `WEBRTC_ANSWER` and `WEBRTC_ICE` are no longer used.
 
