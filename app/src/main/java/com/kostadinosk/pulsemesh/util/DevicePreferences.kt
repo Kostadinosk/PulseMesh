@@ -514,8 +514,9 @@ class DevicePreferences(context: Context) {
         }.getOrNull()
     }
 
-    fun rotateEncryptionKey(): Int {
-        val kp = TacticalE2eeManager.generateKeyPair()
+    fun rotateEncryptionKey(): Int = useKeyPair(TacticalE2eeManager.generateKeyPair())
+
+    private fun useKeyPair(kp: com.kostadinosk.pulsemesh.crypto.E2eeKeyPair): Int {
         ecPublicKey = kp.publicKeyBase64
         ecPrivateKey = kp.privateKeyBase64
         fingerprint = kp.fingerprint
@@ -526,6 +527,53 @@ class DevicePreferences(context: Context) {
         val nextEpoch = encryptionKeyEpoch + 1
         prefs.edit().putInt("encryption_key_epoch", nextEpoch).apply()
         return nextEpoch
+    }
+
+    // A rotated key waits here until the relay has it. Keystore-wrapped like the current private key.
+    fun stagePendingKeyPair(kp: com.kostadinosk.pulsemesh.crypto.E2eeKeyPair) {
+        val json = JSONObject().put("pub", kp.publicKeyBase64).put("priv", kp.privateKeyBase64).put("fp", kp.fingerprint)
+        prefs.edit().putString(PENDING_KEY, KeystoreMasterKeyManager.wrapString(appContext, json.toString())).commit()
+    }
+
+    fun pendingKeyPair(): com.kostadinosk.pulsemesh.crypto.E2eeKeyPair? {
+        val json = prefs.getString(PENDING_KEY, null)?.let { KeystoreMasterKeyManager.unwrapString(appContext, it) } ?: return null
+        return runCatching {
+            val obj = JSONObject(json)
+            com.kostadinosk.pulsemesh.crypto.E2eeKeyPair(
+                publicKeyHex = obj.getString("pub"), privateKeyHex = obj.getString("priv"), fingerprint = obj.getString("fp")
+            )
+        }.getOrNull()
+    }
+
+    /** The claim with the new vaults and the new Recovery Key, saved together with the pending key. */
+    fun stagePendingClaim(claim: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord, recoveryKey: String) {
+        val json = JSONObject().put("claim", claim.toJson()).put("rk", recoveryKey)
+        prefs.edit().putString(PENDING_CLAIM, KeystoreMasterKeyManager.wrapString(appContext, json.toString())).commit()
+    }
+
+    fun pendingClaim(): Pair<com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord, String>? {
+        val json = prefs.getString(PENDING_CLAIM, null)?.let { KeystoreMasterKeyManager.unwrapString(appContext, it) } ?: return null
+        return runCatching {
+            val obj = JSONObject(json)
+            com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(obj.getJSONObject("claim"))!! to obj.getString("rk")
+        }.getOrNull()
+    }
+
+    fun commitPendingKeyPair(): Int {
+        val kp = pendingKeyPair() ?: return encryptionKeyEpoch
+        val staged = pendingClaim()
+        val epoch = useKeyPair(kp)
+        if (staged != null) {
+            accountSaltHex = staged.first.saltHex
+            accountRecoveryHash = staged.first.recoveryHash
+            saveUsernameClaim(staged.first)
+        }
+        discardPendingKeyPair()
+        return epoch
+    }
+
+    fun discardPendingKeyPair() {
+        prefs.edit().remove(PENDING_KEY).remove(PENDING_CLAIM).apply()
     }
 
     /**
@@ -1812,6 +1860,7 @@ class DevicePreferences(context: Context) {
         val norm = TacticalE2eeManager.normalizeUsername(record.username)
         if (norm.length < 3) return false
         val claims = getAllKnownUsernameClaims()
+        val kept = keepingVault(claims.firstOrNull { it.username == norm }, record.copy(username = norm)) ?: return false
         val key = record.publicKeyBase64.trim()
         val isOwn = norm == TacticalE2eeManager.normalizeUsername(claimedUsername) || key == ecPublicKey ||
             PeerKeyPolicy.idHex(record.nodeId) == PeerKeyPolicy.idHex(nodeId)
@@ -1827,7 +1876,7 @@ class DevicePreferences(context: Context) {
             if (decision == PeerKeyPolicy.Decision.REJECT || decision == PeerKeyPolicy.Decision.HOLD_PENDING) return false
         }
         if (!isOwn && key.isNotEmpty()) noteNameMoved(claims.firstOrNull { it.username == norm }, record)
-        val updated = withoutOldest(claims.filterNot { it.username == norm } + record.copy(username = norm))
+        val updated = withoutOldest(claims.filterNot { it.username == norm } + kept)
         val arr = org.json.JSONArray()
         for (item in updated) {
             arr.put(item.toJson())
@@ -1835,6 +1884,31 @@ class DevicePreferences(context: Context) {
         prefs.edit().putString("known_username_claims_json", arr.toString()).apply()
         if (norm == claimedUsername) noteLocalAccount()
         return true
+    }
+
+    /**
+     * A saved vault is never dropped. A record without one (the public record of the relay, a claim passed on) keeps
+     * the saved one if it is for the same key. For another key nothing is changed (null).
+     */
+    private fun keepingVault(
+        saved: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord?,
+        record: com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
+    ): com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord? {
+        if (saved == null || (saved.pinVault.isBlank() && saved.recoveryVault.isBlank())) return record
+        if (record.pinVault.isNotBlank() || record.recoveryVault.isNotBlank()) return record
+        val key = record.publicKeyBase64.trim()
+        if (key.isNotEmpty() && key != saved.publicKeyBase64.trim()) return null
+        return record.copy(
+            publicKeyBase64 = saved.publicKeyBase64,
+            saltHex = saved.saltHex,
+            pinVault = saved.pinVault,
+            recoveryVault = saved.recoveryVault,
+            pinHash = saved.pinHash,
+            recoveryHash = saved.recoveryHash,
+            authVerifierHash = saved.authVerifierHash,
+            unlockVerifierHash = saved.unlockVerifierHash,
+            signatureBase64 = record.signatureBase64.ifBlank { saved.signatureBase64 }
+        )
     }
 
     /**
@@ -1846,9 +1920,10 @@ class DevicePreferences(context: Context) {
     ): List<com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord> {
         var over = claims.size - MAX_CLAIMS
         if (over <= 0) return claims
-        val own = TacticalE2eeManager.normalizeUsername(claimedUsername)
+        // The accounts of this phone's user, logged in now or before.
+        val own = localAccounts().keys + TacticalE2eeManager.normalizeUsername(claimedUsername)
         return claims.filterIndexed { i, claim ->
-            val isKept = over <= 0 || i == claims.lastIndex || claim.username == own ||
+            val isKept = over <= 0 || i == claims.lastIndex || claim.username in own ||
                 (claim.publicKeyBase64.trim() == getPeerPublicKey(claim.nodeId) && isPeerExplicitlyVerified(claim.nodeId))
             if (!isKept) over--
             isKept
@@ -2045,6 +2120,8 @@ class DevicePreferences(context: Context) {
             editor
                 .remove("claimed_username")
                 .remove("account_salt_hex")
+                .remove(PENDING_KEY)
+                .remove(PENDING_CLAIM)
                 .remove("account_pin_hash")
                 .remove("account_recovery_key")
                 .remove("account_recovery_hash")
@@ -2087,6 +2164,8 @@ class DevicePreferences(context: Context) {
         edit
             .remove("claimed_username")
             .remove("account_salt_hex")
+            .remove(PENDING_KEY)
+            .remove(PENDING_CLAIM)
             .remove("account_pin_hash")
             .remove("account_recovery_key")
             .remove("account_recovery_hash")
@@ -2161,6 +2240,8 @@ class DevicePreferences(context: Context) {
     }
 }
 
+private const val PENDING_KEY = "ks_pending_key_v1"
+private const val PENDING_CLAIM = "ks_pending_claim_v1"
 private const val LOCAL_ACCOUNTS = "local_accounts_v1"
 private const val LOCAL_ACCOUNTS_FILLED = "local_accounts_filled"
 

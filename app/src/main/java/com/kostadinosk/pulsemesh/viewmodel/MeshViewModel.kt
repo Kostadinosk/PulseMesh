@@ -218,6 +218,8 @@ data class MeshUiState(
     val usernamePopupMessage: String = "",
     val showUsernamePopup: Boolean = false,
     val showVaultPassphraseUpgradePrompt: Boolean = false,
+    // The relay still has another key than this phone: the account passphrase is needed to publish the new one.
+    val needsKeyRotationFinish: Boolean = false,
     val usernameRelayUrl: String = "",
     val usernameRelayTestStatus: String = "",
     val lastAccountBackupSyncStatus: String = "",
@@ -363,6 +365,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     val appLockManager = AppLockManager(prefs)
+    // Declared before init, which already looks at the relay.
+    internal val keyRotationLock = kotlinx.coroutines.sync.Mutex()
+    internal var isRelayIdentityChecked = false
 
     internal val detectedHw = HardwareDetector.detectHardware(application)
     internal val initialSelectedProfile = HardwareDetector.resolveAutoMatchedProfile(detectedHw)
@@ -1999,6 +2004,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal fun refreshSignedUsernameClaimIfNeeded() {
         val uname = prefs.claimedUsername
         if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return
+        reconcileRelayIdentityWhenOnline()
         if (prefs.usernameRelayUrl.isNotBlank()) return // Permanent Cloudflare D1 doesn't need keep-alive refresh
         val now = System.currentTimeMillis()
         if (prefs.lastUsernameClaimRefreshAt > 0L && now - prefs.lastUsernameClaimRefreshAt < 4 * 60 * 60 * 1000L) return
@@ -3553,11 +3559,14 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         endDuplexCall()
     }
 
-    fun rotateEncryptionKeys(): Int {
+    fun dismissKeyRotationFinish() = _uiState.update { it.copy(needsKeyRotationFinish = false) }
+
+    /** With a registered @username use [rotateAccountKeys]: the relay must get the new key too. */
+    fun rotateEncryptionKeys(commit: () -> Int = { prefs.rotateEncryptionKey() }): Int {
         // The running call belongs to the old key. Its end is still signed with that key.
         if (callSession != null) endDuplexCall()
         val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
-        val next = prefs.rotateEncryptionKey()
+        val next = commit()
         if (!prefs.nodeId.equals(previousNodeId, ignoreCase = true)) {
             applyLocalNodeIdChange(previousNodeId, prefs.nodeId)
         }

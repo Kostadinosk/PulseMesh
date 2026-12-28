@@ -126,6 +126,10 @@ class MainActivity : FragmentActivity() {
                 var showQrScannerDialog by remember { mutableStateOf(false) }
                 var showTelemetryDrawer by remember { mutableStateOf(false) }
                 var showConnectHub by remember { mutableStateOf(false) }
+                var showRotateKeys by remember { mutableStateOf(false) }
+                // With a registered @username the relay must get the new key too, which needs the passphrase.
+                val hasRelayAccount = state.claimedUsername.isNotBlank() && !state.isUsernameOnHold
+                val rotateKeys: () -> Unit = { if (hasRelayAccount) showRotateKeys = true else viewModel.rotateEncryptionKeys() }
                 var showEmergencySosSheet by remember { mutableStateOf(false) }
                 var safetyNumberPeer by remember { mutableStateOf<Pair<String, String>?>(null) }
                 var activeSettingsDest by remember { mutableStateOf<com.kostadinosk.pulsemesh.ui.screens.settings.SettingsDestination?>(null) }
@@ -677,7 +681,7 @@ class MainActivity : FragmentActivity() {
                                             viewModel.startDuplexCall(node)
                                             viewModel.setTab(2)
                                         },
-                                        onRotateKeys = { viewModel.rotateEncryptionKeys() },
+                                        onRotateKeys = rotateKeys,
                                         onCreateGroup = { groupName, memberIds -> viewModel.createMeshGroup(groupName, memberIds) },
                                         onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
                                         onOpenSafetyNumber = { peerId, peerName -> safetyNumberPeer = peerId to peerName },
@@ -718,7 +722,7 @@ class MainActivity : FragmentActivity() {
                                             viewModel.startDuplexCall(node)
                                             viewModel.setTab(2)
                                         },
-                                        onRotateKeys = { viewModel.rotateEncryptionKeys() },
+                                        onRotateKeys = rotateKeys,
                                         onCreateGroup = { groupName, memberIds -> viewModel.createMeshGroup(groupName, memberIds) },
                                         onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
                                         onOpenSafetyNumber = { peerId, peerName -> safetyNumberPeer = peerId to peerName },
@@ -784,7 +788,7 @@ class MainActivity : FragmentActivity() {
                                         viewModel.startDuplexCall(node)
                                         viewModel.setTab(2)
                                     },
-                                    onRotateKeys = { viewModel.rotateEncryptionKeys() },
+                                    onRotateKeys = rotateKeys,
                                     onCreateGroup = { groupName, memberIds ->
                                         viewModel.createMeshGroup(groupName, memberIds)
                                     },
@@ -923,7 +927,7 @@ class MainActivity : FragmentActivity() {
                                                 com.kostadinosk.pulsemesh.ui.screens.settings.ProfileSettingsScreen(
                                                     state = state,
                                                     onUpdateCallsign = { viewModel.updateCallsign(it) },
-                                                    onRegenerateNodeId = { viewModel.regenerateNodeId() },
+                                                    onRegenerateNodeId = { if (hasRelayAccount) showRotateKeys = true else viewModel.regenerateNodeId() },
                                                     onClaimOrRecoverUsername = { u, pin, rk, rec, cb ->
                                                         viewModel.claimOrRecoverUsername(u, pin, rk, rec, cb)
                                                     },
@@ -953,7 +957,7 @@ class MainActivity : FragmentActivity() {
                                             com.kostadinosk.pulsemesh.ui.screens.settings.SettingsDestination.SECURITY ->
                                                 com.kostadinosk.pulsemesh.ui.screens.settings.SecuritySettingsScreen(
                                                     state = state,
-                                                    onRotateKeys = { viewModel.rotateEncryptionKeys() },
+                                                    onRotateKeys = rotateKeys,
                                                     onSelectLocationShareMode = { viewModel.setLocationShareMode(it) },
                                                     onSetAppLockPin = { viewModel.setAppLockPin(it) },
                                                     onSetBiometricUnlock = { viewModel.setBiometricUnlockEnabled(it) },
@@ -1256,6 +1260,13 @@ class MainActivity : FragmentActivity() {
                 }
 
                 // PulseMesh v2.0 Unified 1-Tap Connect & Share Hub
+                if (showRotateKeys || state.needsKeyRotationFinish) {
+                    com.kostadinosk.pulsemesh.ui.screens.RotateKeysDialog(state.appLanguage) {
+                        showRotateKeys = false
+                        viewModel.dismissKeyRotationFinish()
+                    }
+                }
+
                 if (showConnectHub) {
                     ConnectShareSheet(
                         state = state,

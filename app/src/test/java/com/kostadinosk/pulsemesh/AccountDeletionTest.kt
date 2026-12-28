@@ -17,7 +17,6 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -216,12 +215,12 @@ class AccountDeletionTest : PeerIdentityTestBase() {
             second.chat("bob1", "0x2222")
             val third = newViewModel()
             third.chat("bob2", "0x2222")
-            val (ok, msg) = third.erase(gone)
-            assertTrue(msg, ok && isNoticed(msg))
+            val (_, msg) = third.erase(gone)
+            // Both sent under the ID of the one key, so what is whose cannot be told: the other's messages stay.
+            assertTrue(msg, isNoticed(msg))
             val left = newViewModel().left()
             val other = if (gone == "ann") "bob" else "ann"
             assertTrue("$gone: $left", left.containsAll(of(other + "1") + of(other + "2")))
-            assertTrue("$gone: $left", left.none { it in of(gone + "1") })
         }
     }
 
@@ -229,7 +228,7 @@ class AccountDeletionTest : PeerIdentityTestBase() {
     fun `erasing never reports success when nothing could be found`() {
         val first = newViewModel().enter("ann", isLogin = false)
         val vm = newViewModel()
-        assertNotEquals(first.uiState.value.localNodeId, vm.uiState.value.localNodeId)
+        assertEquals("sign-up uses the key's ID at once", first.uiState.value.localNodeId, vm.uiState.value.localNodeId)
         vm.chat("ann2", "0x1111")
         vm.enter("bob", isLogin = false)
         newViewModel().chat("bob2", "0x2222")
@@ -299,7 +298,7 @@ class AccountDeletionTest : PeerIdentityTestBase() {
         vm.chat("bob1", "0x2222")
         val next = newViewModel()
         next.chat("bob2", "0x2222")
-        assertTrue(next.erase("ann").first)
+        assertTrue(isNoticed(next.erase("ann").second))
         next.receive(packet(phone(), "USERNAME_CLAIM", claim.toPublicWireJson().toString(), dst = "BROADCAST"))
         val (ok, msg) = newViewModel().erase("bob")
         assertTrue(msg, ok && !isNoticed(msg))

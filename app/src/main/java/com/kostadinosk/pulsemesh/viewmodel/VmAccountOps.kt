@@ -5,6 +5,8 @@ package com.kostadinosk.pulsemesh.viewmodel
 
 import androidx.lifecycle.viewModelScope
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.util.AppStrings
+import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
@@ -180,10 +182,13 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
 
             // Valid PIN or Recovery Key — recover account on this device!
             val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
+            // Peers accept only the ID that the key stands for. Older records can have an ID made from the name.
+            val keyNodeId = TacticalE2eeManager.derive64BitNodeId(prefs.ecPublicKey)
             val displayCallsign = unlockedVault?.displayName?.ifBlank { existingClaim.displayName }
                 ?: existingClaim.displayName.ifBlank { "@$norm" }
             prefs.claimedUsername = norm
-            prefs.nodeId = existingClaim.nodeId
+            prefs.discardPendingKeyPair()
+            prefs.nodeId = keyNodeId
             prefs.noteLocalAccount()
             prefs.operatorCallsign = displayCallsign
             prefs.accountSaltHex = existingClaim.saltHex
@@ -202,6 +207,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
             val signedUpdate = TacticalE2eeManager.signUsernameClaim(
                 existingClaim.copy(
                     displayName = displayCallsign,
+                    nodeId = keyNodeId,
                     publicKeyBase64 = activePubKey,
                     spkId = activeSpk?.spkId.orEmpty(),
                     spkPublicKeyBase64 = activeSpk?.publicKeyBase64.orEmpty(),
@@ -219,9 +225,9 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                 } else {
                     " • E2EE Keys & Settings Restored"
                 }
-                val okMsg = "Logged in as @$norm (${existingClaim.nodeId})$migratedDetail"
+                val okMsg = "Logged in as @$norm (${keyNodeId})$migratedDetail"
                 val prevNorm = normalizeId(previousNodeId)
-                val newNorm = normalizeId(existingClaim.nodeId)
+                val newNorm = normalizeId(keyNodeId)
                 if (prevNorm.isNotBlank() && prevNorm != newNorm) {
                     peersBackingMap.remove(prevNorm)
                 }
@@ -229,11 +235,11 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                     val updatedNodes = cur.nodes
                         .filterNot { !it.isSelf && prevNorm.isNotBlank() && prevNorm != newNorm && normalizeId(it.id) == prevNorm }
                         .map { n ->
-                            if (n.isSelf) n.copy(id = existingClaim.nodeId, callsign = "$displayCallsign (Self)") else n
+                            if (n.isSelf) n.copy(id = keyNodeId, callsign = "$displayCallsign (Self)") else n
                         }
                     cur.copy(
                         claimedUsername = norm,
-                        localNodeId = existingClaim.nodeId,
+                        localNodeId = keyNodeId,
                         operatorCallsign = displayCallsign,
                         ecPublicKey = prefs.ecPublicKey,
                         ecFingerprint = prefs.fingerprint,
@@ -251,7 +257,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
                         showUsernamePopup = summary != null
                     )
                 }
-                transitionLocalNodeIdentity(previousNodeId, existingClaim.nodeId, displayCallsign)
+                transitionLocalNodeIdentity(previousNodeId, keyNodeId, displayCallsign)
                 meshNetworkService.refreshUsernameInboxListener()
                 broadcastUsernameClaimOnMesh(signedUpdate)
                 refreshConversationsList()
@@ -320,7 +326,7 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
         val authVerifierHash = TacticalE2eeManager.hashAuthToken(authToken)
         val unlockProof = TacticalE2eeManager.deriveVaultUnlockProof(norm, cleanPin)
         val unlockVerifierHash = TacticalE2eeManager.hashVaultUnlockProof(unlockProof)
-        val assignedNodeId = TacticalE2eeManager.deriveNodeIdFromCallsign(norm)
+        val assignedNodeId = TacticalE2eeManager.derive64BitNodeId(prefs.ecPublicKey)
         val displayCallsign = _uiState.value.operatorCallsign
             .takeIf { it.isNotBlank() && !it.startsWith("User-") }
             ?: "@$norm"
@@ -491,6 +497,7 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
     runCatching {
         val root = org.json.JSONObject(snapshotJson)
         val backupIds = BackupIds(this, root)
+        noteOwnIdsOfBackup(root)
 
         // 1. Settings & Preferences
         val settings = root.optJSONObject("settings")
@@ -630,6 +637,18 @@ internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
         restoredContacts = restoredContacts,
         restoredGroups = restoredGroups
     )
+}
+
+/** The IDs this account wrote under, as the backup shows them. Without them, erasing the account misses its messages. */
+private fun MeshViewModel.noteOwnIdsOfBackup(root: org.json.JSONObject) {
+    val name = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
+    val threads = root.optJSONObject("threads")
+    if (name.isBlank() || threads == null) return
+    val others = (prefs.localAccounts() - name).values.flatten().toSet()
+    val own = threads.keys().asSequence().flatMap { entriesInBackup(root, it).asSequence() }
+        .filter { !it.isIncoming }.map { PeerKeyPolicy.idHex(it.sourceId) }
+        .filter { it.length == 16 && it !in others }.toSet()
+    prefs.addLocalAccount(name, own)
 }
 
 internal fun MeshViewModel.syncPendingUsernameHoldIfOnlineImpl(
@@ -1057,86 +1076,84 @@ internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(
     newPassphrase: String,
     onResult: (Boolean, String) -> Unit
 ) {
+    val lang = _uiState.value.appLanguage
+    fun say(en: String, el: String) = AppStrings.tr(lang, en, el)
     val cleanPass = newPassphrase.trim()
     if (!TacticalE2eeManager.isValidVaultPassphrase(cleanPass)) {
-        onResult(false, "Passphrase must be at least 12 characters, non-numeric, and not a common password.")
+        onResult(false, say(
+            "Passphrase must be at least 12 characters, non-numeric, and not a common password.",
+            "Ο κωδικός θέλει 12+ χαρακτήρες, όχι μόνο ψηφία, και όχι κοινός κωδικός."
+        ))
         return
     }
     val username = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
     if (username.length < 3) {
-        onResult(false, "No claimed @username found on this device.")
+        onResult(false, say("No claimed @username found on this device.", "Δεν υπάρχει @username σε αυτή τη συσκευή."))
         return
     }
     val privKey = prefs.ecPrivateKey
     val pubKey = prefs.ecPublicKey
     if (!TacticalE2eeManager.isValidEcPrivateKeyBase64(privKey) || !TacticalE2eeManager.isValidEcPublicKeyBase64(pubKey)) {
-        onResult(false, "Local EC identity keypair unavailable.")
+        onResult(false, say("Local identity key unavailable.", "Το κλειδί ταυτότητας δεν είναι διαθέσιμο."))
         return
     }
     val existingClaim = prefs.getUsernameClaim(username)
-    val saltHex = existingClaim?.saltHex?.takeIf { it.length >= 16 } ?: TacticalE2eeManager.generateAccountSaltHex()
-    val authToken = prefs.accountAuthToken
-    val recoveryKey = prefs.accountRecoveryKey.ifBlank { TacticalE2eeManager.generateRecoveryKey() }
-    val nodeId = prefs.nodeId
+    val savedSalt = existingClaim?.saltHex.orEmpty().ifBlank { prefs.accountSaltHex }.takeIf { it.length >= 16 }
+    val saltHex = savedSalt ?: TacticalE2eeManager.generateAccountSaltHex()
+    // The recovery vault stays as it is, so the Recovery Key stays. It opens only with the same salt.
+    val keptRecoveryVault = if (savedSalt != null) existingClaim?.recoveryVault.orEmpty() else ""
+    val newRecoveryKey = if (keptRecoveryVault.isBlank()) TacticalE2eeManager.generateRecoveryKey() else ""
+    val nodeId = TacticalE2eeManager.derive64BitNodeId(pubKey)
     val displayName = prefs.operatorCallsign.ifBlank { "@$username" }
-    val claimedAt = existingClaim?.claimedAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
 
     val payload = com.kostadinosk.pulsemesh.crypto.AccountVaultPayload(
         privateKeyBase64 = privKey,
         publicKeyBase64 = pubKey,
         nodeId = nodeId,
         displayName = displayName,
-        authToken = authToken,
-        recoveryKey = recoveryKey,
+        authToken = prefs.accountAuthToken,
+        recoveryKey = "",
         encryptionKeyEpoch = prefs.encryptionKeyEpoch
     )
     val newPinVault = TacticalE2eeManager.encryptAccountVault(username, saltHex, cleanPass, payload)
-    val newRecoveryVault = TacticalE2eeManager.encryptAccountVault(
-        username,
-        saltHex,
-        TacticalE2eeManager.normalizeRecoveryKey(recoveryKey),
-        payload
-    )
-    val newUnlockProof = TacticalE2eeManager.deriveVaultUnlockProof(username, cleanPass)
-    val newUnlockVerifierHash = TacticalE2eeManager.hashVaultUnlockProof(newUnlockProof)
-    val claimSig = TacticalE2eeManager.signMessageWithEcKey(
-        privKey,
-        "PM_CLAIM_V2|$username|$nodeId|$pubKey|$claimedAt"
-    )
+    val newRecoveryVault = keptRecoveryVault.ifBlank {
+        TacticalE2eeManager.encryptAccountVault(username, saltHex, TacticalE2eeManager.normalizeRecoveryKey(newRecoveryKey), payload)
+    }
+    val unlockVerifierHash = TacticalE2eeManager.hashVaultUnlockProof(TacticalE2eeManager.deriveVaultUnlockProof(username, cleanPass))
 
-    viewModelScope.launch(Dispatchers.IO) {
-        var relayMsg = ""
-        if (authToken.isNotBlank() && prefs.usernameRelayUrl.startsWith("http")) {
-            runCatching {
-                val endpoint = "${prefs.usernameRelayUrl.trimEnd('/')}/v1/users/$username"
-                val conn = com.kostadinosk.pulsemesh.util.NetworkGuard.openHttp(java.net.URL(endpoint)).apply {
-                    requestMethod = "PUT"
-                    connectTimeout = 6_000
-                    readTimeout = 6_000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("X-PulseMesh-Auth", authToken)
-                }
-                val bodyJson = org.json.JSONObject().apply {
-                    put("nodeId", nodeId)
-                    put("displayName", displayName)
-                    put("publicKeyBase64", pubKey)
-                    put("pinVault", newPinVault)
-                    put("recoveryVault", newRecoveryVault)
-                    put("unlockVerifierHash", newUnlockVerifierHash)
-                    put("sig", claimSig)
-                }.toString()
-                conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                conn.disconnect()
-                if (code !in 200..299) {
-                    relayMsg = " (relay returned HTTP $code; saved locally)"
-                }
-            }.onFailure {
-                relayMsg = " (offline; saved locally)"
+    viewModelScope.launch {
+        val isOnHold = prefs.isUsernameOnHold
+        var claimedAt = existingClaim?.claimedAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
+        var code = 0
+        if (!isOnHold && prefs.accountAuthToken.isNotBlank()) {
+            val record = fetchRelayRecord(username)
+            code = record.code
+            if (code in 200..299) {
+                claimedAt = record.claimedAt
+                val body = org.json.JSONObject()
+                    .put("nodeId", nodeId)
+                    .put("displayName", displayName)
+                    .put("publicKeyBase64", pubKey)
+                    .put("saltHex", saltHex)
+                    .put("pinVault", newPinVault)
+                    .put("unlockVerifierHash", unlockVerifierHash)
+                    .put("sig", claimSignature(privKey, username, nodeId, pubKey, claimedAt))
+                if (keptRecoveryVault.isBlank()) body.put("recoveryVault", newRecoveryVault)
+                code = putRelayRecord(username, body)
             }
         }
-
+        // A password that the relay does not have would lock the person out on every other phone.
+        if (!isOnHold && code !in 200..299) {
+            val why = if (code == 0) say("no connection", "χωρίς σύνδεση") else "HTTP $code"
+            onResult(false, say("Password not changed ($why).", "Ο κωδικός δεν άλλαξε ($why)."))
+            return@launch
+        }
+        val recoveryHash = if (newRecoveryKey.isBlank()) {
+            existingClaim?.recoveryHash.orEmpty()
+        } else TacticalE2eeManager.hashRecoveryKey(username, newRecoveryKey)
+        prefs.accountSaltHex = saltHex
+        prefs.accountPinHash = ""
+        if (newRecoveryKey.isNotBlank()) prefs.accountRecoveryHash = recoveryHash
         prefs.saveUsernameClaim(
             com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord(
                 username = username,
@@ -1144,20 +1161,27 @@ internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(
                 nodeId = nodeId,
                 publicKeyBase64 = pubKey,
                 saltHex = saltHex,
+                recoveryHash = recoveryHash,
                 claimedAt = claimedAt,
                 claimVersion = 3,
                 pinVault = newPinVault,
                 recoveryVault = newRecoveryVault,
                 authVerifierHash = existingClaim?.authVerifierHash.orEmpty(),
-                unlockVerifierHash = newUnlockVerifierHash,
-                signatureBase64 = claimSig
+                unlockVerifierHash = unlockVerifierHash,
+                signatureBase64 = claimSignature(privKey, username, nodeId, pubKey, claimedAt)
             )
         )
         prefs.vaultPassphraseV3Upgraded = true
-        _uiState.update { it.copy(showVaultPassphraseUpgradePrompt = false) }
-        withContext(Dispatchers.Main) {
-            onResult(true, "Account vault upgraded to 12+ char PV3 passphrase$relayMsg.")
+        _uiState.update {
+            it.copy(
+                showVaultPassphraseUpgradePrompt = false,
+                accountRecoveryKey = newRecoveryKey.ifBlank { it.accountRecoveryKey }
+            )
         }
+        val note = if (newRecoveryKey.isBlank()) "" else say(
+            " Save your new Recovery Key: $newRecoveryKey", " Αποθηκεύστε το νέο κλειδί ανάκτησης: $newRecoveryKey"
+        )
+        onResult(true, say("Password changed. Use the new password on your other devices.", "Ο κωδικός άλλαξε. Χρησιμοποιήστε τον νέο στις άλλες συσκευές σας.") + note)
     }
 }
 
@@ -1264,10 +1288,7 @@ internal fun MeshViewModel.changeAccountPasswordImpl(
         onResult(false, "The new password must be different from the current one.")
         return
     }
-    upgradeAccountVaultPassphraseImpl(next) { ok, msg ->
-        val relayNote = Regex("\\(([^)]*)\\)").find(msg)?.value?.let { " $it" }.orEmpty()
-        onResult(ok, if (ok) "Password changed. Use the new password on your other devices.$relayNote" else msg)
-    }
+    upgradeAccountVaultPassphraseImpl(next, onResult)
 }
 internal fun MeshViewModel.syncAccountBackupNowImpl(onResult: ((Boolean, String) -> Unit)? = null) {
     val uname = prefs.claimedUsername
