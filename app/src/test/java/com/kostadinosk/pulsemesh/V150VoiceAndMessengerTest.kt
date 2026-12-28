@@ -163,17 +163,6 @@ class V150VoiceAndMessengerTest {
         assertTrue(encoded.isNotEmpty())
         val decoded = engine.onInboundEncodedFrame("0xPEER", seq = 1, payloadBytes = encoded)
         assertNotNull(decoded)
-
-        val kpA = TacticalE2eeManager.generateKeyPair("a_voice")
-        val kpB = TacticalE2eeManager.generateKeyPair("b_voice")
-        val kA = TacticalE2eeManager.deriveVoiceSessionKey("call_9", kpA.privateKeyBase64, kpB.publicKeyBase64)!!
-        val kB = TacticalE2eeManager.deriveVoiceSessionKey("call_9", kpB.privateKeyBase64, kpA.publicKeyBase64)!!
-
-        val plainVoice = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
-        val encVoice = TacticalE2eeManager.encryptVoiceFrame(kA, "call_9", "0xA", seqNum = 42, audioBytes = plainVoice)
-        assertArrayEquals(plainVoice, TacticalE2eeManager.decryptVoiceFrame(kB, "call_9", "0xA", seqNum = 42, encryptedPacket = encVoice))
-        // Seq mismatch violates AAD binding
-        assertNull(TacticalE2eeManager.decryptVoiceFrame(kB, "call_9", "0xA", seqNum = 43, encryptedPacket = encVoice))
     }
 
     @Test

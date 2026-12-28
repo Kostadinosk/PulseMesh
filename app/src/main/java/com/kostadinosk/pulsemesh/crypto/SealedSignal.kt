@@ -52,9 +52,11 @@ object SealedSignal {
     /** The sealed packet's inner JSON text if it is addressed to this phone and opens, otherwise null. */
     fun open(sealed: JSONObject, myNodeId: String, myPrivateKeyBase64: String): String? {
         val dst = sealed.optString("dstNodeId").ifBlank { sealed.optString("dstId") }
-        if (nodeLabel(dst) != nodeLabel(myNodeId)) return null
+        // The sender may know this phone by its four characters only, and labels the envelope with what it knows.
+        val label = nodeLabel(dst)
+        if (label != nodeLabel(myNodeId) && label != nodeLabel(nodeLabel(myNodeId).takeLast(4))) return null
         val envelope = sealed.optString("payload").ifBlank { sealed.optString("p") }
-        val plain = TacticalE2eeManager.decryptUsernameInboxEnvelope(envelope, myPrivateKeyBase64, nodeLabel(myNodeId)) ?: return null
+        val plain = TacticalE2eeManager.decryptUsernameInboxEnvelope(envelope, myPrivateKeyBase64, label) ?: return null
         return plain.takeIf { it.startsWith("{") }
     }
 }

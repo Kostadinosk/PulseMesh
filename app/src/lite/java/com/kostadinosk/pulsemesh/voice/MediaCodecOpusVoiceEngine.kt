@@ -40,7 +40,7 @@ class MediaCodecOpusVoiceEngine(context: Context) : VoiceTransportEngine {
             mode = if (opusSupported) VoiceEngineMode.MEDIACODEC_OPUS_LITE else VoiceEngineMode.ADPCM_FALLBACK,
             codecName = if (opusSupported) "MediaCodec Opus 16kHz" else "IMA-ADPCM 16k/8k (Lite)",
             bitrateBps = if (opusSupported) 20_000 else 32_000,
-            iceState = "OFFGRID_E2EE"
+            iceState = "OFFGRID"
         )
     )
     override val stats: StateFlow<VoiceCodecStats> = _stats.asStateFlow()
@@ -98,9 +98,9 @@ class MediaCodecOpusVoiceEngine(context: Context) : VoiceTransportEngine {
         val usingOpus = opusEncoder != null && opusDecoder != null
         _stats.value = VoiceCodecStats(
             mode = if (usingOpus) VoiceEngineMode.MEDIACODEC_OPUS_LITE else VoiceEngineMode.ADPCM_FALLBACK,
-            codecName = if (usingOpus) "MediaCodec Opus 16kHz" else "IMA-ADPCM 8k E2EE",
+            codecName = if (usingOpus) "MediaCodec Opus 16kHz" else "IMA-ADPCM 8k",
             bitrateBps = if (usingOpus) 20_000 else 32_000,
-            iceState = "E2EE_UDP_BLE",
+            iceState = "UDP_BLE",
             dtxActive = false,
             fecEnabled = false
         )

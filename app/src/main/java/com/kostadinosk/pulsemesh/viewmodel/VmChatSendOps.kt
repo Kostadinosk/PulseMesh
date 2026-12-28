@@ -779,9 +779,19 @@ internal fun MeshViewModel.buildOutgoingPacket(
 ): com.kostadinosk.pulsemesh.service.WireMeshPacket {
     val state = _uiState.value
     // A packet we relay keeps its sender's readings: ours would describe the wrong place.
-    val isOwn = normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId)
+    // Only the full ID counts, and never a packet from the hotspot page: a browser chooses its own ID, and one that
+    // ends like ours must not get our signature.
+    val isOwn = packet.sourceTransport != "WEB PORTAL" &&
+        PeerKeyPolicy.idHex(packet.srcNodeId) == PeerKeyPolicy.idHex(state.localNodeId)
+    // An SOS that is signed already (a relayed one, or one for a browser) keeps the position its signed text states,
+    // whatever this phone shares of its own. 2.4.9 phones draw the pin from these fields.
+    val sosPosition = if (packet.type == "SOS" && (!isOwn || packet.headerSig.isNotBlank())) {
+        com.kostadinosk.pulsemesh.service.SosLocation.parse(packet.payload)
+    } else null
     val gpsAcc = packet.accuracy ?: if (isOwn) gpsService.gpsState.value.accuracy else null
-    val (outLat, outLng) = if (state.locationShareMode == LocationShareMode.OFF) {
+    val (outLat, outLng) = if (sosPosition != null) {
+        sosPosition
+    } else if (state.locationShareMode == LocationShareMode.OFF) {
         Pair(0.0, 0.0)
     } else if (packet.lat != null && packet.lng != null) {
         com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.applyLocationShareMode(packet.lat, packet.lng, state.locationShareMode)
@@ -799,7 +809,7 @@ internal fun MeshViewModel.buildOutgoingPacket(
         isGateway = effectiveIsGateway,
         senderPubKey = if (
             packet.senderPubKey.isBlank() &&
-            normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId) &&
+            isOwn &&
             com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(packet.type)
         ) {
             prefs.ecPublicKey
@@ -809,7 +819,7 @@ internal fun MeshViewModel.buildOutgoingPacket(
     )
     val filteredPacket = if (
         baseFiltered.headerSig.isBlank() &&
-        normalizeId(baseFiltered.srcNodeId) == normalizeId(state.localNodeId) &&
+        isOwn &&
         com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(baseFiltered.type) &&
         prefs.ecPrivateKey.isNotBlank()
     ) {
@@ -866,7 +876,8 @@ internal fun MeshViewModel.sendMeshPacketImpl(
         linkCostRouter.recordBinarySavings(canonicalJsonSize, compactSize)
     }
 
-    if (plan.fanOutAll) {
+    // An SOS goes over every radio, also one that another phone made longer than a link's limit.
+    if (plan.fanOutAll || PeerKeyPolicy.isSosFamily(filteredPacket.type)) {
         // Emergency SOS, Live Call Signaling, or Mesh Broadcast: fan out across all active radios
         offGridBleEngine.broadcastPacketChunked(filteredPacket, useCompactBinary = plan.useCompactBinary)
         autoHotspotNegotiator.sendCompactPacket(filteredPacket, useCompactBinary = plan.useCompactBinary)
@@ -927,7 +938,15 @@ internal fun MeshViewModel.sendVoiceAudioPacketImpl(
     packet: com.kostadinosk.pulsemesh.service.WireMeshPacket,
     skipWebPortalNotify: Boolean
 ) {
+    // Sealed sound of a call between two others goes on as it is.
+    if (com.kostadinosk.pulsemesh.crypto.CallCrypto.isSealedFrame(packet)) {
+        sendSealedPacket(packet)
+        return
+    }
     val state = _uiState.value
+    val isForAll = isToEveryone(packet.dstNodeId)
+    // This phone never sends open sound to one person. Two phones with 2.4.9 may still talk through it.
+    if (!isForAll && normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId)) return
     val unifiedJson = org.json.JSONObject().apply {
         put("id", packet.packetId)
         put("type", packet.type)
@@ -940,7 +959,7 @@ internal fun MeshViewModel.sendVoiceAudioPacketImpl(
     }.toString()
 
     // 1. Local Hotspot UDP (45888): send zero-bloat raw binary "PA" frame for ADPCM8K payloads
-    if (!skipWebPortalNotify && pulseMeshWebServer.isRunning() && packet.payload.isNotBlank()) {
+    if (isForAll && !skipWebPortalNotify && pulseMeshWebServer.isRunning() && packet.payload.isNotBlank()) {
         val vSeq = webVoiceSeqCounter.incrementAndGet()
         latestWebVoiceFrame = Triple(vSeq, packet.srcNodeId to packet.srcCallsign, packet.payload)
         pulseMeshWebServer.notifyVoiceFrame(
@@ -971,18 +990,9 @@ internal fun MeshViewModel.sendVoiceAudioPacketImpl(
         autoHotspotNegotiator.sendVoiceUdpPacket(unifiedJson)
     }
 
-    // 2. Hybrid Internet Relay (ntfy.sh + direct @username inbox) ONLY when Internet Enabled
+    // 2. The channel's relay room, only when internet is on. Not the inbox: it stores, and is not for live sound.
     if (state.isInternetEnabled) {
         meshNetworkService.broadcastAudioPacket(packet)
-        if (!packet.dstNodeId.equals("ALL", ignoreCase = true) &&
-            !packet.dstNodeId.equals("BROADCAST", ignoreCase = true) &&
-            packet.dstNodeId.isNotBlank()
-        ) {
-            val peerUser = resolveUsernameForNodeId(packet.dstNodeId)
-            if (peerUser.isNotBlank()) {
-                meshNetworkService.sendDirectPacketToUsername(peerUser, packet, allowDirectSend = true)
-            }
-        }
     }
 
     // 3. Primary BLE L2CAP / GATT (0000CAFF) 1-slot latest-frame voice channel if Hotspot isn't actively delivering

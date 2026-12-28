@@ -97,7 +97,7 @@ abstract class PeerIdentityTestBase {
 
     protected fun idle() = Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-    protected fun newViewModel() = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
+    protected open fun newViewModel() = MeshViewModel(ApplicationProvider.getApplicationContext<Application>())
 
     protected fun MeshViewModel.receive(vararg packets: WireMeshPacket) = packets.forEach { handleIncomingPacket(it); idle() }
 

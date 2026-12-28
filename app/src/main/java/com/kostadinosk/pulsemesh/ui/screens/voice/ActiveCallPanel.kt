@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.model.UnifiedCallState
+import com.kostadinosk.pulsemesh.ui.components.CallPrivacyLabel
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulsePalette
 
 @Composable
@@ -36,7 +37,8 @@ fun ActiveCallPanel(
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onEndCall: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lang: String = "en"
 ) {
     val p = LocalPulsePalette.current
     Surface(
@@ -58,14 +60,13 @@ fun ActiveCallPanel(
             ) {
                 Column {
                     Text(
-                        text = callState.peerCallsign.ifBlank { "Encrypted Voice Call" },
+                        text = callState.peerCallsign.ifBlank { "Voice Call" },
                         color = p.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
                     )
                     Text(
-                        text = "${callState.durationSeconds}s • ${callState.audioRouteLabel}" +
-                            if (callState.isE2eeVerified) " • E2EE" else "",
+                        text = "${callState.durationSeconds}s • ${callState.audioRouteLabel}",
                         color = p.emerald,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
@@ -80,6 +81,7 @@ fun ActiveCallPanel(
                     )
                 }
             }
+            CallPrivacyLabel(callState.privacy, lang)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)

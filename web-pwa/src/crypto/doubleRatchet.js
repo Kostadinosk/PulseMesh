@@ -350,9 +350,11 @@ export async function signMessageWithEcKey(privKeyB64, message) {
     false,
     ["sign"]
   );
-  const sig = new Uint8Array(
-    await SUBTLE.sign({ name: "ECDSA", hash: "SHA-256" }, ecdsaPriv, encUtf8(message))
-  );
+  // A raw signature that starts with 0x30 is taken for DER by whoever verifies it (also 2.4.9): sign again then.
+  let sig;
+  do {
+    sig = new Uint8Array(await SUBTLE.sign({ name: "ECDSA", hash: "SHA-256" }, ecdsaPriv, encUtf8(message)));
+  } while (sig[0] === 0x30);
   return bytesToB64(sig);
 }
 
@@ -652,8 +654,11 @@ export async function sealSignalForChannelRoom(inner, recipientPubB64) {
 /** The inner packet of a sealed signal addressed to us, or null. */
 export async function openSealedSignal(sealed, myNodeId, myPrivB64) {
   const dst = sealed?.dstNodeId || sealed?.dstId || "";
-  if (sealedNodeLabel(dst) !== sealedNodeLabel(myNodeId)) return null;
-  const plain = await decryptInboxEnvelope(sealed.payload || sealed.p || "", myPrivB64, sealedNodeLabel(myNodeId));
+  // A phone may address us by the four character form of our ID, and then seals under that label.
+  const mine = sealedNodeLabel(myNodeId);
+  const label = sealedNodeLabel(dst);
+  if (label !== mine && !(label.length === 9 && mine.endsWith(label.slice(5)))) return null;
+  const plain = await decryptInboxEnvelope(sealed.payload || sealed.p || "", myPrivB64, label);
   if (!plain || !plain.startsWith("{")) return null;
   try { return JSON.parse(plain); } catch { return null; }
 }

@@ -44,7 +44,7 @@ class PulseMeshTelecomConnectionService : ConnectionService() {
                     ComponentName(context, PulseMeshTelecomConnectionService::class.java),
                     ACCOUNT_ID
                 )
-                val account = PhoneAccount.builder(handle, "PulseMesh E2EE")
+                val account = PhoneAccount.builder(handle, "PulseMesh")
                     .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
                     .build()
                 tm.registerPhoneAccount(account)

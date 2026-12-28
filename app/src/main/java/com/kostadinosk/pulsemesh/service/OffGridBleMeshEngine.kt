@@ -1507,6 +1507,7 @@ class OffGridBleMeshEngine(
 
     @SuppressLint("MissingPermission")
     fun sendVoiceFrameIfBleIdle(packet: WireMeshPacket) {
+        SendProbe.note(SendProbe.Link.BLUETOOTH, packet)
         val leanPacket = packet.copy(
             lat = null,
             lng = null,

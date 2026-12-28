@@ -39,6 +39,25 @@ class PeerIdBook(
         return PeerKeyPolicy.idHex(TacticalE2eeManager.derive64BitNodeId(savedKey)).takeIf { it.endsWith(short) }
     }
 
+    /**
+     * The key saved under exactly this four character ID. Null if there is none, or if any other contact with that
+     * ending is known here than [fullId].
+     */
+    fun keyOfShortOnly(shortId: String, fullId: String): String? {
+        val short = PeerKeyPolicy.idHex(shortId)
+        val full = PeerKeyPolicy.idHex(fullId)
+        if (prefs.getString(BIND + short, null).let { it != null && it != full }) return null
+        val hasOther = prefs.all.keys.any { name ->
+            val id = when {
+                name.startsWith(KEY) -> name.removePrefix(KEY)
+                name.startsWith(NEWCOMER) -> name.removePrefix(NEWCOMER)
+                else -> ""
+            }
+            id.length == 16 && id != full && id.endsWith(short)
+        }
+        return if (hasOther) null else prefs.getString(KEY + short, null)?.trim()
+    }
+
     /** The ID to use for keys and sessions when the app itself holds a possibly short ID (chat, people list). */
     fun resolve(id: String): String {
         val hex = PeerKeyPolicy.idHex(id)

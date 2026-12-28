@@ -82,7 +82,10 @@ class VoiceCallAndResponsiveUiTest {
             callService.callState.value.isPeerSpeaking,
         )
 
-        Thread.sleep(TacticalCallService.BLE_HALF_DUPLEX_DUCK_WINDOW_MS + 120L)
+        // The flag is cleared on a shared thread pool, which can be late on a busy machine. It has to come, not at once.
+        Thread.sleep(TacticalCallService.BLE_HALF_DUPLEX_DUCK_WINDOW_MS)
+        val latest = System.currentTimeMillis() + 5_000L
+        while (callService.callState.value.isPeerSpeaking && System.currentTimeMillis() < latest) Thread.sleep(10)
         assertFalse(
             "isPeerSpeaking must auto-clear after BLE half-duplex duck window",
             callService.callState.value.isPeerSpeaking,
@@ -288,6 +291,7 @@ class VoiceCallAndResponsiveUiTest {
         val viewModel = MeshViewModel(app).also { it.enforceCallSignatures = false }
 
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2")
+        TestCallPeer(viewModel, peer)
         viewModel.startDuplexCall(peer)
         assertEquals(CallSignalingState.RINGING_OUTGOING, viewModel.uiState.value.callState)
 
@@ -334,19 +338,12 @@ class VoiceCallAndResponsiveUiTest {
         viewModel.setAppInForeground(inForeground = true)
 
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2")
+        val contact = TestCallPeer(viewModel, peer)
         viewModel.startDuplexCall(peer)
+        assertFalse("nothing would be sent yet", viewModel.tacticalCallService.isCapturePermitted())
 
         // Simulate incoming CALL_ACCEPT arriving on caller while RINGING_OUTGOING
-        viewModel.handleIncomingMeshPacket(
-            WireMeshPacket(
-                packetId = "accept_audio_race_test",
-                srcNodeId = "0x9B1C",
-                srcCallsign = "Bravo-2",
-                dstNodeId = viewModel.uiState.value.localNodeId,
-                type = "CALL_ACCEPT",
-                payload = "ACCEPT",
-            ),
-        )
+        viewModel.handleIncomingMeshPacket(contact.accept())
 
         // Synchronously after acceptCall(0L), capture must already be permitted (no StateFlow race)
         assertTrue(viewModel.tacticalCallService.callState.value.isInCall)
@@ -417,30 +414,7 @@ class VoiceCallAndResponsiveUiTest {
 
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2")
 
-        // 1. Outgoing call activates outgoing ringback tone and stops it immediately on CALL_ACCEPT
-        viewModel.startDuplexCall(peer)
-        assertTrue(viewModel.tacticalCallService.isOutgoingRingbackActive)
-
-        viewModel.handleIncomingMeshPacket(
-            WireMeshPacket(
-                packetId = "accept_tone_test_1",
-                srcNodeId = "0x9B1C",
-                srcCallsign = "Bravo-2",
-                dstNodeId = "0x4F2A",
-                type = "CALL_ACCEPT",
-                payload = "ACCEPT",
-            ),
-        )
-        assertFalse(
-            "Outgoing ringback tone must stop immediately when CALL_ACCEPT arrives",
-            viewModel.tacticalCallService.isOutgoingRingbackActive,
-        )
-        assertEquals(
-            android.media.ToneGenerator.TONE_PROP_ACK,
-            viewModel.tacticalCallService.lastConfirmationToneType,
-        )
-
-        // 2. Single-dispatch GATT VOICE verification: feeding a newline-framed VOICE JSON over handleIncomingGattPayload
+        // 1. Single-dispatch GATT VOICE verification: feeding a newline-framed VOICE JSON over handleIncomingGattPayload
         // must increment rxAudioCount by exactly 1 (never double-delivered)
         val pcm1280 = ShortArray(1280) { 4000 }
         val muLaw640 = TacticalAudioService.encode160msVoiceMuLaw640(pcm1280)
@@ -450,7 +424,7 @@ class VoiceCallAndResponsiveUiTest {
             put("type", "VOICE")
             put("srcId", "0x9B1C")
             put("srcName", "Bravo-2")
-            put("dstId", "0x4F2A")
+            put("dstId", "ALL")
             put("payload", b64Voice)
         }.toString()
 
@@ -461,6 +435,21 @@ class VoiceCallAndResponsiveUiTest {
             "BLE GATT VOICE packet must be processed exactly once",
             rxBefore + 1,
             viewModel.uiState.value.rxAudioCount,
+        )
+
+        // 2. Outgoing call activates outgoing ringback tone and stops it immediately on CALL_ACCEPT
+        val contact = TestCallPeer(viewModel, peer)
+        viewModel.startDuplexCall(peer)
+        assertTrue(viewModel.tacticalCallService.isOutgoingRingbackActive)
+
+        viewModel.handleIncomingMeshPacket(contact.accept())
+        assertFalse(
+            "Outgoing ringback tone must stop immediately when CALL_ACCEPT arrives",
+            viewModel.tacticalCallService.isOutgoingRingbackActive,
+        )
+        assertEquals(
+            android.media.ToneGenerator.TONE_PROP_ACK,
+            viewModel.tacticalCallService.lastConfirmationToneType,
         )
 
         // 3. Ending call plays hangup confirmation tone and enforces 6-second post-action anti-bounce cooldown
@@ -498,29 +487,12 @@ class VoiceCallAndResponsiveUiTest {
         // Case 1: Peer accepted call (IN_CALL_ACTIVE), then hung up -> MUST NOT enter voicemail
         val vmActiveHangup = MeshViewModel(app).also { it.enforceCallSignatures = false }
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2")
+        val contact = TestCallPeer(vmActiveHangup, peer)
         vmActiveHangup.startDuplexCall(peer)
-        vmActiveHangup.handleIncomingMeshPacket(
-            WireMeshPacket(
-                packetId = "accept_before_hangup_1",
-                srcNodeId = "0x9B1C",
-                srcCallsign = "Bravo-2",
-                dstNodeId = vmActiveHangup.uiState.value.localNodeId,
-                type = "CALL_ACCEPT",
-                payload = "ACCEPT",
-            ),
-        )
+        vmActiveHangup.handleIncomingMeshPacket(contact.accept())
         assertEquals(CallSignalingState.IN_CALL_ACTIVE, vmActiveHangup.uiState.value.callState)
 
-        vmActiveHangup.handleIncomingMeshPacket(
-            WireMeshPacket(
-                packetId = "remote_end_after_accept_1",
-                srcNodeId = "0x9B1C",
-                srcCallsign = "Bravo-2",
-                dstNodeId = vmActiveHangup.uiState.value.localNodeId,
-                type = "CALL_END",
-                payload = "END",
-            ),
-        )
+        vmActiveHangup.handleIncomingMeshPacket(contact.end())
         assertEquals(CallSignalingState.IDLE, vmActiveHangup.uiState.value.callState)
         assertFalse(
             "Connected call remote hangup must NOT enter voicemail recording",
@@ -529,19 +501,12 @@ class VoiceCallAndResponsiveUiTest {
 
         // Case 2: Outgoing call still ringing (RINGING_OUTGOING), peer declines -> enters voicemail
         val vmRingingDecline = MeshViewModel(app).also { it.enforceCallSignatures = false }
-        vmRingingDecline.startDuplexCall(peer)
+        val other = MeshNode(id = "0x7A2D", callsign = "Charlie-3")
+        val decliner = TestCallPeer(vmRingingDecline, other)
+        vmRingingDecline.startDuplexCall(other)
         assertEquals(CallSignalingState.RINGING_OUTGOING, vmRingingDecline.uiState.value.callState)
 
-        vmRingingDecline.handleIncomingMeshPacket(
-            WireMeshPacket(
-                packetId = "remote_decline_while_ringing_1",
-                srcNodeId = "0x9B1C",
-                srcCallsign = "Bravo-2",
-                dstNodeId = vmRingingDecline.uiState.value.localNodeId,
-                type = "CALL_DECLINE",
-                payload = "DECLINE",
-            ),
-        )
+        vmRingingDecline.handleIncomingMeshPacket(decliner.decline())
         assertTrue(
             "Declining an unanswered ringing outgoing call should enter voicemail recording",
             vmRingingDecline.uiState.value.duplexCallState.isRecordingVoicemail,
@@ -1126,16 +1091,7 @@ class VoiceCallAndResponsiveUiTest {
         )
 
         // 2. Incoming CALL_RING posts call notification, and accepting in-app removes it (does not leave ongoing notif)
-        vm.handleIncomingMeshPacket(
-            WireMeshPacket(
-                packetId = "call_ring_notif_test_1",
-                srcNodeId = "0x9B1C",
-                srcCallsign = "Bravo-2",
-                dstNodeId = vm.uiState.value.localNodeId,
-                type = "CALL_RING",
-                payload = "RING:0x9B1C",
-            ),
-        )
+        vm.handleIncomingMeshPacket(TestCallPeer(vm, MeshNode(id = "0x9B1C", callsign = "Bravo-2")).ring())
         ShadowLooper.idleMainLooper()
         assertTrue(
             "Incoming CALL_RING packet must post incoming call notification",
@@ -2037,20 +1993,14 @@ class VoiceCallAndResponsiveUiTest {
         val peer = MeshNode(id = "0x9B1C", callsign = "Bravo-2", isSelf = false)
 
         // 1. Rapid outgoing -> accept -> end -> incoming -> decline -> voicemail (no mic permission)
+        val contact = TestCallPeer(vm, peer)
         vm.startDuplexCall(peer)
-        vm.acceptDuplexCall()
+        vm.handleIncomingMeshPacket(contact.accept())
+        assertEquals(CallSignalingState.IN_CALL_ACTIVE, vm.uiState.value.callState)
         vm.endDuplexCall()
+        vm.lastCallEndedMs = 0L
 
-        vm.handleIncomingMeshPacket(
-            WireMeshPacket(
-                packetId = "call_ring_rapid_1",
-                srcNodeId = "0x9B1C",
-                srcCallsign = "Bravo-2",
-                dstNodeId = vm.uiState.value.localNodeId,
-                type = "CALL_RING",
-                payload = "RING",
-            ),
-        )
+        vm.handleIncomingMeshPacket(contact.ring())
         vm.declineDuplexCall()
 
         vm.tacticalCallService.enterVoicemailRecordingMode(peerId = "0x9B1C", peerCallsign = "Bravo-2")

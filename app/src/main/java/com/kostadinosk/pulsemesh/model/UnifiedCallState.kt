@@ -30,14 +30,16 @@ data class UnifiedCallState(
     val isMuted: Boolean = false,
     val isSpeakerphoneOn: Boolean = true,
     val audioRouteLabel: String = "Speaker",
-    val codecLabel: String = "Opus 20ms (E2EE)",
+    val codecLabel: String = "",
     val rttMs: Int = 0,
     val packetLossPct: Float = 0f,
     val jitterMs: Int = 0,
-    val isE2eeVerified: Boolean = true,
+    /** Who can listen. The only source for what the screens say about encryption. */
+    val privacy: CallPrivacy = CallPrivacy.NONE,
     val waveformSamples: List<Float> = emptyList(),
     val isPushToOverrideActive: Boolean = false
 ) {
+    val isE2eeVerified: Boolean get() = privacy == CallPrivacy.ENCRYPTED
     val isIdle: Boolean get() = signalingState == CallSignalingState.IDLE
     val isRinging: Boolean get() = signalingState == CallSignalingState.RINGING_INCOMING || signalingState == CallSignalingState.RINGING_OUTGOING
     val isIncoming: Boolean get() = signalingState == CallSignalingState.RINGING_INCOMING
@@ -52,7 +54,7 @@ data class UnifiedCallState(
             lossPct: Float = 0f,
             jitterMs: Int = 0,
             codecOverride: String = "",
-            e2eeVerified: Boolean = true,
+            privacy: CallPrivacy = CallPrivacy.NONE,
             waveform: List<Float> = emptyList(),
             conferencePeers: List<ConferencePeerStatus> = emptyList()
         ): UnifiedCallState = UnifiedCallState(
@@ -70,7 +72,7 @@ data class UnifiedCallState(
             rttMs = rttMs,
             packetLossPct = lossPct,
             jitterMs = jitterMs,
-            isE2eeVerified = e2eeVerified,
+            privacy = privacy,
             waveformSamples = waveform,
             isPushToOverrideActive = duplex.isPushToOverrideActive
         )

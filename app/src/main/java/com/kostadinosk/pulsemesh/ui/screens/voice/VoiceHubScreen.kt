@@ -50,7 +50,6 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,16 +80,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kostadinosk.pulsemesh.model.CallPrivacy
+import com.kostadinosk.pulsemesh.model.CallTexts
 import com.kostadinosk.pulsemesh.model.MeshNode
+import com.kostadinosk.pulsemesh.model.UnifiedCallState
+import com.kostadinosk.pulsemesh.model.openVoicePrivacy
 import com.kostadinosk.pulsemesh.service.CallSignalingState
 import com.kostadinosk.pulsemesh.service.DuplexCallState
 import com.kostadinosk.pulsemesh.service.WhatsAppCallPhase
+import com.kostadinosk.pulsemesh.ui.components.CallPrivacyLabel
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
 import com.kostadinosk.pulsemesh.ui.theme.pulseSurfaceCard
@@ -136,9 +143,13 @@ fun VoiceHubHeaderCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(14.dp))
+                    val isEncrypted = state.unifiedCallState.isE2eeVerified
+                    Icon(
+                        if (isEncrypted) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(14.dp)
+                    )
                     Text(
-                        text = if (state.unifiedCallState.isE2eeVerified) "E2EE VOICE VERIFIED" else "MESH VOICE",
+                        text = if (isEncrypted) CallTexts.of(CallPrivacy.ENCRYPTED, state.appLanguage) else AppStrings.tr(state.appLanguage, "Voice", "Φωνή"),
                         color = tokens.statusOnline,
                         fontFamily = tokens.labelFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -315,28 +326,7 @@ fun PulseVoiceHubScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = tokens.statusOnline,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = if (duplexCallState.isWebRtcEngineActive) {
-                        AppStrings.tr(lang, "End-to-end encrypted • HD Opus", "Κρυπτογραφημένη • HD Opus")
-                    } else {
-                        AppStrings.tr(lang, "End-to-end encrypted", "Κρυπτογραφημένη κλήση")
-                    },
-                    color = p.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            CallPrivacyLabel(state.unifiedCallState.privacy, lang, Modifier.padding(top = 8.dp))
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -639,6 +629,20 @@ fun PulseVoiceHubScreen(
             }
         }
 
+        if (state.callNotice.isNotBlank()) {
+            Text(
+                text = state.callNotice,
+                color = p.textPrimary,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pulseSurfaceCard(accentBorder = tokens.statusDanger)
+                    .padding(12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("call_notice")
+            )
+        }
+
         // Clean 3-Mode Segmented Switcher
         val segments = listOf(
             AppStrings.tr(lang, "Calls", "Κλήσεις"),
@@ -904,6 +908,7 @@ fun PulseVoiceHubScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(AppStrings.tr(lang, "Call All Nearby", "Κλήση Όλων των Κοντινών"), fontWeight = FontWeight.SemiBold)
                         }
+                        CallPrivacyLabel(openVoicePrivacy(state.isInternetEnabled), lang)
                     }
                 }
             }
@@ -979,6 +984,7 @@ fun PulseVoiceHubScreen(
                             accent = tokens.statusDanger
                         )
                     }
+                    CallPrivacyLabel(openVoicePrivacy(state.isInternetEnabled), lang)
                     val pttColor = if (state.isPttPressed) tokens.statusDanger else tokens.accentPrimary
                     Box(
                         modifier = Modifier
@@ -1041,6 +1047,7 @@ fun PulseVoiceHubScreen(
                 ) {
                     Text(AppStrings.tr(lang, "Join Group Call", "Συμμετοχή σε Ομαδική Κλήση"), fontWeight = FontWeight.SemiBold)
                 }
+                CallPrivacyLabel(openVoicePrivacy(state.isInternetEnabled), lang)
                 ConferenceGridPanel(
                     peers = state.conferencePeers,
                     onToggleMutePeer = onToggleConferenceMute,
@@ -1323,8 +1330,26 @@ fun PreviewPhoneActiveCallPage() {
     PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
         Surface(color = LocalPulseTokens.current.palette.background) {
             PulseVoiceHubScreen(
-                state = MeshUiState(),
+                state = MeshUiState(unifiedCallState = UnifiedCallState(privacy = CallPrivacy.ENCRYPTED)),
                 duplexCallState = DuplexCallState(isInCall = true, peerCallsign = "Bravo-02", durationSeconds = 95, isSpeakerphoneOn = true),
+                onStartCall = {}, onStartGroupCall = {}, onEndCall = {}, onToggleMute = {},
+                onToggleSpeaker = {}, onStartPtt = {}, onStopPtt = {}, onAcceptCall = {},
+                onDeclineCall = {}, onReplayLastRx = {}, onSelectAudioRoute = {},
+                onJoinPttChannel = {}, onToggleCourtesyBeep = {}, onToggleConferenceMute = {},
+                onKickConferencePeer = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Phone Call Page (Open Group Call, Greek)", showBackground = true)
+@Composable
+fun PreviewPhoneOpenGroupCallPage() {
+    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
+        Surface(color = LocalPulseTokens.current.palette.background) {
+            PulseVoiceHubScreen(
+                state = MeshUiState(appLanguage = "el", unifiedCallState = UnifiedCallState(privacy = CallPrivacy.OPEN_ONLINE)),
+                duplexCallState = DuplexCallState(isInCall = true, peerCallsign = "Group Call (Alpha, Bravo)", durationSeconds = 12),
                 onStartCall = {}, onStartGroupCall = {}, onEndCall = {}, onToggleMute = {},
                 onToggleSpeaker = {}, onStartPtt = {}, onStopPtt = {}, onAcceptCall = {},
                 onDeclineCall = {}, onReplayLastRx = {}, onSelectAudioRoute = {},

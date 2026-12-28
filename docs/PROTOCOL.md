@@ -375,7 +375,7 @@ Every packet about a group carries the whole state as its sender knows it, never
 **Members.** One entry per person, keyed by the first ID they had in the group, with two parts that are merged separately:
 
 * a number: odd while they are in, even when they are out. Adding, removing and adding again each raise it by 1. The larger number wins. At most 1,000,000.
-* the ID they use now and how many times it changed. The larger count wins, then the greater ID. An accepted identity replacement (`NODE_REPLACED`) raises only this count, also for someone who is out, so a new ID never undoes a removal and a member who missed the replacement cannot undo it.
+* the ID they use now and how many times it changed. The larger count wins, then the greater ID. An accepted identity replacement (`NODE_REPLACED`) raises only this count, also for someone who is out, so a new ID never undoes a removal and a member who missed the replacement cannot undo it. A move from a four character ID (a web app up to 2.4.9) changes no group entry.
 
 Entries of people who are out are kept as long as the group. Both the first ID and the ID in use of an entry that is out are out, also if another entry has the same ID. Adding someone raises every entry that has their ID as either of the two. If another ID would come back in by that, its entry is raised too, to out. At most 250 entries.
 
@@ -480,3 +480,118 @@ An invitation without `pm3` and without a marked key comes from 2.4.9. For a gro
 * A group proof shows that a member made the receipt, not which one: any member can confirm in another's name, and that member is then no longer handed the message.
 * Who is in a group reads what is sent under its key. A message that waits for someone and is encrypted again after a removal can be overheard by a member who came in after it was written; it is not handed to them. A member who missed an addition can miss the key of a message written just after it, if another addition follows before they are back.
 * A phone that has heard nothing of a removal goes on using the last key until it hears one packet of a member who has.
+
+## 11. Calls (2.5.0+)
+
+A call with one contact is encrypted from phone to phone, or it does not take place. A call to several people and the walkie-talkie are open to everyone who receives them, and the screens say so before anyone talks. There is no step from the first to the second: no answer, timeout or error turns a private call into an open one.
+
+Vectors for everything in 11.1 to 11.5 are in `app/src/test/resources/call_vectors.json`. They come from a separate program, not from the app.
+
+### 11.1 Call Signals
+
+A call signal is a packet of type `CALL_RING`, `CALL_RINGING`, `CALL_ACCEPT`, `CALL_ACCEPT_ACK`, `CALL_DECLINE`, `CALL_BUSY`, `CALL_END`, `GROUP_CALL_INVITE`, `CALL_INVITE` or `WEBRTC_SIGNAL`. It carries the header signature `PM_HDR_V2` of its sender, over `srcId`, `id`, `type`, `ts` and the SHA-256 of the payload. One without a signature is dropped.
+
+The signature does not cover the destination. For this reason the payload of a ring and of an accept names the receiver. The payload is text with `|` between its parts:
+
+| Type | Payload with a phone (`PMC1`) | Payload with the web app (`PMW1`) | Payload of an open call |
+| :--- | :--- | :--- | :--- |
+| `CALL_RING` | `RING\|PMC1\|callId\|to\|callKey` | `RING\|PMW1\|callId\|to` | `RING\|OPEN` |
+| `CALL_ACCEPT` | `ACCEPT\|PMC1\|callId\|to\|callKey` | `ACCEPT\|PMW1\|callId\|to` | `ACCEPT\|OPEN` |
+| `CALL_ACCEPT_ACK` | `ACK\|PMC1\|callId\|keyHash` | `ACK\|PMW1\|callId` | `ACK\|OPEN` |
+| `CALL_RINGING` | `RINGING\|PMC1\|callId` | `RINGING\|PMW1\|callId` | `RINGING\|OPEN` |
+| `CALL_BUSY` | `BUSY\|PMC1\|callId` | `BUSY\|PMW1\|callId` | `BUSY\|OPEN` |
+| `CALL_DECLINE` | `DECLINE\|PMC1\|callId`, or with `\|KEY` at the end | the same with `PMW1` | `DECLINE\|OPEN` |
+| `CALL_END` | `END\|PMC1\|callId` | `END\|PMW1\|callId` | `END\|OPEN` |
+
+* `callId`: 16 random bytes as 32 lower case hex digits, new for every call. The caller chooses it.
+* `to`: the 16 upper case hex digits of the ID that belongs to the receiver's identity key (without `0x`).
+* `callKey`: a P-256 public key made for this call only, SPKI in Base64 with padding, 124 characters.
+* `keyHash`: the first 8 bytes of the SHA-256 of the DER bytes of the `callKey` that the caller took, as 16 upper case hex digits.
+
+A text with a mark that does not have exactly this form is ignored; so are other marks. A text without `|` comes from 2.4.9 or before (11.8).
+
+A receiver acts on a `PMC1` or `PMW1` signal only if the signature is good under the key it holds for that contact, `ts` is present and fresh, and:
+
+* a ring or accept names the receiver's own key in `to`. A ring for another key is answered with `DECLINE|...|KEY`, and the receiver announces its key again;
+* everything else has the `callId` of the running call and comes from the contact in it.
+
+A `callId` that was used up is not taken again. A ring with the `callId` of the running call and the same `callKey` is a repetition: the callee sends the same accept once more, with the same key.
+
+The callee stays connected only if the `keyHash` in the ACK is that of its own call key. If the contact has a second phone and the caller took that one, this one ends.
+
+### 11.2 Keys
+
+Both sides compute, with `|` between the parts and all keys as Base64 text in the form in which they were sent:
+
+```
+secret = ECDH(call key, call key) || ECDH(identity key, identity key)        (32 + 32 bytes, X coordinate)
+salt   = SHA-256("PM_CALL_V1|" + callId + "|" + caller identity key + "|" + callee identity key
+                 + "|" + caller call key + "|" + callee call key)
+keys   = HKDF-SHA256(secret, salt, info = "PULSEMESH_CALL_V1", 64 bytes)
+```
+
+The first 32 bytes are the key for sound from the caller to the callee, the last 32 for the other direction. The call keys are kept in memory only and are gone with the call, so a recorded call stays closed even if an identity key is lost later.
+
+### 11.3 Sound
+
+A frame is
+
+```
+kind (1 byte) | counter (4 bytes, big endian) | AES-256-GCM(sound) | tag (16 bytes)
+```
+
+`kind` is `0x11` for IMA-ADPCM at 8 kHz and `0x10` for a frame without sound. The nonce is 8 zero bytes and the counter. The additional data is the text `PM_CALL_F1` and then the 5 bytes before the encrypted part. The counter begins at 0 and never repeats under a key; a call that reaches 2^31 frames ends.
+
+It travels as a packet of type `CALL_AUDIO`, with the payload `=` and the Base64 of the frame. No Base64 begins with `=`, so a 2.4.9 phone, which plays every voice packet that reaches it during a call, reads nothing. The packet ID is `c`, the first 3 digits of the `callId`, a letter for the side that sent it (`r` for the caller, `t` for the callee), `_` and the counter in hex. The letter is needed because both sides count from 0, and a 2.4.9 phone between them passes each packet ID on only once. There is no callsign, time or signature in it.
+
+A receiver:
+
+* looks at the size, the kind, the source and the counter before it decrypts, and stops decrypting for the rest of a second after 2000 frames that did not open. The limit is this high because the real frames stop with the others;
+* takes each counter once, up to 64 behind the newest that opened;
+* does not drop a frame because its packet ID was seen. The IDs can be guessed, and anyone can send something else under them. Phones that pass frames on compare the content as well as the ID. They pass on the frames of one source once, over the two-hop voice relay, and never count them against what the hotspot host forwards for that source;
+* plays nothing else during a private call: no open voice packet of any type, no frame from the hotspot page and no binary voice datagram.
+
+Sealed frames go over Wi-Fi, Bluetooth and the channel's relay room. They never go to a relay inbox, which stores what it gets, nor to guests of the hotspot page.
+
+For 12 seconds after connecting, both sides send a frame without sound every second. If none that opens arrives in that time, no link carries sound between the two, and the call ends with a message.
+
+### 11.4 Both Call at Once, and Calling Again
+
+If two people ring each other at the same moment, the one whose ID (as in `to`) is smaller stays the caller. The other phone answers that ring without a tap, but only if it is fresh, signed with the contact's key, and this phone is ringing exactly that contact then.
+
+A new ring from the contact in the running call takes the place of that call without a tap only if its signed `ts` is later than that of the ring or accept of the running call. Otherwise it is an old one that somebody kept, and is ignored. The keys, the recording and the WebRTC connection of the call before it are closed first, and a new WebRTC call has its own 20 seconds.
+
+### 11.5 Calls With the Web App
+
+The web app has no sealed frames: it uses WebRTC, whose keys are bound to the two people through the signature over the set-up. An Android phone rings with `PMC1`, because it does not know what answers. The web app answers with `PMW1`, and rings with `PMW1`; the phone answers such a ring with `PMW1`.
+
+1. Whoever called, the web app sends the offer, right after its accept, or after the phone's accept. It is a `WEBRTC_SIGNAL` whose payload is the JSON object `{"kind":"offer","callId":"...","sdp":"..."}`, signed like every call signal. The phone sends `{"kind":"answer",...}` and both send `{"kind":"ice",...}` with the same `callId`.
+2. Each side takes these only from the contact in the call and only with its `callId`. A second offer in the same call is ignored. A candidate can arrive before the accept or the offer: it is kept, up to 64 for a call, until the offer has been applied.
+3. The phone accepts one offer that arrives before the web app's accept, while it still rings, as that accept.
+4. If WebRTC is not connected after 20 seconds, or fails, the call ends. It never goes on with frames of the mesh.
+
+What a client for `PMW1` has to do is to make and check the signatures and texts under `PMW1` in the vectors: `phoneRing`, `webAccept`, `phoneAck` and `webOffer` for a call from the phone, `webRing` and `phoneAccept` for a call to it, `end`, and `refused`, a list of texts that must be ignored. The types `WEBRTC_OFFER`, `WEBRTC_ANSWER` and `WEBRTC_ICE` are no longer used.
+
+### 11.6 Open Calls and the Walkie-Talkie
+
+`GROUP_CALL_INVITE`, or a ring to `ALL`, starts an open call. Its sound is ordinary `VOICE` to `ALL`: anyone near can listen, and with the internet on also anyone who has the key of the channel. The app shows this while it rings, during the call, and on the walkie-talkie. Someone who joined follows an end only from the one who called.
+
+A phone never sends open sound to a single person.
+
+### 11.7 Guests of the Hotspot Page
+
+A browser on the hotspot page has no key that a phone could check, so there are no private calls with it. A ring from there is refused with a text, and nothing about calls between others is sent to it. The walkie-talkie works for guests and goes to everyone.
+
+### 11.8 2.4.9
+
+2.4.9 rings and answers with bare words, such as `RING`, and sends its sound in the clear. A 2.5.0 phone declines such a ring and ends a call that is answered in that way. The chat says that the contact needs 2.5.0. No sound is sent. Open calls and the walkie-talkie work between both versions.
+
+Because 2.5.0 answers an old phone with a signed bare word, and the signature does not cover the destination, somebody in between could send that word on to another 2.5.0 phone that is ringing the same person. So a phone remembers, for each identity key, that it has signed a `PMC1` or `PMW1` signal, and from then on ignores bare words under that key outside open calls.
+
+### 11.9 Limits
+
+* Until a contact has signed a first `PMC1` or `PMW1` signal for this phone, a bare word of theirs that was meant for an old phone can end a call that rings them. A contact who goes back to 2.4.9 with the same key can no longer decline or answer, and their ring is not shown.
+* Who calls whom, when and for how long can be seen by anyone who receives the packets, and by a relay.
+* Encrypted sound shows when somebody talks only through its size: a frame without sound is shorter.
+* The first ring of a call to a contact whose key was never compared can be from whoever gave this phone that key. Comparing the safety number settles that.
+* A phone that passes packets on can change the destination of a bare `RING` of a 2.4.9 phone to `ALL`. It then rings as an open call, with the open label.

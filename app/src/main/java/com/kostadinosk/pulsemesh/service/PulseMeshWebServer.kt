@@ -535,6 +535,7 @@ class PulseMeshWebServer(
     }
 
     fun notifyVoiceFrame(srcNodeId: String, srcCallsign: String, payloadBase64: String, isCallAudio: Boolean = false) {
+        SendProbe.note(SendProbe.Link.GUESTS, "$srcNodeId $payloadBase64")
         if (!running.get() || (sseStreams.isEmpty() && wsConnections.isEmpty()) || payloadBase64.isBlank()) return
         val json = JSONObject().apply {
             put("event", "voice")
@@ -552,6 +553,7 @@ class PulseMeshWebServer(
     }
 
     fun notifyCallSignal(type: String, srcNodeId: String, srcCallsign: String, dstNodeId: String, payload: String = "") {
+        SendProbe.note(SendProbe.Link.GUESTS, "$type $dstNodeId $payload")
         val seq = callSignalSeq.incrementAndGet()
         val nowMs = System.currentTimeMillis()
         recentCallSignals.add(
@@ -1097,24 +1099,9 @@ class PulseMeshWebServer(
         )
         onWebPacketSubmitted(submitted)
         when (submitted.type) {
-            "VOICE_PTT", "VOICE", "CALL_AUDIO" -> {
-                notifyVoiceFrame(
-                    submitted.clientNodeId,
-                    submitted.callsign,
-                    submitted.payload,
-                    isCallAudio = submitted.type == "CALL_AUDIO"
-                )
-            }
-            "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END",
-            "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> {
-                notifyCallSignal(
-                    submitted.type,
-                    submitted.clientNodeId,
-                    submitted.callsign,
-                    submitted.dstNodeId.ifBlank { "ALL" },
-                    submitted.payload
-                )
-            }
+            "VOICE_PTT", "VOICE" -> notifyVoiceFrame(submitted.clientNodeId, submitted.callsign, submitted.payload)
+            // Guests have no private calls, so nobody hears of these.
+            "CALL_AUDIO", "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END", "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> Unit
             else -> notifyStateChanged()
         }
         return submitted

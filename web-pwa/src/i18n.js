@@ -3,6 +3,16 @@
 
 export const TRANSLATIONS = {
   en: {
+    keyChanged: "The security key of {name} changed. If you did not expect this, check it with them in person.",
+    keyWaiting: "A different security key arrived for {name}. It was not used, and messages still go to the old key. If they really changed it, scan their QR code.",
+    keyRefused: "A packet with a different security key arrived for {name}. It was not used.",
+    chatMoved: "{name} has a new ID. The old one confirmed it, so this chat goes on here.",
+    chatMovedNewKey: "{name} has a new security key. The old key confirmed it, so this chat goes on here.",
+    sosUnconfirmed: "(identity not confirmed)",
+    oldAddress: "This chat used an old address, so nothing can be sent from it. Start a new chat with {name}.",
+    oldAddressNoName: "This chat may use an old address, so nothing can be sent from it now. Start a new chat with the person's username.",
+    addressUnproven: "The app of {name} uses an old address that could not be confirmed, so nothing is sent. Ask them to close and reopen PulseMesh.",
+    addressUnsure: "{name} has not been heard at this address yet. Messages may arrive only after they reopen PulseMesh.",
     appName: "PulseMesh",
     subtitleOffGrid: "v2.4.9 Web & iPhone PWA • Self-Healing Double Ratchet • WebRTC Opus",
     tabMap: "Map",
@@ -75,6 +85,16 @@ export const TRANSLATIONS = {
     settingsWizardBtn: "Open Quick Setup"
   },
   el: {
+    keyChanged: "Το κλειδί ασφαλείας του {name} άλλαξε. Αν δεν το περιμένατε, επιβεβαιώστε το από κοντά.",
+    keyWaiting: "Ήρθε διαφορετικό κλειδί ασφαλείας για {name}. Δεν χρησιμοποιήθηκε και τα μηνύματα πηγαίνουν ακόμη στο παλιό. Αν το άλλαξε πράγματι, σαρώστε τον κωδικό QR του.",
+    keyRefused: "Ήρθε πακέτο με διαφορετικό κλειδί ασφαλείας για {name}. Δεν χρησιμοποιήθηκε.",
+    chatMoved: "Ο χρήστης {name} έχει νέο αναγνωριστικό. Το παλιό το επιβεβαίωσε, οπότε η συνομιλία συνεχίζεται εδώ.",
+    chatMovedNewKey: "Ο χρήστης {name} έχει νέο κλειδί ασφαλείας. Το παλιό κλειδί το επιβεβαίωσε, οπότε η συνομιλία συνεχίζεται εδώ.",
+    sosUnconfirmed: "(η ταυτότητα δεν επιβεβαιώθηκε)",
+    oldAddress: "Αυτή η συνομιλία χρησιμοποιούσε παλιά διεύθυνση, οπότε δεν μπορεί να σταλεί τίποτα από εδώ. Ξεκινήστε νέα συνομιλία με {name}.",
+    oldAddressNoName: "Αυτή η συνομιλία ίσως χρησιμοποιεί παλιά διεύθυνση, οπότε τώρα δεν μπορεί να σταλεί τίποτα από εδώ. Ξεκινήστε νέα συνομιλία με το όνομα χρήστη του ατόμου.",
+    addressUnproven: "Η εφαρμογή του χρήστη {name} χρησιμοποιεί παλιά διεύθυνση που δεν επιβεβαιώθηκε, οπότε δεν στέλνεται τίποτα. Ζητήστε του να κλείσει και να ανοίξει ξανά το PulseMesh.",
+    addressUnsure: "Ο χρήστης {name} δεν έχει ακουστεί ακόμη σε αυτή τη διεύθυνση. Τα μηνύματα ίσως φτάσουν μόνο αφού ανοίξει ξανά το PulseMesh.",
     appName: "PulseMesh",
     subtitleOffGrid: "v2.4.9 Web & iPhone PWA • Double Ratchet • WebRTC Opus",
     tabMap: "Χάρτης",

@@ -9,6 +9,7 @@ import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
 import com.kostadinosk.pulsemesh.model.MeshNode
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
+import com.kostadinosk.pulsemesh.service.CallSignalingState
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.WebClientRegistration
 import com.kostadinosk.pulsemesh.service.WebSubmittedPacket
@@ -190,9 +191,11 @@ class ChatWithoutKeyTest : PeerIdentityTestBase() {
         "text" to { vm, thread -> vm.sendMessageInThread(thread, "first text"); idle() },
         "cancelled call" to { vm, thread ->
             val id = thread.removePrefix("dm_")
+            // Without a key there is no call and no entry any more, but chats of 2.4.9 have such entries.
             vm.startPrivateCall(vm.uiState.value.nodes.firstOrNull { it.id == id } ?: MeshNode(id = id, callsign = "Alpha"))
             idle()
-            vm.endPrivateCall()
+            assertEquals(CallSignalingState.IDLE, vm.uiState.value.callState)
+            vm.recordCallEventInChat(id, "Alpha", "Cancelled voice call", isOutgoing = true)
             idle()
         },
         "photo" to { vm, thread -> vm.sendFileAttachment(thread, "a.txt", "text/plain", "pic".toByteArray()); idle() },

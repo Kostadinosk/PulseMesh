@@ -186,7 +186,6 @@ object TacticalE2eeManager {
     private val secureRandom = SecureRandom()
     private const val EC_CURVE_NAME = "secp256r1"
     private const val ECDH_KDF_INFO = "PULSEMESH_ECDH_HKDF_V2"
-    private const val VOICE_KDF_INFO = "PULSEMESH_VOICE_SRTP_V2"
     private const val CHANNEL_TOPIC_SALT = "PULSEMESH_TOPIC_V2:"
     private const val CHANNEL_AES_SALT = "PULSEMESH_CHANNEL_AES_V2:"
     private const val CHANNEL_KEY_KDF_SALT_V3 = "PULSEMESH_CHANNEL_ENC_KEY_V3"
@@ -506,89 +505,6 @@ object TacticalE2eeManager {
             val decrypted = decryptAesGcmBase64(trimmed.removePrefix(GROUP_MSG_PREFIX), key, aad)
             String(decrypted, Charsets.UTF_8)
         }.getOrDefault("[Group Decryption Failed]")
-    }
-
-    // =========================================================================
-    // END-TO-END VOICE FRAME ENCRYPTION (SRTP-STYLE AES-256-GCM)
-    // =========================================================================
-
-    fun deriveVoiceSessionKey(
-        callId: String,
-        myPrivateKeyBase64: String,
-        peerPublicKeyBase64: String
-    ): SecretKey? {
-        if (!isValidEcPrivateKeyBase64(myPrivateKeyBase64) || !isValidEcPublicKeyBase64(peerPublicKeyBase64)) {
-            return null
-        }
-        return runCatching {
-            val sharedSecret = computeEcdhSharedSecret(myPrivateKeyBase64, peerPublicKeyBase64)
-            val info = "$VOICE_KDF_INFO:${callId.trim()}".toByteArray(Charsets.UTF_8)
-            val keyBytes = DoubleRatchetEngine.hkdfDeriveKey(sharedSecret, info = info, length = 32)
-            SecretKeySpec(keyBytes, "AES")
-        }.getOrNull()
-    }
-
-    fun deriveGroupVoiceSessionKey(callId: String, groupKeyBase64: String): SecretKey? {
-        if (!isValidGroupAesKeyBase64(groupKeyBase64)) return null
-        return runCatching {
-            val rawGroupKey = Base64.decode(groupKeyBase64.trim(), Base64.DEFAULT)
-            val info = "$VOICE_KDF_INFO:GROUP:${callId.trim()}".toByteArray(Charsets.UTF_8)
-            val keyBytes = DoubleRatchetEngine.hkdfDeriveKey(rawGroupKey, info = info, length = 32)
-            SecretKeySpec(keyBytes, "AES")
-        }.getOrNull()
-    }
-
-    private fun buildVoiceCounterNonce(callId: String, srcNodeId: String, seqNum: Int): ByteArray {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("${callId.trim()}|${srcNodeId.trim().uppercase()}".toByteArray(Charsets.UTF_8))
-        val nonce = ByteArray(12)
-        // First 4B deterministic call+sender salt, next 4B big-endian sequence counter, last 4B domain tag
-        System.arraycopy(digest, 0, nonce, 0, 4)
-        ByteBuffer.wrap(nonce, 4, 4).putInt(seqNum)
-        System.arraycopy(digest, 4, nonce, 8, 4)
-        return nonce
-    }
-
-    private fun buildVoiceAad(callId: String, srcNodeId: String, seqNum: Int): ByteArray {
-        return "PMV2|${callId.trim()}|${srcNodeId.trim().uppercase()}|$seqNum".toByteArray(Charsets.UTF_8)
-    }
-
-    fun encryptVoiceFrame(
-        sessionKey: SecretKey,
-        callId: String,
-        srcNodeId: String,
-        seqNum: Int,
-        audioBytes: ByteArray
-    ): ByteArray {
-        val nonce = buildVoiceCounterNonce(callId, srcNodeId, seqNum)
-        val aad = buildVoiceAad(callId, srcNodeId, seqNum)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, sessionKey, GCMParameterSpec(128, nonce))
-        cipher.updateAAD(aad)
-        val ct = cipher.doFinal(audioBytes)
-        val out = ByteArray(nonce.size + ct.size)
-        System.arraycopy(nonce, 0, out, 0, nonce.size)
-        System.arraycopy(ct, 0, out, nonce.size, ct.size)
-        return out
-    }
-
-    fun decryptVoiceFrame(
-        sessionKey: SecretKey,
-        callId: String,
-        srcNodeId: String,
-        seqNum: Int,
-        encryptedPacket: ByteArray
-    ): ByteArray? {
-        if (encryptedPacket.size <= 12) return null
-        return runCatching {
-            val nonce = encryptedPacket.copyOfRange(0, 12)
-            val ct = encryptedPacket.copyOfRange(12, encryptedPacket.size)
-            val aad = buildVoiceAad(callId, srcNodeId, seqNum)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, sessionKey, GCMParameterSpec(128, nonce))
-            cipher.updateAAD(aad)
-            cipher.doFinal(ct)
-        }.getOrNull()
     }
 
     // =========================================================================

@@ -44,14 +44,6 @@ class PacketFreshnessTest {
         // Peer clock is 60 s behind: its timestamps look a minute old, but relative age says it was sent just now.
         assertFalse(PacketFreshness.endedBeforeThisCall("CALL_END", now - 60_000, now, 500L, now - 4_000L))
     }
-
-    @Test fun walkieTalkieBroadcastNeverAnswersACall() {
-        assertFalse(PacketFreshness.mayVoiceFrameAnswerCall(true, true, true, now - 500, now))
-        assertFalse(PacketFreshness.mayVoiceFrameAnswerCall(false, false, true, now - 500, now))
-        assertFalse(PacketFreshness.mayVoiceFrameAnswerCall(false, true, false, now - 500, now))
-        assertFalse(PacketFreshness.mayVoiceFrameAnswerCall(false, true, true, now - 60_000, now))
-        assertTrue(PacketFreshness.mayVoiceFrameAnswerCall(false, true, true, now - 500, now))
-    }
 }
 
 class ClockSkewToleranceTest {

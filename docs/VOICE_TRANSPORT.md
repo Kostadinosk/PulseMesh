@@ -1,11 +1,12 @@
 # PulseMesh Voice Transport & Codec Comparison (`docs/VOICE_TRANSPORT.md`)
 
-> **Scope**: Design analysis for off-grid voice calls and Push-to-Talk (PTT) across Wi-Fi Aware / Wi-Fi Direct, BLE L2CAP CoC, and constrained fallback links. No code changes are bundled in this document.
+> **Scope**: Design analysis for off-grid voice calls and Push-to-Talk (PTT) across Wi-Fi Aware / Wi-Fi Direct, BLE L2CAP CoC, and constrained fallback links. Section 1 describes 2.5.0; the comparison and the plan after it were written earlier, when Bluetooth calls used G.711.
 
 ## 1. Current State
 
-- **Wi-Fi Aware / Wi-Fi Direct / Local Hotspot / Relay (`Full` flavor)**: Native FOSS WebRTC (`libjingle_peerconnection_so.so`) using **Opus** (typically 16 to 32 kbps) with Acoustic Echo Cancellation (AEC3) and NetEQ jitter buffering.
-- **BLE L2CAP CoC**: Currently carries **G.711 u-law/a-law** (8 kHz, 8-bit companded PCM = **64 kbps** raw payload, ~8 KB/s before framing/crypto overhead).
+- **Call between two phones (Wi-Fi, Bluetooth, relay room)**: IMA-ADPCM at 8 kHz in frames of 80 to 160 ms, each sealed with AES-256-GCM under keys made for that call (`docs/PROTOCOL.md`, section 11). Sealing adds 21 bytes to a frame.
+- **Call with the web app (`Full` flavor)**: Native FOSS WebRTC (`libjingle_peerconnection_so.so`) using **Opus**, with Acoustic Echo Cancellation (AEC3) and NetEQ jitter buffering. There is no fallback to mesh frames.
+- **Group calls and the walkie-talkie**: IMA-ADPCM or G.711 u-law at 8 kHz, **not encrypted**, for everyone in range and, with the internet on, the channel's relay room.
 - **BLE GATT / LoRa / Acoustic**: Voice is **unavailable** (`VoiceDegradationMode.UNAVAILABLE` in `LinkCostRouter.kt`); users are shown an explicit status message rather than silently dropping audio.
 
 ## 2. Codec Comparison Matrix

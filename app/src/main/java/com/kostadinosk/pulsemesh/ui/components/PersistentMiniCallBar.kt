@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kostadinosk.pulsemesh.model.CallTexts
 import com.kostadinosk.pulsemesh.service.CallSignalingState
 import com.kostadinosk.pulsemesh.service.DuplexCallState
 import com.kostadinosk.pulsemesh.ui.theme.*
@@ -136,7 +137,7 @@ fun PersistentMiniCallBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Tap to open call view",
+                        text = CallTexts.of(state.unifiedCallState.privacy, state.appLanguage).ifBlank { "Tap to open call view" },
                         color = accentColor,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,

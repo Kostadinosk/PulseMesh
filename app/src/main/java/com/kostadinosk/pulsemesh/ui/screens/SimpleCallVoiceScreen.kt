@@ -939,7 +939,7 @@ fun SimpleCallVoiceScreen(
                                             if (peerIdDisplay.isNotBlank()) {
                                                 Spacer(modifier = Modifier.height(3.dp))
                                                 Text(
-                                                    text = "NODE $peerIdDisplay • E2EE VOICE",
+                                                    text = "NODE $peerIdDisplay",
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         color = p.textSecondary,
                                                         fontFamily = FontFamily.Monospace,
@@ -947,6 +947,7 @@ fun SimpleCallVoiceScreen(
                                                     )
                                                 )
                                             }
+                                            com.kostadinosk.pulsemesh.ui.components.CallPrivacyLabel(state.unifiedCallState.privacy, appLanguage)
                                         }
                                     }
 
@@ -1389,6 +1390,7 @@ fun SimpleCallVoiceScreen(
                                 fontFamily = FontFamily.Monospace
                             )
                         }
+                        com.kostadinosk.pulsemesh.ui.components.CallPrivacyLabel(com.kostadinosk.pulsemesh.model.openVoicePrivacy(state.isInternetEnabled), appLanguage, Modifier.padding(top = 4.dp))
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "${com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "DISCOVERED PEERS", "ΕΝΤΟΠΙΣΜΕΝΟΙ ΚΟΜΒΟΙ")} (${discoveredPeers.size})",
@@ -1658,7 +1660,6 @@ fun SimpleCallVoiceScreen(
                             onToggleCourtesyBeep = onToggleCourtesyBeep
                         )
                     }
-
                     // Upgrade 3: Hardware-Inspired 16-LED Segmented VU Meter & RX Indicator Card
                     Surface(
                         color = if (p.isAero) Color.Transparent else p.card,
@@ -2016,6 +2017,8 @@ fun SimpleCallVoiceScreen(
                             fontFamily = FontFamily.Monospace
                         )
                     }
+
+                    com.kostadinosk.pulsemesh.ui.components.CallPrivacyLabel(com.kostadinosk.pulsemesh.model.openVoicePrivacy(state.isInternetEnabled), appLanguage)
 
                     // Inline Bell 202 Acoustic AFSK Air-Gap Modem Card (PulseMesh v1.4.6)
                     var bell202Draft by remember { mutableStateOf("") }

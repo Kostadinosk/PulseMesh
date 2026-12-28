@@ -1736,9 +1736,6 @@ class AutoHotspotNegotiator(
                                         handleIncomingJsonLine(trimmed, senderIp, "HOTSPOT WIFI", viaUdp = true)
                                     }
                                 }
-                            } else if (isLanSenderTrusted(senderIp)) {
-                                lastPeerUdpRxMs = System.currentTimeMillis()
-                                onAudioFrameReceived?.invoke(data)
                             }
                         }
                     }
@@ -2307,16 +2304,22 @@ class AutoHotspotNegotiator(
     private fun forwardHubPacketToOtherPeersIfNeeded(root: JSONObject, senderIp: String) {
         val type = root.optString("type").ifBlank { root.optString("t") }.uppercase()
         if (type == "HEARTBEAT" || type == "GPS_BEACON" || type == "VOICE" || type == "VOICE_STREAM" || type == "VOICE_PTT") return
+        // The two-hop voice relay passes on the sound of a call. Here it would use up what its sender may send, and a
+        // hang-up would be lost.
+        if (type == "CALL_AUDIO") return
         val ttl = root.optInt("ttl", 7)
         if (ttl <= 1) return
 
         val srcId = root.optString("srcId").ifBlank { root.optString("src") }
+        // No phone accepts an unsigned SOS, and 2.4.9 obeys an unsigned clear.
+        if (PeerKeyPolicy.isSosFamily(type) && root.optString("sig").isBlank()) return
         if (!allowHubRelayForSource(srcId)) return
 
         val pktId = root.optString("id").ifBlank { root.optString("packetId") }
         if (pktId.isNotBlank()) {
+            val copyKey = packetCopyKey(root, pktId, type, srcId)
             synchronized(hubForwardedPacketIds) {
-                if (hubForwardedPacketIds.contains(pktId)) return
+                if (hubForwardedPacketIds.contains(copyKey)) return
                 if (hubForwardedPacketIds.size >= HUB_DEDUP_LIMIT) {
                     val iter = hubForwardedPacketIds.iterator()
                     if (iter.hasNext()) {
@@ -2324,7 +2327,7 @@ class AutoHotspotNegotiator(
                         iter.remove()
                     }
                 }
-                hubForwardedPacketIds.add(pktId)
+                hubForwardedPacketIds.add(copyKey)
             }
         }
 
@@ -2715,6 +2718,7 @@ class AutoHotspotNegotiator(
     }
 
     fun sendPacket(jsonString: String) {
+        SendProbe.note(SendProbe.Link.WIFI, jsonString)
         scope.launch(Dispatchers.IO) {
             val payloadBytes = (jsonString.trim() + "\n").toByteArray(Charsets.UTF_8)
 
@@ -2781,6 +2785,7 @@ class AutoHotspotNegotiator(
      * and mirrors onto open TCP sockets if bidirectional UDP RX hasn't been seen recently so voice never stops after ~138 frames!
      */
     fun sendVoiceUdpPacket(jsonString: String) {
+        SendProbe.note(SendProbe.Link.WIFI, jsonString)
         scope.launch(Dispatchers.IO) {
             val payloadBytes = (jsonString.trim() + "\n").toByteArray(Charsets.UTF_8)
             val udp = udpSocket
@@ -2826,6 +2831,8 @@ class AutoHotspotNegotiator(
      */
     fun sendBinaryVoiceUdpPacket(binaryFrame: ByteArray, jsonTcpFallback: String? = null) {
         if (binaryFrame.isEmpty()) return
+        SendProbe.note(SendProbe.Link.WIFI, binaryFrame)
+        jsonTcpFallback?.let { SendProbe.note(SendProbe.Link.WIFI, it) }
         scope.launch(Dispatchers.IO) {
             val udp = udpSocket
             if (udp != null && !udp.isClosed) {

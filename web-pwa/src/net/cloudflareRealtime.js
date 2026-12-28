@@ -53,15 +53,30 @@ export function generateRecoveryKey() {
   return `PMRK-${parts.join("-")}`;
 }
 
-export async function lookupPublicUser(relayBase, username) {
+/** The relay answers GET /v1/users/:username with the record's fields themselves. */
+export function publicRecord(data) {
+  const record = data?.record || data;
+  return record?.username && record.publicKeyBase64 ? record : null;
+}
+
+export async function lookupPublicUser(relayBase, username, { timeoutMs = 8000 } = {}) {
   const norm = normalizeUsername(username);
   if (norm.length < 3) return null;
-  const res = await fetch(`${relayBase}/v1/users/${encodeURIComponent(norm)}`, {
-    headers: { Accept: "application/json" }
-  });
-  if (!res.ok) return null;
-  const data = await res.json();
-  return data && data.found ? data.record : null;
+  // Not AbortSignal.timeout: Safari before 16 does not have it.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${relayBase}/v1/users/${encodeURIComponent(norm)}`, {
+      headers: { Accept: "application/json" },
+      signal: abort.signal
+    });
+    // Only 404 says that there is no such name. Anything else is no answer.
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`lookup ${res.status}`);
+    return publicRecord(await res.json());
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function claimUsernameAccount({

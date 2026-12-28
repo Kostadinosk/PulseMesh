@@ -183,7 +183,7 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
         if (!nativeReady || pcf == null) {
             _stats.value = _stats.value.copy(
                 mode = VoiceEngineMode.ADPCM_FALLBACK,
-                codecName = "IMA-ADPCM 8k E2EE",
+                codecName = "IMA-ADPCM 8k",
                 bitrateBps = 32_000,
                 iceState = "OFFGRID_UDP",
                 dtxActive = false,
@@ -213,7 +213,8 @@ class WebRtcVoiceEngine(context: Context) : VoiceTransportEngine {
         val observer = object : PeerConnection.Observer {
             override fun onSignalingChange(newState: PeerConnection.SignalingState?) = Unit
             override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
-                _stats.value = _stats.value.copy(iceState = newState?.name ?: "UNKNOWN")
+                // A connection that was closed can still report. It says nothing about the call after it.
+                if (activeCallId == callId) _stats.value = _stats.value.copy(iceState = newState?.name ?: "UNKNOWN")
             }
             override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
             override fun onIceGatheringChange(newState: PeerConnection.IceGatheringState?) = Unit

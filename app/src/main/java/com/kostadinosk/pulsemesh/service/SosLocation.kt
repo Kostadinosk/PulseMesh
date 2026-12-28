@@ -18,6 +18,23 @@ object SosLocation {
     /** For the transports, which see a packet before its type is normalized or its signature checked. */
     fun isSosType(type: String): Boolean = type.trim().equals("SOS", ignoreCase = true)
 
+    /** An SOS longer than this does not fit Bluetooth GATT. */
+    const val MAX_PAYLOAD_BYTES = 2048
+
+    /** [text] cut to [maxBytes] of UTF-8, with "…" at the end if anything is missing. */
+    fun shorten(text: String, maxBytes: Int): String {
+        if (text.toByteArray(Charsets.UTF_8).size <= maxBytes) return text
+        var left = maxBytes - "…".toByteArray(Charsets.UTF_8).size
+        var end = 0
+        while (end < text.length) {
+            val next = end + Character.charCount(text.codePointAt(end))
+            left -= text.substring(end, next).toByteArray(Charsets.UTF_8).size
+            if (left < 0) break
+            end = next
+        }
+        return text.substring(0, end) + "…"
+    }
+
     fun label(lat: Double, lng: Double): String = String.format(Locale.US, "%.4f°, %.4f°", lat, lng)
 
     /** The last position before the medical notes, or null when there is none worth a pin. */
