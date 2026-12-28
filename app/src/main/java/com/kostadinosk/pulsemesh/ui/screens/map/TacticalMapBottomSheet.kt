@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.map
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -145,7 +146,7 @@ fun TacticalMapOverlaySheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Default.Layers, contentDescription = "Map Style", tint = tokens.accentPrimary, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Default.Layers, contentDescription = tr(state.appLanguage, "Map Style", "Στυλ χάρτη"), tint = tokens.accentPrimary, modifier = Modifier.size(12.dp))
                         Text(
                             text = selectedLayerStyle.label,
                             color = p.textPrimary,
@@ -211,7 +212,7 @@ fun TacticalMapOverlaySheet(
                         )
                         Icon(
                             imageVector = if (sheetLevel == 2) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                            contentDescription = "Toggle Sheet",
+                            contentDescription = tr(state.appLanguage, "Toggle Sheet", "Άνοιγμα ή κλείσιμο πίνακα"),
                             tint = tokens.accentPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -273,7 +274,7 @@ fun TacticalMapOverlaySheet(
                                 ) {
                                     Text(peer.callsign, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                     Text(
-                                        text = if (peer.hopCount <= 1) AppStrings.tr(lang, "Nearby", "Κοντά") else "${peer.hopCount} hops",
+                                        text = if (peer.hopCount <= 1) AppStrings.tr(lang, "Nearby", "Κοντά") else tr(state.appLanguage, "${peer.hopCount} hops", "${peer.hopCount} άλματα"),
                                         color = tokens.statusOnline,
                                         fontSize = 11.sp
                                     )
@@ -331,14 +332,14 @@ fun TacticalMapOverlaySheet(
                                 shape = tokens.pillShape,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(if (isRulerMode) "Ruler: On" else "Ruler", fontSize = 11.sp)
+                                Text(if (isRulerMode) tr(state.appLanguage, "Ruler: On", "Χάρακας: Ναι") else tr(state.appLanguage, "Ruler", "Χάρακας"), fontSize = 11.sp)
                             }
                             OutlinedButton(
                                 onClick = onToggleCompassRotate,
                                 shape = tokens.pillShape,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(if (compassRotateEnabled) "Heading Up" else "North Up", fontSize = 11.sp)
+                                Text(if (compassRotateEnabled) tr(state.appLanguage, "Heading Up", "Προς την πορεία") else tr(state.appLanguage, "North Up", "Βορράς πάνω"), fontSize = 11.sp)
                             }
                             OutlinedButton(
                                 onClick = onBroadcastGpsPin,
@@ -361,7 +362,7 @@ fun TacticalMapOverlaySheet(
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Offline Area", fontSize = 11.sp)
+                                Text(tr(state.appLanguage, "Offline Area", "Περιοχή εκτός σύνδεσης"), fontSize = 11.sp)
                             }
                             OutlinedButton(
                                 onClick = onImportMapPack,
@@ -370,7 +371,7 @@ fun TacticalMapOverlaySheet(
                             ) {
                                 Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Map Pack", fontSize = 11.sp)
+                                Text(tr(state.appLanguage, "Map Pack", "Πακέτο χάρτη"), fontSize = 11.sp)
                             }
                         }
 
@@ -385,7 +386,7 @@ fun TacticalMapOverlaySheet(
                             ) {
                                 Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Import GPX", fontSize = 11.sp)
+                                Text(tr(state.appLanguage, "Import GPX", "Εισαγωγή GPX"), fontSize = 11.sp)
                             }
                             OutlinedButton(
                                 onClick = onExportGpx,
@@ -394,11 +395,11 @@ fun TacticalMapOverlaySheet(
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Export GPX", fontSize = 11.sp)
+                                Text(tr(state.appLanguage, "Export GPX", "Εξαγωγή GPX"), fontSize = 11.sp)
                             }
                         }
 
-                        ExternalMapSourceCard()
+                        ExternalMapSourceCard(lang = state.appLanguage)
                     }
                 }
             }

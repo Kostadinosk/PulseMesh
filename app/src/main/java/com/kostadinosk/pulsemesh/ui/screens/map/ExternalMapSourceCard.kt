@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.map
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -40,7 +41,7 @@ import com.kostadinosk.pulsemesh.util.NativeTileMapManager
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ExternalMapSourceCard(modifier: Modifier = Modifier) {
+fun ExternalMapSourceCard(modifier: Modifier = Modifier, lang: String = "en") {
     val context = LocalContext.current
     val prefs = remember { DevicePreferences(context) }
     val tokens = LocalPulseTokens.current
@@ -52,13 +53,13 @@ fun ExternalMapSourceCard(modifier: Modifier = Modifier) {
     var name by remember { mutableStateOf(saved?.name.orEmpty()) }
     var attribution by remember { mutableStateOf(saved?.attribution.orEmpty()) }
     var terms by remember { mutableStateOf(saved?.termsAccepted ?: false) }
-    var status by remember { mutableStateOf(if (saved != null) "Using ${saved.name}" else "") }
+    var status by remember { mutableStateOf(if (saved != null) tr(lang, "Using ${saved.name}", "Σε χρήση: ${saved.name}") else "") }
 
     Column(
         modifier = modifier.fillMaxWidth().testTag("external_map_card"),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("External map (web address)", color = p.textPrimary, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 12.sp)
+        Text(tr(lang, "External map (web address)", "Εξωτερικός χάρτης (διεύθυνση web)"), color = p.textPrimary, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 12.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CustomMapKind.entries.forEach { k ->
                 FilterChip(
@@ -71,17 +72,17 @@ fun ExternalMapSourceCard(modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = url,
             onValueChange = { url = it.trim() },
-            label = { Text("Address", fontSize = 11.sp) },
+            label = { Text(tr(lang, "Address", "Διεύθυνση"), fontSize = 11.sp) },
             placeholder = { Text(kind.hint, fontSize = 10.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("external_map_url")
         )
         Text(
             text = when (kind) {
-                CustomMapKind.XYZ -> "Use {z}, {x}, {y} (optional {s} for a, b, c servers)."
-                CustomMapKind.TMS -> "Use {z}, {x}, {y}. The y number is counted from the bottom."
-                CustomMapKind.WMS -> "Use {bbox} where the box goes. Pick the EPSG:3857 projection."
-                CustomMapKind.STYLE_JSON -> "A MapLibre or Mapbox style.json. Full build only, needs internet."
+                CustomMapKind.XYZ -> tr(lang, "Use {z}, {x}, {y} (optional {s} for a, b, c servers).", "Χρησιμοποιήστε {z}, {x}, {y} (προαιρετικά {s} για διακομιστές a, b, c).")
+                CustomMapKind.TMS -> tr(lang, "Use {z}, {x}, {y}. The y number is counted from the bottom.", "Χρησιμοποιήστε {z}, {x}, {y}. Ο αριθμός y μετριέται από κάτω.")
+                CustomMapKind.WMS -> tr(lang, "Use {bbox} where the box goes. Pick the EPSG:3857 projection.", "Βάλτε {bbox} στη θέση του πλαισίου. Επιλέξτε την προβολή EPSG:3857.")
+                CustomMapKind.STYLE_JSON -> tr(lang, "A MapLibre or Mapbox style.json. Full build only, needs internet.", "Ένα style.json των MapLibre ή Mapbox. Μόνο στην έκδοση Full, χρειάζεται internet.")
             },
             color = p.textSecondary,
             fontSize = 10.sp
@@ -89,54 +90,54 @@ fun ExternalMapSourceCard(modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Name (optional)", fontSize = 11.sp) },
+            label = { Text(tr(lang, "Name (optional)", "Όνομα (προαιρετικό)"), fontSize = 11.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = attribution,
             onValueChange = { attribution = it },
-            label = { Text("Credit shown on the map", fontSize = 11.sp) },
+            label = { Text(tr(lang, "Credit shown on the map", "Αναφορά πηγής που φαίνεται στον χάρτη"), fontSize = 11.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = terms, onCheckedChange = { terms = it })
-            Text("I accept this map server's terms of use", color = p.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+            Text(tr(lang, "I accept this map server's terms of use", "Αποδέχομαι τους όρους χρήσης αυτού του διακομιστή χαρτών"), color = p.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
                     val src = CustomHttpTileSource(
-                        name = name.ifBlank { "External map" },
+                        name = name.ifBlank { tr(lang, "External map", "Εξωτερικός χάρτης") },
                         urlTemplate = url,
                         attribution = attribution,
                         termsAccepted = terms,
                         kind = kind
                     )
                     status = when {
-                        !terms -> "Accept the terms of use first."
-                        !src.isValid() -> "That address does not fit ${kind.label}. It must start with https:// and contain the placeholders shown above."
+                        !terms -> tr(lang, "Accept the terms of use first.", "Αποδεχτείτε πρώτα τους όρους χρήσης.")
+                        !src.isValid() -> tr(lang, "That address does not fit ${kind.label}. It must start with https:// and contain the placeholders shown above.", "Η διεύθυνση δεν ταιριάζει με ${kind.label}. Πρέπει να αρχίζει με https:// και να περιέχει τις μεταβλητές που φαίνονται παραπάνω.")
                         else -> {
                             prefs.saveCustomMapSource(src)
                             NativeTileMapManager.clearTileCaches(context)
                             TileSourceRegistry.setCustomSource(src)
-                            "Using ${src.name}"
+                            tr(lang, "Using ${src.name}", "Σε χρήση: ${src.name}")
                         }
                     }
                 },
                 modifier = Modifier.weight(1f).testTag("external_map_apply")
-            ) { Text("Use this map", fontSize = 11.sp) }
+            ) { Text(tr(lang, "Use this map", "Χρήση αυτού του χάρτη"), fontSize = 11.sp) }
             OutlinedButton(
                 onClick = {
                     prefs.saveCustomMapSource(null)
                     NativeTileMapManager.clearTileCaches(context)
                     TileSourceRegistry.setCustomSource(null)
                     url = ""; name = ""; attribution = ""; terms = false
-                    status = "Back to the built-in maps"
+                    status = tr(lang, "Back to the built-in maps", "Επιστροφή στους ενσωματωμένους χάρτες")
                 },
                 modifier = Modifier.testTag("external_map_remove")
-            ) { Text("Remove", fontSize = 11.sp) }
+            ) { Text(tr(lang, "Remove", "Αφαίρεση"), fontSize = 11.sp) }
         }
         if (status.isNotBlank()) Text(status, color = p.textSecondary, fontSize = 11.sp)
     }

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
@@ -89,6 +90,17 @@ data class NavTabItem(
     val icon: ImageVector,
 )
 
+/** The title stays English in state, since the popup reads it to pick its colour; only the screen translates it. */
+internal fun usernamePopupTitleText(lang: String, title: String): String = when (title) {
+    "" -> tr(lang, "USERNAME STATUS", "ΚΑΤΑΣΤΑΣΗ USERNAME")
+    "USERNAME ON HOLD" -> tr(lang, "USERNAME ON HOLD", "ΤΟ USERNAME ΣΕ ΑΝΑΜΟΝΗ")
+    "DEVICE MIGRATION COMPLETE" -> tr(lang, "DEVICE MIGRATION COMPLETE", "Η ΜΕΤΑΦΟΡΑ ΣΥΣΚΕΥΗΣ ΟΛΟΚΛΗΡΩΘΗΚΕ")
+    "USERNAME RESERVED!" -> tr(lang, "USERNAME RESERVED!", "ΤΟ USERNAME ΔΕΣΜΕΥΤΗΚΕ!")
+    "USERNAME ALREADY TAKEN" -> tr(lang, "USERNAME ALREADY TAKEN", "ΤΟ USERNAME ΕΙΝΑΙ ΠΙΑΣΜΕΝΟ")
+    "USERNAME CONFIRMED!" -> tr(lang, "USERNAME CONFIRMED!", "ΤΟ USERNAME ΕΠΙΒΕΒΑΙΩΘΗΚΕ!")
+    else -> title
+}
+
 class MainActivity : FragmentActivity() {
 
     private val viewModel: MeshViewModel by viewModels()
@@ -142,9 +154,9 @@ class MainActivity : FragmentActivity() {
                             runCatching {
                                 contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(envelope) }
                             }
-                            android.widget.Toast.makeText(this@MainActivity, "Exported encrypted .pmbackup", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(this@MainActivity, tr(state.appLanguage, "Exported encrypted .pmbackup", "Το κρυπτογραφημένο .pmbackup εξήχθη"), android.widget.Toast.LENGTH_SHORT).show()
                         }.onFailure { err ->
-                            android.widget.Toast.makeText(this@MainActivity, err.message ?: "Backup export failed", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(this@MainActivity, err.message ?: tr(state.appLanguage, "Backup export failed", "Η εξαγωγή αντιγράφου ασφαλείας απέτυχε"), android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -160,7 +172,7 @@ class MainActivity : FragmentActivity() {
                         pendingBackupPassphrase = ""
                         android.widget.Toast.makeText(
                             this@MainActivity,
-                            res.getOrElse { it.message ?: "Backup restore failed" },
+                            res.getOrElse { it.message ?: tr(state.appLanguage, "Backup restore failed", "Η επαναφορά αντιγράφου ασφαλείας απέτυχε") },
                             android.widget.Toast.LENGTH_LONG
                         ).show()
                     }
@@ -188,7 +200,7 @@ class MainActivity : FragmentActivity() {
                         )
                         android.widget.Toast.makeText(
                             this@MainActivity,
-                            if (pack != null) "Imported map pack ${pack.fileName}" else "Invalid .mbtiles / .pmtiles map pack",
+                            if (pack != null) tr(state.appLanguage, "Imported map pack ${pack.fileName}", "Εισήχθη το πακέτο χάρτη ${pack.fileName}") else tr(state.appLanguage, "Invalid .mbtiles / .pmtiles map pack", "Μη έγκυρο πακέτο χάρτη .mbtiles / .pmtiles"),
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -317,6 +329,7 @@ class MainActivity : FragmentActivity() {
                     } else {
                         LockedPrivacyGuardScreen(
                             onUnlockDevice = { requestDeviceUnlock() },
+                            lang = state.appLanguage
                         )
                     }
                     return@PulseMeshTheme
@@ -337,7 +350,8 @@ class MainActivity : FragmentActivity() {
                                 onError = { err -> biometricError = err }
                             )
                         },
-                        errorHint = biometricError
+                        errorHint = biometricError,
+                        lang = state.appLanguage
                     )
                     return@PulseMeshTheme
                 }
@@ -472,7 +486,7 @@ class MainActivity : FragmentActivity() {
                                                 onClick = { viewModel.pauseUpdateDownload() },
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                 modifier = Modifier.height(30.dp).testTag("banner_update_pause")
-                                            ) { Text("Pause", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.cyan) }
+                                            ) { Text(tr(state.appLanguage, "Pause", "Παύση"), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.cyan) }
                                             Spacer(modifier = Modifier.width(6.dp))
                                         }
                                         Button(
@@ -486,7 +500,7 @@ class MainActivity : FragmentActivity() {
                                             modifier = Modifier.height(30.dp)
                                         ) {
                                             Text(
-                                                text = (if (updStage == com.kostadinosk.pulsemesh.service.ApkInstallStage.PAUSED) "Resume" else AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.update_banner_button)) + " (${selectedBannerFlavor.uppercase()})",
+                                                text = (if (updStage == com.kostadinosk.pulsemesh.service.ApkInstallStage.PAUSED) tr(state.appLanguage, "Resume", "Συνέχιση") else AppStrings.resolve(this@MainActivity, state.appLanguage, R.string.update_banner_button)) + " (${selectedBannerFlavor.uppercase()})",
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -651,6 +665,7 @@ class MainActivity : FragmentActivity() {
                                         onMessage = { viewModel.setTab(1) },
                                         onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
                                         modifier = Modifier.align(Alignment.BottomCenter),
+                                        lang = state.appLanguage
                                     )
                                 }
                             }
@@ -1035,7 +1050,7 @@ class MainActivity : FragmentActivity() {
                                             AeroGlossBadgeIcon(
                                                 imageVector = Icons.Default.Sos,
                                                 accentColor = p.red,
-                                                contentDescription = "Emergency SOS",
+                                                contentDescription = tr(state.appLanguage, "Emergency SOS", "SOS έκτακτης ανάγκης"),
                                                 badgeSize = 30.dp,
                                                 iconSize = 16.dp,
                                             )
@@ -1144,7 +1159,7 @@ class MainActivity : FragmentActivity() {
                                 }
                                 Icon(
                                     imageVector = Icons.Default.Terrain,
-                                    contentDescription = "Trail Journal",
+                                    contentDescription = tr(state.appLanguage, "Trail Journal", "Ημερολόγιο διαδρομής"),
                                     tint = Color(0xFF2E6F40),
                                     modifier = Modifier.size(30.dp)
                                 )
@@ -1643,7 +1658,7 @@ class MainActivity : FragmentActivity() {
                         shape = RoundedCornerShape(16.dp),
                         title = {
                             Text(
-                                text = "Upgrade Account Passphrase (v2.1.8)",
+                                text = tr(state.appLanguage, "Upgrade Account Passphrase (v2.1.8)", "Αναβάθμιση φράσης πρόσβασης λογαριασμού (v2.1.8)"),
                                 color = p.amber,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
@@ -1652,7 +1667,7 @@ class MainActivity : FragmentActivity() {
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "PulseMesh 2.1.8 requires a passphrase of at least 12 non-numeric characters to protect @${state.claimedUsername}'s identity key vault.",
+                                    text = tr(state.appLanguage, "PulseMesh 2.1.8 requires a passphrase of at least 12 non-numeric characters to protect @${state.claimedUsername}'s identity key vault.", "Το PulseMesh 2.1.8 απαιτεί φράση πρόσβασης με τουλάχιστον 12 χαρακτήρες, όχι μόνο αριθμούς, για να προστατεύει το θησαυροφυλάκιο κλειδιών του @${state.claimedUsername}."),
                                     color = p.textPrimary,
                                     fontSize = 12.sp
                                 )
@@ -1662,7 +1677,7 @@ class MainActivity : FragmentActivity() {
                                         upgradePassInput = it
                                         upgradeStatus = ""
                                     },
-                                    label = { Text("New Passphrase (12+ chars)") },
+                                    label = { Text(tr(state.appLanguage, "New Passphrase (12+ chars)", "Νέα φράση πρόσβασης (12+ χαρακτήρες)")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -1680,12 +1695,12 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
                             ) {
-                                Text("Update Passphrase")
+                                Text(tr(state.appLanguage, "Update Passphrase", "Ενημέρωση φράσης"))
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { viewModel.dismissVaultPassphraseUpgradePrompt() }) {
-                                Text("Later")
+                                Text(tr(state.appLanguage, "Later", "Αργότερα"))
                             }
                         }
                     )
@@ -1719,7 +1734,7 @@ class MainActivity : FragmentActivity() {
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = state.usernamePopupTitle.ifBlank { "USERNAME STATUS" },
+                                    text = usernamePopupTitleText(state.appLanguage, state.usernamePopupTitle),
                                     color = accentColor,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 14.sp,
@@ -1762,7 +1777,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 ) {
                                     Text(
-                                        text = "COPY KEY",
+                                        text = tr(state.appLanguage, "COPY KEY", "ΑΝΤΙΓΡΑΦΗ ΚΛΕΙΔΙΟΥ"),
                                         color = p.amber,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontFamily = FontFamily.Monospace,
@@ -1951,6 +1966,7 @@ class MainActivity : FragmentActivity() {
 @Composable
 private fun LockedPrivacyGuardScreen(
     onUnlockDevice: () -> Unit,
+    lang: String = "en"
 ) {
     val p = LocalPulsePalette.current
     Box(
@@ -1971,7 +1987,7 @@ private fun LockedPrivacyGuardScreen(
                 AeroGlossBadgeIcon(
                     imageVector = Icons.Default.Lock,
                     accentColor = p.amber,
-                    contentDescription = "Lock Screen Restricted",
+                    contentDescription = tr(lang, "Lock Screen Restricted", "Περιορισμός οθόνης κλειδώματος"),
                     badgeSize = 84.dp,
                     iconSize = 42.dp,
                 )
@@ -1986,14 +2002,14 @@ private fun LockedPrivacyGuardScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Lock,
-                        contentDescription = "Lock Screen Restricted",
+                        contentDescription = tr(lang, "Lock Screen Restricted", "Περιορισμός οθόνης κλειδώματος"),
                         tint = p.amber,
                         modifier = Modifier.size(44.dp),
                     )
                 }
             }
             Text(
-                text = "ONLY CALLS ARE ACCESSIBLE ON LOCK SCREEN",
+                text = tr(lang, "ONLY CALLS ARE ACCESSIBLE ON LOCK SCREEN", "ΣΤΗΝ ΟΘΟΝΗ ΚΛΕΙΔΩΜΑΤΟΣ ΔΙΑΤΙΘΕΝΤΑΙ ΜΟΝΟ ΟΙ ΚΛΗΣΕΙΣ"),
                 color = p.amber,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -2001,7 +2017,7 @@ private fun LockedPrivacyGuardScreen(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "Map, tactical chats, RF telemetry, and settings are hidden while your device is locked. Unlock your device to access the full console.",
+                text = tr(lang, "Map, tactical chats, RF telemetry, and settings are hidden while your device is locked. Unlock your device to access the full console.", "Ο χάρτης, οι συνομιλίες, η τηλεμετρία RF και οι ρυθμίσεις είναι κρυμμένα όσο η συσκευή είναι κλειδωμένη. Ξεκλειδώστε τη συσκευή για πλήρη πρόσβαση."),
                 color = p.textSecondary,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -2020,11 +2036,17 @@ private fun LockedPrivacyGuardScreen(
                 Icon(Icons.Default.LockOpen, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "UNLOCK DEVICE",
+                    text = tr(lang, "UNLOCK DEVICE", "ΞΕΚΛΕΙΔΩΜΑ ΣΥΣΚΕΥΗΣ"),
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
                 )
             }
         }
     }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Locked, Greek")
+@Composable
+private fun PreviewLockedPrivacyGuardGreek() {
+    LockedPrivacyGuardScreen(onUnlockDevice = {}, lang = "el")
 }

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -330,7 +331,7 @@ private fun ConversationListView(
                     Row {
                         if (state.searchQuery.isNotBlank()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear Search", tint = look.muted)
+                                Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Clear Search", "Καθαρισμός αναζήτησης"), tint = look.muted)
                             }
                         }
                         IconButton(
@@ -558,7 +559,7 @@ private fun ConversationListView(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = if (isGreek) "Ταχεία Κατάσταση" else "Quick Status",
+                                text = tr(state.appLanguage, "Quick Status", "Ταχεία Κατάσταση"),
                                 color = p.textSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
@@ -591,12 +592,12 @@ private fun ConversationListView(
                                 ) {
                                     Icon(
                                         imageVector = if (state.quickStatusVoiceEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                                        contentDescription = "Voice Status Announcement",
+                                        contentDescription = tr(state.appLanguage, "Voice Status Announcement", "Εκφώνηση κατάστασης"),
                                         tint = if (state.quickStatusVoiceEnabled) p.emerald else p.textMuted,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = if (state.quickStatusVoiceEnabled) (if (isGreek) "Φωνή ON" else "Voice On") else (if (isGreek) "Φωνή" else "Voice"),
+                                        text = if (state.quickStatusVoiceEnabled) tr(state.appLanguage, "Voice On", "Φωνή ON") else tr(state.appLanguage, "Voice", "Φωνή"),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = if (state.quickStatusVoiceEnabled) p.emerald else p.textSecondary
@@ -899,7 +900,7 @@ private fun ConversationListView(
                         AeroGlossBadgeIcon(
                             imageVector = Icons.Default.AlternateEmail,
                             accentColor = p.cyan,
-                            contentDescription = "Connect by Username",
+                            contentDescription = tr(state.appLanguage, "Connect by Username", "Σύνδεση με username"),
                             badgeSize = 30.dp,
                             iconSize = 16.dp,
                         )
@@ -1222,7 +1223,7 @@ private fun ConversationThreadView(
     // a message to or from a browser.
     val onlyTheTwo = isDm && dmVerified && !isUnknownContact && currentConvo?.keyNotice == KeyNotice.NONE &&
         packets.none { PLAIN_FILE_BADGE.containsMatchIn(it.rawHexBadge) || it.transport == "WEB PORTAL" } &&
-        state.nodes.none { it.id == currentConvo?.peerNodeId && "WEB PORTAL" in it.transports }
+        state.nodes.none { it.id == currentConvo?.peerNodeId && tr(state.appLanguage, "WEB PORTAL", "ΔΙΚΤΥΑΚΗ ΠΥΛΗ") in it.transports }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val screenWidth = maxWidth
@@ -1251,22 +1252,22 @@ private fun ConversationThreadView(
         if (showUnverifiedWifiWarning) {
             AlertDialog(
                 onDismissRequest = { showUnverifiedWifiWarning = false },
-                title = { Text("Connect to an unverified person?") },
+                title = { Text(tr(state.appLanguage, "Connect to an unverified person?", "Σύνδεση με μη επαληθευμένο άτομο;")) },
                 text = {
                     Text(
-                        "You have not verified this contact. A Wi-Fi link puts both phones on the same local network, " +
-                            "so only continue if you can see that this is the person you expect. " +
-                            "Verify them first with a QR code or safety number if you are unsure."
+                        tr(state.appLanguage, "You have not verified this contact. A Wi-Fi link puts both phones on the same local network, ", "Δεν έχετε επαληθεύσει αυτή την επαφή. Μια σύνδεση Wi-Fi βάζει και τα δύο τηλέφωνα στο ίδιο τοπικό δίκτυο, ") +
+                            tr(state.appLanguage, "so only continue if you can see that this is the person you expect. ", "γι' αυτό συνεχίστε μόνο αν βλέπετε ότι είναι το άτομο που περιμένετε. ") +
+                            tr(state.appLanguage, "Verify them first with a QR code or safety number if you are unsure.", "Αν δεν είστε σίγουροι, επαληθεύστε το πρώτα με κωδικό QR ή Αριθμό Ασφαλείας.")
                     )
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         showUnverifiedWifiWarning = false
                         onConnectPeerViaWifi(dmPeerId)
-                    }) { Text("Connect anyway") }
+                    }) { Text(tr(state.appLanguage, "Connect anyway", "Σύνδεση παρ' όλα αυτά")) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showUnverifiedWifiWarning = false }) { Text("Cancel") }
+                    TextButton(onClick = { showUnverifiedWifiWarning = false }) { Text(tr(state.appLanguage, "Cancel", "Ακύρωση")) }
                 }
             )
         }
@@ -1307,13 +1308,13 @@ private fun ConversationThreadView(
                 val peerNode = dmPeerNode
                     ?: com.kostadinosk.pulsemesh.model.MeshNode(id = dmPeerId, callsign = currentConvo.title)
                 IconButton(onClick = { onStartCall(peerNode) }, modifier = Modifier.testTag("chat_direct_call_button")) {
-                    Icon(Icons.Outlined.Call, contentDescription = "Call ${currentConvo.title}", tint = look.ink)
+                    Icon(Icons.Outlined.Call, contentDescription = tr(state.appLanguage, "Call ${currentConvo.title}", "Κλήση: ${currentConvo.title}"), tint = look.ink)
                 }
             }
 
             if (isGroup && !currentConvo?.groupId.isNullOrBlank()) {
                 IconButton(onClick = { showGroupMgmtDialog = true }, modifier = Modifier.testTag("chat_group_mgmt_button")) {
-                    Icon(Icons.Default.ManageAccounts, contentDescription = "Manage Group", tint = look.ink)
+                    Icon(Icons.Default.ManageAccounts, contentDescription = tr(state.appLanguage, "Manage Group", "Διαχείριση ομάδας"), tint = look.ink)
                 }
             }
 
@@ -1333,7 +1334,7 @@ private fun ConversationThreadView(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBackToList, modifier = Modifier.testTag("chat_back_button")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Chats", tint = look.ink)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(state.appLanguage, "Back to Chats", "Πίσω στις συνομιλίες"), tint = look.ink)
             }
             ChatAvatar(currentConvo, threadId, displayName, 40.dp, state.appLanguage)
             Spacer(modifier = Modifier.width(10.dp))
@@ -1356,7 +1357,7 @@ private fun ConversationThreadView(
             // Menu for search, disappearing messages, GPS pin, Wi-Fi link, safety number and delete
             Box {
                 IconButton(onClick = { showThreadMenu = true }, modifier = Modifier.testTag("chat_thread_more_button")) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Chat Options", tint = look.ink)
+                    Icon(Icons.Default.MoreVert, contentDescription = tr(state.appLanguage, "Chat Options", "Επιλογές συνομιλίας"), tint = look.ink)
                 }
                     val burnLabel = when (activeThreadBurnSec) {
                         0 -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Disappearing: Off", "Αυτοκαταστροφή: Όχι")
@@ -1728,7 +1729,7 @@ private fun ConversationThreadView(
         val activeTyping = state.typingPeersByThread[threadId]
         if (activeTyping != null) {
             Text(
-                text = "${activeTyping.first} is typing...",
+                text = tr(state.appLanguage, "${activeTyping.first} is typing...", "${activeTyping.first} πληκτρολογεί..."),
                 color = p.cyan,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
@@ -1779,11 +1780,11 @@ private fun ConversationThreadView(
                             }
                             if (ft.state == com.kostadinosk.pulsemesh.viewmodel.controllers.FileTransferState.PAUSED) {
                                 TextButton(onClick = { onResumeFileTransfer(ft.transferId) }) {
-                                    Text("RESUME", fontSize = 10.sp, color = p.emerald, fontWeight = FontWeight.Bold)
+                                    Text(tr(state.appLanguage, "RESUME", "ΣΥΝΕΧΙΣΗ"), fontSize = 10.sp, color = p.emerald, fontWeight = FontWeight.Bold)
                                 }
                             } else if (ft.state == com.kostadinosk.pulsemesh.viewmodel.controllers.FileTransferState.ACTIVE) {
                                 TextButton(onClick = { onPauseFileTransfer(ft.transferId) }) {
-                                    Text("PAUSE", fontSize = 10.sp, color = p.amber, fontWeight = FontWeight.Bold)
+                                    Text(tr(state.appLanguage, "PAUSE", "ΠΑΥΣΗ"), fontSize = 10.sp, color = p.amber, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1807,7 +1808,7 @@ private fun ConversationThreadView(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "↩ Replying to ${replyTarget.sourceCallsign}: ${replyTarget.content.take(44)}",
+                        text = tr(state.appLanguage, "↩ Replying to ${replyTarget.sourceCallsign}: ${replyTarget.content.take(44)}", "↩ Απάντηση σε ${replyTarget.sourceCallsign}: ${replyTarget.content.take(44)}"),
                         color = p.cyan,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -1815,7 +1816,7 @@ private fun ConversationThreadView(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onClearReply, modifier = Modifier.size(24.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Cancel Reply", tint = p.textMuted, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Cancel Reply", "Ακύρωση απάντησης"), tint = p.textMuted, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -1836,7 +1837,7 @@ private fun ConversationThreadView(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "✎ Editing: ${editTarget.content.take(44)}",
+                        text = tr(state.appLanguage, "✎ Editing: ${editTarget.content.take(44)}", "✎ Επεξεργασία: ${editTarget.content.take(44)}"),
                         color = p.amber,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -1850,7 +1851,7 @@ private fun ConversationThreadView(
                         },
                         modifier = Modifier.size(24.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Cancel Edit", tint = p.textMuted, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Cancel Edit", "Ακύρωση επεξεργασίας"), tint = p.textMuted, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -1918,7 +1919,7 @@ private fun ConversationThreadView(
                                     .background(p.redDim)
                                     .testTag("voice_note_locked_cancel_btn")
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Cancel Voice Note", tint = p.red, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Delete, contentDescription = tr(state.appLanguage, "Cancel Voice Note", "Ακύρωση ηχητικού μηνύματος"), tint = p.red, modifier = Modifier.size(18.dp))
                             }
                             IconButton(
                                 onClick = {
@@ -1931,7 +1932,7 @@ private fun ConversationThreadView(
                                     .background(p.emerald)
                                     .testTag("voice_note_locked_send_btn")
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send Voice Note", tint = Color.Black, modifier = Modifier.size(18.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr(state.appLanguage, "Send Voice Note", "Αποστολή ηχητικού μηνύματος"), tint = Color.Black, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1975,7 +1976,7 @@ private fun ConversationThreadView(
                         .size(48.dp)
                         .testTag("chat_attach_photo_button")
                 ) {
-                    Icon(Icons.Default.AttachFile, contentDescription = "Share Photo in Chat", tint = look.ink)
+                    Icon(Icons.Default.AttachFile, contentDescription = tr(state.appLanguage, "Share Photo in Chat", "Κοινοποίηση φωτογραφίας στη συνομιλία"), tint = look.ink)
                 }
 
                 Spacer(modifier = Modifier.width(4.dp))
@@ -2063,7 +2064,7 @@ private fun ConversationThreadView(
                 ) {
                     Icon(
                         imageVector = if (vnRec.isLocked) Icons.Default.Lock else Icons.Default.Mic,
-                        contentDescription = "Hold to record voice note",
+                        contentDescription = tr(state.appLanguage, "Hold to record voice note", "Κρατήστε πατημένο για εγγραφή ηχητικού μηνύματος"),
                         tint = if (isRecordingVoiceNote || vnRec.isRecording) Color.White else look.ink,
                         modifier = Modifier.size(22.dp)
                     )
@@ -2097,7 +2098,7 @@ private fun ConversationThreadView(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send Message",
+                        contentDescription = tr(state.appLanguage, "Send Message", "Αποστολή μηνύματος"),
                         tint = look.onFill,
                         modifier = Modifier.size(20.dp)
                     )
@@ -2310,7 +2311,8 @@ private fun ConversationThreadView(
             onToggleAdmin = { memberId -> onToggleGroupAdmin(activeGroupObj.groupId, memberId) },
             onRotateGroupKey = { onRotateGroupKey(activeGroupObj.groupId) },
             qrInvitePayload = onBuildGroupInviteQr(activeGroupObj.groupId),
-            onQrShown = { onGroupCodeShown(activeGroupObj.groupId) }
+            onQrShown = { onGroupCodeShown(activeGroupObj.groupId) },
+            lang = state.appLanguage
         )
     }
     }

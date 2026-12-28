@@ -3,6 +3,8 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -31,7 +33,8 @@ fun AppLockOverlay(
     biometricAvailable: Boolean,
     onUnlockWithPin: (String) -> Boolean,
     onRequestBiometric: () -> Unit,
-    errorHint: String = ""
+    errorHint: String = "",
+    lang: String = "en"
 ) {
     val p = LocalPulsePalette.current
     var pinInput by remember { mutableStateOf("") }
@@ -74,7 +77,7 @@ fun AppLockOverlay(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Lock,
-                            contentDescription = "PulseMesh Locked",
+                            contentDescription = tr(lang, "PulseMesh Locked", "Το PulseMesh είναι κλειδωμένο"),
                             tint = p.cyan,
                             modifier = Modifier.size(30.dp)
                         )
@@ -82,14 +85,14 @@ fun AppLockOverlay(
                 }
 
                 Text(
-                    text = "PulseMesh Vault Locked",
+                    text = tr(lang, "PulseMesh Vault Locked", "Το θησαυροφυλάκιο του PulseMesh είναι κλειδωμένο"),
                     color = p.textPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Authenticate to unlock keys, messages, and tactical map state.",
+                    text = tr(lang, "Authenticate to unlock keys, messages, and tactical map state.", "Πιστοποιηθείτε για να ξεκλειδώσετε κλειδιά, μηνύματα και τον χάρτη."),
                     color = p.textSecondary,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
@@ -102,7 +105,7 @@ fun AppLockOverlay(
                             pinInput = it
                             localError = ""
                         },
-                        label = { Text("Enter App Lock PIN / Passphrase") },
+                        label = { Text(tr(lang, "Enter App Lock PIN / Passphrase", "Εισαγάγετε PIN ή φράση πρόσβασης κλειδώματος")) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -114,7 +117,7 @@ fun AppLockOverlay(
                     Button(
                         onClick = {
                             if (!onUnlockWithPin(pinInput)) {
-                                localError = "Incorrect PIN or passphrase"
+                                localError = tr(lang, "Incorrect PIN or passphrase", "Λάθος PIN ή φράση πρόσβασης")
                                 pinInput = ""
                             }
                         },
@@ -126,7 +129,7 @@ fun AppLockOverlay(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = p.background)
                     ) {
-                        Text("Unlock with PIN", fontWeight = FontWeight.Bold)
+                        Text(tr(lang, "Unlock with PIN", "Ξεκλείδωμα με PIN"), fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -142,7 +145,7 @@ fun AppLockOverlay(
                     ) {
                         Icon(Icons.Default.Fingerprint, contentDescription = null, tint = p.cyan)
                         Spacer(Modifier.width(8.dp))
-                        Text("Use Biometrics / Device Lock", color = p.cyan, fontWeight = FontWeight.SemiBold)
+                        Text(tr(lang, "Use Biometrics / Device Lock", "Βιομετρικά / κλείδωμα συσκευής"), color = p.cyan, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -158,4 +161,10 @@ fun AppLockOverlay(
             }
         }
     }
+}
+
+@Preview(name = "App lock, Greek")
+@Composable
+private fun PreviewAppLockOverlayGreek() {
+    AppLockOverlay(hasPinConfigured = true, biometricAvailable = false, onUnlockWithPin = { false }, onRequestBiometric = {}, lang = "el")
 }

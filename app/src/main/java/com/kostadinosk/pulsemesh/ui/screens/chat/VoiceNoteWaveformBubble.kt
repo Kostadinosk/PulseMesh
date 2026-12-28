@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.chat
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,7 +58,8 @@ fun VoiceNoteWaveformBubble(
     isPlaying: Boolean,
     isOutgoing: Boolean,
     onTogglePlay: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lang: String = "en"
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
@@ -89,7 +91,7 @@ fun VoiceNoteWaveformBubble(
         ) {
             Icon(
                 imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
-                contentDescription = if (isPlaying) "Stop" else "Play voice note",
+                contentDescription = if (isPlaying) tr(lang, "Stop", "Διακοπή") else tr(lang, "Play voice note", "Αναπαραγωγή ηχητικού μηνύματος"),
                 tint = if (tokens.isDark) Color.Black else Color.White,
                 modifier = Modifier.size(20.dp)
             )
@@ -190,7 +192,8 @@ fun MessageDeliveryMetaRow(
     isEncrypted: Boolean,
     isDelivered: Boolean,
     isSending: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lang: String = "en"
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
@@ -218,7 +221,7 @@ fun MessageDeliveryMetaRow(
         }
         Icon(
             imageVector = statusIcon,
-            contentDescription = "Delivery status",
+            contentDescription = tr(lang, "Delivery status", "Κατάσταση παράδοσης"),
             tint = if (isDelivered) tokens.statusOnline else p.textMuted,
             modifier = Modifier.size(13.dp)
         )

@@ -77,7 +77,7 @@ fun GlobalChatSearchAndFilterBar(
             trailingIcon = {
                 if (query.isNotBlank()) {
                     IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = p.textSecondary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(appLanguage, "Clear", "Καθαρισμός"), tint = p.textSecondary, modifier = Modifier.size(16.dp))
                     }
                 }
             },
@@ -183,13 +183,13 @@ fun InConversationSearchBar(
                 fontSize = 11.sp
             )
             IconButton(onClick = onPreviousMatch, enabled = matchCount > 0, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous", tint = p.textPrimary)
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = AppStrings.tr(appLanguage, "Previous", "Προηγούμενο"), tint = p.textPrimary)
             }
             IconButton(onClick = onNextMatch, enabled = matchCount > 0, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next", tint = p.textPrimary)
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = AppStrings.tr(appLanguage, "Next", "Επόμενο"), tint = p.textPrimary)
             }
             IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Close Search", tint = p.textSecondary)
+                Icon(Icons.Default.Close, contentDescription = AppStrings.tr(appLanguage, "Close Search", "Κλείσιμο αναζήτησης"), tint = p.textSecondary)
             }
         }
     }

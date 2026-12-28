@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
@@ -604,7 +605,7 @@ fun TacticalMap(
                     } else ""
 
                     val wpHeader = "[${wp.type.name}] ${wp.title}"
-                    val wpSub = "by ${wp.creatorCallsign}$distBearingStr"
+                    val wpSub = tr(appLanguage, "by ${wp.creatorCallsign}$distBearingStr", "από ${wp.creatorCallsign}$distBearingStr")
                     drawContext.canvas.nativeCanvas.drawText(
                         wpHeader,
                         px + 18f,
@@ -666,14 +667,14 @@ fun TacticalMap(
                             onClick = { zoomLevel = (zoomLevel + 1.0f).coerceAtMost(19.0f) },
                             modifier = Modifier.size(38.dp).testTag("map_zoom_in_button")
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Zoom In", tint = p.textPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Add, contentDescription = tr(appLanguage, "Zoom In", "Μεγέθυνση"), tint = p.textPrimary, modifier = Modifier.size(18.dp))
                         }
                         HorizontalDivider(modifier = Modifier.width(24.dp), color = p.border)
                         IconButton(
                             onClick = { zoomLevel = (zoomLevel - 1.0f).coerceAtLeast(3.0f) },
                             modifier = Modifier.size(38.dp).testTag("map_zoom_out_button")
                         ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Zoom Out", tint = p.textPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Remove, contentDescription = tr(appLanguage, "Zoom Out", "Σμίκρυνση"), tint = p.textPrimary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -684,7 +685,7 @@ fun TacticalMap(
                     shape = CircleShape,
                     modifier = Modifier.testTag("map_drop_waypoint_button")
                 ) {
-                    Icon(Icons.Default.AddLocationAlt, contentDescription = "Drop Waypoint", modifier = Modifier.size(19.dp))
+                    Icon(Icons.Default.AddLocationAlt, contentDescription = tr(appLanguage, "Drop Waypoint", "Τοποθέτηση σημείου"), modifier = Modifier.size(19.dp))
                 }
                 SmallFloatingActionButton(
                     onClick = {
@@ -703,7 +704,7 @@ fun TacticalMap(
                 ) {
                     Icon(
                         imageVector = if (isGpsLocked) Icons.Default.MyLocation else Icons.Default.LocationSearching,
-                        contentDescription = "Center GPS",
+                        contentDescription = tr(appLanguage, "Center GPS", "Κεντράρισμα GPS"),
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -738,7 +739,7 @@ fun TacticalMap(
             ) {
                 Icon(
                     imageVector = if (isGpsLocked) Icons.Default.MyLocation else Icons.Default.LocationSearching,
-                    contentDescription = "Center GPS",
+                    contentDescription = tr(appLanguage, "Center GPS", "Κεντράρισμα GPS"),
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -758,7 +759,7 @@ fun TacticalMap(
             ) {
                 Icon(
                     imageVector = Icons.Default.AddLocationAlt,
-                    contentDescription = "Drop Shared Tactical Waypoint",
+                    contentDescription = tr(appLanguage, "Drop Shared Tactical Waypoint", "Τοποθέτηση κοινόχρηστου σημείου"),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -776,7 +777,7 @@ fun TacticalMap(
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    contentDescription = "Zoom In",
+                    contentDescription = tr(appLanguage, "Zoom In", "Μεγέθυνση"),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -794,7 +795,7 @@ fun TacticalMap(
             ) {
                 Icon(
                     imageVector = Icons.Default.Remove,
-                    contentDescription = "Zoom Out",
+                    contentDescription = tr(appLanguage, "Zoom Out", "Σμίκρυνση"),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -815,7 +816,7 @@ fun TacticalMap(
             ) {
                 Icon(
                     imageVector = Icons.Default.CloudDownload,
-                    contentDescription = "Download Region Offline",
+                    contentDescription = tr(appLanguage, "Download Region Offline", "Λήψη περιοχής για χρήση εκτός σύνδεσης"),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -956,7 +957,7 @@ fun TacticalMap(
                 ) {
                     Icon(
                         imageVector = if (locationShareMode == LocationShareMode.OFF) Icons.Default.LocationOff else Icons.Default.LocationOn,
-                        contentDescription = "Location Sharing Mode",
+                        contentDescription = tr(appLanguage, "Location Sharing Mode", "Τρόπος κοινοποίησης τοποθεσίας"),
                         tint = when (locationShareMode) {
                             LocationShareMode.OFF -> p.emerald
                             LocationShareMode.COARSE -> p.amber
@@ -965,7 +966,7 @@ fun TacticalMap(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "LOC:",
+                        text = tr(appLanguage, "LOC:", "ΘΕΣΗ:"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
@@ -1120,7 +1121,7 @@ fun TacticalMap(
                                 val outDir = java.io.File(context.filesDir, "exports").apply { mkdirs() }
                                 java.io.File(outDir, "pulsemesh_tactical.gpx").writeText(gpxXml)
                             }
-                            gpxStatusBanner = "GPX exported (${waypoints.size} pins, ${breadcrumbs.size} pts)"
+                            gpxStatusBanner = tr(appLanguage, "GPX exported (${waypoints.size} pins, ${breadcrumbs.size} pts)", "Εξήχθη GPX (${waypoints.size} σημεία, ${breadcrumbs.size} ίχνη)")
                         }
                         .testTag("map_gpx_export_btn")
                 ) {
@@ -1204,7 +1205,7 @@ fun TacticalMap(
                     modifier = Modifier.testTag("map_ruler_readout")
                 ) {
                     Text(
-                        text = "RULER: $distStr • ${brg.toInt()}° $card",
+                        text = tr(appLanguage, "RULER: $distStr • ${brg.toInt()}° $card", "ΧΑΡΑΚΑΣ: $distStr • ${brg.toInt()}° $card"),
                         color = p.amber,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -1238,7 +1239,7 @@ fun TacticalMap(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Coords: %.5f, %.5f".format(pinLat, pinLon),
+                            text = tr(appLanguage, "Coords: %.5f, %.5f", "Συντ.: %.5f, %.5f").format(pinLat, pinLon),
                             color = p.textSecondary,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace

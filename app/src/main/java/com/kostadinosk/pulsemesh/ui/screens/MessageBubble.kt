@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
@@ -94,15 +95,15 @@ internal fun MessageBubble(
         }
     }
 
-    val transportBadge = remember(packet.transportUsed, packet.transport, isOutgoing) {
+    val transportBadge = remember(packet.transportUsed, packet.transport, isOutgoing, appLanguage) {
         if (isOutgoing) {
             ""
         } else {
             val raw = packet.transportUsed.ifBlank { packet.transport }.uppercase()
             when {
                 raw.contains("HYBRID") || raw.contains("INTERNET") || raw.contains("NTFY") || raw.contains("INBOX") -> "Internet"
-                raw.contains("WEB") -> "Web Portal"
-                raw.contains("HOTSPOT") || raw.contains("WIFI") || raw.contains("WI-FI") || raw.contains("NAN") || raw.contains("TCP") || raw.contains("UDP") || raw.contains("MDNS") -> "Local Wi-Fi"
+                raw.contains("WEB") -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Web Portal", "Δικτυακή πύλη")
+                raw.contains("HOTSPOT") || raw.contains("WIFI") || raw.contains("WI-FI") || raw.contains("NAN") || raw.contains("TCP") || raw.contains("UDP") || raw.contains("MDNS") -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Local Wi-Fi", "Τοπικό Wi-Fi")
                 raw.contains("LORA") -> "LoRa"
                 raw.contains("BLE") || raw.contains("GATT") || raw.contains("L2CAP") -> "Bluetooth"
                 else -> ""
@@ -179,7 +180,7 @@ internal fun MessageBubble(
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Text(
-                                text = "↩ ${packet.replyToSender.ifBlank { "Reply" }}",
+                                text = "↩ ${packet.replyToSender.ifBlank { tr(appLanguage, "Reply", "Απάντηση") }}",
                                 color = p.cyan,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -285,7 +286,7 @@ internal fun MessageBubble(
                                 Column {
                                     Image(
                                         bitmap = imageBitmap,
-                                        contentDescription = captionText.ifBlank { "Shared Tactical Photo" },
+                                        contentDescription = captionText.ifBlank { tr(appLanguage, "Shared Tactical Photo", "Κοινοποιημένη φωτογραφία") },
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -320,7 +321,7 @@ internal fun MessageBubble(
                                         }
                                         Icon(
                                             imageVector = Icons.Default.ZoomOutMap,
-                                            contentDescription = "Enlarge Photo",
+                                            contentDescription = tr(appLanguage, "Enlarge Photo", "Μεγέθυνση φωτογραφίας"),
                                             tint = p.cyan,
                                             modifier = Modifier.size(12.dp)
                                         )
@@ -349,7 +350,7 @@ internal fun MessageBubble(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.BrokenImage,
-                                    contentDescription = "Encrypted Photo",
+                                    contentDescription = tr(appLanguage, "Encrypted Photo", "Κρυπτογραφημένη φωτογραφία"),
                                     tint = p.cyan,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -409,7 +410,7 @@ internal fun MessageBubble(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = if (isThisPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = if (isThisPlaying) "Pause Voice Note" else "Play Voice Note",
+                                            contentDescription = if (isThisPlaying) tr(appLanguage, "Pause Voice Note", "Παύση ηχητικού μηνύματος") else tr(appLanguage, "Play Voice Note", "Αναπαραγωγή ηχητικού μηνύματος"),
                                             tint = Color.Black,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -500,7 +501,7 @@ internal fun MessageBubble(
                         } else {
                             // Message Text Content + optional (edited) marker
                             Text(
-                                text = if (packet.editedAtMs > 0L) "${packet.content} (edited)" else packet.content,
+                                text = if (packet.editedAtMs > 0L) tr(appLanguage, "${packet.content} (edited)", "${packet.content} (επεξεργασμένο)") else packet.content,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, color = ink)
                             )
                         }
@@ -659,7 +660,7 @@ internal fun MessageBubble(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Retry Sending", tint = p.textPrimary, modifier = Modifier.size(12.dp))
+                                    Icon(Icons.Default.Refresh, contentDescription = tr(appLanguage, "Retry Sending", "Νέα προσπάθεια αποστολής"), tint = p.textPrimary, modifier = Modifier.size(12.dp))
                                     Text(tr("Retry", "Επανάληψη"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
                                 }
                             }
@@ -855,7 +856,7 @@ internal fun MessageBubble(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Image(
                         bitmap = imageBitmap,
-                        contentDescription = captionText.ifBlank { "Shared Tactical Photo" },
+                        contentDescription = captionText.ifBlank { tr(appLanguage, "Shared Tactical Photo", "Κοινοποιημένη φωτογραφία") },
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()

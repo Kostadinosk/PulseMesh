@@ -36,7 +36,17 @@ class GreekTextsTest {
             "components/InteractiveMapAreaSelectorDialog.kt", "components/LiveBleDiagnosticPanel.kt",
             "components/ProMeshRssiChart.kt", "onboarding/PulseOnboardingScreen.kt"
         ).map { File(ui, it) }
-        return screens + subScreens + others
+        val main = listOf(
+            "screens/MeshChatScreen.kt", "screens/MessageBubble.kt", "screens/ConversationItemCard.kt",
+            "screens/SimpleCallVoiceScreen.kt", "screens/chat/ChatSearchAndFilters.kt", "screens/chat/GroupManagementSheet.kt",
+            "screens/chat/GroupRequestCard.kt", "screens/chat/VoiceNoteWaveformBubble.kt", "screens/voice/ConferenceGridPanel.kt",
+            "screens/voice/VoiceHubScreen.kt", "screens/voice/WalkieTalkieDeckPanel.kt", "screens/map/ExternalMapSourceCard.kt",
+            "screens/map/TacticalMapBottomSheet.kt", "components/AppLockOverlay.kt", "components/InformationArchitectureComponents.kt",
+            "components/LockScreenCallCoverOverlay.kt", "components/PersistentMiniCallBar.kt", "components/PulseMeshTopBar.kt",
+            "components/SafetyNumberSheet.kt", "components/KeyChangeNotice.kt", "components/TacticalMap.kt",
+            "components/TelemetryHudCard.kt", "components/TelemetryStatusDrawer.kt"
+        ).map { File(ui, it) }
+        return screens + subScreens + others + main + File(ui.parentFile, "MainActivity.kt")
     }
 
     /** Product names, protocol names, units and data that read the same in both languages. */
@@ -50,7 +60,30 @@ class GreekTextsTest {
         "Operator", "Selected Area (%.2f, %.2f)", "Custom user-selected offline area",
         // Keys of the chart's data and other values that never reach the screen.
         "UTF-8", "UNUSED_VARIABLE", "LOCAL_RF", "SetJavaScriptEnabled", "robolectric", "isLight", "bg", "grid",
-        "text", "label", "id", "name", "color", "rssi", "snr", "hops", "values", "series"
+        "text", "label", "id", "name", "color", "rssi", "snr", "hops", "values", "series",
+        // Names of radios, protocols, flavors and formats on the main screens.
+        "iPhone / Web", "Walkie-Talkie PTT", "Ping GPS", "SOS", "ACK ✓", "BLE 0xCAFF MESH", "BLE 0xCAFF", "• BLE 0xCAFF",
+        "• UDP HD", "• L2CAP", "8kHz HD UDP", "L2CAP (\${state.activeL2capChannelsCount})", "DSP: \${voiceClarityPreset.shortBadge}",
+        "HOTSPOT: ", "E2EE", "E2EE • \${node.safetyFingerprint}", "BLE", "LoRa", "CoT", "Opus", "Internet", "Lite", "Full", "OK", "Bluetooth",
+        "• HDG \${deviceHeadingDeg.toInt()}° \$cardinal \$altText • Z\${zoomLevel.toInt()}", "↑ \${deviceHeadingDeg.toInt()}° HDG",
+        " • %.1fkm", "%.1fkm", "• \${it.toInt()}m ASL", "GPS: %.4f, %.4f", "HH:mm", "d MMM", "\\\\p{Mn}+",
+        // Compared by code or stored: transports, packet markers, states, channel names.
+        "HYBRID", "INTERNET", "NTFY", "INBOX", "HOTSPOT", "WIFI", "WI-FI", "NAN", "MDNS", "LORA", "GATT", "L2CAP",
+        "[[PM_IMAGE]]:", "[[PM_IMG]]:", "[[PM_VOICENOTE]]:", "[[PM_VOICEDROP]]:", "[[PM_AUDIO]]:", "[[PM_FILE]]:",
+        "VOICE CALL", " (Self)", "KEY EXCHANGE PENDING", "SECURE SESSION COULD NOT BE ESTABLISHED",
+        "KEY EXCHANGE PENDING]", " | LEGACY_NO_FS]", " | PMDR2_NO_PREKEY]", "ALL", "BROADCAST", "ENC_TACNET",
+        " (\${c.memberIds.size} nodes)", "#tactical", "#ops", "#medic", "LINKED", "HOSTING", "TAKEN", "CONFIRMED",
+        "USERNAME ON HOLD", "DEVICE MIGRATION COMPLETE", "USERNAME RESERVED!", "USERNAME ALREADY TAKEN", "USERNAME CONFIRMED!",
+        // Quick replies are sent to others in the sender's language.
+        "Όλα καλά", "Έρχομαι", "Ελήφθη", "Αναμονή", "All OK", "On my way", "Copy", "Standby",
+        // Chip labels and the English half of pairs that are passed to AppStrings.tr later.
+        "All", "Όλα", "Unread", "Μη αναγνωσμένα", "Nearby Mesh", "Κοντινό Mesh", "Groups", "Ομάδες",
+        // Annotations, file and folder names, preview-only helpers and their sample data.
+        "UnusedBoxWithConstraintsScope", "UNUSED_PARAMETER", "Destructure", "DEPRECATION", "image/*", "SelfTrack", "exports",
+        "Alpha", "Everyone", "Maria (0x1111)", "Maria", "See you at the north gate", "ID ", "GRP-1234", "Hiking weekend",
+        "0xA1B2", "0xC3D4", "0xE5F6", "00112233AABBCCDD",
+        "Unknown", "Contact verification: \$label. Tap to compare Safety Number.", "ok", "OK / Safe", "STATUS: OK / Safe at current position.", "moving", "Moving", "STATUS: On the move to next checkpoint.",
+        "hold", "Hold Position", "STATUS: Holding current position.", "assist", "Need Assist", "STATUS: Non-urgent assistance requested."
     )
 
     /** Templates whose own words are only names, units and numbers. */
@@ -116,7 +149,7 @@ class GreekTextsTest {
         val all = literals(src)
         val strings = all.associate { it.start to it.start + it.body.length + 2 }
         val skipped = ArrayList<IntRange>()
-        Regex("AppStrings\\.(tr|option)\\(").findAll(src).forEach {
+        Regex("(AppStrings\\.(tr|option)|\\btr)\\(").findAll(src).forEach {
             skipped.add(it.range.first until closingOf(src, it.range.last + 1, '(', ')', strings))
         }
         // @Preview functions hold made-up sample data that only the IDE shows.
@@ -125,7 +158,7 @@ class GreekTextsTest {
             val body = src.indexOf('{', fn)
             skipped.add(it.range.first until closingOf(src, body + 1, '{', '}', strings))
         }
-        val notVisible = Regex("(testTag\\(|[=!]=\\s*|getSystemService\\(|Intent\\(|ComponentName\\(|SettingsLaneSpec\\(|mutableStateOf\\()$")
+        val notVisible = Regex("(testTag\\(|contains\\(|equals\\(|startsWith\\(|[=!]=\\s*|getSystemService\\(|Intent\\(|ComponentName\\(|SettingsLaneSpec\\(|mutableStateOf\\()$")
         return all.filter { literal ->
             val body = literal.body
             val words = body.replace(Regex("\\$\\{(?:[^{}]|\\{[^}]*})*}|\\$\\w+|\\\\."), " ")
@@ -145,9 +178,15 @@ class GreekTextsTest {
     }
 
     @Test
-    fun `settings screens have no text outside AppStrings`() {
+    fun `screens have no text outside AppStrings`() {
         val found = inScope().flatMap(::hardCoded)
         assertTrue("Hard-coded texts:\n" + found.joinToString("\n"), found.isEmpty())
+    }
+
+    @Test
+    fun `username popup titles have Greek`() {
+        listOf("", "USERNAME ON HOLD", "DEVICE MIGRATION COMPLETE", "USERNAME RESERVED!", "USERNAME ALREADY TAKEN", "USERNAME CONFIRMED!")
+            .forEach { assertNotEquals(usernamePopupTitleText("en", it), usernamePopupTitleText("el", it)) }
     }
 
     @Test

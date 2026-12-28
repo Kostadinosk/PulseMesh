@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -75,8 +76,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
-import com.kostadinosk.pulsemesh.R
 import com.kostadinosk.pulsemesh.ui.theme.LocalGlassTokens
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
@@ -258,7 +257,7 @@ fun PulseMeshTopBar(
                     .heightIn(min = 48.dp)
                     .clickable { onOpenTelemetryDrawer() }
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "$peopleText, $modeLabel$batterySegment. Tap for link details."
+                        contentDescription = tr(state.appLanguage, "$peopleText, $modeLabel$batterySegment. Tap for link details.", "$peopleText, $modeLabel$batterySegment. Πατήστε για στοιχεία σύνδεσης.")
                     }
                     .testTag("top_bar_mesh_status_pill")
             ) {
@@ -332,7 +331,7 @@ fun PulseMeshTopBar(
                     .clip(tokens.pillShape)
                     .clickable { onOpenTelemetryDrawer() }
                     .semantics {
-                        contentDescription = "$peopleText, $modeLabel$batterySegment. Tap for link details."
+                        contentDescription = tr(state.appLanguage, "$peopleText, $modeLabel$batterySegment. Tap for link details.", "$peopleText, $modeLabel$batterySegment. Πατήστε για στοιχεία σύνδεσης.")
                     }
                     .testTag("top_bar_mesh_status_pill")
             ) {
@@ -368,7 +367,7 @@ fun PulseMeshTopBar(
                     }
                     Icon(
                         imageVector = Icons.Default.ExpandMore,
-                        contentDescription = "Link & battery details",
+                        contentDescription = tr(state.appLanguage, "Link & battery details", "Στοιχεία σύνδεσης & μπαταρίας"),
                         tint = p.textSecondary,
                         modifier = Modifier.size(16.dp)
                     )
@@ -445,9 +444,9 @@ fun PulseMeshTopBar(
                 .height(3.dp)
                 .semantics {
                     contentDescription = if (state.activePeerCount > 0) {
-                        "Mesh radio active: ${state.activePeerCount} nearby"
+                        tr(state.appLanguage, "Mesh radio active: ${state.activePeerCount} nearby", "Ραδιοζεύξη mesh ενεργή: ${state.activePeerCount} κοντά")
                     } else {
-                        "Mesh radio scanning for nearby devices"
+                        tr(state.appLanguage, "Mesh radio scanning for nearby devices", "Η ραδιοζεύξη mesh αναζητά κοντινές συσκευές")
                     }
                 }
                 .background(p.border.copy(alpha = 0.35f))
@@ -506,9 +505,9 @@ internal fun SosButton(
             .clip(shape)
             .semantics {
                 contentDescription = if (state.isSosActive) {
-                    "SOS active. Tap to manage or stop SOS."
+                    tr(state.appLanguage, "SOS active. Tap to manage or stop SOS.", "Το SOS είναι ενεργό. Πατήστε για διαχείριση ή διακοπή.")
                 } else {
-                    "Emergency SOS. Press and hold for 1.5 seconds to open SOS."
+                    tr(state.appLanguage, "Emergency SOS. Press and hold for 1.5 seconds to open SOS.", "SOS έκτακτης ανάγκης. Κρατήστε πατημένο 1,5 δευτερόλεπτο για να ανοίξει.")
                 }
             }
             .pointerInput(state.isSosActive) {
@@ -559,7 +558,7 @@ internal fun SosButton(
                 )
             }
             Text(
-                text = stringResource(R.string.ui_sos_label),
+                text = "SOS",
                 color = glass.emergencyOnRed,
                 fontFamily = tokens.labelFontFamily,
                 fontWeight = FontWeight.ExtraBold,

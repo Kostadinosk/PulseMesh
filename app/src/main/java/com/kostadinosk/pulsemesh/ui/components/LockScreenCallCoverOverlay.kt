@@ -3,6 +3,8 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -61,7 +63,7 @@ fun LockScreenCallCoverOverlay(
 
     val peerCallsign = duplexCallState.peerCallsign
         .ifBlank { state.remoteCallerName }
-        .ifBlank { state.incomingPrivateCall?.callsign ?: state.activePrivateCallNode?.callsign ?: "Mesh Operator" }
+        .ifBlank { state.incomingPrivateCall?.callsign ?: state.activePrivateCallNode?.callsign ?: tr(state.appLanguage, "Mesh Operator", "Χειριστής mesh") }
     val peerId = duplexCallState.peerNodeId
         .ifBlank { state.remoteCallerId }
         .ifBlank { state.incomingPrivateCall?.id ?: state.activePrivateCallNode?.id ?: "" }
@@ -71,8 +73,8 @@ fun LockScreenCallCoverOverlay(
     val timerFormatted = "%02d:%02d".format(mins, secs)
 
     val transportBadge = when {
-        duplexCallState.isHighSpeedLink -> "WIFI 8kHz HD UDP"
-        state.activeL2capChannelsCount > 0 -> "BLE L2CAP STREAM"
+        duplexCallState.isHighSpeedLink -> tr(state.appLanguage, "WIFI 8kHz HD UDP", "WI-FI 8kHz HD UDP")
+        state.activeL2capChannelsCount > 0 -> tr(state.appLanguage, "BLE L2CAP STREAM", "ΡΟΗ BLE L2CAP")
         else -> "BLE 0xCAFF MESH"
     }
 
@@ -110,12 +112,12 @@ fun LockScreenCallCoverOverlay(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Lock,
-                            contentDescription = "Lock Screen Call Cover",
+                            contentDescription = tr(state.appLanguage, "Lock Screen Call Cover", "Κάλυμμα κλήσης στην οθόνη κλειδώματος"),
                             tint = p.emerald,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (isDeviceLocked) "LOCK SCREEN • CALLS ONLY" else "LOCK SCREEN CALL COVER",
+                            text = if (isDeviceLocked) tr(state.appLanguage, "LOCK SCREEN • CALLS ONLY", "ΟΘΟΝΗ ΚΛΕΙΔΩΜΑΤΟΣ • ΜΟΝΟ ΚΛΗΣΕΙΣ") else tr(state.appLanguage, "LOCK SCREEN CALL COVER", "ΚΑΛΥΜΜΑ ΚΛΗΣΗΣ ΣΤΗΝ ΟΘΟΝΗ ΚΛΕΙΔΩΜΑΤΟΣ"),
                             color = p.emerald,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -193,9 +195,9 @@ fun LockScreenCallCoverOverlay(
 
                 Text(
                     text = when {
-                        isIncoming -> "INCOMING TACTICAL CALL"
-                        isRingingOut -> "CALLING PEER..."
-                        else -> "LIVE MESH CALL • $timerFormatted"
+                        isIncoming -> tr(state.appLanguage, "INCOMING TACTICAL CALL", "ΕΙΣΕΡΧΟΜΕΝΗ ΚΛΗΣΗ")
+                        isRingingOut -> tr(state.appLanguage, "CALLING PEER...", "ΚΛΗΣΗ ΣΥΝΟΜΙΛΗΤΗ...")
+                        else -> tr(state.appLanguage, "LIVE MESH CALL • $timerFormatted", "ΖΩΝΤΑΝΗ ΚΛΗΣΗ MESH • $timerFormatted")
                     },
                     color = if (isIncoming) p.emerald else p.cyan,
                     fontWeight = FontWeight.ExtraBold,
@@ -216,7 +218,7 @@ fun LockScreenCallCoverOverlay(
 
                 if (peerId.isNotBlank()) {
                     Text(
-                        text = "NODE $peerId",
+                        text = tr(state.appLanguage, "NODE $peerId", "ΚΟΜΒΟΣ $peerId"),
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp
@@ -238,7 +240,7 @@ fun LockScreenCallCoverOverlay(
                         )
                     ) {
                         Text(
-                            text = if (ackReady) "HANDSHAKE ACK VERIFIED ✓" else "SYNCING HANDSHAKE ACK…",
+                            text = if (ackReady) tr(state.appLanguage, "HANDSHAKE ACK VERIFIED ✓", "Η ΧΕΙΡΑΨΙΑ ΕΠΙΒΕΒΑΙΩΘΗΚΕ ✓") else tr(state.appLanguage, "SYNCING HANDSHAKE ACK…", "ΣΥΓΧΡΟΝΙΣΜΟΣ ΧΕΙΡΑΨΙΑΣ…"),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             color = if (ackReady) p.emerald else p.amber,
                             fontFamily = FontFamily.Monospace,
@@ -273,10 +275,10 @@ fun LockScreenCallCoverOverlay(
                                 .height(64.dp)
                                 .aeroGlossOverlay(p, p.red, lockIncomingShape, cornerRadius = 24.dp)
                         ) {
-                            Icon(Icons.Default.CallEnd, contentDescription = "Decline")
+                            Icon(Icons.Default.CallEnd, contentDescription = tr(state.appLanguage, "Decline", "Απόρριψη"))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "DECLINE",
+                                text = tr(state.appLanguage, "DECLINE", "ΑΠΟΡΡΙΨΗ"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.ExtraBold,
@@ -298,10 +300,10 @@ fun LockScreenCallCoverOverlay(
                                 .height(64.dp)
                                 .aeroGlossOverlay(p, p.emerald, lockIncomingShape, cornerRadius = 24.dp)
                         ) {
-                            Icon(Icons.Default.Call, contentDescription = "Accept")
+                            Icon(Icons.Default.Call, contentDescription = tr(state.appLanguage, "Accept", "Αποδοχή"))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "ANSWER",
+                                text = tr(state.appLanguage, "ANSWER", "ΑΠΑΝΤΗΣΗ"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.ExtraBold,
@@ -332,11 +334,11 @@ fun LockScreenCallCoverOverlay(
                         ) {
                             Icon(
                                 imageVector = if (duplexCallState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                contentDescription = "Mute"
+                                contentDescription = tr(state.appLanguage, "Mute", "Σίγαση")
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (duplexCallState.isMuted) "MUTED" else "MUTE",
+                                text = if (duplexCallState.isMuted) tr(state.appLanguage, "MUTED", "ΣΕ ΣΙΓΑΣΗ") else tr(state.appLanguage, "MUTE", "ΣΙΓΑΣΗ"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.ExtraBold,
@@ -361,11 +363,11 @@ fun LockScreenCallCoverOverlay(
                         ) {
                             Icon(
                                 imageVector = if (duplexCallState.isSpeakerphoneOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.PhoneInTalk,
-                                contentDescription = "Speaker"
+                                contentDescription = tr(state.appLanguage, "Speaker", "Ηχείο")
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (duplexCallState.isSpeakerphoneOn) "SPEAKER" else "EARPIECE",
+                                text = if (duplexCallState.isSpeakerphoneOn) tr(state.appLanguage, "SPEAKER", "ΗΧΕΙΟ") else tr(state.appLanguage, "EARPIECE", "ΑΚΟΥΣΤΙΚΟ"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.ExtraBold,
@@ -387,10 +389,10 @@ fun LockScreenCallCoverOverlay(
                             .height(62.dp)
                             .aeroGlossOverlay(p, p.red, lockEndShape, cornerRadius = 22.dp)
                     ) {
-                        Icon(Icons.Default.CallEnd, contentDescription = "End Call")
+                        Icon(Icons.Default.CallEnd, contentDescription = tr(state.appLanguage, "End Call", "Τερματισμός κλήσης"))
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "END CALL",
+                            text = tr(state.appLanguage, "END CALL", "ΤΕΡΜΑΤΙΣΜΟΣ"),
                             fontWeight = FontWeight.ExtraBold,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 15.sp
@@ -404,13 +406,13 @@ fun LockScreenCallCoverOverlay(
                 ) {
                     Icon(
                         imageVector = if (isDeviceLocked) Icons.Default.LockOpen else Icons.Default.OpenInFull,
-                        contentDescription = if (isDeviceLocked) "Unlock & Open App" else "Open Full Console",
+                        contentDescription = if (isDeviceLocked) tr(state.appLanguage, "Unlock & Open App", "Ξεκλείδωμα & άνοιγμα εφαρμογής") else tr(state.appLanguage, "Open Full Console", "Άνοιγμα πλήρους εφαρμογής"),
                         tint = p.textSecondary,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isDeviceLocked) "UNLOCK TO ACCESS CONSOLE" else "OPEN FULL CONSOLE",
+                        text = if (isDeviceLocked) tr(state.appLanguage, "UNLOCK TO ACCESS CONSOLE", "ΞΕΚΛΕΙΔΩΣΤΕ ΓΙΑ ΠΡΟΣΒΑΣΗ") else tr(state.appLanguage, "OPEN FULL CONSOLE", "ΑΝΟΙΓΜΑ ΠΛΗΡΟΥΣ ΕΦΑΡΜΟΓΗΣ"),
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -420,4 +422,14 @@ fun LockScreenCallCoverOverlay(
             }
         }
     }
+}
+
+@Preview(name = "Lock screen call, Greek")
+@Composable
+private fun PreviewLockScreenCallCoverGreek() {
+    LockScreenCallCoverOverlay(
+        state = MeshUiState(appLanguage = "el", callState = CallSignalingState.RINGING_INCOMING),
+        duplexCallState = DuplexCallState(),
+        onAcceptCall = {}, onDeclineCall = {}, onEndCall = {}, onToggleMute = {}, onToggleSpeaker = {}, onDismissToApp = {}
+    )
 }

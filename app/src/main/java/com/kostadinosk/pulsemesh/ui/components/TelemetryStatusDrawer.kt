@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -131,7 +132,7 @@ fun TelemetryDrawerContent(
                 )
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = p.textSecondary)
+                Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Close", "Κλείσιμο"), tint = p.textSecondary)
             }
         }
 
@@ -146,7 +147,7 @@ fun TelemetryDrawerContent(
                 subtitle = when {
                     !state.isInternetEnabled -> AppStrings.tr(lang, "Local Radios Only", "Μόνο Τοπικά Ράδιο")
                     !relayConfigured -> AppStrings.tr(lang, "Internet relay: not configured", "Relay: μη ρυθμισμένο")
-                    else -> runCatching { java.net.URI(state.usernameRelayUrl).host ?: "Relay Active" }.getOrDefault("Relay Active")
+                    else -> runCatching { java.net.URI(state.usernameRelayUrl).host ?: tr(state.appLanguage, "Relay Active", "Relay ενεργό") }.getOrDefault(tr(state.appLanguage, "Relay Active", "Relay ενεργό"))
                 },
                 icon = Icons.Default.Public,
                 active = state.isInternetEnabled && relayConfigured,

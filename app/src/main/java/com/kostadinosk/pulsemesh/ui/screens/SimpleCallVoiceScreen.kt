@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.annotation.SuppressLint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -141,7 +142,7 @@ fun SimpleCallVoiceScreen(
 
     val peerCallsignDisplay = duplexCallState.peerCallsign
         .ifBlank { state.remoteCallerName }
-        .ifBlank { state.incomingPrivateCall?.callsign ?: state.activePrivateCallNode?.callsign ?: "Peer Operator" }
+        .ifBlank { state.incomingPrivateCall?.callsign ?: state.activePrivateCallNode?.callsign ?: tr(state.appLanguage, "Peer Operator", "Συνομιλητής") }
 
     val peerIdDisplay = duplexCallState.peerNodeId
         .ifBlank { state.remoteCallerId }
@@ -211,14 +212,14 @@ fun SimpleCallVoiceScreen(
                             AeroGlossBadgeIcon(
                                 imageVector = Icons.Default.Call,
                                 accentColor = if (voiceMode == VoiceScreenMode.SIMPLE_CALL) p.emerald else p.textMuted,
-                                contentDescription = "1-Tap Voice Call",
+                                contentDescription = tr(state.appLanguage, "1-Tap Voice Call", "Φωνητική κλήση με 1 πάτημα"),
                                 badgeSize = 22.dp,
                                 iconSize = 13.dp,
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Call,
-                                contentDescription = "1-Tap Voice Call",
+                                contentDescription = tr(state.appLanguage, "1-Tap Voice Call", "Φωνητική κλήση με 1 πάτημα"),
                                 tint = if (voiceMode == VoiceScreenMode.SIMPLE_CALL) (if (p.isLight) Color.White else Color.Black) else p.textSecondary,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -327,14 +328,14 @@ fun SimpleCallVoiceScreen(
                             AeroGlossBadgeIcon(
                                 imageVector = Icons.Default.GraphicEq,
                                 accentColor = p.emerald,
-                                contentDescription = "Voice Clarity DSP",
+                                contentDescription = tr(state.appLanguage, "Voice Clarity DSP", "Καθαρότητα φωνής DSP"),
                                 badgeSize = 24.dp,
                                 iconSize = 14.dp,
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.GraphicEq,
-                                contentDescription = "Voice Clarity DSP",
+                                contentDescription = tr(state.appLanguage, "Voice Clarity DSP", "Καθαρότητα φωνής DSP"),
                                 tint = p.emerald,
                                 modifier = Modifier.size(15.dp),
                             )
@@ -383,21 +384,21 @@ fun SimpleCallVoiceScreen(
                             AeroGlossBadgeIcon(
                                 imageVector = Icons.Default.WifiTethering,
                                 accentColor = if (isFastWifiLinked) p.emerald else p.cyan,
-                                contentDescription = "Heal Hotspot Link",
+                                contentDescription = tr(state.appLanguage, "Heal Hotspot Link", "Επιδιόρθωση σύνδεσης Hotspot"),
                                 badgeSize = 24.dp,
                                 iconSize = 14.dp,
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.WifiTethering,
-                                contentDescription = "Heal Hotspot Link",
+                                contentDescription = tr(state.appLanguage, "Heal Hotspot Link", "Επιδιόρθωση σύνδεσης Hotspot"),
                                 tint = if (isFastWifiLinked) p.emerald else p.cyan,
                                 modifier = Modifier.size(15.dp),
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isFastWifiLinked) "WIFI LINKED" else "HEAL WIFI",
+                                text = if (isFastWifiLinked) tr(state.appLanguage, "WIFI LINKED", "WI-FI ΣΥΝΔΕΔΕΜΕΝΟ") else tr(state.appLanguage, "HEAL WIFI", "ΕΠΙΔΙΟΡΘΩΣΗ WI-FI"),
                                 color = if (isFastWifiLinked) p.emerald else p.cyan,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -436,21 +437,21 @@ fun SimpleCallVoiceScreen(
                                 AeroGlossBadgeIcon(
                                     imageVector = Icons.Default.ScreenLockPortrait,
                                     accentColor = p.amber,
-                                    contentDescription = "Lock Screen Call Cover",
+                                    contentDescription = tr(state.appLanguage, "Lock Screen Call Cover", "Κάλυμμα κλήσης στην οθόνη κλειδώματος"),
                                     badgeSize = 22.dp,
                                     iconSize = 13.dp,
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.ScreenLockPortrait,
-                                    contentDescription = "Lock Screen Call Cover",
+                                    contentDescription = tr(state.appLanguage, "Lock Screen Call Cover", "Κάλυμμα κλήσης στην οθόνη κλειδώματος"),
                                     tint = p.amber,
                                     modifier = Modifier.size(15.dp),
                                 )
                             }
                             Column {
                                 Text(
-                                    text = "LOCK",
+                                    text = tr(state.appLanguage, "LOCK", "ΚΛΕΙΔΩΜΑ"),
                                     color = p.amber,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -458,7 +459,7 @@ fun SimpleCallVoiceScreen(
                                     maxLines = 1,
                                 )
                                 Text(
-                                    text = "COVER",
+                                    text = tr(state.appLanguage, "COVER", "ΚΑΛΥΜΜΑ"),
                                     color = p.textSecondary,
                                     fontSize = 10.sp,
                                     maxLines = 1,
@@ -501,7 +502,7 @@ fun SimpleCallVoiceScreen(
                                         AeroGlossBadgeIcon(
                                             imageVector = Icons.Default.RingVolume,
                                             accentColor = p.emerald,
-                                            contentDescription = "Incoming Call",
+                                            contentDescription = tr(state.appLanguage, "Incoming Call", "Εισερχόμενη κλήση"),
                                             badgeSize = badgeSize,
                                             iconSize = if (isCompactHeight) 30.dp else 42.dp,
                                         )
@@ -516,7 +517,7 @@ fun SimpleCallVoiceScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.RingVolume,
-                                                contentDescription = "Incoming Call",
+                                                contentDescription = tr(state.appLanguage, "Incoming Call", "Εισερχόμενη κλήση"),
                                                 tint = p.emerald,
                                                 modifier = Modifier.size(if (isCompactHeight) 30.dp else 42.dp)
                                             )
@@ -525,7 +526,7 @@ fun SimpleCallVoiceScreen(
 
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(
-                                            text = "INCOMING VOICE CALL",
+                                            text = tr(state.appLanguage, "INCOMING VOICE CALL", "ΕΙΣΕΡΧΟΜΕΝΗ ΦΩΝΗΤΙΚΗ ΚΛΗΣΗ"),
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 color = p.emerald,
                                                 fontWeight = FontWeight.Bold,
@@ -585,7 +586,7 @@ fun SimpleCallVoiceScreen(
                                             )
                                             .testTag("voice_decline_call_button")
                                     ) {
-                                        Icon(Icons.Default.CallEnd, contentDescription = "Decline", modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Default.CallEnd, contentDescription = tr(state.appLanguage, "Decline", "Απόρριψη"), modifier = Modifier.size(20.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "DECLINE", "ΑΠΟΡΡΙΨΗ"),
@@ -615,7 +616,7 @@ fun SimpleCallVoiceScreen(
                                             )
                                             .testTag("voice_accept_call_button")
                                     ) {
-                                        Icon(Icons.Default.Call, contentDescription = "Accept", modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Default.Call, contentDescription = tr(state.appLanguage, "Accept", "Αποδοχή"), modifier = Modifier.size(20.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "ACCEPT", "ΑΠΟΔΟΧΗ"),
@@ -643,14 +644,14 @@ fun SimpleCallVoiceScreen(
                         val floorIcon = when {
                             isVoicemailMode -> {
                                 floorStateLabel = duplexCallState.voicemailPromptText.ifBlank {
-                                    "NO ANSWER — SPEAK MESSAGE, TAP SEND"
+                                    tr(state.appLanguage, "NO ANSWER — SPEAK MESSAGE, TAP SEND", "ΔΕΝ ΑΠΑΝΤΗΣΕ: ΠΕΙΤΕ ΤΟ ΜΗΝΥΜΑ, ΠΑΤΗΣΤΕ ΑΠΟΣΤΟΛΗ")
                                 }
                                 floorStateColor = p.amber
                                 floorStateBg = p.amberDim
                                 Icons.Default.Voicemail
                             }
                             isRingingOut -> {
-                                floorStateLabel = "RINGING PEER — WAITING FOR ANSWER"
+                                floorStateLabel = tr(state.appLanguage, "RINGING PEER — WAITING FOR ANSWER", "ΚΟΥΔΟΥΝΙΖΕΙ: ΑΝΑΜΟΝΗ ΓΙΑ ΑΠΑΝΤΗΣΗ")
                                 floorStateColor = p.cyan
                                 floorStateBg = p.cyanDim
                                 Icons.Default.PhoneInTalk
@@ -662,34 +663,34 @@ fun SimpleCallVoiceScreen(
                                 Icons.Default.MicOff
                             }
                             duplexCallState.isPushToOverrideActive -> {
-                                floorStateLabel = "TX OVERRIDE — FORCING BLE FLOOR"
+                                floorStateLabel = tr(state.appLanguage, "TX OVERRIDE — FORCING BLE FLOOR", "ΠΑΡΑΚΑΜΨΗ TX: ΠΑΙΡΝΕΤΕ ΤΟΝ ΛΟΓΟ ΜΕΣΩ BLE")
                                 floorStateColor = p.amber
                                 floorStateBg = p.amberDim
                                 Icons.Default.RecordVoiceOver
                             }
                             duplexCallState.isVoiceTransmitting -> {
-                                floorStateLabel = "TX ACTIVE — YOUR VOICE IS LIVE"
+                                floorStateLabel = tr(state.appLanguage, "TX ACTIVE — YOUR VOICE IS LIVE", "TX ΕΝΕΡΓΟ: Η ΦΩΝΗ ΣΑΣ ΜΕΤΑΔΙΔΕΤΑΙ")
                                 floorStateColor = p.emerald
                                 floorStateBg = p.emeraldDim
                                 Icons.Default.GraphicEq
                             }
                             !duplexCallState.isHighSpeedLink && duplexCallState.isPeerSpeaking -> {
-                                floorStateLabel = "RX YIELD — PEER SPEAKING (BLE HALF-DUPLEX)"
+                                floorStateLabel = tr(state.appLanguage, "RX YIELD — PEER SPEAKING (BLE HALF-DUPLEX)", "ΠΑΡΑΧΩΡΗΣΗ RX: ΜΙΛΑ Ο ΣΥΝΟΜΙΛΗΤΗΣ (BLE HALF-DUPLEX)")
                                 floorStateColor = p.amber
                                 floorStateBg = p.amberDim
                                 Icons.AutoMirrored.Filled.VolumeUp
                             }
                             duplexCallState.isPeerSpeaking -> {
-                                floorStateLabel = "RX ACTIVE — PEER SPEAKING"
+                                floorStateLabel = tr(state.appLanguage, "RX ACTIVE — PEER SPEAKING", "RX ΕΝΕΡΓΟ: ΜΙΛΑ Ο ΣΥΝΟΜΙΛΗΤΗΣ")
                                 floorStateColor = p.cyan
                                 floorStateBg = p.cyanDim
                                 Icons.AutoMirrored.Filled.VolumeUp
                             }
                             else -> {
                                 floorStateLabel = if (duplexCallState.isHighSpeedLink) {
-                                    "FULL-DUPLEX READY • SPEAK TO TRANSMIT"
+                                    tr(state.appLanguage, "FULL-DUPLEX READY • SPEAK TO TRANSMIT", "FULL-DUPLEX ΕΤΟΙΜΟ • ΜΙΛΗΣΤΕ ΓΙΑ ΜΕΤΑΔΟΣΗ")
                                 } else {
-                                    "BLE HALF-DUPLEX READY • SPEAK TO TRANSMIT"
+                                    tr(state.appLanguage, "BLE HALF-DUPLEX READY • SPEAK TO TRANSMIT", "BLE HALF-DUPLEX ΕΤΟΙΜΟ • ΜΙΛΗΣΤΕ ΓΙΑ ΜΕΤΑΔΟΣΗ")
                                 }
                                 floorStateColor = p.emerald
                                 floorStateBg = p.surfaceVariant
@@ -764,7 +765,7 @@ fun SimpleCallVoiceScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     Text(
-                                                        text = if (isRingingOut) "CALLING..." else "LIVE • $timerFormatted",
+                                                        text = if (isRingingOut) tr(state.appLanguage, "CALLING...", "ΚΛΗΣΗ...") else tr(state.appLanguage, "LIVE • $timerFormatted", "ΖΩΝΤΑΝΑ • $timerFormatted"),
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             color = if (isRingingOut) p.cyan else p.emerald,
                                                             fontWeight = FontWeight.ExtraBold,
@@ -871,7 +872,7 @@ fun SimpleCallVoiceScreen(
                                                     )
                                                 ) {
                                                     Text(
-                                                        text = if (isRingingOut) "CALLING..." else "LIVE • $timerFormatted",
+                                                        text = if (isRingingOut) tr(state.appLanguage, "CALLING...", "ΚΛΗΣΗ...") else tr(state.appLanguage, "LIVE • $timerFormatted", "ΖΩΝΤΑΝΑ • $timerFormatted"),
                                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                         maxLines = 1,
                                                         style = MaterialTheme.typography.labelMedium.copy(
@@ -922,7 +923,7 @@ fun SimpleCallVoiceScreen(
                                                         )
                                                     ) {
                                                         Text(
-                                                            text = if (ackReady) "ACK ✓" else "SYNC…",
+                                                            text = if (ackReady) "ACK ✓" else tr(state.appLanguage, "SYNC…", "ΣΥΓΧΡ.…"),
                                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                             maxLines = 1,
                                                             style = MaterialTheme.typography.labelSmall.copy(
@@ -939,7 +940,7 @@ fun SimpleCallVoiceScreen(
                                             if (peerIdDisplay.isNotBlank()) {
                                                 Spacer(modifier = Modifier.height(3.dp))
                                                 Text(
-                                                    text = "NODE $peerIdDisplay",
+                                                    text = tr(state.appLanguage, "NODE $peerIdDisplay", "ΚΟΜΒΟΣ $peerIdDisplay"),
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         color = p.textSecondary,
                                                         fontFamily = FontFamily.Monospace,
@@ -1006,7 +1007,8 @@ fun SimpleCallVoiceScreen(
                                         com.kostadinosk.pulsemesh.ui.screens.voice.ConferenceGridPanel(
                                             peers = state.conferencePeers,
                                             onToggleMutePeer = onToggleConferenceMute,
-                                            onKickPeer = onKickConferencePeer
+                                            onKickPeer = onKickConferencePeer,
+                                            lang = state.appLanguage
                                         )
                                     }
 
@@ -1029,7 +1031,7 @@ fun SimpleCallVoiceScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "MIC: $effectiveDb dB",
+                                                    text = tr(state.appLanguage, "MIC: $effectiveDb dB", "ΜΙΚΡΟΦΩΝΟ: $effectiveDb dB"),
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         color = if (effectivePeak > 0.08f) p.emerald else p.textSecondary,
                                                         fontFamily = FontFamily.Monospace,
@@ -1162,7 +1164,7 @@ fun SimpleCallVoiceScreen(
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Icon(
                                                     imageVector = if (duplexCallState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                                    contentDescription = "Mute",
+                                                    contentDescription = tr(state.appLanguage, "Mute", "Σίγαση"),
                                                     modifier = Modifier.size(if (isCompactHeight) 20.dp else 26.dp)
                                                 )
                                                 Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
@@ -1197,7 +1199,7 @@ fun SimpleCallVoiceScreen(
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Icon(
                                                     imageVector = if (duplexCallState.isSpeakerphoneOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.PhoneInTalk,
-                                                    contentDescription = "Speakerphone",
+                                                    contentDescription = tr(state.appLanguage, "Speakerphone", "Ανοιχτή ακρόαση"),
                                                     modifier = Modifier.size(if (isCompactHeight) 20.dp else 26.dp)
                                                 )
                                                 Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
@@ -1251,7 +1253,7 @@ fun SimpleCallVoiceScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.RecordVoiceOver,
-                                                        contentDescription = "Push To Override",
+                                                        contentDescription = tr(state.appLanguage, "Push To Override", "Πατήστε για παράκαμψη"),
                                                         tint = if (duplexCallState.isPushToOverrideActive) {
                                                             if (p.isLight || p.isAero) Color.White else Color.Black
                                                         } else p.amber,
@@ -1296,13 +1298,13 @@ fun SimpleCallVoiceScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Replay,
-                                                    contentDescription = "Replay Last Call RX",
+                                                    contentDescription = tr(state.appLanguage, "Replay Last Call RX", "Αναπαραγωγή τελευταίας λήψης κλήσης"),
                                                     modifier = Modifier.size(15.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
                                                     text = if (isReplayingCallRx) {
-                                                        "PLAYING..."
+                                                        tr(state.appLanguage, "PLAYING...", "ΑΝΑΠΑΡΑΓΩΓΗ...")
                                                     } else {
                                                         com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "SAY AGAIN (${(cachedCallRxReplayFrames * 160) / 1000}s)", "ΕΠΑΝΑΛΗΨΗ (${(cachedCallRxReplayFrames * 160) / 1000}δ)")
                                                     },
@@ -1340,7 +1342,7 @@ fun SimpleCallVoiceScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.CallEnd,
-                                            contentDescription = "End Call",
+                                            contentDescription = tr(state.appLanguage, "End Call", "Τερματισμός κλήσης"),
                                             modifier = Modifier.size(if (isCompactHeight) 22.dp else 26.dp)
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
@@ -1376,7 +1378,7 @@ fun SimpleCallVoiceScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Groups,
-                                contentDescription = "Group Mesh Call All Peers",
+                                contentDescription = tr(state.appLanguage, "Group Mesh Call All Peers", "Ομαδική κλήση mesh σε όλους τους κόμβους"),
                                 tint = if (p.isLight || p.isAero) Color.White else Color.Black,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1420,13 +1422,13 @@ fun SimpleCallVoiceScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Sensors,
-                                        contentDescription = "Listening for Peers",
+                                        contentDescription = tr(state.appLanguage, "Listening for Peers", "Αναμονή για κόμβους"),
                                         tint = p.emerald,
                                         modifier = Modifier.size(40.dp)
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
                                     Text(
-                                        text = "SCANNING FOR NEARBY PEERS...",
+                                        text = tr(state.appLanguage, "SCANNING FOR NEARBY PEERS...", "ΑΝΑΖΗΤΗΣΗ ΚΟΝΤΙΝΩΝ ΚΟΜΒΩΝ..."),
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             color = p.emerald,
                                             fontWeight = FontWeight.Bold,
@@ -1435,7 +1437,7 @@ fun SimpleCallVoiceScreen(
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
-                                        text = "Phones discover each other automatically via 12-byte BLE 0xCAFE beacons and Hotspot Autoconnect.",
+                                        text = tr(state.appLanguage, "Phones discover each other automatically via 12-byte BLE 0xCAFE beacons and Hotspot Autoconnect.", "Τα τηλέφωνα βρίσκονται αυτόματα με φάρους BLE 0xCAFE των 12 byte και αυτόματη σύνδεση Hotspot."),
                                         style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary),
                                         textAlign = TextAlign.Center
                                     )
@@ -1501,7 +1503,7 @@ fun SimpleCallVoiceScreen(
                                                     )
                                                     val linkDetail = buildString {
                                                         append(peer.id)
-                                                        append(" • Hop ${peer.hopCount}")
+                                                        append(tr(state.appLanguage, " • Hop ${peer.hopCount}", " • Άλμα ${peer.hopCount}"))
                                                         if ((state.userLatitude != null) && (state.userLongitude != null) &&
                                                             (peer.latitude != 0.0) && (peer.longitude != 0.0)
                                                         ) {
@@ -1523,10 +1525,10 @@ fun SimpleCallVoiceScreen(
                                                             append(" • $distText $arrow${trueBearing.toInt()}°")
                                                         }
                                                         if (peer.altitudeM != 0.0) {
-                                                            append(" • ${peer.altitudeM.toInt()}m ASL")
+                                                            append(tr(state.appLanguage, " • ${peer.altitudeM.toInt()}m ASL", " • ${peer.altitudeM.toInt()}m υψόμετρο"))
                                                         }
                                                         if (peer.isHotspotHost) {
-                                                            append(" • HUB")
+                                                            append(tr(state.appLanguage, " • HUB", " • ΚΟΜΒΟΣ-ΒΑΣΗ"))
                                                         }
                                                         if (peer.ipAddress.isNotBlank()) {
                                                             append(" • ")
@@ -1568,13 +1570,13 @@ fun SimpleCallVoiceScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Call,
-                                                    contentDescription = "Call ${peer.callsign}",
+                                                    contentDescription = tr(state.appLanguage, "Call ${peer.callsign}", "Κλήση: ${peer.callsign}"),
                                                     tint = callBtnFg,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = if (isWide) "CALL ${peer.callsign.take(8).uppercase()}" else "CALL",
+                                                    text = if (isWide) tr(state.appLanguage, "CALL ${peer.callsign.take(8).uppercase()}", "ΚΛΗΣΗ ${peer.callsign.take(8).uppercase()}") else tr(state.appLanguage, "CALL", "ΚΛΗΣΗ"),
                                                     color = callBtnFg,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -1613,7 +1615,7 @@ fun SimpleCallVoiceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "ACTIVE CALL • $peerCallsignDisplay",
+                                text = tr(state.appLanguage, "ACTIVE CALL • $peerCallsignDisplay", "ΕΝΕΡΓΗ ΚΛΗΣΗ • $peerCallsignDisplay"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = p.textPrimary,
@@ -1628,14 +1630,14 @@ fun SimpleCallVoiceScreen(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier.heightIn(min = 36.dp)
                             ) {
-                                Text("OPEN CALL", color = p.emerald, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(tr(state.appLanguage, "OPEN CALL", "ΑΝΟΙΓΜΑ ΚΛΗΣΗΣ"), color = p.emerald, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             TextButton(
                                 onClick = onEndCall,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier.heightIn(min = 36.dp)
                             ) {
-                                Text("END", color = p.red, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(tr(state.appLanguage, "END", "ΤΕΛΟΣ"), color = p.red, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
@@ -1657,7 +1659,8 @@ fun SimpleCallVoiceScreen(
                             activeChannelId = state.activePttChannelId,
                             courtesyBeepEnabled = state.pttCourtesyBeepEnabled,
                             onJoinChannel = onJoinPttChannel,
-                            onToggleCourtesyBeep = onToggleCourtesyBeep
+                            onToggleCourtesyBeep = onToggleCourtesyBeep,
+                            lang = state.appLanguage
                         )
                     }
                     // Upgrade 3: Hardware-Inspired 16-LED Segmented VU Meter & RX Indicator Card
@@ -1681,7 +1684,7 @@ fun SimpleCallVoiceScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "MIC VU: $effectiveDb dB (${(effectivePeak * 100).toInt()}%)",
+                                    text = tr(state.appLanguage, "MIC VU: $effectiveDb dB (${(effectivePeak * 100).toInt()}%)", "ΣΤΑΘΜΗ ΜΙΚΡ.: $effectiveDb dB (${(effectivePeak * 100).toInt()}%)"),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall.copy(
@@ -1695,7 +1698,7 @@ fun SimpleCallVoiceScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                        contentDescription = "Speaker Indicator",
+                                        contentDescription = tr(state.appLanguage, "Speaker Indicator", "Ένδειξη ηχείου"),
                                         tint = if (totalVoiceRx > 0) p.emerald else p.textMuted,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1757,7 +1760,7 @@ fun SimpleCallVoiceScreen(
 
                             Text(
                                 text = when {
-                                    isPttRecording -> "TRANSMITTING LIVE VOICE (8kHz IMA-ADPCM 484B/120ms, 0xCAFF + UDP)..."
+                                    isPttRecording -> tr(state.appLanguage, "TRANSMITTING LIVE VOICE (8kHz IMA-ADPCM 484B/120ms, 0xCAFF + UDP)...", "ΜΕΤΑΔΟΣΗ ΖΩΝΤΑΝΗΣ ΦΩΝΗΣ (8kHz IMA-ADPCM 484B/120ms, 0xCAFF + UDP)...")
                                     state.activeSpeakingBanner.isNotBlank() -> state.activeSpeakingBanner
                                     else -> state.pttStatus
                                 },
@@ -1923,7 +1926,7 @@ fun SimpleCallVoiceScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Mic,
-                                    contentDescription = "Push To Talk",
+                                    contentDescription = tr(state.appLanguage, "Push To Talk", "Πατήστε για ομιλία"),
                                     tint = orbForeground,
                                     modifier = Modifier.size((pttOrbSize * 0.24f).coerceIn(32.dp, 48.dp))
                                 )
@@ -2000,7 +2003,7 @@ fun SimpleCallVoiceScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Replay,
-                            contentDescription = "Replay Last PTT RX",
+                            contentDescription = tr(state.appLanguage, "Replay Last PTT RX", "Αναπαραγωγή τελευταίας λήψης PTT"),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -2120,7 +2123,7 @@ fun SimpleCallVoiceScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        text = if (state.bell202ModemEnabled) "RX: ON" else "RX: OFF",
+                                        text = if (state.bell202ModemEnabled) tr(state.appLanguage, "RX: ON", "RX: ΝΑΙ") else tr(state.appLanguage, "RX: OFF", "RX: ΟΧΙ"),
                                         color = if (state.bell202ModemEnabled) p.emerald else p.textSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,

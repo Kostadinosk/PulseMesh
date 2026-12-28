@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -63,7 +64,7 @@ fun PersistentMiniCallBar(
     ) {
         val peerName = duplexCallState.peerCallsign
             .ifBlank { state.remoteCallerName }
-            .ifBlank { state.incomingPrivateCall?.callsign ?: state.activePrivateCallNode?.callsign ?: "Peer" }
+            .ifBlank { state.incomingPrivateCall?.callsign ?: state.activePrivateCallNode?.callsign ?: tr(state.appLanguage, "Peer", "Συνομιλητής") }
 
         val mins = duplexCallState.durationSeconds / 60
         val secs = duplexCallState.durationSeconds % 60
@@ -84,16 +85,16 @@ fun PersistentMiniCallBar(
         }
 
         val statusSummary = when (effectiveSignaling) {
-            CallSignalingState.RINGING_INCOMING -> "INCOMING • $peerName"
-            CallSignalingState.RINGING_OUTGOING -> "CALLING • $peerName..."
+            CallSignalingState.RINGING_INCOMING -> tr(state.appLanguage, "INCOMING • $peerName", "ΕΙΣΕΡΧΟΜΕΝΗ • $peerName")
+            CallSignalingState.RINGING_OUTGOING -> tr(state.appLanguage, "CALLING • $peerName...", "ΚΛΗΣΗ • $peerName...")
             CallSignalingState.IN_CALL_ACTIVE -> {
                 val floorShort = when {
-                    duplexCallState.isMuted -> "MUTED"
-                    duplexCallState.isPushToOverrideActive -> "OVERRIDE TX"
-                    duplexCallState.isVoiceTransmitting -> "TX LIVE"
-                    !duplexCallState.isHighSpeedLink && duplexCallState.isPeerSpeaking -> "RX YIELD"
-                    duplexCallState.isPeerSpeaking -> "RX LIVE"
-                    else -> "READY"
+                    duplexCallState.isMuted -> tr(state.appLanguage, "MUTED", "ΣΕ ΣΙΓΑΣΗ")
+                    duplexCallState.isPushToOverrideActive -> tr(state.appLanguage, "OVERRIDE TX", "TX ΜΕ ΠΑΡΑΚΑΜΨΗ")
+                    duplexCallState.isVoiceTransmitting -> tr(state.appLanguage, "TX LIVE", "TX ΖΩΝΤΑΝΑ")
+                    !duplexCallState.isHighSpeedLink && duplexCallState.isPeerSpeaking -> tr(state.appLanguage, "RX YIELD", "RX ΠΑΡΑΧΩΡΗΣΗ")
+                    duplexCallState.isPeerSpeaking -> tr(state.appLanguage, "RX LIVE", "RX ΖΩΝΤΑΝΑ")
+                    else -> tr(state.appLanguage, "READY", "ΕΤΟΙΜΟ")
                 }
                 "$timerText • $peerName • $floorShort"
             }
@@ -137,7 +138,7 @@ fun PersistentMiniCallBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = CallTexts.of(state.unifiedCallState.privacy, state.appLanguage).ifBlank { "Tap to open call view" },
+                        text = CallTexts.of(state.unifiedCallState.privacy, state.appLanguage).ifBlank { tr(state.appLanguage, "Tap to open call view", "Πατήστε για την οθόνη κλήσης") },
                         color = accentColor,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -158,7 +159,7 @@ fun PersistentMiniCallBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CallEnd,
-                            contentDescription = "Decline Call",
+                            contentDescription = tr(state.appLanguage, "Decline Call", "Απόρριψη κλήσης"),
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
@@ -174,7 +175,7 @@ fun PersistentMiniCallBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Call,
-                            contentDescription = "Accept Call",
+                            contentDescription = tr(state.appLanguage, "Accept Call", "Αποδοχή κλήσης"),
                             tint = actionForegroundOnAccent,
                             modifier = Modifier.size(20.dp)
                         )
@@ -198,7 +199,7 @@ fun PersistentMiniCallBar(
                         ) {
                             Icon(
                                 imageVector = if (duplexCallState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                contentDescription = if (duplexCallState.isMuted) "Unmute" else "Mute",
+                                contentDescription = if (duplexCallState.isMuted) tr(state.appLanguage, "Unmute", "Άρση σίγασης") else tr(state.appLanguage, "Mute", "Σίγαση"),
                                 tint = if (duplexCallState.isMuted) p.red else p.textPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -216,7 +217,7 @@ fun PersistentMiniCallBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CallEnd,
-                            contentDescription = "End Call",
+                            contentDescription = tr(state.appLanguage, "End Call", "Τερματισμός κλήσης"),
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )

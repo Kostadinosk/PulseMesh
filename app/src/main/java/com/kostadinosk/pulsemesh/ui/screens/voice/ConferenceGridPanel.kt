@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.voice
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,7 +40,8 @@ fun ConferenceGridPanel(
     peers: List<ConferencePeerStatus>,
     onToggleMutePeer: (String) -> Unit,
     onKickPeer: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lang: String = "en"
 ) {
     if (peers.isEmpty()) return
     val p = LocalPulsePalette.current
@@ -58,7 +60,7 @@ fun ConferenceGridPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "CONFERENCE MIXER (${visiblePeers.size}/6)",
+                text = tr(lang, "CONFERENCE MIXER (${visiblePeers.size}/6)", "ΜΙΚΤΗΣ ΣΥΝΔΙΑΣΚΕΨΗΣ (${visiblePeers.size}/6)"),
                 color = p.cyan,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
@@ -127,7 +129,7 @@ fun ConferenceGridPanel(
                                     ) {
                                         Icon(
                                             imageVector = if (peer.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                            contentDescription = "Mute Peer",
+                                            contentDescription = tr(lang, "Mute Peer", "Σίγαση συνομιλητή"),
                                             tint = if (peer.isMuted) p.red else p.textSecondary,
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -140,7 +142,7 @@ fun ConferenceGridPanel(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
-                                            contentDescription = "Kick Peer",
+                                            contentDescription = tr(lang, "Kick Peer", "Αποβολή συνομιλητή"),
                                             tint = p.textMuted,
                                             modifier = Modifier.size(14.dp)
                                         )

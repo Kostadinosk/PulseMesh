@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -146,7 +147,7 @@ fun SafetyNumberSheetContent(
                 }
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = p.textSecondary)
+                Icon(Icons.Default.Close, contentDescription = tr(appLanguage, "Close", "Κλείσιμο"), tint = p.textSecondary)
             }
         }
 
@@ -159,7 +160,7 @@ fun SafetyNumberSheetContent(
             ) {
                 Image(
                     bitmap = qrBitmap.asImageBitmap(),
-                    contentDescription = "Safety Number QR",
+                    contentDescription = tr(appLanguage, "Safety Number QR", "QR Αριθμού Ασφαλείας"),
                     modifier = Modifier.size(164.dp)
                 )
             }
@@ -309,6 +310,26 @@ fun PreviewSafetyNumberSheetNewKey() {
                 onScanPeerQr = {},
                 onDismiss = {},
                 isNewKey = true
+            )
+        }
+    }
+}
+
+@Preview(name = "Safety Number Sheet, Greek", showBackground = true)
+@Composable
+fun PreviewSafetyNumberSheetGreek() {
+    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
+        Surface(color = LocalPulseTokens.current.palette.surface) {
+            SafetyNumberSheetContent(
+                localNodeId = "0xA1B2C3D4E5F60001",
+                peerNodeId = "0xF0E1D2C3B4A50002",
+                peerCallsign = "Bravo-02",
+                safetyNumber = List(12) { "12345" }.joinToString(" "),
+                isVerified = false,
+                appLanguage = "el",
+                onMarkVerified = {},
+                onScanPeerQr = {},
+                onDismiss = {}
             )
         }
     }

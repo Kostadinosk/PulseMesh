@@ -20,11 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kostadinosk.pulsemesh.R
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.pulseSurfaceCard
 import com.kostadinosk.pulsemesh.util.DevicePreferences
@@ -65,7 +63,7 @@ fun SettingsQuickAccessCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.ui_reduce_transparency), color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(AppStrings.tr(lang, "Reduce transparency", "Μείωση διαφάνειας"), color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(AppStrings.tr(lang, "Use solid high-contrast surfaces instead of blur", "Συμπαγείς επιφάνειες υψηλής αντίθεσης αντί για θόλωμα"), color = p.textSecondary, fontSize = 11.sp, maxLines = 2)
             }
             Switch(
@@ -83,7 +81,7 @@ fun SettingsQuickAccessCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.ui_reduce_motion), color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(AppStrings.tr(lang, "Reduce motion", "Μείωση κίνησης"), color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(AppStrings.tr(lang, "Disable bubbles, morphing, and shimmer animations", "Απενεργοποίηση φυσαλίδων, μεταμορφώσεων και λάμψεων"), color = p.textSecondary, fontSize = 11.sp, maxLines = 2)
             }
             Switch(

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -41,7 +42,8 @@ fun TelemetryHudCard(
     deviceHeadingDeg: Float = 0f,
     userAltitudeMeters: Double? = null,
     onVerifyFingerprint: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lang: String = "en"
 ) {
     val p = LocalPulsePalette.current
     val absBearing = if (userLat != null && userLon != null && node.latitude != 0.0 && node.longitude != 0.0 && !node.isSelf) {
@@ -100,7 +102,7 @@ fun TelemetryHudCard(
                             )
                         )
                         Text(
-                            text = "NODE ID: ${node.id} • Hop ${node.hopCount} • ${node.model}",
+                            text = tr(lang, "NODE ID: ${node.id} • Hop ${node.hopCount} • ${node.model}", "NODE ID: ${node.id} • Άλμα ${node.hopCount} • ${node.model}"),
                             style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
                         )
                     }
@@ -111,7 +113,7 @@ fun TelemetryHudCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close HUD",
+                        contentDescription = tr(lang, "Close HUD", "Κλείσιμο HUD"),
                         tint = p.textMuted,
                         modifier = Modifier.size(20.dp)
                     )
@@ -131,14 +133,14 @@ fun TelemetryHudCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("DISTANCE", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
+                    Text(tr(lang, "DISTANCE", "ΑΠΟΣΤΑΣΗ"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
                     val distStr = node.distanceMeters?.let {
                         if (it >= 1000) "%.2f km".format(it / 1000.0) else "%.0f m".format(it)
-                    } ?: "Direct"
+                    } ?: tr(lang, "Direct", "Απευθείας")
                     Text(distStr, style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("BEARING", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
+                    Text(tr(lang, "BEARING", "ΑΖΙΜΟΥΘΙΟ"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
                     val bearingDisplay = if (absBearing != null && relBearing != null) {
                         "$arrowStr ${relBearing.toInt()}° ($cardinalStr)"
                     } else {
@@ -147,11 +149,11 @@ fun TelemetryHudCard(
                     Text(bearingDisplay, style = MaterialTheme.typography.labelSmall.copy(color = p.cyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("ALTITUDE", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
-                    Text("${effectiveAltitude.toInt()} m ASL", style = MaterialTheme.typography.labelSmall.copy(color = p.amber, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                    Text(tr(lang, "ALTITUDE", "ΥΨΟΜΕΤΡΟ"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
+                    Text(tr(lang, "${effectiveAltitude.toInt()} m ASL", "${effectiveAltitude.toInt()} m υψόμετρο"), style = MaterialTheme.typography.labelSmall.copy(color = p.amber, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
                 }
                 Column {
-                    Text("BAT / RSSI", style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
+                    Text(tr(lang, "BAT / RSSI", "ΜΠΑΤ. / RSSI"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
                     Text(
                         "${node.batteryPercent}% • ${node.rssiDbm}dBm",
                         style = MaterialTheme.typography.labelSmall.copy(color = p.textPrimary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
@@ -183,13 +185,13 @@ fun TelemetryHudCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = "ECDH TOFU Fingerprint",
+                                contentDescription = tr(lang, "ECDH TOFU Fingerprint", "Αποτύπωμα ECDH TOFU"),
                                 tint = if (node.safetyFingerprint.isNotBlank()) p.emerald else p.textMuted,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (node.safetyFingerprint.isNotBlank()) "E2EE • ${node.safetyFingerprint}" else "ECDH Key Exchange Pending",
+                                text = if (node.safetyFingerprint.isNotBlank()) "E2EE • ${node.safetyFingerprint}" else tr(lang, "ECDH Key Exchange Pending", "Εκκρεμεί ανταλλαγή κλειδιών ECDH"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = if (node.safetyFingerprint.isNotBlank()) p.emerald else p.textSecondary,
                                     fontFamily = FontFamily.Monospace,
@@ -216,7 +218,7 @@ fun TelemetryHudCard(
                         ) {
                             Icon(Icons.Default.Call, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("1-TAP CALL", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text(tr(lang, "1-TAP CALL", "ΚΛΗΣΗ ΜΕ 1 ΠΑΤΗΜΑ"), color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
 
@@ -230,7 +232,7 @@ fun TelemetryHudCard(
                     ) {
                         Icon(Icons.Default.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("ENCRYPTED DM", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(tr(lang, "ENCRYPTED DM", "ΚΡΥΠΤ. ΜΗΝΥΜΑ"), color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                 }
             }

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.voice
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,7 +38,8 @@ fun WalkieTalkieDeckPanel(
     courtesyBeepEnabled: Boolean,
     onJoinChannel: (String) -> Unit,
     onToggleCourtesyBeep: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lang: String = "en"
 ) {
     val p = LocalPulsePalette.current
     val effectiveChannels = channels.ifEmpty {
@@ -69,7 +71,7 @@ fun WalkieTalkieDeckPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "PTT CHANNELS",
+                    text = tr(lang, "PTT CHANNELS", "ΚΑΝΑΛΙΑ PTT"),
                     color = p.cyan,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
@@ -80,7 +82,7 @@ fun WalkieTalkieDeckPanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Roger Beep",
+                        text = tr(lang, "Roger Beep", "Ηχητικό λήξης (Roger)"),
                         color = p.textSecondary,
                         fontSize = 11.sp
                     )
@@ -130,9 +132,9 @@ fun WalkieTalkieDeckPanel(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Join Channel", tint = p.cyan, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Default.Add, contentDescription = tr(lang, "Join Channel", "Σύνδεση σε κανάλι"), tint = p.cyan, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
-                        Text("Join", color = p.cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(tr(lang, "Join", "Σύνδεση"), color = p.cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -150,9 +152,9 @@ fun WalkieTalkieDeckPanel(
                 )
                 Text(
                     text = if (currentChannel.activeFloorNodeId.isNotBlank()) {
-                        "FLOOR: ${currentChannel.activeFloorCallsign.ifBlank { currentChannel.activeFloorNodeId }} on ${currentChannel.channelId}"
+                        tr(lang, "FLOOR: ${currentChannel.activeFloorCallsign.ifBlank { currentChannel.activeFloorNodeId }} on ${currentChannel.channelId}", "ΜΙΛΑ: ${currentChannel.activeFloorCallsign.ifBlank { currentChannel.activeFloorNodeId }} στο ${currentChannel.channelId}")
                     } else {
-                        "FLOOR CLEAR on ${currentChannel.channelId}"
+                        tr(lang, "FLOOR CLEAR on ${currentChannel.channelId}", "ΕΛΕΥΘΕΡΟ στο ${currentChannel.channelId}")
                     },
                     color = if (currentChannel.activeFloorNodeId.isNotBlank()) p.emerald else p.textMuted,
                     fontFamily = FontFamily.Monospace,
@@ -165,12 +167,12 @@ fun WalkieTalkieDeckPanel(
     if (showJoinDialog) {
         AlertDialog(
             onDismissRequest = { showJoinDialog = false },
-            title = { Text("Join PTT Channel") },
+            title = { Text(tr(lang, "Join PTT Channel", "Σύνδεση σε κανάλι PTT")) },
             text = {
                 OutlinedTextField(
                     value = customChannelName,
                     onValueChange = { customChannelName = it },
-                    label = { Text("Channel (e.g. alpha_ops)") },
+                    label = { Text(tr(lang, "Channel (e.g. alpha_ops)", "Κανάλι (π.χ. alpha_ops)")) },
                     singleLine = true
                 )
             },
@@ -184,11 +186,11 @@ fun WalkieTalkieDeckPanel(
                         showJoinDialog = false
                     }
                 ) {
-                    Text("JOIN")
+                    Text(tr(lang, "JOIN", "ΣΥΝΔΕΣΗ"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showJoinDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showJoinDialog = false }) { Text(tr(lang, "Cancel", "Ακύρωση")) }
             }
         )
     }

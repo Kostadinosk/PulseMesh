@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,18 +55,19 @@ fun PrivacyIndicatorPill(
     locationShareMode: LocationShareMode,
     isInternetRelayActive: Boolean,
     activeLinkLabel: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lang: String = "en"
 ) {
     val tokens = LocalPulseTokens.current
     val p = tokens.palette
     var showDetails by remember { mutableStateOf(false) }
 
     val locText = when (locationShareMode) {
-        LocationShareMode.OFF -> "Location: Off"
-        LocationShareMode.COARSE -> "Location: Coarse"
-        LocationShareMode.EXACT -> "Location: Exact"
+        LocationShareMode.OFF -> tr(lang, "Location: Off", "Τοποθεσία: Κλειστή")
+        LocationShareMode.COARSE -> tr(lang, "Location: Coarse", "Τοποθεσία: Κατά προσέγγιση")
+        LocationShareMode.EXACT -> tr(lang, "Location: Exact", "Τοποθεσία: Ακριβής")
     }
-    val relayText = if (isInternetRelayActive) "Relay: On" else "Off-Grid"
+    val relayText = if (isInternetRelayActive) tr(lang, "Relay: On", "Relay: Ενεργό") else tr(lang, "Off-Grid", "Εκτός δικτύου")
     val summary = "$locText • $relayText • $activeLinkLabel"
 
     Surface(
@@ -76,7 +78,7 @@ fun PrivacyIndicatorPill(
             .heightIn(min = 48.dp)
             .clip(tokens.pillShape)
             .clickable(role = Role.Button) { showDetails = true }
-            .semantics { contentDescription = "Privacy status: $summary. Tap for details." }
+            .semantics { contentDescription = tr(lang, "Privacy status: $summary. Tap for details.", "Κατάσταση απορρήτου: $summary. Πατήστε για λεπτομέρειες.") }
             .testTag("privacy_indicator_pill")
     ) {
         Row(
@@ -111,17 +113,17 @@ fun PrivacyIndicatorPill(
         AlertDialog(
             onDismissRequest = { showDetails = false },
             containerColor = p.card,
-            title = { Text("Privacy & Active Link", color = p.textPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text(tr(lang, "Privacy & Active Link", "Απόρρητο & ενεργή σύνδεση"), color = p.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("$locText: ${if (locationShareMode == LocationShareMode.OFF) "GPS coordinates are never broadcast." else "Location is shared with nearby mesh peers."}", color = p.textPrimary, fontSize = 13.sp)
-                    Text("$relayText: ${if (isInternetRelayActive) "Encrypted traffic uses your configured relay." else "All internet sockets are hard-blocked."}", color = p.textPrimary, fontSize = 13.sp)
-                    Text("Active link: $activeLinkLabel", color = p.textSecondary, fontSize = 13.sp)
+                    Text("$locText: ${if (locationShareMode == LocationShareMode.OFF) tr(lang, "GPS coordinates are never broadcast.", "Οι συντεταγμένες GPS δεν εκπέμπονται ποτέ.") else tr(lang, "Location is shared with nearby mesh peers.", "Η τοποθεσία κοινοποιείται σε κοντινούς κόμβους mesh.")}", color = p.textPrimary, fontSize = 13.sp)
+                    Text("$relayText: ${if (isInternetRelayActive) tr(lang, "Encrypted traffic uses your configured relay.", "Η κρυπτογραφημένη κίνηση περνά από τον αναμεταδότη που ορίσατε.") else tr(lang, "All internet sockets are hard-blocked.", "Όλες οι συνδέσεις internet είναι αποκλεισμένες.")}", color = p.textPrimary, fontSize = 13.sp)
+                    Text(tr(lang, "Active link: $activeLinkLabel", "Ενεργή σύνδεση: $activeLinkLabel"), color = p.textSecondary, fontSize = 13.sp)
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showDetails = false }) {
-                    Text("Close", color = tokens.accentPrimary)
+                    Text(tr(lang, "Close", "Κλείσιμο"), color = tokens.accentPrimary)
                 }
             }
         )

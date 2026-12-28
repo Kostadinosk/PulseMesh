@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.voice
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -231,7 +232,7 @@ fun VoiceHubHeaderCard(
                 ) {
                     Text(state.voiceCodecStats.codecName, color = tokens.accentSecondary, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "RTT ${state.voiceCodecStats.rttMs}ms • JIT ${state.voiceCodecStats.jitterMs}ms • LOSS ${"%.1f".format(state.voiceCodecStats.packetLossPct)}%",
+                        text = tr(state.appLanguage, "RTT ${state.voiceCodecStats.rttMs}ms • JIT ${state.voiceCodecStats.jitterMs}ms • LOSS ${"%.1f".format(state.voiceCodecStats.packetLossPct)}%", "RTT ${state.voiceCodecStats.rttMs}ms • JIT ${state.voiceCodecStats.jitterMs}ms • ΑΠΩΛΕΙΕΣ ${"%.1f".format(state.voiceCodecStats.packetLossPct)}%"),
                         color = p.textSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp
@@ -728,7 +729,7 @@ fun PulseVoiceHubScreen(
                                 .testTag("phone_quick_dial_btn")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Call, contentDescription = "Call", tint = Color.Black, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Default.Call, contentDescription = tr(state.appLanguage, "Call", "Κλήση"), tint = Color.Black, modifier = Modifier.size(22.dp))
                             }
                         }
                     }
@@ -847,7 +848,7 @@ fun PulseVoiceHubScreen(
                                         Column {
                                             Text(peer.callsign, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                             Text(
-                                                text = if (peer.hopCount <= 1) AppStrings.tr(lang, "Nearby", "Κοντά") else "${peer.hopCount} hops",
+                                                text = if (peer.hopCount <= 1) AppStrings.tr(lang, "Nearby", "Κοντά") else tr(state.appLanguage, "${peer.hopCount} hops", "${peer.hopCount} άλματα"),
                                                 color = p.textSecondary,
                                                 fontSize = 12.sp
                                             )
@@ -860,7 +861,7 @@ fun PulseVoiceHubScreen(
                                             modifier = Modifier.size(38.dp)
                                         ) {
                                             IconButton(onClick = { onStartCall(peer) }) {
-                                                Icon(Icons.Default.Call, contentDescription = "Call ${peer.callsign}", tint = tokens.statusOnline, modifier = Modifier.size(19.dp))
+                                                Icon(Icons.Default.Call, contentDescription = tr(state.appLanguage, "Call ${peer.callsign}", "Κλήση: ${peer.callsign}"), tint = tokens.statusOnline, modifier = Modifier.size(19.dp))
                                             }
                                         }
                                     }
@@ -1006,7 +1007,7 @@ fun PulseVoiceHubScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.Mic, contentDescription = "Hold to Talk", tint = if (state.isPttPressed) Color.White else pttColor, modifier = Modifier.size(40.dp))
+                            Icon(Icons.Default.Mic, contentDescription = tr(state.appLanguage, "Hold to Talk", "Κρατήστε για να μιλήσετε"), tint = if (state.isPttPressed) Color.White else pttColor, modifier = Modifier.size(40.dp))
                             Text(
                                 text = if (state.isPttPressed) AppStrings.tr(lang, "Talking...", "Εκπομπή...") else AppStrings.tr(lang, "Hold to Talk", "Κρατήστε"),
                                 color = if (state.isPttPressed) Color.White else p.textPrimary,
@@ -1051,7 +1052,8 @@ fun PulseVoiceHubScreen(
                 ConferenceGridPanel(
                     peers = state.conferencePeers,
                     onToggleMutePeer = onToggleConferenceMute,
-                    onKickPeer = onKickConferencePeer
+                    onKickPeer = onKickConferencePeer,
+                    lang = state.appLanguage
                 )
             }
         }
@@ -1281,13 +1283,14 @@ fun VoiceHubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         VoiceHubHeaderCard(state = state, onSelectAudioRoute = onSelectAudioRoute)
-        ConferenceGridPanel(peers = state.conferencePeers, onToggleMutePeer = onToggleConferenceMute, onKickPeer = onKickConferencePeer)
+        ConferenceGridPanel(peers = state.conferencePeers, onToggleMutePeer = onToggleConferenceMute, onKickPeer = onKickConferencePeer, lang = state.appLanguage)
         WalkieTalkieDeckPanel(
             channels = state.pttChannels,
             activeChannelId = state.activePttChannelId,
             courtesyBeepEnabled = state.pttCourtesyBeepEnabled,
             onJoinChannel = onJoinPttChannel,
-            onToggleCourtesyBeep = onToggleCourtesyBeep
+            onToggleCourtesyBeep = onToggleCourtesyBeep,
+            lang = state.appLanguage
         )
         content()
     }

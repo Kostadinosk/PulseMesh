@@ -231,7 +231,8 @@ fun ModularSettingsHub(
             locationShareMode = state.locationShareMode,
             isInternetRelayActive = state.isInternetEnabled,
             activeLinkLabel = if (state.isInternetEnabled) AppStrings.tr(lang, "Hybrid", "Υβριδικό") else AppStrings.tr(lang, "Off-Grid Mesh", "Mesh εκτός δικτύου"),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            lang = state.appLanguage
         )
         Row(
             modifier = Modifier

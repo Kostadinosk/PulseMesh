@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.chat
 
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -46,7 +47,8 @@ fun GroupManagementSheet(
     onRotateGroupKey: () -> Unit,
     qrInvitePayload: String,
     /** The code is on screen: whoever scans it may now ask to be added. */
-    onQrShown: () -> Unit = {}
+    onQrShown: () -> Unit = {},
+    lang: String = "en"
 ) {
     val p = LocalPulsePalette.current
     var newMemberInput by remember { mutableStateOf("") }
@@ -92,7 +94,7 @@ fun GroupManagementSheet(
                         fontSize = 16.sp
                     )
                     Text(
-                        text = "${group.memberIds.size} members • AES-256 Epoch #${group.keyEpoch}",
+                        text = tr(lang, "${group.memberIds.size} members • AES-256 Epoch #${group.keyEpoch}", "${group.memberIds.size} μέλη • AES-256 Εποχή #${group.keyEpoch}"),
                         color = p.cyan,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
@@ -106,7 +108,7 @@ fun GroupManagementSheet(
                     OutlinedTextField(
                         value = newMemberInput,
                         onValueChange = { newMemberInput = it },
-                        placeholder = { Text("Node ID (0x...) or @user") },
+                        placeholder = { Text(tr(lang, "Node ID (0x...) or @user", "Node ID (0x...) ή @user")) },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -121,7 +123,7 @@ fun GroupManagementSheet(
                         colors = ButtonDefaults.buttonColors(containerColor = p.emerald, contentColor = Color.Black),
                         modifier = Modifier.testTag("group_add_member_btn")
                     ) {
-                        Text("ADD", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(tr(lang, "ADD", "ΠΡΟΣΘΗΚΗ"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -155,7 +157,7 @@ fun GroupManagementSheet(
                                             fontWeight = FontWeight.Bold
                                         )
                                         if (isAdmin) {
-                                            Text("ADMIN", color = p.amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text(tr(lang, "ADMIN", "ΔΙΑΧΕΙΡΙΣΤΗΣ"), color = p.amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Row {
@@ -165,7 +167,7 @@ fun GroupManagementSheet(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.AdminPanelSettings,
-                                                contentDescription = "Toggle Admin",
+                                                contentDescription = tr(lang, "Toggle Admin", "Εναλλαγή διαχειριστή"),
                                                 tint = if (isAdmin) p.amber else p.textMuted,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -176,7 +178,7 @@ fun GroupManagementSheet(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.PersonRemove,
-                                                contentDescription = "Remove Member",
+                                                contentDescription = tr(lang, "Remove Member", "Αφαίρεση μέλους"),
                                                 tint = p.red,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -200,7 +202,7 @@ fun GroupManagementSheet(
                     ) {
                         Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("ROTATE KEY", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(tr(lang, "ROTATE KEY", "ΑΛΛΑΓΗ ΚΛΕΙΔΙΟΥ"), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = { showQr = !showQr },
@@ -210,7 +212,7 @@ fun GroupManagementSheet(
                     ) {
                         Icon(Icons.Default.QrCode, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(if (showQr) "HIDE QR" else "INVITE QR", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(if (showQr) tr(lang, "HIDE QR", "ΑΠΟΚΡΥΨΗ QR") else tr(lang, "INVITE QR", "QR ΠΡΟΣΚΛΗΣΗΣ"), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -222,7 +224,7 @@ fun GroupManagementSheet(
                         if (qrBitmap != null) {
                             Image(
                                 bitmap = qrBitmap.asImageBitmap(),
-                                contentDescription = "Group Invite QR",
+                                contentDescription = tr(lang, "Group Invite QR", "QR πρόσκλησης στην ομάδα"),
                                 modifier = Modifier.size(160.dp)
                             )
                         }
@@ -241,7 +243,7 @@ fun GroupManagementSheet(
                     horizontalArrangement = Arrangement.End
                 ) {
                     Button(onClick = onDismiss) {
-                        Text("CLOSE")
+                        Text(tr(lang, "CLOSE", "ΚΛΕΙΣΙΜΟ"))
                     }
                 }
             }
