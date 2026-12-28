@@ -1440,6 +1440,20 @@ class AutoHotspotNegotiator(
                         inFlightPassphrase = ""
                     }
                 }
+            } else {
+                // Before Android 10 the app has no way to ask for the network: the user joins it by hand.
+                _status.update {
+                    it.copy(
+                        role = "IDLE",
+                        buttonStateText = if (hasHighSpeedLink()) "HOTSPOT: LINKED" else "HOTSPOT: OFF",
+                        statusMessage = context.say(
+                            "Join the Wi-Fi network $displaySsid in Android's Wi-Fi settings, with the password shown here.",
+                            "Συνδεθείτε στο δίκτυο Wi-Fi $displaySsid από τις ρυθμίσεις Wi-Fi του Android, με τον κωδικό που φαίνεται εδώ."
+                        )
+                    )
+                }
+                onHotspotButtonStateChanged?.invoke(_status.value.buttonStateText)
+                connectGatewayTcp(targetIp)
             }
         } else {
             if (hasHighSpeedLink()) {
