@@ -1,12 +1,18 @@
 // PulseMesh v2.4.9 Offline PWA Service Worker (iOS 16.4+ Web Push, Safari & Desktop)
-const CACHE_NAME = "pulsemesh-web-v246";
+const CACHE_NAME = "pulsemesh-web-v__VERSION__";
 const TILE_CACHE = "pulsemesh-tiles-v155";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
-  "../assets/pulsemesh-logo.png"
+  "../assets/pulsemesh-logo.png",
+  "../assets/pulsemesh-badge.png"
 ];
+// The relay sends a push without content, so the notification text is fixed here.
+const PUSH_TEXT = {
+  en: "You have a new PulseMesh message",
+  el: "Έχετε νέο μήνυμα στο PulseMesh"
+};
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -20,7 +26,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME && k !== TILE_CACHE)
+          .filter((k) => k !== CACHE_NAME && k !== TILE_CACHE && k !== "pulsemesh-prefs")
           .map((k) => caches.delete(k))
       )
     )
@@ -60,34 +66,20 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let title = "PulseMesh Alert";
-  let body = "New off-grid / hybrid mesh message";
-  let tag = "pulsemesh-msg";
-  let targetUrl = "./";
-
-  if (event.data) {
-    try {
-      const parsed = event.data.json();
-      if (parsed && typeof parsed === "object") {
-        title = parsed.title || title;
-        body = parsed.body || parsed.message || body;
-        tag = parsed.tag || tag;
-        targetUrl = parsed.url || targetUrl;
-      }
-    } catch {
-      const txt = event.data.text();
-      if (txt) body = txt;
-    }
-  }
-
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: "../assets/pulsemesh-logo.png",
-      badge: "../assets/pulsemesh-logo.png",
-      tag,
-      data: { url: targetUrl }
-    })
+    // The language chosen in the app, which the page leaves in the cache; else the browser's.
+    caches.match("./pm-lang")
+      .then((saved) => saved?.text())
+      .then((saved) => {
+        const lang = saved || self.navigator.language || "";
+        return self.registration.showNotification("PulseMesh", {
+          body: lang.startsWith("el") ? PUSH_TEXT.el : PUSH_TEXT.en,
+          icon: "../assets/pulsemesh-logo.png",
+          badge: "../assets/pulsemesh-badge.png",
+          tag: "pulsemesh-msg",
+          data: { url: "./" }
+        });
+      })
   );
 });
 

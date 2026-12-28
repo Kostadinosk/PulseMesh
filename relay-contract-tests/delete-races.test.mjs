@@ -36,7 +36,7 @@ test("a late second delete does not touch the account that has the name by then"
     await call(env, "POST", "/v1/users/alice/challenge");
     await call(env, "POST", "/v1/users/alice/vault", { body: { unlockProof: "wrong" } });
     await call(env, "POST", "/v1/push/subscribe?username=alice", {
-      headers: auth(second), body: { endpoint: "https://push.test/1", keys: { p256dh: "k", auth: "a" } },
+      headers: auth(second), body: { endpoint: "https://fcm.googleapis.com/1", keys: { p256dh: "k", auth: "a" } },
     });
     calls.length = 0;
     return batch(statements);

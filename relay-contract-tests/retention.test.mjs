@@ -105,7 +105,7 @@ async function useEverything(env, account) {
   await ok("POST", `/v1/inbox/${u}/ack`, { headers, body: { upToId: 0 } });
   await ok("POST", `/v1/turn/credentials?username=${u}`, { headers });
   await ok("POST", `/v1/push/subscribe?username=${u}`, {
-    headers, body: { endpoint: `https://push.test/${account.claimedAt}-${account.token}`, keys: { p256dh: "k", auth: "a" } },
+    headers, body: { endpoint: `https://fcm.googleapis.com/${account.claimedAt}-${account.token}`, keys: { p256dh: "k", auth: "a" } },
   });
 }
 
@@ -174,8 +174,8 @@ test("the daily cleanup removes push rows of accounts that no longer exist", asy
   await makeAccount(env, "alice");
   for (const [user, n] of [["alice", 1], ["alice", 2], ["gone", 3]]) {
     env.DB.raw.prepare("INSERT INTO push_subscriptions (username, endpoint, p256dh, auth, created_at, updated_at) VALUES (?, ?, 'k', 'a', 0, 0)")
-      .run(user, `https://push.test/${n}`);
+      .run(user, `https://fcm.googleapis.com/${n}`);
   }
   await worker.scheduled({}, env);
-  assert.deepEqual(rows(env, "push_subscriptions").map((r) => r.endpoint), ["https://push.test/1", "https://push.test/2"]);
+  assert.deepEqual(rows(env, "push_subscriptions").map((r) => r.endpoint), ["https://fcm.googleapis.com/1", "https://fcm.googleapis.com/2"]);
 });

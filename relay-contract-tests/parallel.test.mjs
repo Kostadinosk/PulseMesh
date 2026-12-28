@@ -93,7 +93,7 @@ test("nothing that is in flight while an account is deleted survives it", async 
       if (i % 4 === 1) return call(env, "POST", "/v1/users/alice/challenge", { ip });
       if (i % 4 === 2) return guess(env, ip, "wrong");
       return call(env, "POST", "/v1/push/subscribe?username=alice", {
-        ip, headers, body: { endpoint: `https://push.test/${i}`, keys: { p256dh: "k", auth: "a" } },
+        ip, headers, body: { endpoint: `https://fcm.googleapis.com/${i}`, keys: { p256dh: "k", auth: "a" } },
       });
     });
     for (const table of ["users", "inbox", "auth_challenges", "vault_lockouts", "push_subscriptions"]) {
@@ -107,7 +107,7 @@ test("push subscriptions added at once still leave 5", async () => {
   const alice = await makeAccount(env, "alice");
   await many(12, (i) => call(env, "POST", "/v1/push/subscribe?username=alice", {
     headers: { "X-PulseMesh-Auth": alice.token },
-    body: { endpoint: `https://push.test/${i}`, keys: { p256dh: "k", auth: "a" } },
+    body: { endpoint: `https://fcm.googleapis.com/${i}`, keys: { p256dh: "k", auth: "a" } },
   }));
   assert.equal(count(env, "push_subscriptions"), 5);
 });

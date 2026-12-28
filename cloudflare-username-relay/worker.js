@@ -17,8 +17,11 @@
  * - Account fields are size limited; the database never holds an IP address, only keyed hashes of the sender's network
  * - A deleted name leaves a keyed hash, so that the old public record cannot claim it again
  * - A daily cron removes old rate limit, challenge, lockout and inbox rows, and push rows with no account
+ * - Web Push wakeups without a body go to browser push services only, when no connected app took the wakeup
  * - Realtime WebRTC signaling, voice frames, typing indicators, and inbox wakeups run over authenticated Durable Object WebSockets
  */
+
+import { isAllowedPushEndpoint, sendWakeup } from "./webpush.js";
 
 const USERNAME_RE = /^[a-z0-9_-]{3,24}$/;
 const MAX_ENVELOPE_BYTES = 65536;
@@ -475,14 +478,16 @@ export class PulseMeshRealtimeHub {
     if (request.method === "POST" && url.pathname === "/notify") {
       try {
         const payload = await request.text();
+        let delivered = 0;
         for (const ws of this.ctx.getWebSockets()) {
           try {
             ws.send(payload);
+            delivered++;
           } catch {
             // Closed sockets are evicted automatically by runtime
           }
         }
-        return jsonResponse({ ok: true, recipients: this.ctx.getWebSockets().length });
+        return jsonResponse({ ok: true, delivered });
       } catch {
         return jsonResponse({ error: "Notify failed" }, 500);
       }
@@ -600,7 +605,7 @@ export class PulseMeshRealtimeHub {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return jsonResponse({ ok: true });
 
     const url = new URL(request.url);
@@ -995,8 +1000,8 @@ export default {
         removeRest("auth_challenges", "username = ?", username),
         removeRest("push_subscriptions", "username = ?", username),
         removeRest(
-          "rate_limits", "bucket IN (?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?",
-          `recv_in:${username}`, `update:${username}`, `ack:${username}`,
+          "rate_limits", "bucket IN (?, ?, ?, ?) OR substr(bucket, 1, ?) = ? OR substr(bucket, 1, ?) = ?",
+          `recv_in:${username}`, `update:${username}`, `ack:${username}`, `push_wake:${username}`,
           turnRows.length, turnRows, pushRows.length, pushRows
         ),
       ];
@@ -1101,10 +1106,11 @@ export default {
       const insertedId = res.meta?.last_row_id || 0;
 
       // Wake any connected Durable Object realtime WebSocket listeners for this user's inbox
+      let delivered = 0;
       if (env.REALTIME_HUB) {
         try {
           const stub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(`inbox:${recipient}`));
-          await stub.fetch(
+          const notified = await stub.fetch(
             new Request("https://realtime.internal/notify", {
               method: "POST",
               body: JSON.stringify({
@@ -1115,9 +1121,18 @@ export default {
               }),
             })
           );
+          delivered = (await notified.json()).delivered;
         } catch {
           // Non-fatal wakeup failure
         }
+      }
+
+      // No app is connected: wake the browsers that asked for it, after the answer where the runtime allows.
+      if (!(delivered > 0)) {
+        const wakeup = sendWakeup(env, recipient, (url, init) => fetch(url, init))
+          .catch((e) => console.warn(`Web push failed: ${e?.name || "Error"}`));
+        if (ctx?.waitUntil) ctx.waitUntil(wakeup);
+        else await wakeup;
       }
 
       return jsonResponse({ ok: true, id: insertedId }, 201);
@@ -1378,10 +1393,11 @@ export default {
     // GET /v1/push/vapid-public-key — Public Web Push VAPID key discovery for iOS 16.4+ / desktop PWAs
     if (request.method === "GET" && path === "/v1/push/vapid-public-key") {
       const vapidPublicKey = String(env.VAPID_PUBLIC_KEY || "").trim();
+      const enabled = Boolean(vapidPublicKey && env.VAPID_PRIVATE_KEY);
       return jsonResponse({
         ok: true,
-        enabled: Boolean(vapidPublicKey),
-        vapidPublicKey,
+        enabled,
+        vapidPublicKey: enabled ? vapidPublicKey : "",
       });
     }
 
@@ -1428,7 +1444,7 @@ export default {
       const keys = sub.keys && typeof sub.keys === "object" ? sub.keys : {};
       const p256dh = String(keys.p256dh || "").trim();
       const auth = String(keys.auth || "").trim();
-      if (!endpoint.startsWith("https://") || endpoint.length > 2048 || !p256dh || !auth) {
+      if (!isAllowedPushEndpoint(endpoint) || endpoint.length > 2048 || !p256dh || !auth) {
         return jsonResponse({ error: "Invalid Web Push subscription payload" }, 400);
       }
 

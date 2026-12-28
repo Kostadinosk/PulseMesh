@@ -17,6 +17,7 @@ All notable changes to PulseMesh are documented in this file.
 - If the security key of a contact changed, check it in the chat before you call.
 - The walkie-talkie cannot be used during a call.
 - Removed the unused Android push (UnifiedPush) receiver, which any app on the phone could call.
+- **Web push now works** once the relay has its keys: a browser that enabled it is told that a message arrived. The push carries no message, name or key.
 - **Web app:** calls with 2.5.0 phones are encrypted and work over the relay again (call signals were never sent there). The web app never rings for a stranger it has not heard before.
 - **Web app:** the walkie-talkie button works. It is open to everyone on the channel, and the page says so.
 - **Web app:** an SOS and its cancellation from a phone now arrive over the internet relay.

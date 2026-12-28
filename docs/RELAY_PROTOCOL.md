@@ -250,10 +250,10 @@ Returns ICE servers for WebRTC calls.
 - **Errors**: `400`, `401`, `413`, `429`.
 
 ### 4.14 `GET /v1/push/vapid-public-key` and `POST` / `DELETE /v1/push/subscribe`
-Stores Web Push subscriptions. This Worker stores them only: it does not send push messages.
-- `GET /v1/push/vapid-public-key` (no auth): `{"ok": true, "enabled": true, "vapidPublicKey": "<key>"}` (`enabled: false` and an empty key when none is configured).
+Stores Web Push subscriptions. When a message is stored and no connected app of the recipient takes the realtime wakeup, the Worker sends a push with no body (RFC 8030, VAPID, RFC 8292), at most one per account in 60 seconds. `404` or `410` from the push service removes the subscription. Without both VAPID secrets nothing is sent.
+- `GET /v1/push/vapid-public-key` (no auth): `{"ok": true, "enabled": true, "vapidPublicKey": "<key>"}` (`enabled: false` and an empty key unless both VAPID secrets are set).
 - **Auth** for subscribe: `token` or `ecdsa_challenge` (`401`).
-- `POST`: `endpoint` (`https`, at most 2048 characters), `keys.p256dh` and `keys.auth` are all required (`400`), at the top level or under `subscription`. At most 5 per account; the oldest are dropped. `30` / `60 min` per account and network (`429`). Response `{"ok": true, "subscribed": true}`.
+- `POST`: `endpoint` (`https` on the default port, at most 2048 characters, host `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` or `*.notify.windows.com`), `keys.p256dh` and `keys.auth` are all required (`400`), at the top level or under `subscription`. At most 5 per account; the oldest are dropped. `30` / `60 min` per account and network (`429`). Response `{"ok": true, "subscribed": true}`.
 - `DELETE`: removes the given `endpoint`, or all of the account's subscriptions without one. Response `{"ok": true, "unsubscribed": true}`.
 
 ## 5. Blind Relay Property & Operator-Visible Metadata

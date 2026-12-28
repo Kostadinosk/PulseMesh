@@ -26,7 +26,14 @@ fs.mkdirSync(docsWebDir, { recursive: true });
 
 fs.copyFileSync(distHtml, androidAssetHtml);
 fs.copyFileSync(distHtml, docsHtml);
-fs.copyFileSync(srcSw, dstSw);
+// The service worker's cache is named after the version, so that a release drops the old one.
+const { version } = JSON.parse(fs.readFileSync(path.join(webPwaDir, "package.json"), "utf8"));
+const sw = fs.readFileSync(srcSw, "utf8");
+if (!sw.includes("__VERSION__")) {
+  console.error("ERROR: sw.js has no __VERSION__ to replace.");
+  process.exit(1);
+}
+fs.writeFileSync(dstSw, sw.replaceAll("__VERSION__", version));
 fs.copyFileSync(srcManifest, dstManifest);
 
 function sha256File(filePath) {

@@ -37,6 +37,15 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
    ```
 5. Open `/v1/health` on the deployed Worker: it must show `"schemaOk":true` and `"ipHashSecretSet":true`.
 
+## Web Push (optional)
+Push is off until both secrets are set. Generate one pair, keep it out of git, and do not change it later (browsers would have to subscribe again):
+```bash
+npx web-push generate-vapid-keys
+npx wrangler secret put VAPID_PUBLIC_KEY
+npx wrangler secret put VAPID_PRIVATE_KEY
+```
+A push has no body. It goes only to the push services of Apple, Google, Mozilla and Microsoft.
+
 ## Upgrading an existing deployment
 In this order:
 1. Back up the database: `npx wrangler d1 export pulsemesh_registry --remote --output=backup.sql` (keep the file private).

@@ -262,6 +262,7 @@ async function boot() {
 
   // Theme handled by <meta name="color-scheme"> + data-preset
   setLanguage(state.lang);
+  savePushLanguage(state.lang);
 
   // Sync settings inputs
   const setCallsignInput = document.getElementById("setCallsignInput");
@@ -2728,6 +2729,7 @@ async function boot() {
     applyColorScheme(setThemeSelect?.value || "system", true);
     state.lang = setLangSelect.value === "el" ? "el" : "en";
     setLanguage(state.lang);
+    savePushLanguage(state.lang);
     renderPeersAndThreads();
     renderMessages();
     saveConfig({
@@ -2948,6 +2950,13 @@ async function boot() {
     cfRealtime.connect();
     startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
   }
+}
+
+// For the service worker, which cannot read the page's settings.
+function savePushLanguage(lang) {
+  globalThis.caches?.open("pulsemesh-prefs")
+    .then((cache) => cache.put("./pm-lang", new Response(lang)))
+    .catch(() => {});
 }
 
 boot();
