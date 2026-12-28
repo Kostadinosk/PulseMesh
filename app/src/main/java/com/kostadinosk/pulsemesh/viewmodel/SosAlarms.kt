@@ -17,7 +17,7 @@ internal class SosAlarms {
     private val active = LinkedHashMap<String, Alarm>()
     private val dismissed = HashSet<String>()
 
-    /** Dismissals since the last alarm arrived. */
+    /** Dismissals since the last alarm arrived or was cleared. */
     private var reveals = 0
 
     @Synchronized
@@ -42,6 +42,7 @@ internal class SosAlarms {
 
     @Synchronized
     fun remove(owner: String) {
+        reveals = 0
         active.remove(owner)
         dismissed.remove(owner)
     }

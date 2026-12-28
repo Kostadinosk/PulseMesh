@@ -513,6 +513,15 @@ function testTileSourcePolicy() {
   console.log("PASS testTileSourcePolicy");
 }
 
+// The page stores the position as userLat/userLon; reading other names sent "GPS 0, 0" in the SOS.
+function testSosTextReadsStoredPosition() {
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/main.js"), "utf8");
+  const sos = src.split("\n").find((l) => l.includes("EMERGENCY SOS from"));
+  assert.ok(sos.includes("state.userLat?.toFixed(5)") && sos.includes("state.userLon?.toFixed(5)"));
+  assert.ok(!/\bstate\.(lat|lon)\b/.test(src), "no reads of a position that is never stored");
+  console.log("PASS testSosTextReadsStoredPosition");
+}
+
 async function testAppWideChannelKeyMatchesAndroid() {
   const dr = await import("../src/crypto/doubleRatchet.js");
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -721,6 +730,7 @@ async function testInboxEnvelopeInteropWithAndroid() {
 
 await testReedSolomon();
 testTileSourcePolicy();
+testSosTextReadsStoredPosition();
 await testAcousticV2();
 await testDoubleRatchetAndZeroTrustDm();
 await testSafetyNumberAndBackup();
