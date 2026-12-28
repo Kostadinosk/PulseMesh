@@ -590,7 +590,7 @@ fun LiveBleDiagnosticPanel(
                                     ) {
                                         Column {
                                             Text(
-                                                text = dev.name,
+                                                text = com.kostadinosk.pulsemesh.util.AppStrings.status(lang, dev.name),
                                                 color = p.textPrimary,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold

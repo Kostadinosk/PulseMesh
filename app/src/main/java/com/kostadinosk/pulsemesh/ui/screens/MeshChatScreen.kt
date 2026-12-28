@@ -1223,7 +1223,7 @@ private fun ConversationThreadView(
     // a message to or from a browser.
     val onlyTheTwo = isDm && dmVerified && !isUnknownContact && currentConvo?.keyNotice == KeyNotice.NONE &&
         packets.none { PLAIN_FILE_BADGE.containsMatchIn(it.rawHexBadge) || it.transport == "WEB PORTAL" } &&
-        state.nodes.none { it.id == currentConvo?.peerNodeId && tr(state.appLanguage, "WEB PORTAL", "ΔΙΚΤΥΑΚΗ ΠΥΛΗ") in it.transports }
+        state.nodes.none { it.id == currentConvo?.peerNodeId && "WEB PORTAL" in it.transports }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val screenWidth = maxWidth

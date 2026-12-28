@@ -68,7 +68,7 @@ class GreekTextsTest {
         "• HDG \${deviceHeadingDeg.toInt()}° \$cardinal \$altText • Z\${zoomLevel.toInt()}", "↑ \${deviceHeadingDeg.toInt()}° HDG",
         " • %.1fkm", "%.1fkm", "• \${it.toInt()}m ASL", "GPS: %.4f, %.4f", "HH:mm", "d MMM", "\\\\p{Mn}+",
         // Compared by code or stored: transports, packet markers, states, channel names.
-        "HYBRID", "INTERNET", "NTFY", "INBOX", "HOTSPOT", "WIFI", "WI-FI", "NAN", "MDNS", "LORA", "GATT", "L2CAP",
+        "WEB PORTAL", "HYBRID", "INTERNET", "NTFY", "INBOX", "HOTSPOT", "WIFI", "WI-FI", "NAN", "MDNS", "LORA", "GATT", "L2CAP",
         "[[PM_IMAGE]]:", "[[PM_IMG]]:", "[[PM_VOICENOTE]]:", "[[PM_VOICEDROP]]:", "[[PM_AUDIO]]:", "[[PM_FILE]]:",
         "VOICE CALL", " (Self)", "KEY EXCHANGE PENDING", "SECURE SESSION COULD NOT BE ESTABLISHED",
         "KEY EXCHANGE PENDING]", " | LEGACY_NO_FS]", " | PMDR2_NO_PREKEY]", "ALL", "BROADCAST", "ENC_TACNET",

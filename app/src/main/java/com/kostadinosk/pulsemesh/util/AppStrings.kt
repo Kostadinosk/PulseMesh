@@ -81,6 +81,7 @@ object AppStrings {
         "HOTSPOT: HEALING..." to "HOTSPOT: ΕΠΙΔΙΟΡΘΩΣΗ...",
         "OFF" to "ΚΛΕΙΣΤΟ",
         "Contact" to "Επαφή",
+        "Unknown BLE Device" to "Άγνωστη συσκευή BLE",
         "Unknown contact" to "Άγνωστη επαφή",
         "LINKED" to "ΣΥΝΔΕΘΗΚΕ",
         "STARTING..." to "ΕΚΚΙΝΗΣΗ...",

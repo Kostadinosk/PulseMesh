@@ -104,9 +104,9 @@ class LiveBleRadioService(
             val device = result.device
             val address = device.address ?: "00:00:00:00:00:00"
             val name = try {
-                device.name ?: result.scanRecord?.deviceName ?: context.say("Unknown BLE Device", "Άγνωστη συσκευή BLE")
+                device.name ?: result.scanRecord?.deviceName ?: "Unknown BLE Device"
             } catch (_: SecurityException) {
-                result.scanRecord?.deviceName ?: context.say("Unknown BLE Device", "Άγνωστη συσκευή BLE")
+                result.scanRecord?.deviceName ?: "Unknown BLE Device"
             }
             val rssi = result.rssi
             val rawBytes = result.scanRecord?.bytes ?: byteArrayOf()

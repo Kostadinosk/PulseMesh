@@ -70,7 +70,7 @@ class LocalHotspotManager(private val context: Context) {
         if (alreadyActiveApIp != null) {
             _hotspotState.value = HotspotState(
                 isActive = true,
-                ssid = context.say("System Hotspot (Active)", "Hotspot συστήματος (ενεργό)"),
+                ssid = "System Hotspot (Active)",
                 passphrase = "",
                 statusMessage = context.say("Using Active System Hotspot • $alreadyActiveApIp", "Χρήση του ενεργού Hotspot συστήματος • $alreadyActiveApIp")
             )
@@ -136,7 +136,7 @@ class LocalHotspotManager(private val context: Context) {
                         if (reason == WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE && existingApIp != null) {
                             _hotspotState.value = HotspotState(
                                 isActive = true,
-                                ssid = context.say("System Hotspot (Active)", "Hotspot συστήματος (ενεργό)"),
+                                ssid = "System Hotspot (Active)",
                                 passphrase = "",
                                 statusMessage = context.say("Using Active System Hotspot • $existingApIp", "Χρήση του ενεργού Hotspot συστήματος • $existingApIp")
                             )

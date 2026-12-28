@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.kostadinosk.pulsemesh.model.ChatConversation
 import com.kostadinosk.pulsemesh.model.KeyNotice
+import com.kostadinosk.pulsemesh.model.MeshNode
 import com.kostadinosk.pulsemesh.model.MeshPacket
 import com.kostadinosk.pulsemesh.model.PacketType
 import com.kostadinosk.pulsemesh.ui.components.PulseMeshTopBar
@@ -218,6 +219,21 @@ class ChatLookUiTest {
         )
         thread(maria, listOf(fromBrowser))
         compose.onNodeWithText(note).assertDoesNotExist()
+    }
+
+    @Test fun aContactOnTheBrowserPortalMeansNoNoteInGreek() {
+        verify()
+        show(MeshUiState(
+            appLanguage = "el", conversations = listOf(everyone, maria), selectedThreadId = maria.threadId,
+            nodes = listOf(MeshNode(id = "0x1111", callsign = "Maria", transports = setOf("WEB PORTAL")))
+        ))
+        compose.onNodeWithText("Μόνο εσείς και Maria", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun verifiedContactShowsTheNoteInGreek() {
+        verify()
+        thread(maria, lang = "el")
+        compose.onNodeWithText("Μόνο εσείς και Maria", substring = true).assertIsDisplayed()
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
