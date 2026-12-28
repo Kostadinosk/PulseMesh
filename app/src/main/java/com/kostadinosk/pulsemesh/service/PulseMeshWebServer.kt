@@ -106,7 +106,9 @@ class PulseMeshWebServer(
     private val buildStateJson: (clientNodeId: String) -> JSONObject,
     private val onClientRegistered: (WebClientRegistration) -> Unit,
     private val onWebPacketSubmitted: (WebSubmittedPacket) -> Unit,
-    private val canFetchOnlineTiles: () -> Boolean = { false }
+    private val canFetchOnlineTiles: () -> Boolean = { false },
+    /** False for an ID that belongs to this phone or to somebody known by radio. */
+    private val mayClaimId: (nodeId: String, publicKeyBase64: String) -> Boolean = { _, _ -> true }
 ) {
     companion object {
         private val PREFERRED_PORTS = intArrayOf(8080, 8081, 8082, 8083, 8084, 8085, 8888, 9090)
@@ -242,6 +244,37 @@ class PulseMeshWebServer(
         }
         return headers["x-pulsemesh-token"].orEmpty().trim()
     }
+
+    /** Which guest took which ID: the hash of its secret, kept until a wipe. */
+    private fun guestPrefs() = context.getSharedPreferences("pm_portal_guests", Context.MODE_PRIVATE)
+
+    fun forgetGuests() {
+        clientTokenBindings.clear()
+        guestPrefs().edit().clear().commit()
+    }
+
+    /**
+     * The client token of the guest that may use the ID in [registration], or null. The first to ask gets the ID and
+     * the token; later the token, sent as "guestSecret", is needed. Everybody at the hotspot has the join token.
+     */
+    @Synchronized
+    private fun claimGuestId(registration: JSONObject): String? {
+        val nodeId = registration.optString("nodeId").trim()
+        val id = PeerKeyPolicy.idHex(nodeId)
+        val offered = registration.optString("guestSecret").trim()
+        val known = guestPrefs().getString(id, null)
+        val token = if (known == null) {
+            if (!mayClaimId(nodeId, registration.optString("publicKeyBase64"))) return null
+            generateRandomToken().also { guestPrefs().edit().putString(id, hashOf(it)).apply() }
+        } else {
+            offered.takeIf { it.isNotEmpty() && constantTimeEquals(hashOf(it), known) } ?: return null
+        }
+        clientTokenBindings[token] = nodeId
+        return token
+    }
+
+    private fun hashOf(secret: String): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(secret.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     private fun authenticateToken(candidate: String): RequestAuth {
         val clean = candidate.trim()
@@ -1232,15 +1265,10 @@ class PulseMeshWebServer(
                 }
                 conn.authenticated = true
                 runCatching { conn.socket.soTimeout = 0 }
+                // Only a guest's own token names an ID. With the join token the connection stays without one.
                 if (authRes.boundClientNodeId.isNotBlank()) {
                     conn.clientNodeId = authRes.boundClientNodeId
                     conn.sessionKey = tok
-                } else {
-                    val requestedId = obj.optString("clientNodeId").trim()
-                    if (requestedId.isNotBlank()) {
-                        conn.clientNodeId = requestedId
-                        activeClients[requestedId] = System.currentTimeMillis()
-                    }
                 }
                 val okMsg = JSONObject()
                     .put("event", "auth_ok")
@@ -1267,9 +1295,17 @@ class PulseMeshWebServer(
             }
             "register" -> {
                 val payloadObj = obj.optJSONObject("data") ?: obj
+                var issued = ""
                 if (conn.clientNodeId.isNotBlank()) {
                     // Session already bound: prevent rebinding to a different clientNodeId
                     payloadObj.put("nodeId", conn.clientNodeId)
+                } else if (payloadObj.optString("nodeId").isNotBlank()) {
+                    issued = claimGuestId(payloadObj) ?: run {
+                        val err = JSONObject().put("event", "error").put("action", "register").put("error", "id_taken").toString()
+                        runCatching { sendWsFrame(conn, 0x1, err.toByteArray(Charsets.UTF_8)) }
+                        return
+                    }
+                    conn.sessionKey = issued
                 }
                 val registeredId = handleRegisterJson(payloadObj)
                 if (conn.clientNodeId.isBlank() && registeredId.isNotBlank()) {
@@ -1279,6 +1315,7 @@ class PulseMeshWebServer(
                     .put("event", "ack")
                     .put("action", "register")
                     .put("boundNodeId", conn.clientNodeId)
+                    .put("clientToken", issued)
                     .put("ok", true)
                     .toString()
                 runCatching { sendWsFrame(conn, 0x1, ack.toByteArray(Charsets.UTF_8)) }
@@ -1563,7 +1600,7 @@ class PulseMeshWebServer(
                             writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
-                        val clientId = auth.boundClientNodeId.ifBlank { query["clientNodeId"].orEmpty().trim() }
+                        val clientId = auth.boundClientNodeId
                         if (clientId.isNotBlank()) {
                             activeClients[clientId] = System.currentTimeMillis()
                         }
@@ -1639,7 +1676,7 @@ class PulseMeshWebServer(
                             writeJson(output, 401, """{"ok":false,"error":"unauthorized"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
-                        val clientId = auth.boundClientNodeId.ifBlank { query["clientNodeId"].orEmpty().trim() }
+                        val clientId = auth.boundClientNodeId
                         if (clientId.isNotBlank()) {
                             activeClients[clientId] = System.currentTimeMillis()
                         }
@@ -1679,18 +1716,20 @@ class PulseMeshWebServer(
                         if (auth.boundClientNodeId.isNotBlank()) {
                             obj.put("nodeId", auth.boundClientNodeId)
                         }
-                        val registeredNodeId = handleRegisterJson(obj)
-                        if (registeredNodeId.isBlank()) {
+                        if (obj.optString("nodeId").isBlank()) {
                             writeJson(output, 400, """{"ok":false,"error":"missing_node_id"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
                         val issuedClientToken = if (auth.boundClientNodeId.isNotBlank()) {
                             extractBearerOrHeaderToken(headers)
                         } else {
-                            generateRandomToken().also { tok ->
-                                clientTokenBindings[tok] = registeredNodeId
-                            }
+                            claimGuestId(obj)
                         }
+                        if (issuedClientToken == null) {
+                            writeJson(output, 409, """{"ok":false,"error":"id_taken"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                            if (!keepAlive) break else continue
+                        }
+                        val registeredNodeId = handleRegisterJson(obj)
                         val resp = JSONObject()
                             .put("ok", true)
                             .put("clientToken", issuedClientToken)

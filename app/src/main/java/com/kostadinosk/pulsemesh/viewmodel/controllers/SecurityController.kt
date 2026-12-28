@@ -357,6 +357,12 @@ class SecurityController(
         )
     }
 
+    /** For a wipe: the marks tell which first messages this phone opened. */
+    fun forgetOpenedFirstMessages() {
+        DoubleRatchetEngine.forgetOpenedFirst()
+        openedPrefs().edit().clear().commit()
+    }
+
     fun clearAllRatchetSessions() {
         // What was opened stays noted: a restore can bring the same keys back.
         DoubleRatchetEngine.clearAllSessions()

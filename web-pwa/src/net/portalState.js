@@ -61,3 +61,10 @@ export function createPortalSync({ load = () => null, save = () => {} } = {}) {
     }
   };
 }
+
+/** Puts a row that is older than what is shown where its time says, so that a trim takes the oldest. */
+export function placeByTime(messages, msg) {
+  let i = messages.length;
+  while (i > 0 && messages[i - 1].ts > msg.ts) i--;
+  messages.splice(i, 0, msg);
+}

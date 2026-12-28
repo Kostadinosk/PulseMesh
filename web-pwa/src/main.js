@@ -48,10 +48,10 @@ import { copiesTo, inboxForm, senderFirst } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
 import { createOwnSos, createSosBook, ends, previewSos } from "./emergency/sosBook.js";
-import { createPortalSync } from "./net/portalState.js";
+import { createPortalSync, placeByTime } from "./net/portalState.js";
 import { createVoicePlayer, createWalkie, takesVoice } from "./voice/walkie.js";
 import { takesFromChannel } from "./net/channelFilter.js";
-import { isRepeatedChat } from "./net/repeatedChat.js";
+import { fillsIn, repeatedChat } from "./net/repeatedChat.js";
 import { createPeerKeyBook, storedJson } from "./crypto/peerKeyBook.js";
 import { canonicalId, certifies, idHex, isKeyInUse, isValidPublicKey, sameId } from "./crypto/peerKeyPolicy.js";
 import { checkReplacement } from "./crypto/nodeReplacement.js";
@@ -866,16 +866,18 @@ async function boot() {
     sosConfirmed = false,
     sosKey = "",
     sosId = "",
-    from = ""
+    from = "",
+    ts = 0
   }) {
-    const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
+    const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: ts || Date.now() };
     if (from) msg.from = from;
     if (fromKey) msg.fromKey = fromKey;
     if (wire) msg.wire = wire;
     if (system) msg.system = true;
     if (unread) msg.unread = true;
     if (sos) Object.assign(msg, { sos: true, sosFrom, sosAt, sosConfirmed, sosKey, sosId });
-    state.messages.push(msg);
+    if (ts) placeByTime(state.messages, msg);
+    else state.messages.push(msg);
     trimMessages(state.messages);
     renderMessages();
     return msg;
@@ -1261,7 +1263,15 @@ async function boot() {
         raiseSosAlert({ from: srcId, key: gate.proofKey || "", proven: gate.confirmed, at: sentAt }, pkt.srcCallsign || srcId, text);
       }
       const sender = pkt.srcCallsign || srcId;
-      if (pkt.type === "CHAT" && isRepeatedChat(state.messages, { packetId: pkt.packetId, threadId, from: srcId, sender }, normId)) return;
+      const shown = pkt.type === "CHAT" && repeatedChat(state.messages, { packetId: pkt.packetId, threadId, from: srcId, sender }, normId);
+      if (shown) {
+        // The room copy came first: this one has the coordinates.
+        if (fillsIn(shown.text, text)) {
+          shown.text = text;
+          renderMessages();
+        }
+        return;
+      }
       if (!again) appendMessage({
         from: srcId,
         sos: pkt.type === "SOS",
@@ -1331,7 +1341,7 @@ async function boot() {
       if (message.threadId.startsWith("dm_")) {
         message.threadId = `dm_${viewPeer(canonicalId(sourceId), { callsign: message.sender }).nodeId}`;
       }
-      appendMessage({ ...message, transport: "HOTSPOT", unread: !first && !onScreen(message.threadId) }).ts = ts;
+      appendMessage({ ...message, ts, transport: "HOTSPOT", unread: !first && !onScreen(message.threadId) });
     }
     for (const alarm of raise) {
       raiseSosAlert({ from: `portal:${alarm.from}`, key: "", proven: true, at: alarm.at }, alarm.from, alarm.text);
@@ -1370,9 +1380,14 @@ async function boot() {
           nodeId: state.nodeId,
           callsign: state.callsign,
           publicKeyBase64: state.pubKeyB64,
-          username: state.claimedUsername
+          username: state.claimedUsername,
+          // Shows the phone that the ID is still ours, also after a new scan.
+          guestSecret: localStorage.getItem("pm_guest_secret") || ""
         })
       });
+      if (regRes.status === 409 && tokenStatusEl) {
+        tokenStatusEl.textContent = t("idTaken");
+      }
       if (regRes.status === 401 || regRes.status === 403) {
         transportPill.textContent = t("pillTokenBad");
         if (tokenStatusEl) {
@@ -1386,6 +1401,7 @@ async function boot() {
           portalAuthToken = String(regData.clientToken);
           try {
             sessionStorage.setItem("pm_portal_token", portalAuthToken);
+            localStorage.setItem("pm_guest_secret", portalAuthToken);
           } catch {}
         }
         if (tokenStatusEl) {

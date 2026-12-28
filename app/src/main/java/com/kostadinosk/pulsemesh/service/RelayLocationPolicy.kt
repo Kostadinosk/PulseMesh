@@ -25,7 +25,7 @@ object RelayLocationPolicy {
             if (packet.type in BEACONS && IPV4.matches(packet.payload.trim())) return bare.copy(payload = "MESH_HEARTBEAT")
             if (packet.type != "CHAT") return bare
             val text = withoutCheckInPosition(packet.payload)
-            return bare.copy(payload = if (isOwnPacket) text else text.replace(COORDINATE_PAIR, NOT_SHARED))
+            return bare.copy(payload = if (isOwnPacket) text else publicText(text))
         }
         // Other people's packets keep what their owner chose.
         if (!isOwnPacket) return packet
@@ -50,11 +50,14 @@ object RelayLocationPolicy {
         return format.format(Locale.US, outLat, outLng)
     }
 
+    /** A public chat text as a gateway publishes it for another phone. */
+    fun publicText(text: String): String = withoutCheckInPosition(text).replace(COORDINATE_PAIR, NOT_SHARED)
+
     /** The position that the app itself wrote into a check-in, also one of 2.4.9 or of the web page. */
     fun withoutCheckInPosition(text: String): String =
         if (!CHECK_IN_STARTS.any { text.startsWith(it) }) text else text.replace(CHECK_IN_GPS, NOT_SHARED)
 
-    private const val NOT_SHARED = "Location not shared"
+    const val NOT_SHARED = "Location not shared"
     private val BEACONS = setOf("GPS_BEACON", "HEARTBEAT")
     private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
     private val CHECK_IN_STARTS = listOf("[CHECK-IN: I AM SAFE]", "AUTO CHECK-IN (")

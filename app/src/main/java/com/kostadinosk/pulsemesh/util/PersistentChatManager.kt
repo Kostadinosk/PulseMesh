@@ -396,6 +396,11 @@ class PersistentChatManager(context: Context) {
     fun updatePacketTransportBadge(threadId: String, packetId: String, transport: String, rawHexBadge: String): Boolean =
         changePacket(packetId, threadId) { it.copy(transport = transport, rawHexBadge = rawHexBadge) }
 
+    /** The fuller text of a message that was stored from a copy with parts left out. */
+    @Synchronized
+    fun fillContent(threadId: String, packetId: String, content: String): Boolean =
+        changePacket(packetId, threadId) { it.copy(content = content) }
+
     /** A line of this phone's own in a chat, whose text and time move with what it reports. */
     @Synchronized
     fun updateNotice(threadId: String, packetId: String, content: String, timestamp: Long, rawHexBadge: String): Boolean =

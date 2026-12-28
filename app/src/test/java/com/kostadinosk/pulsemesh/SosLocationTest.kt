@@ -1160,10 +1160,11 @@ class SosLocationTest {
                 c.outputStream.use { it.write(body.toByteArray()) }
                 return org.json.JSONObject(c.inputStream.bufferedReader().use { it.readText() })
             }
-            fun register(token: String) = post("/api/register", token, """{"nodeId":"0xA11","callsign":"Ann"}""").getString("clientToken")
+            fun register(token: String, id: String = "0xA11") =
+                post("/api/register", token, """{"nodeId":"$id","callsign":"Ann"}""").getString("clientToken")
             val join = server.getCurrentSessionToken()
             val ann = register(join)
-            val ben = register(join)
+            val ben = register(join, "0xB22")
             // A reload keeps the token, so the same person can still cancel.
             assertEquals(ann, register(ann))
             listOf(ann, ben, ann).forEach { post("/api/send", it, """{"type":"SOS","text":"x"}""") }

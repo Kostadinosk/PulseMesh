@@ -289,8 +289,11 @@ internal fun MeshViewModel.buildWebPortalStateJsonImpl(
     clientNodeId: String
 ) : org.json.JSONObject {
     val state = _uiState.value
-    val normClient = normalizeId(clientNodeId)
-    val normSelf = normalizeId(state.localNodeId)
+    // Direct messages go by the whole ID: two IDs can end in the same four characters. Never this phone's.
+    val clientHex = PeerKeyPolicy.idHex(clientNodeId).takeIf {
+        clientNodeId.isNotBlank() && it != PeerKeyPolicy.idHex(state.localNodeId)
+    }
+    fun isClient(id: String) = clientHex != null && PeerKeyPolicy.idHex(fullIdOf(id)) == clientHex
 
     val activeHostSpk = prefs.getActiveSignedPreKey()
     val hostObj = org.json.JSONObject().apply {
@@ -372,17 +375,14 @@ internal fun MeshViewModel.buildWebPortalStateJsonImpl(
 
     for (p in recentPackets) {
         val dst = p.destId
-        val srcNorm = normalizeId(p.sourceId)
-        val dstNorm = normalizeId(dst)
         val threadId = when {
             dst.equals("ALL", ignoreCase = true) || dst.equals("BROADCAST", ignoreCase = true) -> "channel_primary"
             dst.equals("ENC_TACNET", ignoreCase = true) -> "channel_encrypted"
             state.meshGroups.any { it.groupId == dst } -> "group_$dst"
-            normClient.isNotBlank() && (dstNorm == normClient || srcNorm == normClient) -> {
-                val peerId = if (srcNorm == normClient) dst else p.sourceId
+            isClient(dst) || isClient(p.sourceId) -> {
+                val peerId = if (isClient(p.sourceId)) dst else p.sourceId
                 "dm_$peerId"
             }
-            dstNorm == normSelf && normClient.isNotBlank() && srcNorm == normClient -> "dm_${state.localNodeId}"
             else -> continue
         }
         pktsArr.put(org.json.JSONObject().apply {

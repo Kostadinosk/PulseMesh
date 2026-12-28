@@ -426,6 +426,9 @@ object DoubleRatchetEngine {
     var onFirstMessageOpened: ((List<String>) -> Unit)? = null
 
     @Synchronized
+    fun forgetOpenedFirst() = openedFirst.clear()
+
+    @Synchronized
     fun restoreOpenedFirst(marks: List<String>) {
         openedFirst.addAll(marks.filter { it.isNotBlank() })
     }

@@ -571,7 +571,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         buildStateJson = { clientNodeId -> buildWebPortalStateJson(clientNodeId) },
         onClientRegistered = { reg -> handleWebClientRegistration(reg) },
         onWebPacketSubmitted = { submitted -> handleWebSubmittedPacket(submitted) },
-        canFetchOnlineTiles = { _uiState.value.isInternetEnabled && hasValidatedOsInternet() }
+        canFetchOnlineTiles = { _uiState.value.isInternetEnabled && hasValidatedOsInternet() },
+        mayClaimId = { nodeId, key -> mayBrowserUse(nodeId, key) }
     )
     val offGridBleEngine: com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine = com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine(
         context = application,
@@ -4390,6 +4391,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         announcedIdentity = AnnouncedIdentity.of(prefs)
         dtnController.wipeAll()
         securityController.clearAllRatchetSessions()
+        securityController.forgetOpenedFirstMessages()
+        pulseMeshWebServer.forgetGuests()
         peersBackingMap.clear()
         peerIdentity.clearGroups()
         _uiState.update { cur ->

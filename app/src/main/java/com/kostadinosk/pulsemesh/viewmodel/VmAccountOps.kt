@@ -1018,6 +1018,8 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
     if (deletedActive) {
         dtnController.wipeAll()
         securityController.clearAllRatchetSessions()
+        securityController.forgetOpenedFirstMessages()
+        pulseMeshWebServer.forgetGuests()
         peerIdentity.clearGroups()
         peersBackingMap.entries.removeIf { (_, node) ->
             erased.isContact(node.id) || namesAccount(node.callsign, effectiveUser)

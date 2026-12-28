@@ -10,6 +10,7 @@
  */
 package com.kostadinosk.pulsemesh.viewmodel
 
+import com.kostadinosk.pulsemesh.service.RelayLocationPolicy
 import androidx.lifecycle.viewModelScope
 import com.kostadinosk.pulsemesh.crypto.EncryptedPayload
 import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
@@ -162,7 +163,12 @@ internal fun MeshViewModel.isStoredPacket(c: IncomingPacketContext, thread: Stri
  * copy brings back.
  */
 internal fun MeshViewModel.storedMessage(c: IncomingPacketContext, thread: String, text: String): MeshPacket? =
-    entriesFrom(c, thread, c.packet.packetId).firstOrNull { it.isUnsent || it.editedAtMs > 0L || it.content == text }
+    entriesFrom(c, thread, c.packet.packetId).firstOrNull {
+        it.isUnsent || it.editedAtMs > 0L || it.content == text || (c.packet.type == "CHAT" && isSameButRedacted(it.content, text))
+    }
+
+private fun isSameButRedacted(a: String, b: String) =
+    RelayLocationPolicy.publicText(a) == b || RelayLocationPolicy.publicText(b) == a
 
 /**
  * True if the message that a packet of [c]'s sender is for, which does not open, was opened before: its sender

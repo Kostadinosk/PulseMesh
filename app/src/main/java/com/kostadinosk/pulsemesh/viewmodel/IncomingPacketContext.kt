@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.viewmodel
 
+import com.kostadinosk.pulsemesh.service.RelayLocationPolicy
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -197,6 +198,12 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         val copyKey = packetCopyKey(packet)
         if (packet.type != "HEARTBEAT" && packet.type != "GPS_BEACON") {
             isRepeat = !recordPacketIdIfNew(copyKey)
+            if (packet.type == "CHAT") {
+                // The room has the same message without coordinates. That copy is not passed on again.
+                val plain = RelayLocationPolicy.publicText(packet.payload)
+                val isSeen = !recordPacketIdIfNew("public|" + packetCopyKey(packet.copy(payload = plain)))
+                if (isSeen && plain == packet.payload && plain.contains(RelayLocationPolicy.NOT_SHARED)) isRepeat = true
+            }
             // An invitation that was not taken is looked at again, but not passed on again.
             // So is a group message that could not be read: the key may have come meanwhile.
             val isLookedAtAgain = (packet.type == "GROUP_INVITE" && packet.packetId in peerIdentity.refusedInvites) ||

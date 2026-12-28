@@ -118,11 +118,14 @@ internal fun MeshViewModel.raisePortalSos(submitted: WebSubmittedPacket, srcId: 
 
 /** False if this session has no open SOS. */
 internal fun MeshViewModel.clearPortalSos(submitted: WebSubmittedPacket, srcCallsign: String): Boolean {
-    if (portalSos.calls.remove(sessionOf(submitted)) == null) {
+    val gone = portalSos.calls.remove(sessionOf(submitted))
+    if (gone == null) {
         // Nothing is open at all (as after a restart): take the portal's banner off this screen only.
         if (portalSos.calls.isEmpty()) clearSosOf(PORTAL_SOS_OWNER)
         return false
     }
+    // The pages drop this alert also while another one is still open.
+    sosAlarms.noteCleared(gone.raisedAtMs)
     _uiState.update { it.copy(portalSosCount = portalSos.calls.size) }
     val left = portalSos.calls.values.lastOrNull()
     if (left == null) clearSosOf(PORTAL_SOS_OWNER) else showPortalAlarm(left)
