@@ -29,7 +29,7 @@
 
 ## Overview
 
-**PulseMesh** (`com.KostadinosK.pulsemesh`) is a 100% FOSS peer-to-peer communication app for Android and iOS/Web devices built for environments where cellular and internet networks are unavailable or degraded. By combining local smartphone radios (**Bluetooth Low Energy `0xCAFE`/`0xCAFF` & L2CAP**, **Wi-Fi Direct & Auto-Hotspot subnets**, **USB/Ethernet tethering**, and **LoRa / Meshtastic / MeshCore USB-OTG & BLE companions**) with an optional internet bridge, PulseMesh discovers nearby nodes, routes multi-hop encrypted text and voice (`Full` edition), and shares GPS waypoints on an offline map.
+**PulseMesh** (`com.KostadinosK.pulsemesh`) is a 100% FOSS peer-to-peer communication app for Android and iOS/Web devices built for environments where cellular and internet networks are unavailable or degraded. By combining local smartphone radios (**Bluetooth Low Energy `0xCAFE`/`0xCAFF` & L2CAP**, **Wi-Fi Direct & Auto-Hotspot subnets**, **USB/Ethernet tethering**, and **LoRa / Meshtastic / MeshCore USB-OTG & BLE companions**) with an optional internet bridge, PulseMesh discovers nearby nodes, routes multi-hop encrypted text and voice (`Full` edition), and shows positions and waypoints on an offline map.
 
 ## Two 100% FOSS Android Flavors
 
@@ -39,6 +39,14 @@
 | **Lite** | `app-lite-release.apk` | Pure-AOSP lightweight build (Android Keystore field encryption, Canvas raster + radar map, ZXing gallery/URI pairing; excludes calls and walkie-talkie) | Low-end devices, minimal storage, fast offline APK beaming |
 
 ---
+
+## What's new in 2.5.0 (not released yet)
+
+- **Calls with one contact are encrypted**, or they do not connect. Both sides need 2.5.0. Group calls and the walkie-talkie are open to whoever receives them.
+- **Files and photos in private and group chats are encrypted.** They go only between phones that reach each other over Bluetooth or Wi-Fi.
+- **Location stays out of the public relay room**, except what you send on purpose (SOS, waypoints, text you write).
+- **Web push** for the web app. The push carries no content.
+- **Group changes, edits, unsends and receipts are checked against keys.** See the [Threat Model](docs/THREAT_MODEL.md) for the limits that remain.
 
 ## What's new in 2.4.x
 
@@ -79,8 +87,8 @@ Full list: [CHANGELOG.md](CHANGELOG.md).
 | **Offline Tactical Map 2.0** | MapLibre Native vector maps (`full`) and Canvas raster/radar map (`lite`), `.mbtiles`/`.pmtiles` offline pack import, custom region downloader, Topo/Satellite/Radar layers, compass rotation, bearing/distance ruler, live breadcrumbs, GPX 1.1 & KML 2.2 import/export, and ATAK Cursor-on-Target (CoT) UDP multicast bridge (`239.2.3.1:6969`). |
 | **Camera QR, NFC & Offline APK Beaming** | CameraX + ZXing live QR scanner (`full`) and gallery/URI decoder (`lite`) for 1-scan contact add (with `PMDR3:` signed prekeys), safety-number verification, group invites, random `PMCK3:` channel key sharing, and Wi-Fi Hotspot join; NFC Tap-to-Pair HCE (`AID F050554C53454D455348`) & Reader Mode; Offline P2P APK Beaming via built-in Hotspot Portal (`/download/pulsemesh.apk` + `.sha256`). |
 | **External LoRa Companion** | Pure-AOSP USB-OTG serial & BLE GATT companion bridge for **Meshtastic** and **MeshCore** radios for multi-kilometer off-grid hops. |
-| **Voice Hub & Calling (`Full`)** | Native WebRTC Opus + AEC3 (`full`), Android Telecom `ConnectionService`, lock-screen call cover, Bluetooth/headset/speaker route picker, Zello-style Tactical PTT channels with floor control, small-group conference mixing, and hardware volume-button PTT. |
-| **Modular Vite Web & iPhone PWA** | Single-file Vite pipeline (`web-pwa/`) auto-synced to both Android Hotspot (`app/src/main/assets/pulsemesh_web.html`) and GitHub Pages (`docs/web/index.html`) with unified 4-tab UI, `PMDR3:` Double Ratchet, `PM3:` stretched channel crypto, Cloudflare Durable Objects WebSocket + TURN, VAPID Web Push for iOS 16.4+ Home Screen PWAs, guided 1-tap iOS `.mobileconfig` Root CA trust, and EN/EL localization. |
+| **Voice Hub & Calling (`Full`)** | Encrypted calls with a contact (Opus + AEC3 over WebRTC, or AES-256-GCM sound over the mesh), Android Telecom `ConnectionService`, lock-screen call cover, audio route picker, open walkie-talkie channels and group calls (not encrypted), and hardware volume-button PTT. |
+| **Modular Vite Web & iPhone PWA** | Single-file Vite pipeline (`web-pwa/`) auto-synced to the Android hotspot page (`app/src/main/assets/`) and GitHub Pages (`docs/web/`), `PMDR3:` Double Ratchet, `PM3:` stretched channel keys, relay WebSocket and TURN, Web Push (iOS 16.4+ Home Screen apps and desktop browsers), local HTTPS with a 30-day certificate whose fingerprint you compare (no Root CA is installed), and EN/EL localization. |
 | **Hardened Crypto & Verified Updates** | Fail-closed Double Ratchet DMs (`PMDR3:` with ECDSA-signed `P-256` prekeys; no silent fallback to static ECDH or plaintext), `PV3:` 12+ character passphrase account vaults, `PM3:` stretched channel keys with domain-separated topics, Biometric/PIN local App Lock, and fail-closed **SHA-256 + signing-certificate verified in-app APK updater** (`PackageInstaller`). |
 
 ---
@@ -89,14 +97,14 @@ Full list: [CHANGELOG.md](CHANGELOG.md).
 
 | Layer | Transport | Protocol / Interface | Primary Role |
 | :---: | :--- | :--- | :--- |
-| **1** | **BLE Advertising Beacons** | `0xCAFE` + `0xCAFF` Scan Response | Sub-second peer discovery, micro-degree GPS beacons (optional), and swarm election. |
+| **1** | **BLE Advertising Beacons** | Rotating ID beacon, plus a `0xCAFE`/`0xCAFF` compatibility beacon | Discovery. The compatibility beacon (on by default) shows node ID, name, battery and, with sharing on, position. |
 | **2** | **BLE GATT & L2CAP CoC** | Service `0x0000CAFF` + L2CAP CoC | Bi-directional multi-hop text, file chunks, key exchange, and pure-BLE frames. |
-| **3** | **Wi-Fi Direct & Auto-Hotspot** | `UDP 45888` / `TCP 45889` / mDNS / Portal `:8080` & SSL `:8443` | High-bandwidth local subnet routing, full-duplex voice, iPhone PWA portal, and offline APK beaming. |
+| **3** | **Wi-Fi Direct & Auto-Hotspot** | `UDP 45888` / `TCP 45889` / mDNS / Portal `:8080` & HTTPS `:8443` | Local subnet routing, voice, the browser page for iPhones, and offline APK sharing. |
 | **4** | **IPv6 Link-Local & USB/Eth** | `ff02::1` / `usb0` / `rndis0` / `eth0` | Zero-DHCP ad-hoc wireless and zero-RF wired tethering. |
 | **5** | **LoRa Hardware Companion** | Meshtastic (`0x94 0xC3` Protobuf / BLE) & MeshCore (`<`/`>` / NUS) | Multi-kilometer off-grid hops via external USB-OTG or BLE LoRa transceivers. |
 | **6** | **Optional Internet Relay (Cloudflare Worker)** | Cloudflare Workers/D1/Durable Objects (`@username` claims, vaults, inbox, team channel broadcasts, WebRTC signaling/TURN) | Encrypted internet bridge. Hybrid Internet Mode is on by default for new installs, with a first-run notice and a one-tap switch to off-grid only; it is hard-blocked in Off-Grid Mode. |
 
-**Third-Party Relay Disclosure**: New installs start in Hybrid Internet Mode with the PulseMesh community blind relay pre-configured, and the first-run notice says so; existing installs keep whatever they chose. There is one relay and no self-hosting (removed in 2.3.0). When Hybrid Internet Mode is enabled, encrypted team channel broadcasts (`PM3:`), optional `@username` accounts, private vault storage, async DM inboxes, and WebRTC signaling/TURN run through the PulseMesh **Cloudflare Worker** (`pulsemesh-username-relay.pulsemesh.workers.dev`). The relay can observe IP addresses, packet sizes, who sends to whom, and timing, even though message bodies are end-to-end encrypted. You can turn it off in Settings. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for full details.
+**Third-Party Relay Disclosure**: New installs start in Hybrid Internet Mode with the PulseMesh community blind relay pre-configured, and the first-run notice says so; existing installs keep whatever they chose. There is one relay and no self-hosting (removed in 2.3.0). When Hybrid Internet Mode is enabled, channel messages (`PM3:`, readable by anyone who has the channel key, which is public unless you set a team key), optional `@username` accounts, private vault storage, async DM inboxes, and WebRTC signaling/TURN run through the PulseMesh **Cloudflare Worker** (`pulsemesh-username-relay.pulsemesh.workers.dev`). The relay can observe IP addresses, packet sizes, who sends to whom, and timing, even though private and group messages are end-to-end encrypted. Web Push, for the web app only, goes through the browser vendor's push server (Apple, Google, Mozilla or Microsoft) without any content. You can turn the relay off in Settings. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for full details.
 
 ---
 
@@ -105,8 +113,8 @@ Full list: [CHANGELOG.md](CHANGELOG.md).
 For exact wire formats, KDF parameters, and handshake proofs, see **[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
 
 - **1-to-1 Direct Messages (`PMDR3:`)**: Double Ratchet over NIST `P-256` (`secp256r1`) + RFC 5869 `HKDF-SHA256` + `AES-256-GCM` with ECDSA-signed rotating prekeys (`SPK`) and disposable initiator ephemerals (`EK`) so Message 0 has forward secrecy and long-term identity keys never double as ratchet keys. Outgoing DMs fail closed (`"secure session could not be established"`) rather than silently falling back to static ECDH or plaintext. Legacy `PMDR2:` (for pre-v2.1.5 peers without signed prekeys) and read-only legacy `E2EE_ECDH_V2:` DMs display explicit warnings in the UI.
-- **Team Channels (`PM3:` & `PMCK3:`)**: No default shared passphrase. Users must set an 8+ character team passphrase or generate a random 256-bit `PMCK3:` key (sharable as a QR code). Channel AES-256-GCM keys and `ntfy.sh` topic names (`pm3_...`) are derived with `210,000` iterations of `PBKDF2-HMAC-SHA256` using separate domain-separated salts (or `HKDF-SHA256` for `PMCK3:` keys) so public topic names do not leak the encryption key input. Legacy `PM2:` decryption is retained only for non-default user passphrases.
-- **Optional `@username` Accounts (`PV3:`)**: PulseMesh works anonymously offline without an account. Claiming an optional `@username` signs the claim with ECDSA `P-256` (`PM_CLAIM_V2`), encrypts identity key vaults (`PV3:`) with `600,000` iterations of `PBKDF2-HMAC-SHA256` requiring a `>= 12` character non-numeric passphrase or a 128-bit `PMRK-...` Recovery Key, and derives `deriveVaultUnlockProof` at `600,000` iterations (aligned from `100,000` in v2.1.6, with legacy 100k recovery compatibility under the Worker's 5-attempt lockout). Vaults are never published to public topics or mesh broadcasts. Short numeric PINs are restricted strictly to local device App Lock (`100,000` iterations of `PBKDF2-HMAC-SHA256`).
+- **Team Channels (`PM3:` & `PMCK3:`)**: No default shared passphrase. Users must set an 8+ character team passphrase or generate a random 256-bit `PMCK3:` key (sharable as a QR code). Channel AES-256-GCM keys and relay room names (`pm3_...`) are derived with `210,000` iterations of `PBKDF2-HMAC-SHA256` using separate domain-separated salts (or `HKDF-SHA256` for `PMCK3:` keys) so room names do not leak the encryption key input. Legacy `PM2:` decryption is retained only for non-default user passphrases.
+- **Optional `@username` Accounts (`PV3:`)**: PulseMesh works anonymously offline without an account. Claiming an optional `@username` signs the claim with ECDSA `P-256` (`PM_CLAIM_V2`), encrypts identity key vaults (`PV3:`) with `600,000` iterations of `PBKDF2-HMAC-SHA256` requiring a `>= 12` character non-numeric passphrase or a 128-bit `PMRK-...` Recovery Key, and derives `deriveVaultUnlockProof` at `600,000` iterations (aligned from `100,000` in v2.1.6, with legacy 100k recovery compatibility under the Worker's 5-attempt lockout). Vaults are never sent in mesh broadcasts. Short numeric PINs are restricted strictly to local device App Lock (`100,000` iterations of `PBKDF2-HMAC-SHA256`).
 - **API 24+ Portable KDF**: Android 8.0+ (API 26+) uses native JCA `PBKDF2WithHmacSHA256`; Android 7.0-7.1 (API 24-25) uses a bundled RFC 8018 `PBKDF2-HMAC-SHA256` implementation over platform `HmacSHA256` with no silent SHA-1 fallback.
 - **Verified Software Updates**: Every release ships `.sha256` checksums; the in-app updater verifies both SHA-256 digest and Android signing certificate match before invoking `PackageInstaller`.
 
@@ -114,7 +122,7 @@ For exact wire formats, KDF parameters, and handshake proofs, see **[docs/PROTOC
 
 ## Building from Source
 
-- **Prerequisites**: Android Studio (Ladybug or newer), JDK 21, Android SDK 36 (`minSdk = 24`), Node.js 22+ (for `web-pwa`).
+- **Prerequisites**: Android Studio, JDK 25 for the Gradle daemon (see `gradle/gradle-daemon-jvm.properties`), Android SDK 36 (`minSdk = 24`), Node.js 22+ (for `web-pwa`).
 
 ```bash
 git clone https://github.com/Kostadinosk/PulseMesh.git
@@ -124,6 +132,10 @@ cd PulseMesh
 npm --prefix web-pwa ci
 npm --prefix web-pwa run build:sync
 npm --prefix web-pwa test
+
+# Relay contract tests (local, never the live relay) and the docs check
+node --no-warnings --test relay-contract-tests/*.test.mjs
+node ci/check-docs.mjs
 
 # Run Lite and Full Android unit test suites sequentially
 ./gradlew :app:testLiteDebugUnitTest --no-daemon

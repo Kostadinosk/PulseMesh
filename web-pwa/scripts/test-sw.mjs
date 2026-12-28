@@ -84,5 +84,8 @@ const { version } = JSON.parse(read("web-pwa", "package.json"));
 const built = read("docs", "web", "sw.js");
 assert.ok(built.includes(`"pulsemesh-web-v${version}"`), "cache name of docs/web/sw.js");
 assert.ok(!built.includes("__VERSION__"));
+const hotspot = read("app", "src", "main", "assets", "sw.js");
+assert.ok(hotspot.includes(`"pulsemesh-web-v${version}"`), "cache name of the hotspot page's sw.js");
+assert.ok(!hotspot.includes(`"../assets/pulsemesh-badge.png"\n]`), "the phone does not serve the badge");
 
 console.log("Service worker OK");

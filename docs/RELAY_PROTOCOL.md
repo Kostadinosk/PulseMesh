@@ -9,7 +9,7 @@
 
 1. **Implementation Independence**: This specification defines the HTTP/JSON and WebSocket wire contract independently of any cloud runtime. Storage is abstracted behind a minimal repository interface so SQLite, PostgreSQL, and Cloudflare D1 adapters are drop-in equivalents verified by one shared contract test suite.
 2. **Blind Relay Property**: A compliant relay stores and forwards **only opaque ciphertext** (`pinVault`, `recoveryVault`, `envelope`, `backupBlob`) plus the minimum routing metadata needed for delivery and abuse prevention. The relay never receives plaintext messages, private identity keys, or vault passphrases.
-3. **One relay, can be turned off**: From `v2.3.0` clients accept only the PulseMesh relay URL; custom relays and relay import links are ignored. `ntfy.sh` was removed from claims and channels in `v2.1.8`.
+3. **One relay, can be turned off**: From `v2.3.0` clients accept only the PulseMesh relay URL; custom relays and relay import links are ignored. No third-party publish service is used for claims or channels.
 4. **Backward Wire Compatibility**: Shipped `v2.1.4` to `v2.1.6` clients continue to interoperate with `/v1` servers without breaking existing accounts or inboxes.
 
 ---
@@ -259,6 +259,8 @@ Stores Web Push subscriptions. When a message is stored without `?wake=0` (clien
 ## 5. Blind Relay Property & Operator-Visible Metadata
 
 A relay operator has full access to the host OS, database, and TLS termination. Even a compromised operator **cannot** read `PMDR3:` DM plaintexts, `PM3:` channel plaintexts, `PV3:` identity vaults, or `PMB1:` account backups.
+
+What the relay keeps: account records (public identity, encrypted vaults, verifier hashes, encrypted backup), waiting envelopes (30 days at most), push subscriptions, keyed hashes of deleted names (400 days), and short-lived rows: challenges, lockouts and rate limit counters (removed after 24 hours). Network addresses are stored only as keyed hashes.
 
 | Data Category | Visible to Relay Operator? | Stored at Rest? | Notes |
 | :--- | :---: | :---: | :--- |

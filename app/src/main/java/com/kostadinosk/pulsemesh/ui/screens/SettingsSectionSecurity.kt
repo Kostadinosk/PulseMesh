@@ -216,7 +216,7 @@ internal fun ColumnScope.SettingsSecurity(
                     HorizontalDivider(color = p.border)
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Encrypted Hybrid Mesh Passphrase (hashes ntfy.sh topic + encrypts PM2 payloads)
+                    // Encrypted Hybrid Mesh Passphrase (names the relay room and encrypts the channel)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

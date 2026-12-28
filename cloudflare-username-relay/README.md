@@ -6,14 +6,22 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
 
 ## What It Gives You
 - **Permanent Atomic First-Come-First-Serve `@username` Locks** via SQLite `UNIQUE` constraint (never expires after 12 hours).
-- **Zero-Knowledge Security**: Your 4–6 digit PIN, Recovery Key (`PMRK-...`), and EC P-256 private key **never leave your phone unencrypted**. Only PBKDF2-HMAC-SHA256 + AES-256-GCM encrypted account vaults and ECDSA-signed public identities are stored.
-- **Encrypted Full-Device Migration**: Chats, contacts, trusted peer public keys, mesh groups, and app settings are GZIP-compressed and AES-256-GCM encrypted client-side (`PMB1:`) so logging in on a new phone with your PIN **or** Recovery Key moves all of your data seamlessly.
-- **End-to-End Encrypted Async Inbox (`PMU2`)**: Distant messages use Ephemeral-Static ECDH + AES-256-GCM and stay queued for up to 30 days until your phone acknowledges delivery (`ACK`). A full inbox (2,000 waiting messages, or 400 from one network) refuses new ones; it never deletes waiting ones.
+- **Encrypted vaults**: the passphrase, the Recovery Key (`PMRK-...`) and the private key **never leave the phone unencrypted**. The relay stores encrypted account vaults, signed public identities and hashes of verifiers. A weak passphrase can still be guessed by whoever holds the database.
+- **Encrypted account backup**: contacts, groups, settings and as much chat history as fits are compressed and encrypted on the phone (`PMB1:`) before upload.
+- **Encrypted inbox**: envelopes wait up to 30 days until the phone acknowledges them. A full inbox (2,000 waiting messages, or 400 from one network) refuses new ones; it never deletes waiting ones.
+- **Rate data**: rate limit counters are removed after a day.
 - **No Stored IP Addresses**: Rate limits, lockouts and waiting messages keep only an HMAC of the sender's network (an IPv4 address or an IPv6 /64) under `IP_HASH_SECRET`.
 - **Deletion and Cleanup**: Deleting an account removes every row that names it. A daily cron removes rate limit rows older than a day, expired challenges, finished lockouts (30 days after the end for an old short-PIN vault), messages older than 30 days and push rows with no account.
 - **Limits**: 16,384 characters for each account vault, 512 for other account fields, 64 KB for a whole claim or update; the display name is cut to 48; 30 account updates an hour, 30 failed tries to update, delete or acknowledge in 15 minutes per network, 50 new accounts and 240 MB of stored messages per network in 24 hours.
 - **Deleted names**: with `IP_HASH_SECRET` set, deleting an account keeps only a keyed hash of the name for 400 days, so that the old public record cannot claim it again; a new sign-up can.
 - **Free Tier Limits**: 100,000 requests/day & 5 GB D1 storage at `$0/month`.
+
+## Releasing 2.5.0 (order matters)
+1. Upgrade the relay first (see "Upgrading an existing deployment" below): back up, run the three migrations, set `IP_HASH_SECRET`, deploy, check `/v1/health`. It still serves 2.4.9 clients.
+2. Set the two VAPID secrets (see "Web Push").
+3. Only then release the app, and publish the website and web app (`docs/`), which describe 2.5.0.
+4. Copy `ci/github-actions-ci-release.yml` into `.github/workflows/`.
+5. Before tagging: bump `versionCode` and `versionName`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and check with `node ci/check-docs.mjs`.
 
 ## Free Deployment
 1. Install / run Wrangler and log in to a free Cloudflare account:

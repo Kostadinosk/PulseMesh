@@ -263,13 +263,13 @@ A file that is sent again gets a new key, a new offer with `ref` and a new messa
 
 ### 8.4 Limits
 
-At most 4096 chunks of at most 32 KiB (128 MiB). Unfinished incoming transfers have a rank: encrypted above plain, and within each, from a chat the user has dealt with above any other. A contact chat counts when the user has written to the contact or verified them, a group only when the user created it or has written in it, because anyone can send an invite to their own group. A plain offer for a group never counts.
+A file is sent up to 32 MiB over Wi-Fi and 2 MiB over Bluetooth alone, and not at all to someone who is only reachable over the internet; a larger offer is not taken. Unfinished incoming transfers have a rank: encrypted above plain, and within each, from a chat the user has dealt with above any other. A contact chat counts when the user has written to the contact or verified them, a group only when the user created it or has written in it, because anyone can send an invite to their own group. A plain offer for a group never counts.
 
 Each rank has its own limits: one sender at most 4 transfers and 128 MiB of declared size, all senders together at most 16 transfers and 256 MiB. Within a rank, a transfer that got a new chunk in the last 60 seconds is never dropped. A new offer takes the place of stalled ones (without any chunk yet, or none for 60 seconds), the least advanced first. If the active ones alone leave no room, the new offer is refused; its sender can send the file again later.
 
 Together, unfinished transfers hold at most 256 MiB of received bytes in memory. Beyond that, a transfer of a higher rank takes from lower ones, or from stalled ones of its own rank; if there are none, the one that is receiving is dropped. A transfer that gets no chunk for 30 minutes is dropped. Unfinished transfers are kept in memory only.
 
-Delivery limits that are lower in practice: the flood limiter passes 20 packets per 10 seconds from one sender, chunks are not relayed over further hops, and chunks are never sent over the internet relay. A 2.4.9 phone does not forward `FILE_CHUNK`, `FILE_OFFER`, `FILE_ACK` or `FILE_RESUME`. A large file, or a file for a contact who is only reachable over the internet, therefore stays incomplete and the chat says so.
+Chunks of an offered file have their own flood allowance (400 per 10 seconds); chunks are not relayed over further hops, and chunks are never sent over the internet relay. A 2.4.9 phone does not forward `FILE_CHUNK`, `FILE_OFFER`, `FILE_ACK` or `FILE_RESUME`. A large file, or a file for a contact who is only reachable over the internet, therefore stays incomplete and the chat says so.
 
 ### 8.5 Older Senders
 

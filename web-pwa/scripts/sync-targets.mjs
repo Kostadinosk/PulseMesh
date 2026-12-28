@@ -33,7 +33,15 @@ if (!sw.includes("__VERSION__")) {
   console.error("ERROR: sw.js has no __VERSION__ to replace.");
   process.exit(1);
 }
-fs.writeFileSync(dstSw, sw.replaceAll("__VERSION__", version));
+const builtSw = sw.replaceAll("__VERSION__", version);
+fs.writeFileSync(dstSw, builtSw);
+// The hotspot page: the phone does not serve the push badge, and one missing file would fail the whole precache.
+const badgeEntry = /,\s*"\.\.\/assets\/pulsemesh-badge\.png"(?=\s*\])/;
+if (!badgeEntry.test(builtSw)) {
+  console.error("ERROR: sw.js has no badge entry at the end of APP_SHELL.");
+  process.exit(1);
+}
+fs.writeFileSync(path.join(path.dirname(androidAssetHtml), "sw.js"), builtSw.replace(badgeEntry, ""));
 fs.copyFileSync(srcManifest, dstManifest);
 
 function sha256File(filePath) {

@@ -123,7 +123,7 @@ internal fun ColumnScope.SettingsHotspot(
                     text = if (state.isPureOffGridTransport)
                         AppStrings.tr(lang, "Operating in 100% Pure Bluetooth & Wi-Fi Off-Grid Mode (Zero Internet touched). Communicates via 0xCAFE 12B BLE Beacons, Bidirectional BLE GATT (0xCAFF), and Wi-Fi Direct / Swarm Hotspot.", "Λειτουργία 100% εκτός δικτύου με Bluetooth και Wi-Fi (καμία χρήση Internet). Επικοινωνεί με φάρους BLE 0xCAFE 12B, αμφίδρομο BLE GATT (0xCAFF) και Wi-Fi Direct / Hotspot σμήνους.")
                     else
-                        AppStrings.tr(lang, "Operating in Hybrid Mode: Combines BLE 1M/Coded/2M + GATT + Wi-Fi Direct/Hotspot alongside the AES-256-GCM encrypted ntfy.sh HTTPS cloud relay stream.", "Υβριδική λειτουργία: συνδυάζει BLE 1M/Coded/2M + GATT + Wi-Fi Direct/Hotspot με την κρυπτογραφημένη (AES-256-GCM) ροή αναμετάδοσης cloud ntfy.sh μέσω HTTPS."),
+                        AppStrings.tr(lang, "Operating in Hybrid Mode: Combines BLE 1M/Coded/2M + GATT + Wi-Fi Direct/Hotspot with the internet relay. Channel messages are encrypted with the channel key, which is public unless you set a team passphrase or scan a team key.", "Υβριδική λειτουργία: συνδυάζει BLE 1M/Coded/2M + GATT + Wi-Fi Direct/Hotspot με τον αναμεταδότη διαδικτύου. Τα μηνύματα του καναλιού κρυπτογραφούνται με το κλειδί του καναλιού, που είναι δημόσιο εκτός αν ορίσετε φράση ομάδας ή σαρώσετε κλειδί ομάδας."),
                     style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
                 )
 
