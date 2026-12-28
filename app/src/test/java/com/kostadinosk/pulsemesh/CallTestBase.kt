@@ -109,8 +109,8 @@ abstract class CallTestBase : PeerIdentityTestBase() {
 
         /** Takes the answer of the phone under test to our ring. */
         fun takeAccept() {
-            val accept = CallWords.parse(awaitSignal("CALL_ACCEPT"))!!
-            assertEquals(callId, accept.callId)
+            // Not a late repetition of the answer to the call before.
+            val accept = CallWords.parse(awaitSignal("CALL_ACCEPT") { CallWords.parse(it)?.callId == callId })!!
             derive(true, accept.key)
         }
 
