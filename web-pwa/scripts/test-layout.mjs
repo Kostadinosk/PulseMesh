@@ -9,6 +9,10 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { generateIdentityKeyPair } from "../src/crypto/doubleRatchet.js";
+import { deriveNodeId } from "../src/crypto/peerKeyPolicy.js";
+import { signPacket } from "../src/net/signedPacket.js";
+
 const require = createRequire(path.join(execSync("npm root -g").toString().trim(), "x.js"));
 const { chromium } = require("playwright");
 
@@ -68,7 +72,7 @@ async function open(width, height, { scheme = "light", rootFont, preset, seed = 
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(url);
-  await page.locator(".thread-item").nth(2).waitFor();
+  await page.locator(".thread-item").nth(seed.length ? 2 : 0).waitFor();
   if (rootFont) await page.addStyleTag({ content: `html{font-size:${rootFont}}` });
   return { context, page, errors };
 }
@@ -112,7 +116,159 @@ const sosReachable = async (page, where) => {
   await page.keyboard.press("Escape");
 };
 
+/** A wide or narrow window with a stand-in host that can deliver packets. */
+async function openHosted(width, height, options = {}) {
+  const hotspot = { sent: [] };
+  const app = await open(width, height, { ...options, hotspot });
+  for (let i = 0; i < 100 && !hotspot.deliver; i++) await app.page.waitForTimeout(50);
+  assert.ok(hotspot.deliver, "the stand-in host got no connection");
+  return { ...app, hotspot };
+}
+const badgeText = async (page, id) => {
+  const badge = page.locator(`.thread-item[data-thread-id="${id}"] em`);
+  return (await badge.count()) ? parseInt(await badge.textContent(), 10) : 0;
+};
+const until = async (page, check, message) => {
+  for (let i = 0; i < 60; i++) {
+    if (await check()) return;
+    await page.waitForTimeout(50);
+  }
+  assert.fail(message);
+};
+const chat = (id, text) => ({ type: "CHAT", packetId: id, srcNodeId: "0x55667788", srcCallsign: "Alex", dstNodeId: "ALL", payload: text });
+const navAndSos = async (page, where) => {
+  assert.ok(await visible(page, ".bottom-nav"), `no tab bar: ${where}`);
+  assert.ok(await visible(page, "#topSosBtn"), `no SOS: ${where}`);
+};
+
 const tests = {
+  async "tabs and SOS stay after turning the phone or going Forward"() {
+    const { context, page } = await open(390, 844);
+    await openDm(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await tab(page, "map");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await navAndSos(page, "after rotating");
+    await tab(page, "chats");
+    await page.click("#chatBackBtn");
+    await tab(page, "settings");
+    await page.goForward();
+    await page.waitForTimeout(200);
+    await navAndSos(page, "after Forward onto Settings");
+    await tab(page, "chats");
+    assert.ok(await visible(page, "#messageLogContainer"));
+    await context.close();
+  },
+  async "an incoming SOS raises an alert on any screen and shows on the Everyone row"() {
+    const { context, page, hotspot, errors } = await openHosted(390, 844);
+    await tab(page, "settings");
+    const sos = { type: "SOS", packetId: "sos1", srcNodeId: "0x55667788", srcCallsign: "Alex", dstNodeId: "ALL", payload: "Broken leg at the bridge" };
+    hotspot.deliver(sos);
+    hotspot.deliver(sos);
+    const alert = page.locator("#sosAlertDialog");
+    await alert.waitFor({ timeout: 3000 });
+    assert.match(await alert.textContent(), /Alex[\s\S]*Broken leg at the bridge/);
+    assert.equal(await alert.locator("li").count(), 1);
+    await bigButtons(page, "SOS alert");
+    await page.click('#sosAlertDialog button[value="close"]');
+    hotspot.deliver(chat("after", "is Alex ok?"));
+    await tab(page, "chats");
+    const row = page.locator('.thread-item[data-thread-id="channel_primary"]');
+    await until(page, async () => (await badgeText(page, "channel_primary")) >= 2, "the SOS and the message are not counted");
+    // A newer message does not push an unseen SOS off the row.
+    assert.match(await row.textContent(), /Alex: Broken leg at the bridge/);
+    assert.match(await row.locator(".thread-time").textContent(), /\d\d:\d\d/);
+    await tab(page, "map");
+    hotspot.deliver({ ...sos, packetId: "sos2", payload: "Still waiting" });
+    await alert.waitFor({ timeout: 3000 });
+    await page.click("#sosAlertOpenBtn");
+    assert.ok(!(await alert.isVisible()));
+    assert.ok(await visible(page, "#messageLogContainer"));
+    assert.match(await page.locator("#messageLogContainer").textContent(), /Broken leg[\s\S]*Still waiting/);
+    await page.click("#chatBackBtn");
+    assert.match(await row.textContent(), /Alex: Still waiting/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "a key warning marks its chat and the Chats tab"() {
+    const { context, page, hotspot } = await openHosted(390, 844, { seed: [] });
+    const first = await generateIdentityKeyPair();
+    const other = await generateIdentityKeyPair();
+    const id = await deriveNodeId(first.pubKeyB64);
+    const announce = async (pair, packetId) => hotspot.deliver(await signPacket(pair.privKeyB64, {
+      type: "KEY_ANNOUNCE", packetId, srcNodeId: id, srcCallsign: "Maria", dstNodeId: "ALL",
+      payload: pair.pubKeyB64, senderPubKey: pair.pubKeyB64
+    }));
+    await announce(first, "k1");
+    await page.locator(`.thread-item[data-thread-id="dm_${id}"]`).waitFor();
+    await tab(page, "settings");
+    await announce(other, "k2");
+    await until(page, async () => (await page.locator('.nav-btn[data-tab="chats"] em').textContent().catch(() => "")) === "1", "no mark on the Chats tab");
+    await tab(page, "chats");
+    assert.equal(await badgeText(page, `dm_${id}`), 1);
+    await page.locator(`.thread-item[data-thread-id="dm_${id}"]`).click();
+    await page.click("#chatBackBtn");
+    assert.equal(await badgeText(page, `dm_${id}`), 0);
+    assert.equal(await page.locator('.nav-btn[data-tab="chats"] em:visible').count(), 0);
+    await context.close();
+  },
+  async "what is being sent stays in the chat it was written in"() {
+    const { context, page } = await open(1280, 800);
+    await page.fill("#chatMessageInput", "for everyone only");
+    // Switch chats in the same task, while the send is still waiting.
+    await page.evaluate((dm) => {
+      document.getElementById("chatSendForm").requestSubmit();
+      document.querySelector(`.thread-item[data-thread-id="dm_${dm}"]`).click();
+    }, DM);
+    await page.waitForTimeout(800);
+    const inDm = await page.locator("#messageLogContainer").textContent();
+    assert.ok(!/passphrase|for everyone only/.test(inDm), "the send landed in the other chat");
+    assert.equal(await page.inputValue("#chatMessageInput"), "", "the draft landed in the other chat");
+    await page.locator('.thread-item[data-thread-id="channel_primary"]').click();
+    assert.equal(await page.inputValue("#chatMessageInput"), "for everyone only");
+    await context.close();
+  },
+  async "each chat keeps its own draft and search"() {
+    const { context, page } = await open(390, 844);
+    await openDm(page);
+    await page.fill("#chatMessageInput", "half a sentence");
+    await page.click("#chatMenuBtn");
+    await page.click("#chatSearchToggleBtn");
+    await page.fill("#inChatSearchInput", "water");
+    await page.click("#chatBackBtn");
+    await page.locator('.thread-item[data-thread-id="channel_primary"]').click();
+    assert.equal(await page.inputValue("#chatMessageInput"), "");
+    assert.ok(!(await visible(page, "#inChatSearchInput")));
+    await page.click("#chatBackBtn");
+    await openDm(page);
+    assert.equal(await page.inputValue("#chatMessageInput"), "half a sentence");
+    assert.equal(await page.inputValue("#inChatSearchInput"), "");
+    assert.equal(await page.locator(".msg-bubble:visible:not(.old-address)").count(), 3);
+    await context.close();
+  },
+  async "nothing counts as read while the app is in the background"() {
+    const { context, page, hotspot } = await openHosted(1280, 800);
+    const hide = (hidden) => page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+    await hide(true);
+    hotspot.deliver(chat("bg1", "while you were away"));
+    await until(page, async () => (await badgeText(page, "channel_primary")) === 1, "read while hidden");
+    await hide(false);
+    assert.equal(await badgeText(page, "channel_primary"), 0);
+    await context.close();
+  },
+  async "the ID and username of a contact can be seen in the open chat"() {
+    const { context, page, hotspot } = await openHosted(390, 844);
+    hotspot.deliver({ ...chat("who", "hi"), srcNodeId: "0x1A2B3C4D5E6F7081" });
+    await page.locator('.thread-item[data-thread-id="dm_0x1A2B3C4D5E6F7081"]').click();
+    assert.match(await page.locator("#chatStatusLine").textContent(), /0x1A2B3C4D5E6F7081/);
+    await page.click("#chatMenuBtn");
+    assert.ok(await visible(page, "#chatPeerInfo"));
+    assert.match(await page.locator("#chatPeerInfo").textContent(), /0x1A2B3C4D5E6F7081/);
+    await context.close();
+  },
   async "phone shows only the list, then only the chat, and Back returns"() {
     const { context, page, errors } = await open(390, 844);
     assert.ok(await visible(page, "#threadListContainer"));

@@ -975,9 +975,30 @@ dialog { background: light-dark(#f3fbff, #0d2236); }
 }
 .nav-btn { min-width: 0; font-size: min(0.75rem, 5.2vw); overflow-wrap: anywhere; line-height: 1.2; }
 .nav-btn.active { color: var(--calm-accent); background: transparent; }
+.nav-btn { position: relative; }
+.nav-btn em, #sosAlertDialog h1 { font-style: normal; }
+.nav-btn em {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 4px);
+  min-width: 1.2rem;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--calm-accent);
+  color: var(--calm-accent-ink);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2rem;
+}
+.thread-item .thread-text span.sos { color: var(--red); font-weight: 700; white-space: normal; }
+#sosAlertDialog { border: 2px solid var(--red); }
+#sosAlertDialog h1 { margin: 0; font-size: 1.3rem; color: var(--red); }
+#sosAlertList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.chat-menu p { margin: 0; max-width: 16rem; font-size: 0.82rem; overflow-wrap: anywhere; user-select: text; }
 
 @container workspace (max-width: 759px) {
-  .app-shell[data-view="chat"] :is(.top-bar, .bottom-nav, .thread-sidebar) { display: none; }
+  /* Only while the chats pane is up: every other screen keeps its tabs and SOS. */
+  .app-shell[data-view="chat"]:has(#pane-chats.active) :is(.top-bar, .bottom-nav, .thread-sidebar) { display: none; }
   .app-shell[data-view="chat"] .chat-view { display: flex; }
 }
 @container workspace (max-width: 359px) {

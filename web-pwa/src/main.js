@@ -406,6 +406,13 @@ async function boot() {
       showUnsend: false,
       onConfirm: () => {
         state.messages = state.messages.filter((m) => m.threadId !== threadId);
+        if (!isPrimary) {
+          drafts.delete(threadId);
+          if (shownThread === threadId) {
+            chatInput.value = "";
+            shownThread = null;
+          }
+        }
         if (!isPrimary && threadId.startsWith("dm_")) {
           const peerKey = normId(threadId.slice(3));
           state.peers.delete(peerKey);
@@ -484,7 +491,7 @@ async function boot() {
   let pressTimer = null;
 
   const isPhone = () => appShell.clientWidth < 760;
-  const chatVisible = () => document.getElementById("pane-chats").classList.contains("active")
+  const chatVisible = () => !document.hidden && document.getElementById("pane-chats").classList.contains("active")
     && (!isPhone() || appShell.dataset.view === "chat");
   const onScreen = (threadId) => state.activeThreadId === threadId && chatVisible();
 
@@ -496,6 +503,40 @@ async function boot() {
     }
   }
   window.addEventListener("resize", seeChat);
+  document.addEventListener("visibilitychange", seeChat);
+
+  // The message box holds the draft of one chat. A chat whose ID changes keeps its draft and what is being sent.
+  const chatInput = document.getElementById("chatMessageInput");
+  const drafts = new Map();
+  const movedThreads = new Map();
+  let shownThread = "channel_primary";
+
+  const sosAlert = document.getElementById("sosAlertDialog");
+  const sosAlertList = document.getElementById("sosAlertList");
+  const alerted = new Set();
+
+  /** An SOS from someone else is shown over whatever is on screen. */
+  function raiseSosAlert(packetId, sender, text) {
+    if (alerted.has(packetId)) return;
+    alerted.add(packetId);
+    const item = document.createElement("li");
+    const who = document.createElement("b");
+    who.textContent = sender;
+    const what = document.createElement("div");
+    what.textContent = text;
+    item.append(who, what);
+    sosAlertList.appendChild(item);
+    if (!sosAlert.open) sosAlert.showModal();
+  }
+  sosAlert.addEventListener("close", () => { sosAlertList.textContent = ""; });
+  document.getElementById("sosAlertOpenBtn").addEventListener("click", () => {
+    for (const dialog of document.querySelectorAll("dialog[open]:not(#callDialog)")) dialog.close();
+    state.activeThreadId = "channel_primary";
+    selectTab("chats");
+    renderPeersAndThreads();
+    renderMessages();
+    openChat();
+  });
   const isNearby = (nodeId) => Date.now() - (nearbyAt.get(normId(nodeId)) || 0) < NEARBY_MS;
 
   function threadName(id) {
@@ -551,11 +592,14 @@ async function boot() {
       const name = document.createElement("b");
       name.textContent = threadName(id);
       const preview = document.createElement("span");
-      preview.textContent = id === "channel_primary" ? channelNote() : m?.text || t("noMessages");
+      // An SOS stays on its row until it has been seen, also when newer messages follow it.
+      const sos = state.messages.findLast((x) => x.threadId === id && x.sos && x.unread) || (m?.sos ? m : null);
+      preview.textContent = sos ? `${sos.sender}: ${sos.text}` : id === "channel_primary" ? channelNote() : m?.text || t("noMessages");
+      if (sos) preview.className = "sos";
       middle.append(name, preview);
       const when = document.createElement("span");
       when.className = "thread-time";
-      when.textContent = m && id !== "channel_primary" ? listTime(m.ts) : "";
+      when.textContent = sos ? listTime(sos.ts) : m && id !== "channel_primary" ? listTime(m.ts) : "";
       btn.append(avatar, middle, when);
       if (unread) {
         const badge = document.createElement("em");
@@ -586,17 +630,34 @@ async function boot() {
       threadListEl.appendChild(btn);
     }
     filterDomItems("threadListContainer", chatSearchInput.value);
+    const navUnread = document.getElementById("navUnread");
+    const total = state.messages.filter((x) => x.unread).length;
+    navUnread.textContent = total || "";
+    navUnread.hidden = !total;
   }
 
   function renderChatHeader() {
     const id = state.activeThreadId;
     const isChannel = id === "channel_primary";
     const peer = isChannel ? null : state.peers.get(normId(id.slice(3)));
+    if (shownThread !== id) {
+      if (shownThread) drafts.set(shownThread, chatInput.value);
+      chatInput.value = drafts.get(id) || "";
+      inChatSearchInput.value = "";
+      inChatSearchInput.hidden = true;
+      shownThread = id;
+    }
+    const nodeId = isChannel ? "" : id.slice(3);
+    const username = peer?.username ? `@${peer.username}` : "";
+    document.getElementById("chatPeerInfo").textContent = [username, nodeId].filter(Boolean).join(" \u00b7 ");
+    document.getElementById("chatPeerInfo").hidden = isChannel;
     activeThreadTitleEl.textContent = threadName(id);
     paintAvatar(document.getElementById("chatAvatar"), id);
-    document.getElementById("chatStatusLine").textContent = isChannel
-      ? ""
-      : isNearby(id.slice(3)) ? t("nearby") : peer?.username ? `@${peer.username}` : peer?.callsign && peer.callsign !== id.slice(3) ? id.slice(3) : "";
+    document.getElementById("chatStatusLine").textContent = [
+      nodeId && isNearby(nodeId) ? t("nearby") : "",
+      username,
+      nodeId !== threadName(id) ? nodeId : ""
+    ].filter(Boolean).join(" \u00b7 ");
     document.getElementById("chatNote").textContent = isChannel
       ? channelNote()
       : t("onlyYouNote").replace("{name}", () => threadName(id));
@@ -606,7 +667,7 @@ async function boot() {
 
   function openChat() {
     if (newChatDialog.open) newChatDialog.close();
-    sendReadReceiptsForActiveDm();
+    if (!document.hidden) sendReadReceiptsForActiveDm();
     if (!isPhone() || appShell.dataset.view === "chat") return;
     appShell.dataset.view = "chat";
     if (!history.state?.pmChat) history.pushState({ pmChat: true }, "");
@@ -766,13 +827,15 @@ async function boot() {
     fromKey = "",
     wire = "",
     system = false,
-    unread = false
+    unread = false,
+    sos = false
   }) {
     const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
     if (fromKey) msg.fromKey = fromKey;
     if (wire) msg.wire = wire;
     if (system) msg.system = true;
     if (unread) msg.unread = true;
+    if (sos) msg.sos = true;
     state.messages.push(msg);
     if (state.messages.length > 400) state.messages.shift();
     renderMessages();
@@ -876,7 +939,8 @@ async function boot() {
       sender: "Security",
       text: t(textKey).replace("{name}", () => name),
       transport,
-      system: true
+      system: true,
+      unread: !onScreen(`dm_${peer?.nodeId || peerId}`)
     });
   }
 
@@ -964,6 +1028,10 @@ async function boot() {
       state.activeThreadId = `dm_${newId}`;
       activeThreadTitleEl.textContent = `DM: ${peer.callsign || newId}`;
     }
+    const oldThread = `dm_${canonicalId(move.oldId)}`;
+    movedThreads.set(oldThread, `dm_${newId}`);
+    if (drafts.has(oldThread)) drafts.set(`dm_${newId}`, drafts.get(oldThread));
+    if (shownThread === oldThread) shownThread = `dm_${newId}`;
     if (hadChat) systemLine(newId, move.sameKey ? "chatMoved" : "chatMovedNewKey", "KEY MOVED");
     renderPeersAndThreads();
     renderMessages();
@@ -1120,7 +1188,9 @@ async function boot() {
       // An SOS is always shown. If it is not signed by the key known for its ID, it says so.
       if (pkt.type === "SOS" && !gate.confirmed) text = `${text} ${t("sosUnconfirmed")}`;
       const inPktId = pkt.packetId || `rx_${Date.now()}`;
+      if (pkt.type === "SOS") raiseSosAlert(inPktId, pkt.srcCallsign || srcId, text);
       if (!again) appendMessage({
+        sos: pkt.type === "SOS",
         packetId: inPktId,
         threadId,
         sender: pkt.srcCallsign || srcId,
@@ -1671,15 +1741,21 @@ async function boot() {
     if (!text) return;
     input.value = "";
     // The box is cleared at once so Send feels instant; give the text back if nothing was sent.
-    const restoreDraft = () => { if (!input.value) input.value = text; };
+    // Everything below stays with the chat it was written in, also when another one is opened during a wait.
+    const threadId = state.activeThreadId;
+    const here = () => movedThreads.get(threadId) || threadId;
+    const restoreDraft = () => {
+      if (here() !== shownThread) drafts.set(here(), drafts.get(here()) || text);
+      else if (!input.value) input.value = text;
+    };
 
     let wireType = "CHAT";
     let dstNodeId = "ALL";
     let wirePayload = text;
     let toKey = "";
 
-    if (state.activeThreadId.startsWith("dm_")) {
-      dstNodeId = state.activeThreadId.slice(3);
+    if (threadId.startsWith("dm_")) {
+      dstNodeId = threadId.slice(3);
       wireType = "E2EE_DM";
       // Before anything goes out, so that their username and address are known if they can be.
       await contacts.routeWhenChecked(dstNodeId, { written: true });
@@ -1694,7 +1770,7 @@ async function boot() {
         sendLocalHostPacket(keyReq);
         cfRealtime.send(keyReq);
         appendMessage({
-          threadId: state.activeThreadId,
+          threadId: here(),
           sender: "System",
           text: "Requested peer public key (KEY_REQ). Retry once key exchange completes.",
           transport: "ZERO-TRUST",
@@ -1743,7 +1819,7 @@ async function boot() {
       }
       if (!enc) {
         appendMessage({
-          threadId: state.activeThreadId,
+          threadId: here(),
           sender: "Security",
           text: `secure session could not be established (${errName})`,
           transport: "SESSION FAILED",
@@ -1757,7 +1833,7 @@ async function boot() {
       wirePayload = await encryptChannelPayload(text, state.passphrase);
       if (!wirePayload) {
         appendMessage({
-          threadId: state.activeThreadId,
+          threadId: here(),
           sender: "Security",
           text: "Set a team channel passphrase (8+ chars) or scan a PMCK3 channel key QR in Settings before sending encrypted channel broadcasts.",
           transport: "KEY REQUIRED",
@@ -1771,7 +1847,7 @@ async function boot() {
     const packetId = `web_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
     const appended = appendMessage({
       packetId,
-      threadId: state.activeThreadId,
+      threadId: here(),
       sender: state.callsign,
       text,
       transport: wireType === "E2EE_DM" ? (dmTransportLabel || "PMDR3 E2EE") : "PM2 E2EE",
@@ -2046,6 +2122,7 @@ async function boot() {
       appendMessage({ threadId: state.activeThreadId, sender: "System", text: "Voice note recording requires HTTPS or iOS Root CA trust.", transport: "AUDIO", isSelf: false });
       return;
     }
+    const noteThread = state.activeThreadId;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       recordedChunks = [];
@@ -2055,9 +2132,9 @@ async function boot() {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(recordedChunks, { type: activeRecorder.mimeType || "audio/webm" });
         const url = URL.createObjectURL(blob);
-        appendMessage({ threadId: state.activeThreadId, sender: state.callsign, text: `[Voice Note ${(blob.size / 1024).toFixed(1)} KB]`, transport: "VOICE NOTE", isSelf: true });
+        appendMessage({ threadId: movedThreads.get(noteThread) || noteThread, sender: state.callsign, text: `[Voice Note ${(blob.size / 1024).toFixed(1)} KB]`, transport: "VOICE NOTE", isSelf: true });
         const log = document.getElementById("messageLogContainer");
-        if (log) {
+        if (log && state.activeThreadId === (movedThreads.get(noteThread) || noteThread)) {
           const audioEl = document.createElement("audio");
           audioEl.controls = true;
           audioEl.src = url;
@@ -2069,7 +2146,7 @@ async function boot() {
       activeRecorder.start();
       voiceNoteBtn.textContent = "⏹";
     } catch (err) {
-      appendMessage({ threadId: state.activeThreadId, sender: "System", text: `Mic error: ${err.message || err}`, transport: "AUDIO", isSelf: false });
+      appendMessage({ threadId: noteThread, sender: "System", text: `Mic error: ${err.message || err}`, transport: "AUDIO", isSelf: false });
     }
   });
 
