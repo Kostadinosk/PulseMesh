@@ -855,7 +855,18 @@ dialog[open] { animation: calm-in 200ms var(--calm-ease); }
 .thread-text b { font-size: 1.03rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-text span { font-size: 0.9rem; color: var(--text-sec); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-item[data-thread-id="channel_primary"] .thread-text span { white-space: normal; }
-.thread-time { font-size: 0.8rem; color: var(--text-sec); }
+.thread-time { font-size: 0.8rem; color: var(--text-sec); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.thread-time em {
+  min-width: 1.5rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--calm-accent);
+  color: var(--calm-accent-ink);
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.5rem;
+  text-align: center;
+}
 .av {
   position: relative;
   flex: none;
@@ -903,6 +914,8 @@ dialog[open] { animation: calm-in 200ms var(--calm-ease); }
 #deleteActiveThreadBtn { color: var(--red); }
 #inChatSearchInput { margin: 0 16px; }
 .chat-note {
+  max-width: calc(100% - 32px);
+  overflow-wrap: anywhere;
   align-self: center;
   margin: 4px 16px;
   padding: 7px 12px;

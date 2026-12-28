@@ -284,6 +284,7 @@ async function boot() {
     screenTitle.textContent = t(titleKey);
     navButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === tabName));
     tabPanes.forEach((pane) => pane.classList.toggle("active", pane.id === `pane-${tabName}`));
+    if (tabName === "chats") seeChat();
     if (tabName === "map") {
       setTimeout(() => mapCtrl?.resize(), 20);
     }
@@ -483,7 +484,18 @@ async function boot() {
   let pressTimer = null;
 
   const isPhone = () => appShell.clientWidth < 760;
-  const chatVisible = () => !isPhone() || appShell.dataset.view === "chat";
+  const chatVisible = () => document.getElementById("pane-chats").classList.contains("active")
+    && (!isPhone() || appShell.dataset.view === "chat");
+  const onScreen = (threadId) => state.activeThreadId === threadId && chatVisible();
+
+  /** For when the open chat comes back on screen: send its receipts and clear its count. */
+  function seeChat() {
+    if (chatVisible() && state.messages.some((m) => m.unread && m.threadId === state.activeThreadId)) {
+      sendReadReceiptsForActiveDm();
+      renderMessages();
+    }
+  }
+  window.addEventListener("resize", seeChat);
   const isNearby = (nodeId) => Date.now() - (nearbyAt.get(normId(nodeId)) || 0) < NEARBY_MS;
 
   function threadName(id) {
@@ -524,6 +536,7 @@ async function boot() {
 
     for (const id of ["channel_primary", ...ids]) {
       const m = last.get(id);
+      const unread = state.messages.filter((x) => x.unread && x.threadId === id).length;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `thread-item thread-btn${state.activeThreadId === id ? " active" : ""}`;
@@ -544,6 +557,15 @@ async function boot() {
       when.className = "thread-time";
       when.textContent = m && id !== "channel_primary" ? listTime(m.ts) : "";
       btn.append(avatar, middle, when);
+      if (unread) {
+        const badge = document.createElement("em");
+        badge.textContent = unread;
+        const words = document.createElement("span");
+        words.className = "sr-only";
+        words.textContent = ` ${t("unreadMessages")}`;
+        badge.appendChild(words);
+        when.appendChild(badge);
+      }
 
       btn.addEventListener("click", () => {
         state.activeThreadId = id;
@@ -607,6 +629,7 @@ async function boot() {
   window.addEventListener("popstate", () => {
     if (!history.state?.pmChat) return showList();
     appShell.dataset.view = "chat";
+    seeChat();
   });
   document.getElementById("chatBackBtn").addEventListener("click", closeChat);
   document.getElementById("newChatBtn").addEventListener("click", () => newChatDialog.showModal());
@@ -661,6 +684,7 @@ async function boot() {
   }
 
   function renderMessages() {
+    for (const m of state.messages) if (m.unread && onScreen(m.threadId)) delete m.unread;
     persistMessages();
     messageLogEl.textContent = "";
     const filtered = state.messages.filter((m) => m.threadId === state.activeThreadId);
@@ -741,12 +765,14 @@ async function boot() {
     deliveryStatus = isSelf ? "SENT" : "",
     fromKey = "",
     wire = "",
-    system = false
+    system = false,
+    unread = false
   }) {
     const msg = { packetId, threadId, sender, text, transport, isSelf, deliveryStatus, ts: Date.now() };
     if (fromKey) msg.fromKey = fromKey;
     if (wire) msg.wire = wire;
     if (system) msg.system = true;
+    if (unread) msg.unread = true;
     state.messages.push(msg);
     if (state.messages.length > 400) state.messages.shift();
     renderMessages();
@@ -1102,7 +1128,8 @@ async function boot() {
         transport: transportHint,
         isSelf: false,
         fromKey,
-        wire
+        wire,
+        unread: !onScreen(threadId)
       });
       if (pkt.type === "E2EE_DM" && pkt.packetId) confirmDirectMessage(pkt.packetId, threadId);
     }
@@ -1111,7 +1138,7 @@ async function boot() {
   /** The receipts for a direct message, also for one that arrives again: its first receipt may be lost. */
   function confirmDirectMessage(packetId, threadId) {
     // Read only if it is on screen: on a phone the open chat can be behind the list.
-    for (const type of state.activeThreadId === threadId && chatVisible() ? ["CHAT_ACK", "CHAT_READ"] : ["CHAT_ACK"]) {
+    for (const type of onScreen(threadId) ? ["CHAT_ACK", "CHAT_READ"] : ["CHAT_ACK"]) {
       const receipt = { dstNodeId: threadId.slice(3), type, payload: packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
       sendLocalHostPacket(receipt);
       cfRealtime.send(receipt);
@@ -1836,7 +1863,7 @@ async function boot() {
   }
 
   function applyThemePreset(preset, persist = true) {
-    const valid = ["liquid-glass", "practical", "messenger", "field-ops", "aero"].includes(preset) ? preset : "aero";
+    const valid = ["liquid-glass", "practical", "messenger", "field-ops", "aero"].includes(preset) ? preset : "liquid-glass";
     document.documentElement.dataset.preset = valid;
     if (persist) {
       try { localStorage.setItem("pulsemesh_theme_preset", valid); } catch {}
@@ -1846,12 +1873,12 @@ async function boot() {
 
   try {
     applyColorScheme(localStorage.getItem("color-scheme") || "system", false);
-    applyThemePreset(localStorage.getItem("pulsemesh_theme_preset") || "aero", false);
+    applyThemePreset(localStorage.getItem("pulsemesh_theme_preset") || "liquid-glass", false);
   } catch {}
 
   window.addEventListener("storage", (ev) => {
     if (ev.key === "color-scheme") applyColorScheme(ev.newValue || "system", false);
-    if (ev.key === "pulsemesh_theme_preset") applyThemePreset(ev.newValue || "aero", false);
+    if (ev.key === "pulsemesh_theme_preset") applyThemePreset(ev.newValue || "liquid-glass", false);
   });
 
   // v2.0.0 Emergency SOS Kit Dialog (Broadcast SOS, Web Audio Rescue Siren, "I am Safe" Check-In)
@@ -2165,7 +2192,7 @@ async function boot() {
     const rawPass = setPassphraseInput.value.trim();
     state.passphrase = rawPass.toLowerCase() === "pulsemesh-tactical" ? "" : rawPass;
     mapCtrl?.render?.();
-    applyThemePreset(setPresetSelect?.value || "aero", true);
+    applyThemePreset(setPresetSelect?.value || "liquid-glass", true);
     applyColorScheme(setThemeSelect?.value || "system", true);
     state.lang = setLangSelect.value === "el" ? "el" : "en";
     setLanguage(state.lang);
