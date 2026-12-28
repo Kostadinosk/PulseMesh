@@ -48,6 +48,9 @@ object SignedMeshPacketGuard {
         "CALL_INVITE", "GROUP_CALL_INVITE", "WEBRTC_SIGNAL"
     )
 
+    fun isCallSignal(type: String): Boolean =
+        type.trim().uppercase().let { it.startsWith("CALL_") && it != "CALL_AUDIO" || it.startsWith("WEBRTC_") || it == "GROUP_CALL_INVITE" }
+
     fun requiresCallSignature(type: String): Boolean =
         type.trim().uppercase() in SIGNATURE_REQUIRED_CALL_TYPES
 

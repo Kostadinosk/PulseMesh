@@ -115,7 +115,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         // Task 4: Per-source flood rate limiting and cryptographic header verification for SOS, location & call signaling.
         // Anyone can use up the allowance of a source ID, so an SOS is limited by who signed it instead (below).
         if (!isSosFamily && received.type != "VOICE" && received.type != "CALL_AUDIO" && received.type != "VOICE_STREAM") {
-            if (!floodController.allowFromSource(normSrc)) return null
+            val isCall = SignedMeshPacketGuard.isCallSignal(received.type)
+            if (!(if (isCall) callFloodController else floodController).allowFromSource(normSrc)) return null
         }
         if (received.headerSig.isBlank() && SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {
             if (SignedMeshPacketGuard.requiresCallSignature(received.type)) {

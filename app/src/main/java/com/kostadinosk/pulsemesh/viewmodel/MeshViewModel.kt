@@ -491,6 +491,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal val lastDuplicateAckSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     val linkCostRouter = com.kostadinosk.pulsemesh.service.LinkCostRouter()
     val floodController = com.kostadinosk.pulsemesh.service.MeshFloodController()
+
+    /** Call signals come in bursts, one per ICE candidate: they have their own allowance per source. */
+    internal val callFloodController = com.kostadinosk.pulsemesh.service.MeshFloodController(maxPacketsPerWindow = 100)
     internal val pendingAckFailoverJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     internal val packetPrimaryTierMap = java.util.concurrent.ConcurrentHashMap<String, com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>()
     @Volatile
