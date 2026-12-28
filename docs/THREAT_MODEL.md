@@ -33,7 +33,7 @@
 - `PMDR3:` envelopes authenticate headers via `AES-256-GCM` AAD, but the header fields themselves (`dh`, `n`, `pn`, and on pre-reply messages `ik`, `ek`, `spkId`) are Base64-encoded JSON, **not** encrypted with a header-encryption key.
 - Mesh forwarders and internet relays can therefore correlate which public keys are communicating, how many messages were sent in a chain, and when a session reset occurred.
 
-### 2.3 Internet Relay & Push Metadata (Cloudflare Relay, UnifiedPush, VAPID Web Push)
+### 2.3 Internet Relay & Push Metadata (Cloudflare Relay, VAPID Web Push)
 - **Off-Grid Mode**: Hard-blocks all outbound internet sockets (relays, map tile fetches, update checks).
 - **One relay, off switch included**: From 2.3.0 the app talks to a single relay, the PulseMesh Cloudflare Worker. Self-hosted relays and custom relay URLs were removed; the Go server is kept on the `archive/go-relay` branch. New installs start with it on and say so at first run; Settings turns it off. The relay is blind (it cannot read messages) but it can see IP addresses, timing, sizes and who sends to whom, and one operator sees all of it.
 - **Operator-Visible Metadata on Any `/v1` Relay**: Even though the relay is blind to message contents (`PMDR3:`, `PM3:`, `PV3:`, `PMB2:` are opaque ciphertext), the relay operator can observe:
@@ -42,7 +42,7 @@
   - Inbox recipient usernames, queued envelope counts, ciphertext sizes, and delivery/ACK timing.
   - WebSocket active-session timing and WebRTC TURN credential requests.
 - **Push Delivery Metadata**:
-  - **Android (UnifiedPush)**: Wakeup pings transit the user's chosen FOSS UnifiedPush distributor (no Firebase / FCM). The distributor sees wakeup timing and the client's IP, never message plaintext.
+  - **Android**: The app uses no push service.
   - **iOS 16.4+ & Desktop PWA (VAPID Web Push)**: Wakeup pings transit Apple Push Notification service (APNs) or Mozilla/Google browser push gateways. Those gateways observe push timing and device registration tokens, never message plaintext.
 
 ---

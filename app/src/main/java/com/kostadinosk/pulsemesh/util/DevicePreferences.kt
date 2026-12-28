@@ -1571,14 +1571,6 @@ class DevicePreferences(context: Context) {
         return relayServerList.firstOrNull { it.url.equals(cleanUrl, ignoreCase = true) }?.certPinSha256.orEmpty()
     }
 
-    var unifiedPushEndpoint: String
-        get() = prefs.getString("unified_push_endpoint", "")?.trim() ?: ""
-        set(value) = prefs.edit().putString("unified_push_endpoint", value.trim()).apply()
-
-    var unifiedPushDistributor: String
-        get() = prefs.getString("unified_push_distributor", "")?.trim() ?: ""
-        set(value) = prefs.edit().putString("unified_push_distributor", value.trim()).apply()
-
     /** Optional custom HTTPS JSON update feed URL for sideloaded builds (empty = default GitHub Releases feed). */
     var customUpdateFeedUrl: String
         get() = prefs.getString("custom_update_feed_url", "")?.trim() ?: ""
