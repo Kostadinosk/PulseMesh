@@ -164,7 +164,8 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
     
 ) {
     val nowActive = !_uiState.value.isSosActive
-    _uiState.update { it.copy(isSosActive = nowActive, incomingSosAlert = if (!nowActive) "" else it.incomingSosAlert) }
+    // Other people's alarms stay on screen: cancelling ours says nothing about theirs.
+    _uiState.update { it.copy(isSosActive = nowActive) }
     triggerHaptic(if (nowActive) 320 else 60)
     if (nowActive) {
         audioService.playSosAlarmPulse()
@@ -185,8 +186,15 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
             if (state.iceNotes.isNotBlank()) add("Med: ${state.iceNotes}")
             if (state.iceEmergencyContact.isNotBlank()) add("ICE: ${state.iceEmergencyContact}")
         }
-        val iceSuffix = if (iceParts.isNotEmpty()) " | ICE [${iceParts.joinToString("; ")}]" else ""
-        val sosMsg = "MAYDAY: EMERGENCY SOS BEACON TRIGGERED BY ${state.operatorCallsign} (${state.localNodeId}) @ $coordLabel$iceSuffix"
+        val head = "MAYDAY: EMERGENCY SOS BEACON TRIGGERED BY ${state.operatorCallsign} (${state.localNodeId}) @ $coordLabel"
+        // Long medical notes are shortened so that the SOS fits every link. The name and the position never are.
+        val iceRoom = com.kostadinosk.pulsemesh.service.SosLocation.MAX_PAYLOAD_BYTES -
+            (head + " | ICE []").toByteArray(Charsets.UTF_8).size
+        val iceSuffix = if (iceParts.isNotEmpty()) {
+            " | ICE [${com.kostadinosk.pulsemesh.service.SosLocation.shorten(iceParts.joinToString("; "), iceRoom)}]"
+        } else ""
+        val sosMsg = head + iceSuffix
+        portalSos.ownPayload = sosMsg
         val badge = "[$pktId | ${state.localNodeId}->ALL | PRIORITY: EMERGENCY | $outTransport]"
         val packet = MeshPacket(
             id = pktId,
@@ -253,12 +261,9 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
         _uiState.update { cur ->
             cur.copy(
                 isSosActive = false,
-                incomingSosAlert = if (cur.incomingSosAlert.contains(state.operatorCallsign, ignoreCase = true)) "" else cur.incomingSosAlert,
                 waypoints = cur.waypoints.filterNot { wp ->
-                    wp.type == WaypointType.SOS && (
-                        wp.id.equals("SOS-${PeerKeyPolicy.idHex(state.localNodeId)}", ignoreCase = true) ||
-                            wp.creatorCallsign.contains("(Self)", ignoreCase = true)
-                        )
+                    wp.type == WaypointType.SOS &&
+                        wp.id.equals("SOS-${PeerKeyPolicy.idHex(state.localNodeId)}", ignoreCase = true)
                 }
             )
         }
@@ -296,6 +301,8 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
             srcUsername = state.claimedUsername
         )
         sendOmniPacket(wireClear)
+        // To other phones our clear also ends the calls that browsers raised through us. Those are sent again.
+        resendPortalSos(after = now)
     }
 }
 

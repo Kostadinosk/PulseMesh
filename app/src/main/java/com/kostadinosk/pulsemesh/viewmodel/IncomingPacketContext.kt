@@ -383,13 +383,16 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         // True hop count: direct neighbor sends hops=0 on wire -> 1 hop away; each relay adds +1 hop.
         val receivedHops = (packet.hops + 1).coerceIn(1, com.kostadinosk.pulsemesh.mesh.MeshHops.MAX_TTL)
 
+        // Nor does an older SOS move anyone: it says where the sender was.
+        val isOlderSos = packet.type == "SOS" && sosSigner != null && isOlderThanActiveSos(sosSigner, packet.timestamp)
+
         // An SOS signed with another key says nothing about the contact, so its row stays as it is.
         if (isConfirmedSource) {
             registerOrUpdatePeerInstant(
                 peerNodeId = who.id,
                 callsign = packet.srcCallsign,
-                lat = packet.lat.takeUnless { isKeyRefused },
-                lng = packet.lng.takeUnless { isKeyRefused },
+                lat = packet.lat.takeUnless { isKeyRefused || isOlderSos },
+                lng = packet.lng.takeUnless { isKeyRefused || isOlderSos },
                 altitude = packet.altitude,
                 battery = packet.battery,
                 rssiDbm = resolvedRssiDbm ?: existingPeer?.rssiDbm ?: -55,

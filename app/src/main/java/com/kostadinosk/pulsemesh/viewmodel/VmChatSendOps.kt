@@ -766,9 +766,19 @@ internal fun MeshViewModel.buildOutgoingPacket(
 ): com.kostadinosk.pulsemesh.service.WireMeshPacket {
     val state = _uiState.value
     // A packet we relay keeps its sender's readings: ours would describe the wrong place.
-    val isOwn = normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId)
+    // Only the full ID counts, and never a packet from the hotspot page: a browser chooses its own ID, and one that
+    // ends like ours must not get our signature.
+    val isOwn = packet.sourceTransport != "WEB PORTAL" &&
+        PeerKeyPolicy.idHex(packet.srcNodeId) == PeerKeyPolicy.idHex(state.localNodeId)
+    // An SOS that is signed already (a relayed one, or one for a browser) keeps the position its signed text states,
+    // whatever this phone shares of its own. 2.4.9 phones draw the pin from these fields.
+    val sosPosition = if (packet.type == "SOS" && (!isOwn || packet.headerSig.isNotBlank())) {
+        com.kostadinosk.pulsemesh.service.SosLocation.parse(packet.payload)
+    } else null
     val gpsAcc = packet.accuracy ?: if (isOwn) gpsService.gpsState.value.accuracy else null
-    val (outLat, outLng) = if (state.locationShareMode == LocationShareMode.OFF) {
+    val (outLat, outLng) = if (sosPosition != null) {
+        sosPosition
+    } else if (state.locationShareMode == LocationShareMode.OFF) {
         Pair(0.0, 0.0)
     } else if (packet.lat != null && packet.lng != null) {
         com.kostadinosk.pulsemesh.service.OffGridBleMeshEngine.applyLocationShareMode(packet.lat, packet.lng, state.locationShareMode)
@@ -786,7 +796,7 @@ internal fun MeshViewModel.buildOutgoingPacket(
         isGateway = effectiveIsGateway,
         senderPubKey = if (
             packet.senderPubKey.isBlank() &&
-            normalizeId(packet.srcNodeId) == normalizeId(state.localNodeId) &&
+            isOwn &&
             com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(packet.type)
         ) {
             prefs.ecPublicKey
@@ -796,7 +806,7 @@ internal fun MeshViewModel.buildOutgoingPacket(
     )
     val filteredPacket = if (
         baseFiltered.headerSig.isBlank() &&
-        normalizeId(baseFiltered.srcNodeId) == normalizeId(state.localNodeId) &&
+        isOwn &&
         com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard.isCriticalSignedType(baseFiltered.type) &&
         prefs.ecPrivateKey.isNotBlank()
     ) {
@@ -853,7 +863,8 @@ internal fun MeshViewModel.sendMeshPacketImpl(
         linkCostRouter.recordBinarySavings(canonicalJsonSize, compactSize)
     }
 
-    if (plan.fanOutAll) {
+    // An SOS goes over every radio, also one that another phone made longer than a link's limit.
+    if (plan.fanOutAll || PeerKeyPolicy.isSosFamily(filteredPacket.type)) {
         // Emergency SOS, Live Call Signaling, or Mesh Broadcast: fan out across all active radios
         offGridBleEngine.broadcastPacketChunked(filteredPacket, useCompactBinary = plan.useCompactBinary)
         autoHotspotNegotiator.sendCompactPacket(filteredPacket, useCompactBinary = plan.useCompactBinary)

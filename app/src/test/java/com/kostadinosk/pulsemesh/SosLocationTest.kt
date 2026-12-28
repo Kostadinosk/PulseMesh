@@ -18,6 +18,7 @@ import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.SosLocation
 import com.kostadinosk.pulsemesh.service.WebSubmittedPacket
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
+import com.kostadinosk.pulsemesh.service.packetCopyKey
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.bridgedPresenceCopy
 import com.kostadinosk.pulsemesh.viewmodel.buildIncomingContext
@@ -25,6 +26,7 @@ import com.kostadinosk.pulsemesh.viewmodel.buildOutgoingPacket
 import java.util.Locale
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -203,16 +205,18 @@ class SosLocationTest {
     fun `web portal SOS writes its position into the signed text`() {
         val vm = newViewModel()
         sendWebSos(vm, 37.983812, 23.727539)
-        assertEquals("HELP @ 37.9838°, 23.7275°", webSosContent(vm))
-        assertEquals("HELP @ 37.9838°, 23.7275°", vm.uiState.value.incomingSosAlert)
+        val expected = "SOS from Webby via ${vm.uiState.value.operatorCallsign}: HELP @ 37.9838°, 23.7275°"
+        assertEquals(expected, webSosContent(vm))
+        assertEquals(expected, vm.uiState.value.incomingSosAlert)
     }
 
     @Test
-    fun `web portal SOS without a position keeps its text`() {
+    fun `web portal SOS without a position says so`() {
         listOf<Pair<Double?, Double?>>(null to null, 37.98 to null, 0.0 to 0.0).forEach { (lat, lng) ->
             val vm = newViewModel()
             sendWebSos(vm, lat, lng)
-            assertEquals("HELP", vm.uiState.value.incomingSosAlert)
+            val expected = "SOS from Webby via ${vm.uiState.value.operatorCallsign}: HELP @ NO GPS LOCK"
+            assertEquals(expected, vm.uiState.value.incomingSosAlert)
         }
     }
 
@@ -427,6 +431,7 @@ class SosLocationTest {
 
     @Test
     fun `an unsigned or tampered clear leaves the pin and the alarm`() {
+        val sos = signed()
         val real = clear()
         listOf(
             real.copy(headerSig = ""),
@@ -436,7 +441,7 @@ class SosLocationTest {
             real.copy(timestamp = real.timestamp + 1)
         ).forEach { forged ->
             val vm = newViewModel()
-            deliver(vm, signed())
+            deliver(vm, sos)
             deliver(vm, forged)
             assertPinAt(vm, athens)
             // A refused copy must not use up the packet ID of the real clear.
@@ -537,8 +542,9 @@ class SosLocationTest {
             )
         )
         idle()
+        val portal = vm.uiState.value.incomingSosAlert
         deliver(vm, clear())
-        assertEquals("HELP", vm.uiState.value.incomingSosAlert)
+        assertEquals(portal, vm.uiState.value.incomingSosAlert)
     }
 
     // --- Signatures survive every path ---
@@ -728,5 +734,382 @@ class SosLocationTest {
         val sos = signed(payload = sosText("37.9838°, 23.7275°", ice = " | ICE [Med: " + "α".repeat(30_000) + "]"))
         receiveGattChunks(vm, vm.offGridBleEngine.gattWireLine(sos, useCompactBinary = false), 509)
         assertPinAt(vm, athens)
+    }
+
+    // --- SOS from the hotspot page: sent in the host's name ---
+
+    private fun capture(vm: MeshViewModel): MutableList<WireMeshPacket> {
+        val sent = java.util.concurrent.CopyOnWriteArrayList<WireMeshPacket>()
+        vm.packetTapForTest = { sent.add(it) }
+        return sent
+    }
+
+    /** Another phone. It shares the preferences of this test run, so it gets its own node ID. */
+    private fun otherPhone() = newViewModel().also { vm ->
+        vm._uiState.update { it.copy(localNodeId = "0x1111AAAA2222BBBB", operatorCallsign = "Rescuer") }
+    }
+
+    private fun web(
+        vm: MeshViewModel, type: String, client: String = "0xD00D", text: String = "HELP",
+        lat: Double? = null, lng: Double? = null, id: String = "web_${type}_$client", callsign: String = "Webby"
+    ) {
+        vm.handleWebSubmittedPacket(
+            WebSubmittedPacket(
+                packetId = id, clientNodeId = client, callsign = callsign, publicKeyBase64 = "",
+                threadId = "channel_primary", dstNodeId = "ALL", type = type, text = text, payload = "",
+                lat = lat, lng = lng, waypointTitle = "", waypointType = "SOS", waypointLat = lat, waypointLng = lng
+            )
+        )
+        idle()
+    }
+
+    private fun signedByHost(vm: MeshViewModel, p: WireMeshPacket) =
+        SignedMeshPacketGuard.verifyPacketHeader(p, vm.prefs.ecPublicKey)
+
+    @Test
+    fun `a hotspot page SOS is signed by the host and alarms other phones`() {
+        val host = newViewModel()
+        val sent = capture(host)
+        web(host, "SOS", lat = athens.first, lng = athens.second)
+        val sos = sent.single { it.type == "SOS" }
+        assertEquals(host.uiState.value.localNodeId, sos.srcNodeId)
+        assertEquals(host.uiState.value.operatorCallsign, sos.srcCallsign)
+        assertTrue(sos.payload, sos.payload.startsWith("SOS from Webby via ${host.uiState.value.operatorCallsign}: HELP"))
+        assertTrue("signed", signedByHost(host, sos))
+        assertEquals(athens, sos.lat to sos.lng)
+
+        val other = otherPhone()
+        deliver(other, sos)
+        assertTrue(other.uiState.value.incomingSosAlert.contains("Webby"))
+        val pin = other.uiState.value.waypoints.single { it.type == com.kostadinosk.pulsemesh.model.WaypointType.SOS }
+        assertEquals(athens, pin.latitude to pin.longitude)
+    }
+
+    @Test
+    fun `a guest whose ID ends like the host's never gets a packet signed as the host`() {
+        val host = newViewModel()
+        host._uiState.update { it.copy(localNodeId = "0x1111222233334444") }
+        val sent = capture(host)
+        listOf("0x4444", "0x1111222233334444", "0xFFFF000000004444").forEach { guest ->
+            web(host, "SOS_CLEAR", client = guest, text = "cancel")
+            web(host, "CALL_END", client = guest)
+        }
+        sent.forEach { assertTrue("${it.type} from ${it.srcNodeId}", !signedByHost(host, it)) }
+        // Also for any critical packet that carries the guest's ID.
+        val forged = host.buildOutgoingPacket(
+            WireMeshPacket(
+                packetId = "g1", srcNodeId = "0x4444", srcCallsign = "Webby", dstNodeId = "ALL",
+                type = "SOS_CLEAR", payload = "x", sourceTransport = "WEB PORTAL"
+            )
+        )
+        assertEquals("", forged.headerSig)
+        assertEquals("", forged.senderPubKey)
+    }
+
+    @Test
+    fun `a browser clear reaches other phones only when nothing else is still calling`() {
+        val host = newViewModel()
+        val sent = capture(host)
+        web(host, "SOS", client = "0xD001", callsign = "Ann", id = "s1")
+        web(host, "SOS", client = "0xD002", callsign = "Ben", id = "s2")
+        sent.clear()
+        web(host, "SOS_CLEAR", client = "0xD003", id = "c0")
+        assertTrue(sent.none { it.type == "SOS" || it.type == "SOS_CLEAR" })
+        assertTrue(host.uiState.value.incomingSosAlert.contains("via"))
+
+        web(host, "SOS_CLEAR", client = "0xD002", id = "c2")
+        // Ann is still calling: her SOS is sent again, and nothing is cancelled.
+        assertTrue(sent.none { it.type == "SOS_CLEAR" })
+        assertTrue(sent.single { it.type == "SOS" }.payload.contains("Ann"))
+        assertTrue(host.uiState.value.incomingSosAlert.contains("Ann"))
+
+        sent.clear()
+        web(host, "SOS_CLEAR", client = "0xD001", id = "c1")
+        val clear = sent.single { it.type == "SOS_CLEAR" }
+        assertTrue("signed", signedByHost(host, clear))
+        assertEquals("", host.uiState.value.incomingSosAlert)
+    }
+
+    @Test
+    fun `the host cancelling its own SOS does not cancel a browser's`() {
+        val host = newViewModel()
+        val sent = capture(host)
+        host.toggleSosBeacon()
+        idle()
+        web(host, "SOS", callsign = "Ann", id = "s1")
+        Thread.sleep(5)
+        sent.clear()
+        host.toggleSosBeacon()
+        idle()
+        val other = otherPhone()
+        val clear = sent.single { it.type == "SOS_CLEAR" }
+        val again = sent.single { it.type == "SOS" }
+        // In either order of arrival the browser's SOS stays.
+        deliver(other, again)
+        deliver(other, clear)
+        assertTrue(other.uiState.value.incomingSosAlert.contains("Ann"))
+        assertTrue(host.uiState.value.incomingSosAlert.contains("Ann"))
+    }
+
+    @Test
+    fun `a browser cancelling while the host is calling repeats the host's SOS`() {
+        val host = newViewModel()
+        val sent = capture(host)
+        host.toggleSosBeacon()
+        idle()
+        web(host, "SOS", callsign = "Ann", id = "s1")
+        sent.clear()
+        web(host, "SOS_CLEAR", id = "c1")
+        assertTrue(sent.none { it.type == "SOS_CLEAR" })
+        assertTrue(sent.single { it.type == "SOS" }.payload.startsWith("MAYDAY"))
+    }
+
+    @Test
+    fun `a hotspot page SOS does not replace the alarm of a signed SOS`() {
+        val vm = newViewModel()
+        deliver(vm, signed())
+        val banner = vm.uiState.value.incomingSosAlert
+        web(vm, "SOS")
+        assertEquals(banner, vm.uiState.value.incomingSosAlert)
+        assertPinAt(vm, athens)
+        web(vm, "SOS_CLEAR")
+        assertEquals(banner, vm.uiState.value.incomingSosAlert)
+        // Once the signed one is cleared the portal one shows.
+        web(vm, "SOS", id = "w2")
+        deliver(vm, clear())
+        assertTrue(vm.uiState.value.incomingSosAlert.contains("Webby"))
+    }
+
+    @Test
+    fun `long text from the hotspot page is shortened but keeps name and position`() {
+        val host = newViewModel()
+        val sent = capture(host)
+        web(host, "SOS", text = "β".repeat(5_000) + " | ICE [", lat = athens.first, lng = athens.second)
+        val payload = sent.single { it.type == "SOS" }.payload
+        assertTrue(payload.toByteArray().size <= 2048)
+        assertTrue(payload.startsWith("SOS from Webby via "))
+        assertEquals(athens, SosLocation.parse(payload))
+    }
+
+    // --- Copies that must not use up the ID of the real SOS ---
+
+    @Test
+    fun `an unsigned or forged copy with the same ID does not block the real SOS`() {
+        radios.forEach { (name, deliverOver) ->
+            val real = signed()
+            listOf(
+                real.copy(headerSig = "", srcEphemeralId = ""),
+                real.copy(payload = sosText("10.0000°, 10.0000°"))
+            ).forEach { forged ->
+                val vm = newViewModel()
+                deliverOver(vm, forged)
+                idle()
+                deliverOver(vm, real)
+                idle()
+                assertTrue(name, vm.uiState.value.incomingSosAlert.contains("Alpha"))
+                assertPinAt(vm, athens)
+            }
+        }
+    }
+
+    @Test
+    fun `the unsigned L2CAP copy from a 2_4_9 phone does not block its signed SOS`() {
+        val vm = newViewModel()
+        val real = signed()
+        val compact = CompactMeshProtocol.encodeCompactLine(real)
+        vm.offGridBleEngine.handleIncomingL2capLine(compact, null)
+        idle()
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+        vm.offGridBleEngine.handleIncomingGattPayload(
+            "${vm.offGridBleEngine.packetToJson(real)}\n".toByteArray(Charsets.UTF_8), null
+        )
+        idle()
+        assertPinAt(vm, athens)
+    }
+
+    @Test
+    fun `a signed SOS has its own copy key and the same one on every path`() {
+        val real = signed()
+        val json = org.json.JSONObject(CompactMeshProtocol.toCanonicalJson(real))
+        val key = packetCopyKey(real)
+        assertEquals(key, packetCopyKey(json, real.packetId, "SOS", real.srcNodeId))
+        assertEquals(key, packetCopyKey(real.copy(lat = 1.0, lng = 1.0, hops = 3, ttl = 2)))
+        assertNotEquals(key, packetCopyKey(real.copy(headerSig = "")))
+        assertNotEquals(key, packetCopyKey(real.copy(headerSig = "junk")))
+        assertNotEquals(key, packetCopyKey(real.copy(timestamp = real.timestamp + 1)))
+    }
+
+    // --- Old clears and old SOS ---
+
+    private fun signedAt(type: String, ts: Long, id: String, payload: String = sosText("37.9838°, 23.7275°")) =
+        SignedMeshPacketGuard.signPacketHeader(
+            signed(type = type, payload = payload, id = id).copy(timestamp = ts, headerSig = ""),
+            senderKeys.privateKeyBase64
+        )
+
+    @Test
+    fun `an SOS clear older than the SOS clears nothing`() {
+        val vm = newViewModel()
+        val now = System.currentTimeMillis()
+        deliver(vm, signedAt("SOS", now, "s_new"))
+        deliver(vm, signedAt("SOS_CLEAR", now - 60_000, "c_old", "SOS CLEARED by Alpha"))
+        assertPinAt(vm, athens)
+        assertTrue(vm.uiState.value.packets.none { it.content.startsWith("SOS CLEARED") })
+        deliver(vm, signedAt("SOS_CLEAR", now + 1, "c_new", "SOS CLEARED by Alpha"))
+        assertEquals("", vm.uiState.value.incomingSosAlert)
+        assertEquals(emptyList<String>(), pins(vm))
+    }
+
+    @Test
+    fun `replaying an old SOS and its clear does not silence a newer one`() {
+        val vm = newViewModel()
+        val now = System.currentTimeMillis()
+        deliver(vm, signedAt("SOS", now, "s_new"))
+        deliver(vm, signedAt("SOS", now - 3_600_000, "s_old", sosText("10.0000°, 10.0000°")))
+        deliver(vm, signedAt("SOS_CLEAR", now - 3_000_000, "c_old", "SOS CLEARED by Alpha"))
+        assertPinAt(vm, athens)
+    }
+
+    @Test
+    fun `cancelling our own SOS leaves another person's alarm on screen`() {
+        val vm = newViewModel()
+        vm.setManualGpsLocation(40.0, 22.0)
+        vm.toggleSosBeacon()
+        idle()
+        deliver(vm, fromOther("SOS", sosText("37.9838°, 23.7275°"), "sos_o", "${vm.uiState.value.operatorCallsign}"))
+        val banner = vm.uiState.value.incomingSosAlert
+        vm.toggleSosBeacon()
+        idle()
+        assertEquals(banner, vm.uiState.value.incomingSosAlert)
+        assertEquals(listOf("SOS-BEEF"), pins(vm))
+    }
+
+    @Test
+    fun `an unsigned waypoint of type SOS does not draw an SOS pin`() {
+        val vm = newViewModel()
+        val json = org.json.JSONObject().put("id", "WP-1").put("title", "Help").put("type", "SOS")
+            .put("lat", 2.0).put("lon", 3.0).toString()
+        deliver(vm, WireMeshPacket(
+            packetId = "wp_sos", srcNodeId = "0xBAD1", srcCallsign = "Mallory", dstNodeId = "ALL",
+            type = "WAYPOINT", payload = json
+        ))
+        val pin = vm.uiState.value.waypoints.single { it.id == "WP-1" }
+        assertNotEquals(com.kostadinosk.pulsemesh.model.WaypointType.SOS, pin.type)
+    }
+
+    @Test
+    fun `a browser waypoint of type SOS is an ordinary pin`() {
+        val vm = newViewModel()
+        val sent = capture(vm)
+        web(vm, "WAYPOINT", lat = 2.0, lng = 3.0)
+        assertTrue(vm.uiState.value.waypoints.none { it.type == com.kostadinosk.pulsemesh.model.WaypointType.SOS })
+        assertEquals("HAZARD", org.json.JSONObject(sent.single { it.type == "WAYPOINT" }.payload).getString("type"))
+    }
+
+    @Test
+    fun `a new SOS without a position marks the older pin as the last known place`() {
+        val vm = newViewModel()
+        val now = System.currentTimeMillis()
+        deliver(vm, signedAt("SOS", now - 60_000, "s1"))
+        deliver(vm, signedAt("SOS", now, "s2", sosText("NO GPS LOCK")))
+        val pin = vm.uiState.value.waypoints.single { it.id == "SOS-CAFE" }
+        assertEquals(athens, pin.latitude to pin.longitude)
+        assertEquals(now - 60_000, pin.timestamp)
+        val time = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(now - 60_000))
+        assertTrue(pin.title, pin.title.endsWith("(last known $time)"))
+        // A third one does not stack the mark, and the clear still removes the pin.
+        deliver(vm, signedAt("SOS", now + 1, "s3", sosText("NO GPS LOCK")))
+        assertEquals(pin.title, vm.uiState.value.waypoints.single { it.id == "SOS-CAFE" }.title)
+        deliver(vm, signedAt("SOS_CLEAR", now + 2, "c1", "SOS CLEARED by Alpha"))
+        assertEquals(emptyList<String>(), pins(vm))
+    }
+
+    // --- Size ---
+
+    private fun wifiSink(vm: MeshViewModel, count: Int = 1): List<java.io.ByteArrayOutputStream> {
+        val field = vm.autoHotspotNegotiator.javaClass.getDeclaredField("activeTcpSockets").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val sockets = field.get(vm.autoHotspotNegotiator) as MutableCollection<java.net.Socket>
+        return List(count) {
+            val sink = java.io.ByteArrayOutputStream()
+            sockets.add(object : java.net.Socket() {
+                override fun getOutputStream(): java.io.OutputStream = sink
+                override fun getInetAddress(): java.net.InetAddress = java.net.InetAddress.getByName("10.0.0.${it + 2}")
+                override fun isConnected() = true
+            })
+            sink
+        }
+    }
+
+    private fun awaitLine(sink: java.io.ByteArrayOutputStream, text: String, ms: Long = 3_000): String? {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            sink.toString("UTF-8").lines().firstOrNull { it.contains(text) }?.let { return it }
+            Thread.sleep(20)
+        }
+        return null
+    }
+
+    @Test
+    fun `an SOS with 5000 characters of medical notes is shortened, sent and alarms`() {
+        val vm = newViewModel()
+        vm.setManualGpsLocation(athens.first, athens.second)
+        vm._uiState.update {
+            it.copy(isInternetEnabled = false, iceBloodType = "A+", iceNotes = "Αλλεργία 🚑 ".repeat(500))
+        }
+        val sent = capture(vm)
+        vm.toggleSosBeacon()
+        idle()
+        val sos = sent.single { it.type == "SOS" }
+        assertTrue("${sos.payload.toByteArray().size}", sos.payload.toByteArray().size <= 2048)
+        assertTrue(sos.payload.contains("BY ${vm.uiState.value.operatorCallsign} "))
+        assertTrue(sos.payload.contains("Blood: A+"))
+        assertTrue(sos.payload.endsWith("…]"))
+        assertEquals(sos.payload, String(sos.payload.toByteArray(), Charsets.UTF_8))
+        assertEquals(athens, SosLocation.parse(sos.payload))
+        val other = otherPhone()
+        deliver(other, sos)
+        assertTrue(other.uiState.value.incomingSosAlert.contains("BY"))
+    }
+
+    @Test
+    fun `relaying an oversized SOS never throws and still uses every radio`() {
+        val vm = newViewModel()
+        vm._uiState.update { it.copy(isInternetEnabled = false) }
+        val sink = wifiSink(vm).single()
+        val big = signed(payload = sosText("37.9838°, 23.7275°", ice = " | ICE [Med: " + "α".repeat(5_000) + "]"))
+        vm.sendMeshPacket(big.copy(hops = 1))
+        assertNotNull(awaitLine(sink, "sos_c_1"))
+        // An oversized chat does not throw either.
+        vm.sendMeshPacket(big.copy(type = "CHAT", headerSig = "", packetId = "big_chat"))
+    }
+
+    @Test
+    fun `a relayed SOS keeps its signed position when this phone shares none`() {
+        val vm = newViewModel()
+        vm._uiState.update { it.copy(locationShareMode = LocationShareMode.OFF) }
+        val out = vm.buildOutgoingPacket(signed().copy(lat = athens.first, lng = athens.second, hops = 1))
+        assertEquals(athens, out.lat to out.lng)
+    }
+
+    @Test
+    fun `the Wi-Fi hub forwards no unsigned SOS or SOS clear`() {
+        val vm = newViewModel()
+        val (first, second) = wifiSink(vm, 2)
+        fun arrive(p: WireMeshPacket) = vm.autoHotspotNegotiator.handleIncomingJsonLine(CompactMeshProtocol.toCanonicalJson(p), "")
+        arrive(signed(type = "SOS_CLEAR", id = "clr_forged", payload = "x").copy(headerSig = ""))
+        arrive(signed(id = "sos_forged").copy(headerSig = "", type = " sos "))
+        // The real ones follow under the same IDs.
+        arrive(signed(type = "SOS_CLEAR", id = "clr_forged", payload = "y"))
+        arrive(signed(id = "sos_forged"))
+        listOf(first, second).forEach { sink ->
+            val deadline = System.currentTimeMillis() + 3_000
+            fun forwarded() = sink.toString("UTF-8").lines().filter { it.contains("\"ttl\":") && it.contains("forged") }
+            while (forwarded().size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(20)
+            Thread.sleep(200)
+            val lines = forwarded().map { org.json.JSONObject(it) }
+            assertEquals(2, lines.size)
+            assertTrue(lines.all { it.optString("sig").isNotBlank() })
+        }
     }
 }

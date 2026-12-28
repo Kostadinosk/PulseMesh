@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.update
  * banner goes back to the latest of the others.
  */
 internal class SosAlarms {
-    private class Alarm(val text: String, val signerKey: String)
+    /** [sentAtMs] is the signed time of the SOS, by the sender's clock. */
+    private class Alarm(val text: String, val signerKey: String, val sentAtMs: Long)
 
     private val active = LinkedHashMap<String, Alarm>()
     private val dismissed = HashSet<String>()
@@ -19,16 +20,19 @@ internal class SosAlarms {
     @Synchronized
     fun signerOf(owner: String): String? = active[owner]?.signerKey?.takeIf { it.isNotBlank() }
 
+    @Synchronized
+    fun sentAtOf(owner: String): Long? = active[owner]?.sentAtMs
+
     /** Every alarm raised with [signerKey], also under an ID that uses another key by now. */
     @Synchronized
     fun ownersSignedBy(signerKey: String): List<String> =
         if (signerKey.isBlank()) emptyList() else active.filterValues { it.signerKey == signerKey }.keys.toList()
 
     @Synchronized
-    fun add(owner: String, text: String, signerKey: String) {
+    fun add(owner: String, text: String, signerKey: String, sentAtMs: Long = 0L) {
         active.remove(owner)
         dismissed.remove(owner)
-        active[owner] = Alarm(text, signerKey)
+        active[owner] = Alarm(text, signerKey, sentAtMs)
         if (active.size > MAX_ALARMS) active.remove(active.keys.first())?.also { dismissed.retainAll(active.keys) }
     }
 
@@ -43,15 +47,25 @@ internal class SosAlarms {
         dismissed.addAll(active.keys)
     }
 
-    /** Owner and text of the latest alarm the user has not dismissed. */
+    /**
+     * Owner and text of the latest alarm the user has not dismissed. A signed one goes before one from the hotspot
+     * page of this phone, so that a browser cannot push it off the screen.
+     */
     @Synchronized
-    fun latest(): Pair<String, String>? =
-        active.entries.lastOrNull { it.key !in dismissed }?.let { it.key to it.value.text }
+    fun latest(): Pair<String, String>? {
+        val open = active.entries.filter { it.key !in dismissed }
+        return (open.lastOrNull { it.value.signerKey.isNotBlank() } ?: open.lastOrNull())?.let { it.key to it.value.text }
+    }
 
     private companion object {
         const val MAX_ALARMS = 100
     }
 }
+
+/** True for an SOS sent before the one already alarming for the same sender: a late or replayed copy. */
+internal fun MeshViewModel.isOlderThanActiveSos(signer: SosSigner, sentAtMs: Long): Boolean =
+    (sosAlarms.ownersSignedBy(signer.key) + signer.owner)
+        .any { (sosAlarms.sentAtOf(it) ?: Long.MIN_VALUE) > sentAtMs }
 
 /**
  * Removes the SOS pin of [owner], and the banner if it shows that SOS. Callsigns are not compared: anyone can

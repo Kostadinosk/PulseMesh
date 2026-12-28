@@ -2132,6 +2132,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     internal val retiredNodes = com.kostadinosk.pulsemesh.util.RetiredNodes()
     internal val peerIdentity = PeerIdentityState()
     internal val sosAlarms = SosAlarms()
+    internal val portalSos = PortalSos()
     internal var announcedIdentity = AnnouncedIdentity.of(prefs)
     internal val lastKeyResyncSentMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 

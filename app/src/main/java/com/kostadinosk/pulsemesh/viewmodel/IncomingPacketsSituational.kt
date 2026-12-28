@@ -19,7 +19,7 @@ internal fun MeshViewModel.handleWaypoint(c: IncomingPacketContext): Boolean {
         }
         val wpTitle = wpObj?.optString("title")?.ifBlank { "Tactical Pin" } ?: packet.payload.ifBlank { "Tactical Pin" }
         val wpTypeStr = wpObj?.optString("type").orEmpty()
-        val wpType = runCatching { WaypointType.valueOf(wpTypeStr) }.getOrDefault(WaypointType.RALLY)
+        val wpType = unsignedPinType(wpTypeStr)
         val wpLat = wpObj?.optDouble("lat", packet.lat ?: 0.0) ?: (packet.lat ?: 0.0)
         val wpLon = wpObj?.optDouble("lon", packet.lng ?: 0.0) ?: (packet.lng ?: 0.0)
         val creator = wpObj?.optString("creator")?.ifBlank { effectiveCallsign } ?: effectiveCallsign
@@ -42,7 +42,7 @@ internal fun MeshViewModel.handleWaypoint(c: IncomingPacketContext): Boolean {
                 destId = "ALL",
                 sourceCallsign = effectiveCallsign,
                 type = PacketType.WAYPOINT,
-                content = "SHARED PIN [$wpTypeStr]: $wpTitle @ ${String.format("%.4f", wpLat)}, ${String.format("%.4f", wpLon)}",
+                content = "SHARED PIN [${wpType.name}]: $wpTitle @ ${String.format("%.4f", wpLat)}, ${String.format("%.4f", wpLon)}",
                 hops = receivedHops,
                 rssiDbm = resolvedRssiDbm,
                 transport = "Shared Map Pin",
@@ -72,6 +72,19 @@ internal fun MeshViewModel.handleWaypoint(c: IncomingPacketContext): Boolean {
     return true
 }
 
+/** Only a signed SOS may draw an SOS pin. A waypoint is not signed, so one that asks for it shows as a hazard. */
+internal fun unsignedPinType(name: String): WaypointType =
+    runCatching { WaypointType.valueOf(name) }.getOrDefault(WaypointType.RALLY)
+        .let { if (it == WaypointType.SOS) WaypointType.HAZARD else it }
+
+/** A pin that stays after a newer SOS without a position: it says when the sender was there. */
+private fun MeshViewModel.asLastKnown(pin: TacticalWaypoint, owner: String, callsign: String, mark: String): TacticalWaypoint {
+    val language = _uiState.value.appLanguage
+    val label = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, "last known", "τελευταία γνωστή")
+    val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(pin.timestamp))
+    return pin.copy(id = "SOS-$owner", title = "SOS: $callsign$mark ($label $time)", creatorCallsign = callsign)
+}
+
 /** Handles `"SOS"`. Returns false when the original code returned early (no web-state notify). */
 internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
     with(c) {
@@ -95,7 +108,19 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
         val alarmText = "SOS FROM $effectiveCallsign: ${packet.payload.ifBlank { "EMERGENCY DISTRESS" }}$mark"
         persistentChatManager.savePacket("channel_primary", sosPkt)
         // One sender has one alarm, also if an earlier one could not be matched to the contact.
-        (sosAlarms.ownersSignedBy(sosSigner.key) - owner).forEach { clearSosOf(it) }
+        val sameSender = (sosAlarms.ownersSignedBy(sosSigner.key) + owner).distinct()
+        // A late or replayed older SOS changes nothing that a newer one shows. It still rings.
+        if (isOlderThanActiveSos(sosSigner, packet.timestamp)) {
+            _uiState.update { it.copy(nodes = updatedNodes, activePeerCount = peerCount, packets = listOf(sosPkt) + it.packets) }
+            audioService.playSosAlarmPulse()
+            refreshConversationsList()
+            triggerHaptic(320)
+            return true
+        }
+        val olderPin = _uiState.value.waypoints
+            .filter { wp -> wp.type == WaypointType.SOS && sameSender.any { wp.id.equals("SOS-$it", ignoreCase = true) } }
+            .maxByOrNull { it.timestamp }
+        (sameSender - owner).forEach { clearSosOf(it) }
         val updatedWps = if (packet.lat != null && packet.lng != null && (packet.lat != 0.0 || packet.lng != 0.0)) {
             val sosWp = TacticalWaypoint(
                 id = "SOS-$owner",
@@ -108,10 +133,12 @@ internal fun MeshViewModel.handleSos(c: IncomingPacketContext): Boolean {
                 payloadHex = "0xSOS"
             )
             _uiState.value.waypoints.filterNot { it.id == sosWp.id } + sosWp
+        } else if (olderPin != null) {
+            _uiState.value.waypoints.filterNot { it.id == "SOS-$owner" } + asLastKnown(olderPin, owner, effectiveCallsign, mark)
         } else {
             _uiState.value.waypoints
         }
-        sosAlarms.add(owner, alarmText, sosSigner.key)
+        sosAlarms.add(owner, alarmText, sosSigner.key, packet.timestamp)
         _uiState.update {
             it.copy(
                 nodes = updatedNodes,
@@ -146,7 +173,11 @@ internal fun MeshViewModel.handleSosClear(c: IncomingPacketContext): Boolean {
     with(c) {
         _uiState.update { cur -> cur.copy(nodes = updatedNodes, activePeerCount = peerCount) }
         val signer = sosSigner ?: return true
-        (sosAlarms.ownersSignedBy(signer.key) + signer.owner).forEach { clearSosOf(it) }
+        val owners = (sosAlarms.ownersSignedBy(signer.key) + signer.owner).distinct()
+        // A clear cancels only what was sent before it, so an old one that is sent again cancels nothing newer.
+        val newer = owners.filter { (sosAlarms.sentAtOf(it) ?: Long.MIN_VALUE) > packet.timestamp }
+        (owners - newer.toSet()).forEach { clearSosOf(it) }
+        if (newer.isNotEmpty()) return true
         val clrPkt = MeshPacket(
             id = packet.packetId,
             sourceId = peerNode?.id ?: canonicalSrcId,

@@ -2311,12 +2311,15 @@ class AutoHotspotNegotiator(
         if (ttl <= 1) return
 
         val srcId = root.optString("srcId").ifBlank { root.optString("src") }
+        // No phone accepts an unsigned SOS, and 2.4.9 obeys an unsigned clear.
+        if (PeerKeyPolicy.isSosFamily(type) && root.optString("sig").isBlank()) return
         if (!allowHubRelayForSource(srcId)) return
 
         val pktId = root.optString("id").ifBlank { root.optString("packetId") }
         if (pktId.isNotBlank()) {
+            val copyKey = packetCopyKey(root, pktId, type, srcId)
             synchronized(hubForwardedPacketIds) {
-                if (hubForwardedPacketIds.contains(pktId)) return
+                if (hubForwardedPacketIds.contains(copyKey)) return
                 if (hubForwardedPacketIds.size >= HUB_DEDUP_LIMIT) {
                     val iter = hubForwardedPacketIds.iterator()
                     if (iter.hasNext()) {
@@ -2324,7 +2327,7 @@ class AutoHotspotNegotiator(
                         iter.remove()
                     }
                 }
-                hubForwardedPacketIds.add(pktId)
+                hubForwardedPacketIds.add(copyKey)
             }
         }
 

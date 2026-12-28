@@ -120,6 +120,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                     payload = b64,
                     ttl = 5,
                     hops = 1,
+                    sourceTransport = "WEB PORTAL",
                     timestamp = now
                 )
                 // skipWebPortalNotify = true because PulseMeshWebServer.handleClientSocket already notified SSE
@@ -148,21 +149,10 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                 }
             }
             "SOS_CLEAR" -> {
-                val wire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                    packetId = submitted.packetId,
-                    srcNodeId = srcId,
-                    srcCallsign = srcCallsign,
-                    dstNodeId = "ALL",
-                    type = "SOS_CLEAR",
-                    payload = submitted.text.ifBlank { "SOS CANCELLED by $srcCallsign" },
-                    ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-                    hops = 1,
-                    sourceTransport = "WEB PORTAL",
-                    timestamp = now
-                )
+                val content = submitted.text.ifBlank { "SOS CANCELLED by $srcCallsign" }
                 // A browser picks its own node ID, so it may clear only what the portal raised: never a
-                // pin, and never a radio SOS. The packet is unsigned, so other phones refuse it.
-                clearSosOf(PORTAL_SOS_OWNER)
+                // pin, and never a radio SOS.
+                clearPortalSos(submitted.clientNodeId, srcCallsign)
                 persistentChatManager.savePacket(
                     "channel_primary",
                     MeshPacket(
@@ -171,7 +161,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         destId = "ALL",
                         sourceCallsign = srcCallsign,
                         type = PacketType.TEXT,
-                        content = wire.payload,
+                        content = content,
                         hops = 1,
                         transport = "WEB PORTAL",
                         rawHexBadge = "[SOS_CLEAR | ${badgeText(srcId)}->ALL | WEB PORTAL]",
@@ -181,7 +171,6 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                 )
                 refreshConversationsList()
                 pulseMeshWebServer.notifyStateChanged()
-                sendOmniPacket(wire)
             }
             "QUICK_STATUS", "CALL_SPEAK" -> {
                 val wire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
@@ -220,7 +209,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
             "WAYPOINT" -> {
                 val lat = submitted.waypointLat ?: submitted.lat ?: return@launch
                 val lng = submitted.waypointLng ?: submitted.lng ?: return@launch
-                val wpType = runCatching { WaypointType.valueOf(submitted.waypointType) }.getOrDefault(WaypointType.RALLY)
+                val wpType = unsignedPinType(submitted.waypointType)
                 val title = submitted.waypointTitle.ifBlank { wpType.label }
                 val wpId = "wp_web_$now"
                 val wp = TacticalWaypoint(
@@ -275,62 +264,12 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         hops = 1,
                         lat = lat,
                         lng = lng,
+                        sourceTransport = "WEB PORTAL",
                         timestamp = now
                     )
                 )
             }
-            "SOS" -> {
-                // Receivers place the pin from the signed text only, so the position goes into it.
-                val lat = submitted.lat
-                val lng = submitted.lng
-                val positionSuffix = if (lat != null && lng != null && (lat != 0.0 || lng != 0.0)) {
-                    " @ ${com.kostadinosk.pulsemesh.service.SosLocation.label(lat, lng)}"
-                } else {
-                    ""
-                }
-                val content = submitted.text.ifBlank { "PRIORITY SOS FROM $srcCallsign (WEB PORTAL)" } + positionSuffix
-                val pkt = MeshPacket(
-                    id = submitted.packetId,
-                    sourceId = srcId,
-                    destId = "ALL",
-                    sourceCallsign = srcCallsign,
-                    type = PacketType.SOS,
-                    content = content,
-                    hops = 1,
-                    rssiDbm = -32,
-                    transport = "WEB PORTAL",
-                    rawHexBadge = "[SOS | ${badgeText(srcId)}->ALL | WEB PORTAL]",
-                    isIncoming = true,
-                    timestamp = now
-                )
-                persistentChatManager.savePacket("channel_primary", pkt)
-                sosAlarms.add(PORTAL_SOS_OWNER, content, signerKey = "")
-                _uiState.update {
-                    it.copy(
-                        packets = listOf(pkt) + it.packets,
-                        incomingSosAlert = content,
-                        incomingSosAlertNodeId = PORTAL_SOS_OWNER
-                    )
-                }
-                audioService.playSosAlarmPulse()
-                refreshConversationsList()
-                sendOmniPacket(
-                    com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                        packetId = submitted.packetId,
-                        srcNodeId = srcId,
-                        srcCallsign = srcCallsign,
-                        dstNodeId = "ALL",
-                        type = "SOS",
-                        payload = content,
-                        ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-                        hops = 1,
-                        lat = submitted.lat,
-                        lng = submitted.lng,
-                        timestamp = now
-                    )
-                )
-                triggerHaptic(160)
-            }
+            "SOS" -> raisePortalSos(submitted, srcId, srcCallsign, now)
             else -> {
                 val text = asTypedText(submitted.text.ifBlank { submitted.payload }.trim())
                 if (text.isBlank()) return@launch
@@ -398,6 +337,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         payload = wirePayload,
                         ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
                         hops = 1,
+                        sourceTransport = "WEB PORTAL",
                         groupId = if (isGroup) dstNodeId else "",
                         senderPubKey = submitted.publicKeyBase64.ifBlank { prefs.ecPublicKey },
                         timestamp = now
@@ -697,6 +637,7 @@ internal fun MeshViewModel.handleWebClientRegistrationImpl(reg: com.kostadinosk.
             srcNodeId = cleanId,
             srcCallsign = reg.callsign,
             dstNodeId = "BROADCAST",
+            sourceTransport = "WEB PORTAL",
             type = if (reg.lat != null && reg.lng != null) "GPS_BEACON" else "HEARTBEAT",
             payload = "PulseMesh Web Portal Client",
             ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
