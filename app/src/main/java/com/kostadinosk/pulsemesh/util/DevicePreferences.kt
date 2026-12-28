@@ -323,6 +323,10 @@ class DevicePreferences(context: Context) {
         else prefs.getLong("inbox_held_from", 0L)
         set(value) = prefs.edit().putLong("inbox_held_from", value).putLong("inbox_held_at", System.currentTimeMillis()).apply()
 
+    var inboxHeldRows: Int
+        get() = prefs.getInt("inbox_held_rows", 0)
+        set(value) = prefs.edit().putInt("inbox_held_rows", value).apply()
+
     var unsavedRecoveryKey: String
         get() = prefs.getString(UNSAVED_RECOVERY, null)?.let { KeystoreMasterKeyManager.unwrapString(appContext, it) }.orEmpty()
         set(value) {

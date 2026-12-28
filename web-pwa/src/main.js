@@ -1472,6 +1472,14 @@ async function boot() {
         pubKeyB64: state.pubKeyB64,
         storage: localStorage,
         decrypt: decryptInboxEnvelope,
+        isKeyReplaced: async () => {
+          try {
+            const record = await lookupPublicUser(DEFAULT_CLOUDFLARE_RELAY, user);
+            return Boolean(record) && record.publicKeyBase64 !== state.pubKeyB64;
+          } catch {
+            return null;
+          }
+        },
         handle: async (plain) => {
           if (!plain.startsWith("{")) return;
           let inner;

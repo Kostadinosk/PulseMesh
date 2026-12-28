@@ -780,31 +780,54 @@ async function testUndecryptableInboxRowsStayOnRelay() {
   const { drainInbox } = await import("../src/net/inbox.js");
   const store = new Map();
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-  let rows = [1, 2, 3].map((id) => ({ id, envelope: id === 2 ? "new-key" : "old-key" }));
+  let rows = [];
+  const add = (from, to, envelope) => { for (let id = from; id <= to; id++) rows.push({ id, envelope }); };
+  const ids = () => rows.map((r) => r.id);
   const fetchImpl = async (url, init) => {
     const u = new URL(url);
     if (init.method === "DELETE") {
       rows = rows.filter((r) => r.id > Number(u.searchParams.get("upToId")));
       return new Response("{}");
     }
-    return new Response(JSON.stringify({ messages: rows.filter((r) => r.id > Number(u.searchParams.get("after"))) }));
+    return new Response(JSON.stringify({ messages: rows.filter((r) => r.id > Number(u.searchParams.get("after"))).slice(0, 100) }));
   };
-  const delivered = [];
-  const drain = (key) => drainInbox({
+  let delivered = 0;
+  let replaced = false;
+  const drain = (key = "old-key") => drainInbox({
     relayBase: "https://relay.test", user: "alice", authToken: "t", privKeyB64: key, pubKeyB64: `${key}-pub`, storage, fetchImpl,
     decrypt: async (envelope, priv) => (envelope === priv ? "{}" : null),
-    handle: async () => delivered.push(key)
+    handle: async () => delivered++,
+    isKeyReplaced: async () => replaced
   });
-  assert.equal((await drain("old-key")).held, true);
-  assert.deepEqual(rows.map((r) => r.id), [2, 3], "nothing from the unreadable row on is deleted");
-  assert.equal(delivered.length, 2);
-  assert.equal((await drain("old-key")).held, true);
-  assert.equal(delivered.length, 2, "not delivered twice");
-  delivered.length = 0;
-  // Signed in again: the held row is read again with the new key.
+
+  add(1, 1, "junk");
+  add(2, 2, "old-key");
+  assert.equal((await drain()).held, false);
+  assert.deepEqual(ids(), [], "junk under the account's own key does not block");
+
+  replaced = null;
+  add(3, 3, "new-key");
+  await drain();
+  replaced = true;
+  assert.deepEqual(ids(), [3], "not dropped while the relay cannot say");
+
+  add(4, 4, "old-key");
+  delivered = 0;
+  assert.equal((await drain()).held, true);
+  assert.deepEqual(ids(), [3, 4]);
+  await drain();
+  assert.equal(delivered, 1, "not delivered twice");
+  // Signed in again: the held row is read with the new key.
+  replaced = false;
+  delivered = 0;
   await drain("new-key");
-  assert.ok(delivered.length >= 1);
-  assert.ok(!rows.some((r) => r.id === 2), "read now, so it is deleted");
+  assert.equal(delivered, 1);
+  assert.deepEqual(ids(), []);
+
+  replaced = true;
+  add(5, 260, "junk");
+  for (let i = 0; i < 3; i++) await drain("new-key");
+  assert.deepEqual(ids(), [], "the hold is bounded");
   console.log("PASS testUndecryptableInboxRowsStayOnRelay");
 }
 

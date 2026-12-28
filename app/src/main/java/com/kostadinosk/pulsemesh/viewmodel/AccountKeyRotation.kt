@@ -150,6 +150,16 @@ internal suspend fun MeshViewModel.relayStoresNodeId(username: String): Boolean?
 internal fun MeshViewModel.isOwnRelayKey(username: String, relayKey: String): Boolean = relayKey == prefs.ecPublicKey ||
     prefs.getUsernameClaim(username)?.takeIf { it.pinVault.isNotBlank() }?.publicKeyBase64 == relayKey
 
+/** Null: the relay could not be asked. */
+internal suspend fun MeshViewModel.isRelayKeyReplaced(): Boolean? {
+    val record = fetchRelayRecord(TacticalE2eeManager.normalizeUsername(prefs.claimedUsername))
+    return when (record.code) {
+        404 -> false
+        in 200..299 -> record.publicKey != prefs.ecPublicKey
+        else -> null
+    }
+}
+
 internal fun MeshViewModel.askToSignInAgain() = _uiState.update { it.copy(needsSignInAgain = true) }
 
 internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRotationResult {

@@ -684,6 +684,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         previousPrivateKeys = { prefs.previousPrivateKeys() },
         getInboxHeldFrom = { prefs.inboxHeldFrom },
         setInboxHeldFrom = { prefs.inboxHeldFrom = it },
+        getInboxHeldRows = { prefs.inboxHeldRows },
+        setInboxHeldRows = { prefs.inboxHeldRows = it },
+        isRelayKeyReplaced = { isRelayKeyReplaced() },
         onDirectPacketStored = { id -> markOutgoingRelayed(id) },
         onInternetRestored = {
             if (prefs.isUsernameOnHold && _uiState.value.isInternetEnabled) {

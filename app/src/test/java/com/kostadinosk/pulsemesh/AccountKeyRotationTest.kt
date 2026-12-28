@@ -435,7 +435,7 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
     }
 
     @Test
-    fun `messages that wait for the old key arrive and what cannot be opened stays on the relay`() {
+    fun `messages that wait for the old key arrive and junk does not block the inbox`() {
         val vm = signedUp()
         val kim = phone()
         val oldId = vm.uiState.value.localNodeId
@@ -450,7 +450,40 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
         inbox += 3L to envelope
         vm.await { vm.meshNetworkService.pollCustomRelayInboxOnce(DevicePreferences.testRelayUrl!!, "ann") }
         waitFor("delivered") { "sent before the rotation" in vm.allIncomingDms() }
-        assertEquals("what cannot be opened is still there", listOf(2L, 3L), inbox.map { it.first })
+        waitFor("acknowledged") { inbox.isEmpty() }
+        assertEquals("junk under the account's own key is dropped", 3L, acked.max())
+    }
+
+    private fun sealed(key: String, id: String = "x") =
+        TacticalE2eeManager.encryptUsernameInboxEnvelope("{\"id\":\"$id\"}", key, "ann")
+
+    private fun MeshViewModel.poll() = await { meshNetworkService.pollCustomRelayInboxOnce(DevicePreferences.testRelayUrl!!, "ann") }
+
+    @Test
+    fun `rows sealed to a key another phone made are held, but not without limit`() {
+        val vm = signedUp()
+        val other = phone().pk
+        relayRecord().put("publicKeyBase64", other)
+        inbox += 1L to sealed(vm.prefs.ecPublicKey)
+        inbox += 2L to sealed(other)
+        inbox += 3L to sealed(vm.prefs.ecPublicKey)
+        vm.poll()
+        assertEquals(listOf(2L, 3L), inbox.map { it.first })
+        val junk = sealed(other)
+        (4L..210L).forEach { inbox += it to junk }
+        vm.poll()
+        assertEquals(emptyList<Long>(), inbox.map { it.first })
+    }
+
+    @Test
+    fun `with the internet off nothing is held or passed over`() {
+        val vm = signedUp()
+        inbox += 1L to sealed(vm.prefs.ecPublicKey)
+        vm.toggleInternetEnabled(false)
+        vm.poll()
+        assertEquals(0L, vm.prefs.lastUsernameInboxCursor)
+        assertEquals(0L, vm.prefs.inboxHeldFrom)
+        assertEquals(listOf(1L), inbox.map { it.first })
     }
 
     @Test
