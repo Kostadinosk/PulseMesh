@@ -685,6 +685,97 @@ async function testAccountClaimFitsRelayLimits() {
   console.log("PASS testAccountClaimFitsRelayLimits");
 }
 
+// The realtime socket is opened with a single-use login code, never with the account token in the URL.
+async function testRealtimeLoginUsesSingleUseCodes() {
+  const { buildRealtimeUrl, createCloudflareRealtimeClient } = await import("../src/net/cloudflareRealtime.js");
+  const dr = await import("../src/crypto/doubleRatchet.js");
+  const keys = await dr.generateIdentityKeyPair();
+  const nonces = [];
+  let challengeStatus = 200;
+  const fetchImpl = async (url, init) => {
+    assert.equal(url, "https://relay.test/v1/users/alice/challenge");
+    assert.equal(init.method, "POST");
+    const nonce = `nonce-number-${nonces.length}-abcdefgh`;
+    if (challengeStatus === 200) nonces.push(nonce);
+    return new Response(JSON.stringify({ nonce }), { status: challengeStatus });
+  };
+  const url = new URL(await buildRealtimeUrl({
+    relayBase: "https://relay.test", username: "alice", privKeyB64: keys.privKeyB64, room: "inbox:alice", fetchImpl
+  }));
+  assert.equal(url.protocol, "wss:");
+  assert.equal(url.pathname, "/v1/realtime/ws");
+  assert.equal(url.searchParams.get("token"), null);
+  assert.equal(url.searchParams.get("nonce"), nonces[0]);
+  assert.equal(url.searchParams.get("room"), "inbox:alice");
+  const pub = crypto.createPublicKey({ key: Buffer.from(keys.pubKeyB64, "base64"), format: "der", type: "spki" });
+  const sig = Buffer.from(url.searchParams.get("sig"), "base64");
+  const signed = Buffer.from(`PM_AUTH_CHALLENGE|alice|${nonces[0]}`);
+  assert.ok(
+    crypto.verify("sha256", signed, { key: pub, dsaEncoding: sig[0] === 0x30 ? "der" : "ieee-p1363" }, sig),
+    "the signature verifies"
+  );
+
+  const realSocket = globalThis.WebSocket;
+  const realTimeout = globalThis.setTimeout;
+  const sockets = [];
+  const delays = [];
+  const timers = [];
+  globalThis.WebSocket = class {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    constructor(u) { this.url = u; this.readyState = 0; sockets.push(this); }
+    send() {}
+    close() { this.readyState = 3; this.onclose?.(); }
+  };
+  globalThis.setTimeout = (fn, ms) => {
+    if (ms < 1000) return realTimeout(fn, ms);
+    delays.push(ms);
+    timers.push(fn);
+    return 0;
+  };
+  const settle = () => new Promise((r) => realTimeout(r, 100));
+  const statuses = [];
+  const client = createCloudflareRealtimeClient({
+    relayBase: "https://relay.test",
+    getCredentials: () => ({ username: "alice", authToken: "secret-token", privKeyB64: keys.privKeyB64 }),
+    onStatus: (s) => statuses.push(s),
+    fetchImpl
+  });
+  try {
+    client.connect();
+    client.connect();
+    await settle();
+    assert.equal(sockets.length, 1, "two connects open one socket");
+    assert.ok(!sockets[0].url.includes("secret-token"));
+    sockets[0].close();
+    assert.deepEqual(delays, [2000]);
+    timers.pop()();
+    await settle();
+    assert.equal(sockets.length, 2);
+    assert.notEqual(new URL(sockets[1].url).searchParams.get("nonce"), new URL(sockets[0].url).searchParams.get("nonce"));
+    client.disconnect();
+
+    delays.length = 0;
+    challengeStatus = 429;
+    client.connect();
+    await settle();
+    assert.equal(sockets.length, 2, "no socket without a login code");
+    assert.equal(delays.length, 1, "a failed challenge waits and tries again");
+    client.disconnect();
+
+    challengeStatus = 200;
+    client.connect();
+    client.disconnect();
+    await settle();
+    assert.equal(sockets.length, 2, "disconnect while the challenge is loading opens nothing");
+    assert.equal(statuses.at(-1), "offline");
+  } finally {
+    globalThis.WebSocket = realSocket;
+    globalThis.setTimeout = realTimeout;
+  }
+  console.log("PASS testRealtimeLoginUsesSingleUseCodes");
+}
+
 async function testSealedSignalForChannelRoom() {
   const dr = await import("../src/crypto/doubleRatchet.js");
   assert.equal(dr.sealedNodeLabel("0xA1B2C3D4"), "node-a1b2c3d4");
@@ -735,6 +826,7 @@ await testCallSignatureInteropWithAndroid();
 await testOutboxStoreAndForward();
 await testRefusedInboxPostStaysWaiting();
 await testAccountClaimFitsRelayLimits();
+await testRealtimeLoginUsesSingleUseCodes();
 await testCalls();
 await testWalkieAndChannel();
 await testPeerKeyRules();

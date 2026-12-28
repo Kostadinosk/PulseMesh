@@ -30,8 +30,7 @@ import {
   createCloudflareRealtimeClient,
   lookupPublicUser,
   normalizeUsername,
-  recoverUsernameAccount,
-  updateAccountVaultPassphrase
+  recoverUsernameAccount
 } from "./net/cloudflareRealtime.js";
 import {
   disableWebPush,
@@ -1423,7 +1422,7 @@ async function boot() {
   // Cloudflare Durable Objects Realtime WebSocket Client
   const cfRealtime = createCloudflareRealtimeClient({
     relayBase: DEFAULT_CLOUDFLARE_RELAY,
-    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken }),
+    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken, privKeyB64: state.privKeyB64 }),
     onStatus: (st) => {
       cfStatus = st;
       updateTransportPill();
@@ -1614,7 +1613,7 @@ async function boot() {
 
   const cfChannel = createCloudflareRealtimeClient({
     relayBase: DEFAULT_CLOUDFLARE_RELAY,
-    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken }),
+    getCredentials: () => ({ username: state.claimedUsername, authToken: state.authToken, privKeyB64: state.privKeyB64 }),
     onStatus: (st) => {
       channelStatus = st;
       updateTransportPill();
@@ -2727,38 +2726,6 @@ async function boot() {
     refreshRelayRecord();
     cfRealtime.connect();
     startChannelRoom().then(() => setTimeout(sendChannelPresence, 1500));
-    const savedCfg = loadConfig();
-    const vaultUpgradeDialog = document.getElementById("vaultUpgradeDialog");
-    const vaultUpgradeForm = document.getElementById("vaultUpgradeForm");
-    const vaultUpgradeInput = document.getElementById("vaultUpgradeInput");
-    const vaultUpgradeStatus = document.getElementById("vaultUpgradeStatus");
-    document.getElementById("vaultUpgradeLaterBtn")?.addEventListener("click", () => vaultUpgradeDialog?.close());
-    vaultUpgradeForm?.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const nextPass = String(vaultUpgradeInput?.value || "").trim();
-      if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("reencrypting");
-      try {
-        const upRes = await updateAccountVaultPassphrase({
-          relayBase: DEFAULT_CLOUDFLARE_RELAY,
-          username: state.claimedUsername,
-          authToken: state.authToken,
-          nodeId: state.nodeId,
-          displayName: state.callsign,
-          privKeyB64: state.privKeyB64,
-          pubKeyB64: state.pubKeyB64,
-          newPassphrase: nextPass
-        });
-        saveConfig({ vaultPassphraseV3Upgraded: true });
-        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("upgraded", { name: upRes.username, key: upRes.recoveryKey });
-        setTimeout(() => vaultUpgradeDialog?.close(), 1200);
-      } catch (err) {
-        if (vaultUpgradeStatus) vaultUpgradeStatus.textContent = t("errorMsg", { err: err?.message || t("updateFailed") });
-      }
-    });
-    // The upgrade popup is retired: existing accounts keep unlocking with their current passphrase.
-    if (false && !savedCfg.vaultPassphraseV3Upgraded && vaultUpgradeDialog && !vaultUpgradeDialog.open) {
-      vaultUpgradeDialog.showModal();
-    }
   }
 }
 

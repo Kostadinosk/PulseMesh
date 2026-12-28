@@ -142,65 +142,6 @@ export async function claimUsernameAccount({
   return { username: norm, recoveryKey, authToken };
 }
 
-export async function updateAccountVaultPassphrase({
-  relayBase = DEFAULT_CLOUDFLARE_RELAY,
-  username,
-  authToken,
-  nodeId,
-  displayName,
-  privKeyB64,
-  pubKeyB64,
-  newPassphrase,
-  claimedAt = Date.now()
-}) {
-  const norm = normalizeUsername(username);
-  if (norm.length < 3) throw new Error(t("userLen"));
-  const cleanPass = String(newPassphrase || "").trim();
-  if (!isValidUniversalAccountSecret(cleanPass)) {
-    throw new Error(t("pass12"));
-  }
-  const saltBytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  const saltHex = Array.from(saltBytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  const recoveryKey = generateRecoveryKey();
-  const unlockProof = await deriveVaultUnlockProof(norm, cleanPass);
-  const unlockVerifierHash = await sha256LowerHex(`PM_VAULT_PROOF_V3:${unlockProof}`);
-  const vaultPayload = {
-    priv: privKeyB64,
-    pub: pubKeyB64,
-    nid: nodeId,
-    dn: displayName || `@${norm}`,
-    tok: authToken || "",
-    rk: recoveryKey,
-    ep: 1
-  };
-  const pinVault = await encryptAccountVault(norm, saltHex, cleanPass, vaultPayload);
-  const recoveryVault = await encryptAccountVault(norm, saltHex, normalizeRecoveryKey(recoveryKey), vaultPayload);
-  const canonical = `PM_CLAIM_V2|${norm}|${nodeId}|${pubKeyB64}|${claimedAt}`;
-  const sig = await signMessageWithEcKey(privKeyB64, canonical);
-
-  const res = await fetch(`${relayBase}/v1/users/${encodeURIComponent(norm)}`, {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      "X-PulseMesh-Auth": String(authToken || "")
-    },
-    body: JSON.stringify({
-      nodeId,
-      displayName: displayName || `@${norm}`,
-      publicKeyBase64: pubKeyB64,
-      pinVault,
-      recoveryVault,
-      unlockVerifierHash,
-      sig
-    })
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(body.error || `HTTP ${res.status}`);
-  }
-  return { ok: true, username: norm, recoveryKey };
-}
-
 export async function recoverUsernameAccount({
   relayBase = DEFAULT_CLOUDFLARE_RELAY,
   username,
@@ -268,13 +209,25 @@ export async function fetchTurnIceServers({
   return fallback;
 }
 
+// A socket cannot send headers, and a token in the URL ends up in logs: it is opened with a signed one-time code.
+export async function buildRealtimeUrl({ relayBase, username, privKeyB64, room, fetchImpl = fetch }) {
+  const res = await fetchImpl(`${relayBase}/v1/users/${encodeURIComponent(username)}/challenge`, { method: "POST" });
+  const { nonce } = res.ok ? await res.json() : {};
+  if (!nonce) throw new Error(`HTTP ${res.status}`);
+  const sig = await signMessageWithEcKey(privKeyB64, `PM_AUTH_CHALLENGE|${username}|${nonce}`);
+  const query = new URLSearchParams({ username, nonce, sig, room });
+  return `${relayBase.replace(/^http/, "ws")}/v1/realtime/ws?${query}`;
+}
+
 export function createCloudflareRealtimeClient({
   relayBase = DEFAULT_CLOUDFLARE_RELAY,
   getCredentials,
   onMessage,
-  onStatus
+  onStatus,
+  fetchImpl
 }) {
   let ws = null;
+  let opening = null;
   let reconnectTimer = null;
   let pingTimer = null;
   let closedByUser = false;
@@ -324,6 +277,7 @@ export function createCloudflareRealtimeClient({
     if (pingTimer) clearInterval(pingTimer);
     reconnectTimer = null;
     pingTimer = null;
+    opening = null;
     if (ws) {
       try { ws.close(); } catch {}
       ws = null;
@@ -331,20 +285,46 @@ export function createCloudflareRealtimeClient({
     onStatus?.("offline");
   }
 
-  function connect(room = "") {
+  function retryLater(room) {
+    if (closedByUser) return;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => {
+      retryMs = Math.min(retryMs * 2, 30000);
+      connect(room);
+    }, retryMs);
+  }
+
+  async function connect(room = "") {
     closedByUser = false;
     lastRoom = room;
     const creds = getCredentials?.();
-    if (!creds || !creds.username || !creds.authToken) {
+    if (!creds || !creds.username || !creds.authToken || !creds.privKeyB64) {
       onStatus?.("idle");
       return;
     }
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
 
-    const wsBase = relayBase.replace(/^http/, "ws");
-    const targetRoom = room || `inbox:${creds.username}`;
-    const url = `${wsBase}/v1/realtime/ws?username=${encodeURIComponent(creds.username)}&token=${encodeURIComponent(creds.authToken)}&room=${encodeURIComponent(targetRoom)}`;
+    if (opening) return;
+    const attempt = (opening = {});
     onStatus?.("connecting");
+    let url = "";
+    try {
+      url = await buildRealtimeUrl({
+        relayBase,
+        username: creds.username,
+        privKeyB64: creds.privKeyB64,
+        room: room || `inbox:${creds.username}`,
+        fetchImpl
+      });
+    } catch {}
+    // Disconnected meanwhile.
+    if (opening !== attempt) return;
+    opening = null;
+    if (!url) {
+      onStatus?.("disconnected");
+      retryLater(room);
+      return;
+    }
 
     try {
       ws = new WebSocket(url);
@@ -369,12 +349,7 @@ export function createCloudflareRealtimeClient({
         if (pingTimer) clearInterval(pingTimer);
         pingTimer = null;
         onStatus?.("disconnected");
-        if (!closedByUser) {
-          reconnectTimer = setTimeout(() => {
-            retryMs = Math.min(retryMs * 2, 30000);
-            connect(room);
-          }, retryMs);
-        }
+        retryLater(room);
       };
       ws.onerror = () => {
         try { ws?.close(); } catch {}
