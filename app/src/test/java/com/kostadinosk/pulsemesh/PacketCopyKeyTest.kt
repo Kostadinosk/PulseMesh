@@ -41,6 +41,6 @@ class PacketCopyKeyTest {
 
     @Test
     fun otherPacketsAreKnownByTheirId() {
-        assertEquals("s1", packetCopyKey(packet.copy(packetId = "s1", type = "SOS")))
+        assertEquals("w1", packetCopyKey(packet.copy(packetId = "w1", type = "WAYPOINT")))
     }
 }
