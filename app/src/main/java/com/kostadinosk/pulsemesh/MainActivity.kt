@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Dialog
 import com.kostadinosk.pulsemesh.ui.theme.*
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.dismissDuressPinRemovedNotice
 import com.kostadinosk.pulsemesh.viewmodel.endPortalSos
 import com.kostadinosk.pulsemesh.viewmodel.acceptGroupRequest
 import com.kostadinosk.pulsemesh.viewmodel.declineGroupRequest
@@ -1175,6 +1176,21 @@ class MainActivity : FragmentActivity() {
                         showRotateKeys = false
                         viewModel.dismissKeyRotationFinish()
                     }
+                }
+
+                if (state.showDuressPinRemovedNotice) {
+                    val notice: (String, String) -> String = { en, el -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, en, el) }
+                    AlertDialog(
+                        onDismissRequest = { viewModel.dismissDuressPinRemovedNotice() },
+                        title = { Text(notice("Duress PIN turned off", "Το PIN εξαναγκασμού απενεργοποιήθηκε")) },
+                        text = {
+                            Text(notice(
+                                "It was, or may have been, the same as an App Lock PIN, so typing it from habit could erase everything. You can set a new one in Settings, Security.",
+                                "Ήταν, ή μπορεί να ήταν, ίδιο με PIN κλειδώματος, οπότε αν το πληκτρολογούσατε από συνήθεια θα μπορούσαν να σβηστούν όλα. Ορίστε νέο στις Ρυθμίσεις, Ασφάλεια."
+                            ))
+                        },
+                        confirmButton = { TextButton(onClick = { viewModel.dismissDuressPinRemovedNotice() }) { Text("OK") } }
+                    )
                 }
 
                 if (state.needsSignInAgain) {

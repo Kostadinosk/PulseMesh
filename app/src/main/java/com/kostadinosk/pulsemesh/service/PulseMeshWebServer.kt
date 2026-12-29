@@ -275,6 +275,9 @@ class PulseMeshWebServer(
     /** True if a guest took this ID here. */
     fun isGuestId(nodeId: String): Boolean = guestPrefs().contains(PeerKeyPolicy.idHex(nodeId))
 
+    /** For the emergency wipe: the list has file names and senders. */
+    fun forgetSharedFiles() = sharedFilesIndex.clear()
+
     fun forgetGuests() {
         clientTokenBindings.clear()
         guestPrefs().edit().clear().commit()

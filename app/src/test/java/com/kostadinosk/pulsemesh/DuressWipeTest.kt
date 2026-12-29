@@ -96,6 +96,56 @@ class DuressWipeTest {
         assertEquals(1, vm.secretCount())
     }
 
+    /** As 2.4.9 could leave it: a duress PIN that was never compared with the app lock PIN. */
+    private fun upgradedPhone(duress: String = "1357") = lockedPhone(duress = null).also {
+        it.prefs.duressPinHash = it.hashDuressPin(duress)
+    }
+
+    private fun assertDisarmed(vm: MeshViewModel) {
+        assertEquals("", vm.prefs.duressPinHash)
+        assertFalse(vm.uiState.value.hasDuressPin)
+        assertTrue(vm.uiState.value.showDuressPinRemovedNotice)
+        assertTrue("shown after a restart too", testPhone(app).uiState.value.showDuressPinRemovedNotice)
+    }
+
+    @Test
+    fun `an unlock with a PIN that is also the duress PIN turns the duress PIN off`() {
+        val vm = upgradedPhone()
+        assertTrue(vm.unlockAppWithPin("1357"))
+        assertDisarmed(vm)
+        assertTrue(vm.setAppLockPin("5678"))
+        vm.appLockManager.lockNow()
+        assertFalse(vm.unlockAppWithPin("1357"))
+        assertEquals(1, vm.secretCount())
+    }
+
+    @Test
+    fun `replacing an app lock PIN that was never compared turns the duress PIN off`() {
+        // The session was opened by biometrics: the old PIN was not typed.
+        val vm = upgradedPhone()
+        assertTrue(vm.setAppLockPin("5678"))
+        assertDisarmed(vm)
+        vm.appLockManager.lockNow()
+        assertFalse(vm.unlockAppWithPin("1357"))
+        assertEquals(1, vm.secretCount())
+    }
+
+    @Test
+    fun `saving the app lock PIN again when it is the duress PIN turns the duress PIN off`() {
+        val vm = upgradedPhone()
+        assertTrue(vm.setAppLockPin("1357"))
+        assertDisarmed(vm)
+    }
+
+    @Test
+    fun `a duress PIN known to differ stays on through unlocks and a new app lock PIN`() {
+        for (vm in listOf(lockedPhone(), upgradedPhone("9911").also { assertTrue(it.unlockAppWithPin("1357")) })) {
+            assertTrue(vm.setAppLockPin("5678"))
+            assertTrue(vm.uiState.value.hasDuressPin)
+            assertFalse(vm.uiState.value.showDuressPinRemovedNotice)
+        }
+    }
+
     @Test
     fun `the wipe leaves no contacts, files, keys or account state`() {
         val vm = lockedPhone()
@@ -108,6 +158,8 @@ class DuressWipeTest {
         val blob = MediaBlobStore(app).storeEncryptedBlob(byteArrayOf(1, 2, 3)).first
         val shared = File(app.filesDir, "pulsemesh_shared_files").apply { mkdirs() }.resolve("plan.pdf").apply { writeText("x") }
         val voice = File(app.cacheDir, "pulsemesh_voice_notes").apply { mkdirs() }.resolve("rec.m4a").apply { writeText("x") }
+        vm.pulseMeshWebServer.addLocalSharedFile("medical.pdf", byteArrayOf(1), "Kim")
+        assertEquals(1, vm.pulseMeshWebServer.listSharedFiles().size)
         vm.prefs.unsavedRecoveryKey = "PMRK-SECRET"
         vm._uiState.value = vm._uiState.value.copy(
             unsavedRecoveryKey = "PMRK-SECRET", accountRecoveryKey = "PMRK-SECRET", needsSignInAgain = true,
@@ -120,6 +172,7 @@ class DuressWipeTest {
         assertNull(MediaBlobStore(app).readDecryptedBlob(blob))
         assertFalse(shared.exists())
         assertFalse(voice.exists())
+        assertEquals(emptyList<Any>(), vm.pulseMeshWebServer.listSharedFiles())
         val state = vm.uiState.value
         assertEquals("", state.unsavedRecoveryKey)
         assertEquals("", state.accountRecoveryKey)

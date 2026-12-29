@@ -2080,6 +2080,15 @@ class DevicePreferences(context: Context) {
         get() = prefs.getInt("message_burn_ttl_seconds", 0)
         set(value) = prefs.edit().putInt("message_burn_ttl_seconds", value.coerceAtLeast(0)).apply()
 
+    /** The duress PIN was compared with the app lock PIN and differs. 2.4.9 saved PINs without comparing them. */
+    var isDuressPinDistinct: Boolean
+        get() = prefs.getBoolean("duress_pin_distinct", false)
+        set(value) = prefs.edit().putBoolean("duress_pin_distinct", value).apply()
+
+    var isDuressPinRemovedNoticePending: Boolean
+        get() = prefs.getBoolean("duress_pin_removed_notice", false)
+        set(value) = prefs.edit().putBoolean("duress_pin_removed_notice", value).apply()
+
     var duressPinHash: String
         get() = prefs.getString("duress_pin_hash", "") ?: ""
         set(value) = prefs.edit().putString("duress_pin_hash", value.trim()).apply()
@@ -2257,7 +2266,7 @@ class DevicePreferences(context: Context) {
 
 private val KEPT_ON_DURESS = setOf(
     "app_language", "app_theme", "is_simple_mode", "first_launch_done", "first_run_guide_dismissed",
-    "biometric_unlock_enabled", "duress_pin_hash", "is_internet_enabled", "pure_off_grid", "username_relay_url",
+    "biometric_unlock_enabled", "duress_pin_hash", "duress_pin_distinct", "is_internet_enabled", "pure_off_grid", "username_relay_url",
     "relay_server_list_json", "location_privacy_v218_prompt_acked", "vault_passphrase_v3_upgraded",
     "app_wide_channel_key_applied_v1", "local_accounts_filled"
 )

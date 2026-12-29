@@ -243,6 +243,8 @@ data class MeshUiState(
     val stepCount: Int = 0,
     val messageBurnTtlSeconds: Int = 0,
     val hasDuressPin: Boolean = false,
+    /** The duress PIN was turned off and the user has not seen that yet. */
+    val showDuressPinRemovedNotice: Boolean = false,
     val p2pTileSyncStatus: String = "Ready to beam cached map tiles over local mesh",
 
     // Wi-Fi Direct Embedded Web Portal & High-Visibility SOS State
@@ -453,6 +455,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             breadcrumbs = prefs.loadBreadcrumbs(),
             messageBurnTtlSeconds = prefs.messageBurnTtlSeconds,
             hasDuressPin = prefs.duressPinHash.isNotBlank(),
+            showDuressPinRemovedNotice = prefs.isDuressPinRemovedNoticePending,
             appLanguage = prefs.appLanguage,
             quickStatusVoiceEnabled = prefs.quickStatusVoiceEnabled,
             iceBloodType = prefs.iceBloodType,
@@ -4336,7 +4339,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The PIN of the lock screen. The app lock PIN wins; only then can the duress PIN wipe. */
     fun unlockAppWithPin(pin: String): Boolean {
-        if (appLockManager.unlockWithPin(pin)) return true
+        if (appLockManager.unlockWithPin(pin)) {
+            if (prefs.duressPinHash == hashDuressPin(pin.trim())) removeDuressPin() else prefs.isDuressPinDistinct = true
+            return true
+        }
         if (!verifyOrTriggerDuressWipe(pin)) return false
         appLockManager.unlockAfterDuressWipe()
         return true
@@ -4352,6 +4358,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (clean.length < 4 || appLockManager.isAppLockPin(clean)) return false
         prefs.duressPinHash = hashDuressPin(clean)
+        prefs.isDuressPinDistinct = true
         _uiState.update { it.copy(hasDuressPin = true) }
         triggerHaptic(40)
         return true
@@ -4819,9 +4826,13 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     /** False if the PIN is not valid or is the duress PIN, which would then never wipe. */
     fun setAppLockPin(pin: String): Boolean {
-        if (prefs.duressPinHash == hashDuressPin(pin.trim())) return false
+        val isDuressPin = prefs.duressPinHash == hashDuressPin(pin.trim())
+        // Equal to the app lock PIN as it is: saved by 2.4.9, and the duress PIN goes instead.
+        if (isDuressPin && !appLockManager.isAppLockPin(pin)) return false
         return runCatching {
             appLockManager.setAppLockPin(pin)
+            // The old PIN may have been the duress PIN, which would now wipe when typed from habit.
+            if (prefs.duressPinHash.isNotBlank() && (isDuressPin || !prefs.isDuressPinDistinct)) removeDuressPin()
             _uiState.update {
                 it.copy(
                     hasAppLockPin = true,

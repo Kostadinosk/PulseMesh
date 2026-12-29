@@ -27,6 +27,7 @@ internal fun MeshViewModel.wipeForDuress() {
     securityController.clearAllRatchetSessions()
     securityController.forgetOpenedFirstMessages()
     pulseMeshWebServer.forgetGuests()
+    pulseMeshWebServer.forgetSharedFiles()
     peersBackingMap.clear()
     peerIdentity.clearGroups()
     unreadCountsByThread.clear()
@@ -109,4 +110,15 @@ internal fun MeshViewModel.wipeForDuress() {
     // Last: neither may stop the wipe if it fails.
     NotificationManagerCompat.from(app).cancelAll()
     pulseMeshWebServer.stop()
+}
+
+internal fun MeshViewModel.removeDuressPin() {
+    prefs.duressPinHash = ""
+    prefs.isDuressPinRemovedNoticePending = true
+    _uiState.update { it.copy(hasDuressPin = false, showDuressPinRemovedNotice = true) }
+}
+
+fun MeshViewModel.dismissDuressPinRemovedNotice() {
+    prefs.isDuressPinRemovedNoticePending = false
+    _uiState.update { it.copy(showDuressPinRemovedNotice = false) }
 }
