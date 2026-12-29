@@ -18,8 +18,6 @@ internal fun MeshViewModel.wipeForDuress() {
     isRelayIdentityChecked = false
     pendingAckFailoverJobs.values.forEach { it.cancel() }
     pendingAckFailoverJobs.clear()
-    runCatching { pulseMeshWebServer.stop() }
-    runCatching { NotificationManagerCompat.from(app).cancelAll() }
 
     persistentChatManager.wipeAllHistoryForDuress()
     prefs.wipeSensitiveVaultForDuress()
@@ -108,4 +106,7 @@ internal fun MeshViewModel.wipeForDuress() {
     }
     meshNetworkService.refreshUsernameInboxListener()
     refreshConversationsList()
+    // Last: neither may stop the wipe if it fails.
+    NotificationManagerCompat.from(app).cancelAll()
+    pulseMeshWebServer.stop()
 }
