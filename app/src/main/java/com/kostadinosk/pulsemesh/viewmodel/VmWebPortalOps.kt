@@ -59,7 +59,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                 // skipWebPortalNotify = true because PulseMeshWebServer.handleClientSocket already notified SSE
                 sendVoiceAudioPacket(wire, skipWebPortalNotify = true)
             }
-            "CHAT_ACK" -> {
+            "CHAT_ACK", "CHAT_READ" -> {
                 val ackedId = submitted.payload.ifBlank { submitted.text }.trim()
                 if (ackedId.isNotBlank()) {
                     val wire = com.kostadinosk.pulsemesh.service.WireMeshPacket(
@@ -67,7 +67,7 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
                         srcNodeId = srcId,
                         srcCallsign = srcCallsign,
                         dstNodeId = submitted.dstNodeId.ifBlank { _uiState.value.localNodeId },
-                        type = "CHAT_ACK",
+                        type = submitted.type,
                         payload = ackedId,
                         ttl = 5,
                         hops = 1,

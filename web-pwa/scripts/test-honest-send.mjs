@@ -36,7 +36,7 @@ function fakeDocument() {
 }
 
 /** Types [text] into the chat [threadId] and presses Send. */
-async function submit({ threadId = "channel_primary", canEncrypt, passphrase = "", host = false, relay = "none", text = "rally at nine" }) {
+async function submit({ threadId = "channel_primary", canEncrypt, passphrase = "", host = false, relay = "none", text = "rally at nine", isLocalHost = false }) {
   const main = read("../src/main.js");
   const code = slice(main, 'document.getElementById("chatSendForm")', "// Add DM peer");
   const document = fakeDocument();
@@ -47,7 +47,7 @@ async function submit({ threadId = "channel_primary", canEncrypt, passphrase = "
   run(code, {
     document, canEncrypt, statusFromOutcome,
     globalThis: { crypto: canEncrypt ? { subtle: {} } : {} },
-    state: { activeThreadId: threadId, passphrase, nodeId: "0xAAA1", callsign: "Me", pubKeyB64: "", privKeyB64: "", peers: new Map() },
+    state: { activeThreadId: threadId, passphrase, isLocalHost, nodeId: "0xAAA1", callsign: "Me", pubKeyB64: "", privKeyB64: "", peers: new Map() },
     movedThreads: new Map(), shownThread: threadId, drafts: new Map(), normId: (id) => id, idHex: (id) => id,
     t: (key) => key,
     asTypedText: (s) => s,
@@ -174,9 +174,10 @@ async function testHotspotPageKeepsPrivateThingsFromThePhone() {
   const send = run(`${slice(main, "async function sendToPortal(pkt)", "const VOICE_SIGNAL_TYPES")}\nreturn sendToPortal;`, {
     portalTakes, state: { nodeId: "0xAAA1", callsign: "Me" }, portalSosKey: () => "k",
     localWs: { readyState: 1, send: (data) => wire.push(JSON.parse(data).data.type) }, localWsAuthed: true,
-    WebSocket: { OPEN: 1 }
+    WebSocket: { OPEN: 1 }, getPortalAuthHeaders: (h) => h,
+    fetch: async (url, init) => { wire.push(JSON.parse(init.body).type); return { ok: true }; }
   });
-  for (const type of ["E2EE_DM", "MSG_CHANGE", "CHAT_DELETE", "REACTION", "CHAT_READ", "KEY_REQ", "RTC_OFFER", "CHAT"]) {
+  for (const type of ["E2EE_DM", "MSG_CHANGE", "CHAT_DELETE", "REACTION", "KEY_REQ", "RTC_OFFER", "CHAT"]) {
     assert.equal(await send({ type, dstNodeId: "0xBBB2", payload: "x" }), false, type);
   }
   assert.equal(await send({ type: "MSG_CHANGE", dstNodeId: "ALL", payload: "x" }), false);
@@ -184,29 +185,104 @@ async function testHotspotPageKeepsPrivateThingsFromThePhone() {
   for (const type of ["CHAT", "SOS", "SOS_CLEAR", "VOICE", "HEARTBEAT"]) {
     assert.equal(await send({ type, payload: "x" }), true, type);
   }
-  assert.equal(await send({ type: "CHAT_ACK", dstNodeId: "0xBBB2", payload: "x" }), true);
+  for (const type of ["CHAT_ACK", "CHAT_READ"]) {
+    assert.equal(await send({ type, dstNodeId: "0xBBB2", payload: "x" }), true, type);
+  }
 }
 
-async function testHotspotPageSaysWhatDidNotGo() {
+async function testFindPeopleSaysOnlyWhatHappens() {
   const main = read("../src/main.js");
-  const said = [];
-  const state = { isLocalHost: true, pendingChanges: [{ thread: "dm_0xBBB2", op: "unsend" }] };
-  const changes = run(`let changesRunning = false, changesAgain = false;
-    ${slice(main, "async function sendPendingChanges()", "/** True if [pending] went out")}\nreturn sendPendingChanges;`, {
-    state, saveConfig: () => {}, sendChange: async () => false,
-    sayNotPassedOn: (threadId, key) => said.push([threadId, key])
+  const code = slice(main, 'document.getElementById("topPingBtn")', "// v2.0.0 Theme Preset");
+  for (const [isLocalHost, takes, said] of [[false, false, "pingNotSent"], [true, true, "pingPhoneOnly"], [true, false, "pingNotSent"]]) {
+    const document = fakeDocument();
+    const mapStatusPill = { textContent: "" };
+    run(code, {
+      document, mapStatusPill, t: (key) => key, state: { isLocalHost },
+      sendLocalHostPacket: async () => takes
+    });
+    await document.getElementById("topPingBtn").listeners.click({});
+    assert.equal(mapStatusPill.textContent, said, `hotspot ${isLocalHost}, taken ${takes}`);
+  }
+  assert.ok(!TRANSLATIONS.en.pingSent, "no claim of a hello to nearby devices");
+}
+
+/** The WebSocket gives no answer to wait for, so what is shown as sent goes by a request that answers. */
+async function testHotspotRefusalIsNotShownAsSent() {
+  const { portalTakes } = await import("../src/net/sendRules.js");
+  const main = read("../src/main.js");
+  const ws = [];
+  const send = run(`${slice(main, "async function sendToPortal(pkt)", "const VOICE_SIGNAL_TYPES")}\nreturn sendToPortal;`, {
+    portalTakes, state: { nodeId: "0xAAA1", callsign: "Me" }, portalSosKey: () => "k",
+    localWs: { readyState: 1, send: (data) => ws.push(JSON.parse(data).data.type) }, localWsAuthed: true,
+    WebSocket: { OPEN: 1 }, getPortalAuthHeaders: (h) => h,
+    fetch: async () => ({ ok: false, status: 403 })
   });
-  await changes();
-  assert.deepEqual(said, [["dm_0xBBB2", "hotspotNoChange"]]);
-  assert.equal(state.pendingChanges.length, 1, "it waits");
-  for (const key of ["hotspotNoChange", "hotspotNoPrivate"]) assert.ok(TRANSLATIONS.en[key] && TRANSLATIONS.el[key], key);
+  for (const type of ["CHAT", "SOS", "SOS_CLEAR", "CHAT_ACK", "HEARTBEAT"]) {
+    assert.equal(await send({ type, payload: "x" }), false, type);
+  }
+  assert.deepEqual(ws, []);
+  // Sound keeps its order on the WebSocket; the phone's error answer is shown.
+  assert.equal(await send({ type: "VOICE", payload: "x" }), true);
+  const notes = [];
+  const onmessage = run(`let localWsAuthed = true; const localWs = {};
+    ${slice(main, "localWs.onmessage = (ev) =>", "async function probeAndroidHotspotHost").replace(/\n  }\s*$/, "")}\nreturn localWs.onmessage;`, {
+    voiceStatusNote: (text) => notes.push(text), t: (key) => key
+  });
+  onmessage({ data: JSON.stringify({ event: "error", action: "send", error: "session_not_registered" }) });
+  assert.deepEqual(notes, ["walkieRefused"]);
+}
+
+async function testHotspotChangeThatCannotGoIsNotApplied() {
+  const main = read("../src/main.js");
+  const code = slice(main, "/** Edits or unsends my message", "const editDialog");
+  for (const [isLocalHost, goes, applied] of [[true, false, false], [true, true, true], [false, false, true]]) {
+    for (const op of ["edit", "unsend"]) {
+      const said = [];
+      const queued = [];
+      const deleted = [];
+      const m = { packetId: "p1", threadId: "dm_0xBBB2", text: "old", outPkt: {}, isSelf: true };
+      const state = { isLocalHost, pendingChanges: [], peers: new Map(), nodeId: "0xAAA1", callsign: "Me" };
+      const change = run(`${code}\nreturn changeMessage;`, {
+        state, saveConfig: () => {}, renderMessages: () => {}, t: (key) => key, normId: (id) => id,
+        sendChange: async (pending, message) => { assert.equal(message.text, op === "edit" ? "new" : ""); return goes; },
+        queueChange: (msg, what) => queued.push(what),
+        appendMessage: (msg) => said.push(msg.text),
+        sendLocalHostPacket: async () => false, cfRealtime: { send: (pkt) => deleted.push(pkt.type) }
+      });
+      const patch = op === "edit" ? { text: "new", editedAt: 5 } : { unsent: true, text: "" };
+      await change(m, op, patch);
+      await change({ ...m, text: "old" }, op, patch);
+      const where = `${op}, hotspot ${isLocalHost}, goes ${goes}`;
+      assert.equal(m.text, applied ? patch.text : "old", where);
+      assert.equal(Boolean(m.unsent), applied && op === "unsend", where);
+      assert.deepEqual(said, applied ? [] : ["hotspotNoChange", "hotspotNoChange"], `said every time: ${where}`);
+      if (!applied) assert.deepEqual([queued, deleted], [[], []], where);
+    }
+  }
+}
+
+async function testTeamKeyChannelIsRefusedOnTheHotspotPage() {
+  const { sent, chat, input } = await submit({ canEncrypt: true, passphrase: "team secret phrase", host: true, relay: "room", isLocalHost: true });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(chat.filter((m) => m.isSelf), []);
+  assert.equal(chat.at(-1)?.text, "hotspotNoTeamKey");
+  assert.equal(input.value, "rally at nine");
+  const { portalTakes } = await import("../src/net/sendRules.js");
+  assert.equal(portalTakes({ type: "CHAT", payload: "PM3:AbCd+/09=" }), false);
+  assert.equal(portalTakes({ type: "CHAT", payload: "PM3: is a unit" }), true);
+}
+
+async function testEncryptionClaimIsNotTooBroad() {
+  for (const lang of ["en", "el"]) assert.ok(!/^(Chat messages are|Τα μηνύματα συνομιλίας)/.test(TRANSLATIONS[lang].cryptoDetails), lang);
+  assert.match(TRANSLATIONS.en.cryptoDetails, /check-ins/);
 }
 
 const failed = [];
 for (const test of [
   testNoCryptoRefusesPrivateChats, testNoCryptoPublicChannelIsLabelled, testWithCryptoTheTeamChannelStaysEncrypted,
   testSosAndCheckInSayWhatLeft, testVoiceNotesAndFilesAreNotPretended, testStoredChatsNoLongerClaimTooMuch,
-  testHotspotPageKeepsPrivateThingsFromThePhone, testHotspotPageSaysWhatDidNotGo
+  testHotspotPageKeepsPrivateThingsFromThePhone, testFindPeopleSaysOnlyWhatHappens, testHotspotRefusalIsNotShownAsSent,
+  testHotspotChangeThatCannotGoIsNotApplied, testTeamKeyChannelIsRefusedOnTheHotspotPage, testEncryptionClaimIsNotTooBroad
 ]) {
   try {
     await test();

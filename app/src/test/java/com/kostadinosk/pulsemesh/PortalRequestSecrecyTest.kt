@@ -74,7 +74,6 @@ class PortalRequestSecrecyTest : PeerIdentityTestBase() {
             "MSG_CHANGE" to "private-edit",
             "CHAT_DELETE" to "private-unsend",
             "REACTION" to "private-reaction",
-            "CHAT_READ" to "private-receipt",
             "CHAT" to "private-chat",
             "GROUP_CHAT" to "private-group",
             "QUICK_STATUS" to "private-status",
@@ -90,6 +89,15 @@ class PortalRequestSecrecyTest : PeerIdentityTestBase() {
         assertEquals(emptyList<String>(), answers.filter { it.second != 422 }.map { it.first })
     }
 
+    /** The page's team-key channel text is no words for Everyone: nothing here opens it. */
+    @Test
+    fun teamKeyTextIsNotPostedToEveryone() = withPortal { vm, send ->
+        assertEquals(422, send("CHAT", "ALL", "PM3:AbCd+/09="))
+        assertEquals(422, send("CHAT", "ALL", "PM2:AbCd+/09="))
+        assertTrue(wire.none { it.type == "CHAT" })
+        assertTrue(stored(vm).none { it.startsWith("PM") })
+    }
+
     @Test
     fun whatIsPublicStillGoes() = withPortal { vm, send ->
         assertEquals(200, send("CHAT", "ALL", "hello all"))
@@ -98,6 +106,9 @@ class PortalRequestSecrecyTest : PeerIdentityTestBase() {
         assertEquals(200, send("SOS_CLEAR", "ALL", "safe"))
         assertEquals(200, send("VOICE", "ALL", "AAAA"))
         assertEquals(200, send("CHAT_ACK", friend, "PKT#1"))
+        assertEquals(200, send("CHAT_READ", friend, "PKT#2"))
+        assertEquals(friend, wire.single { it.type == "CHAT_READ" }.dstNodeId)
+        assertTrue(wire.none { it.type == "CHAT" && it.payload.startsWith("PKT#") })
         // The page's hello reaches the phone and is nobody's message.
         wire.clear()
         assertEquals(200, send("HEARTBEAT", "ALL", "PING"))

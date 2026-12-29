@@ -979,7 +979,6 @@ async function boot() {
   }
 
   async function sendToPortal(pkt) {
-    // The WebSocket gives no answer to wait for, so what the phone would refuse is not handed to it.
     if (!portalTakes(pkt)) return false;
     const body = {
       ...(pkt.packetId ? { packetId: pkt.packetId } : {}),
@@ -994,7 +993,8 @@ async function boot() {
       lng: pkt.lng ?? state.userLon,
       timestamp: Date.now()
     };
-    if (localWs && localWs.readyState === WebSocket.OPEN && localWsAuthed) {
+    // Only a request gets an answer, so only sound, which must keep its order, goes by the WebSocket.
+    if (body.type === "VOICE" && localWs && localWs.readyState === WebSocket.OPEN && localWsAuthed) {
       localWs.send(JSON.stringify({ action: "send", data: body }));
       return true;
     }
@@ -1427,18 +1427,38 @@ async function boot() {
     });
   }
 
-  function unsendMessage(m) {
-    Object.assign(m, { unsent: true, text: "" });
-    delete m.outPkt;
-    delete m.reactions;
-    // A 2.4.9 web app knows only this one.
-    if (m.threadId.startsWith("dm_")) {
-      const delPkt = { dstNodeId: m.threadId.slice(3), type: "CHAT_DELETE", payload: m.packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
-      sendLocalHostPacket(delPkt);
-      cfRealtime.send(delPkt);
+  /** Edits or unsends my message. On the hotspot page, only if the change went out: otherwise it says so. */
+  async function changeMessage(m, op, patch) {
+    if (state.isLocalHost) {
+      // An old text does not follow a new key.
+      const newKey = op === "edit" && m.toKey && m.toKey !== state.peers.get(normId(m.threadId.slice(3)))?.publicKeyBase64;
+      const pending = { thread: m.threadId, target: m.packetId, op, at: Date.now() };
+      if (newKey || !(await sendChange(pending, { ...m, ...patch }).catch(() => false))) {
+        appendMessage({ threadId: m.threadId, sender: "Security", text: t("hotspotNoChange"), transport: "SECURITY", system: true });
+        return;
+      }
     }
-    queueChange(m, "unsend");
+    Object.assign(m, patch);
+    if (op === "unsend") {
+      delete m.outPkt;
+      delete m.reactions;
+      // A 2.4.9 web app knows only this one.
+      if (m.threadId.startsWith("dm_")) {
+        const delPkt = { dstNodeId: m.threadId.slice(3), type: "CHAT_DELETE", payload: m.packetId, srcNodeId: state.nodeId, srcCallsign: state.callsign };
+        sendLocalHostPacket(delPkt);
+        cfRealtime.send(delPkt);
+      }
+    }
+    if (!state.isLocalHost) queueChange(m, op);
+    else {
+      // What waited for this message from before has nothing left to say.
+      state.pendingChanges = state.pendingChanges.filter((c) => c.target !== m.packetId || (op !== "unsend" && c.op !== op));
+      saveConfig({ pendingChanges: state.pendingChanges });
+    }
+    renderMessages();
   }
+
+  const unsendMessage = (m) => changeMessage(m, "unsend", { unsent: true, text: "" });
 
   const editDialog = document.getElementById("editMsgDialog");
   let editing = null;
@@ -1453,9 +1473,7 @@ async function boot() {
     editing = null;
     const text = document.getElementById("editMsgInput").value.trim();
     if (editDialog.returnValue !== "save" || !m || m.unsent || !text || text === m.text) return;
-    Object.assign(m, { text: asTypedText(text), editedAt: Date.now() });
-    queueChange(m, "edit");
-    renderMessages();
+    changeMessage(m, "edit", { text: asTypedText(text), editedAt: Date.now() });
   });
 
   /** A change stays here until it has left. It holds no text: that is read from the chat when it goes. */
@@ -1484,10 +1502,7 @@ async function boot() {
     changesRunning = true;
     try {
       for (const pending of [...state.pendingChanges]) {
-        if (!(await sendChange(pending).catch(() => false))) {
-          if (state.isLocalHost) sayNotPassedOn(pending.thread, "hotspotNoChange");
-          continue;
-        }
+        if (!(await sendChange(pending).catch(() => false))) continue;
         state.pendingChanges = state.pendingChanges.filter((c) => c !== pending);
         saveConfig({ pendingChanges: state.pendingChanges });
       }
@@ -1501,8 +1516,7 @@ async function boot() {
   }
 
   /** True if [pending] went out or has nothing left to say. */
-  async function sendChange(pending) {
-    const m = state.messages.find((x) => x.isSelf && x.packetId === pending.target);
+  async function sendChange(pending, m = state.messages.find((x) => x.isSelf && x.packetId === pending.target)) {
     if (!m || (pending.op === "edit" && m.unsent)) return true;
     let change = { op: pending.op, id: pending.target, at: pending.op === "edit" ? m.editedAt : pending.at, text: pending.op === "edit" ? m.text : "" };
     const isPrivate = m.threadId.startsWith("dm_");
@@ -1710,6 +1724,7 @@ async function boot() {
           applyPortalState(msg.data);
           return;
         }
+        if (msg?.event === "error" && msg.action === "send") voiceStatusNote(t("walkieRefused"));
         if (msg?.event === "auth_required" || msg?.event === "error") {
           return;
         }
@@ -2341,6 +2356,13 @@ async function boot() {
       return;
     }
 
+    // The phone would post it to Everyone, where nothing opens it.
+    if (state.isLocalHost && state.passphrase && !threadId.startsWith("dm_")) {
+      appendMessage({ threadId: here(), sender: "Security", text: t("hotspotNoTeamKey"), transport: "SECURITY", system: true });
+      restoreDraft();
+      return;
+    }
+
     if (threadId.startsWith("dm_")) {
       dstNodeId = threadId.slice(3);
       wireType = "E2EE_DM";
@@ -2474,9 +2496,10 @@ async function boot() {
   });
 
   // Top PING & SOS buttons
-  document.getElementById("topPingBtn").addEventListener("click", () => {
-    sendLocalHostPacket({ type: "HEARTBEAT", dstNodeId: "ALL", payload: "PING" });
-    mapStatusPill.textContent = t("pingSent");
+  // The hotspot phone takes a hello and passes it to nobody; elsewhere this button sends nothing.
+  document.getElementById("topPingBtn").addEventListener("click", async () => {
+    const heard = state.isLocalHost && (await sendLocalHostPacket({ type: "HEARTBEAT", dstNodeId: "ALL", payload: "PING" }));
+    mapStatusPill.textContent = t(heard ? "pingPhoneOnly" : "pingNotSent");
   });
   // v2.0.0 Theme Preset & 3-State Color Scheme Override (per modern-web-guidance dark-mode-toggle)
   const colorSchemeMeta = document.querySelector("meta[name=\"color-scheme\"]");

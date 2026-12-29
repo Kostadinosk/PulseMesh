@@ -21,6 +21,8 @@ export function correctStoredClaims(messages, canEncrypt) {
  */
 export function portalTakes(pkt) {
   const type = String(pkt.type || "CHAT").toUpperCase();
-  if (type === "SOS" || type === "SOS_CLEAR" || type === "CHAT_ACK") return true;
+  if (type === "SOS" || type === "SOS_CLEAR" || type === "CHAT_ACK" || type === "CHAT_READ") return true;
+  // Text under a team key is no words for Everyone: nothing there opens it.
+  if (type === "CHAT" && /^PM[23]:[A-Za-z0-9+/=]+$/.test(String(pkt.payload || ""))) return false;
   return ["CHAT", "VOICE", "VOICE_PTT", "HEARTBEAT"].includes(type) && /^(ALL|BROADCAST)?$/i.test(String(pkt.dstNodeId || ""));
 }

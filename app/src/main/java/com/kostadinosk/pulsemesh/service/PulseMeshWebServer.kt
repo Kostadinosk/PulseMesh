@@ -91,6 +91,9 @@ data class WebSubmittedPacket(
     val sessionKey: String = ""
 )
 
+/** Text the page sealed with a team key. Posted to Everyone, nothing would open it. */
+private val SEALED_CHANNEL_TEXT = Regex("PM[23]:[A-Za-z0-9+/=]+")
+
 /**
  * What the portal takes from a browser. What it does not take would be published, or go out in clear, so it is
  * refused and the page is told. A private or group chat is taken only as words the phone encrypts itself.
@@ -99,13 +102,13 @@ fun portalTakes(p: WebSubmittedPacket): Boolean {
     val toAll = p.dstNodeId.isBlank() || p.dstNodeId.equals("ALL", true) || p.dstNodeId.equals("BROADCAST", true)
     val everyone = toAll && p.threadId == "channel_primary"
     return when (val type = p.type.uppercase()) {
-        "CHAT" -> everyone || p.threadId.startsWith("dm_") || p.threadId.startsWith("group_") ||
+        "CHAT" -> (everyone && !SEALED_CHANNEL_TEXT.matches(p.payload)) || p.threadId.startsWith("dm_") || p.threadId.startsWith("group_") ||
             (p.threadId == "channel_encrypted" && (toAll || p.dstNodeId == "ENC_TACNET"))
         "WAYPOINT", "QUICK_STATUS", "CALL_SPEAK", "REACTION" -> everyone
         // The walkie-talkie is for everyone, whatever the page says.
         "VOICE_PTT", "VOICE" -> true
         // A receipt names a message and a hello says the guest is there: neither carries any words.
-        "CHAT_ACK", "HEARTBEAT" -> true
+        "CHAT_ACK", "CHAT_READ", "HEARTBEAT" -> true
         // A guest has no private calls: a ring is declined, the rest is dropped. None of it is passed on.
         "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END", "CALL_AUDIO", "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> true
         else -> PeerKeyPolicy.isSosFamily(type)
