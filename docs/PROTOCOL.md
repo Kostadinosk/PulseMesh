@@ -273,7 +273,7 @@ Chunks of an offered file have their own flood allowance (400 per 10 seconds); c
 
 ### 8.5 Older Senders
 
-A plain `FILE_OFFER` needs the SHA-256 of the file as 64 hex digits, as 2.4.9 sends it, and the received bytes must match it. One from a 2.4.9 phone that is addressed to this phone's full ID is shown in that sender's chat, marked "Not encrypted". Plain files for other phones or for groups are not saved. A plain file or voice note never counts as a message of the contact. A chunked voice note is stored only if the text inside opens with the sender's key (contact chat) or the group key (group chat) and is a voice note.
+A plain `FILE_OFFER` needs the SHA-256 of the file as 64 hex digits, as 2.4.9 sends it, and the received bytes must match it. One from a 2.4.9 phone that is addressed to this phone's ID, in full or by its last four characters (which is how 2.4.9 addresses a private chat), is shown in that sender's chat, marked "Not encrypted". Plain files for other phones or for groups are not saved. A plain file or voice note never counts as a message of the contact. A chunked voice note is stored only if the text inside opens with the sender's key (contact chat) or the group key (group chat) and is a voice note.
 
 ---
 

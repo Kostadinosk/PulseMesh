@@ -129,8 +129,9 @@ private fun MeshViewModel.plainOfferThread(c: IncomingPacketContext, offer: org.
         isVoiceNote && dst == "ENC_TACNET" -> "channel_encrypted"
         isVoiceNote && isMyGroup -> "group_$dst"
         isVoiceNote && normalizeId(dst) == normSelf -> "dm_$canonicalSrcId"
-        // A file of 2.4.9, not encrypted: only one that names this phone's full ID.
+        // A file of 2.4.9, not encrypted. It names this phone's ID in full, or by the last four characters.
         PeerKeyPolicy.idHex(dst) == PeerKeyPolicy.idHex(state.localNodeId) -> "dm_$canonicalSrcId"
+        PeerKeyPolicy.isShort(dst) && normalizeId(dst) == normSelf -> "dm_$canonicalSrcId"
         else -> null
     }
 }

@@ -284,13 +284,30 @@ class PrivateFileTransferTest : PeerIdentityTestBase() {
         val (b, thread) = knownContact(vm)
 
         plantPlain(vm, b, "old1", vm.uiState.value.localNodeId, "dm_" + vm.uiState.value.localNodeId)
+        // 2.4.9 addresses a private chat by the last four characters.
         plantPlain(vm, b, "old2", "0x" + vm.uiState.value.localNodeId.takeLast(4), thread)
 
-        val (chat, entry) = files(vm).single()
-        assertEquals("the sender's chat, not the one the offer names", thread, chat)
+        assertEquals(2, files(vm).size)
+        assertEquals("the sender's chat, not the one the offer names", listOf(thread, thread), files(vm).map { it.first })
+        val entry = files(vm).first { it.second.attachmentName == "old2.txt" }.second
         assertTrue(entry.rawHexBadge, entry.rawHexBadge.contains("NOT ENCRYPTED"))
         assertArrayEquals("hi".toByteArray(), bytesOf(vm, entry))
         assertFalse(countsAsMessage(vm, thread))
+    }
+
+    @Test
+    fun anAddressOfAnotherPhoneTakesNoFile() {
+        val vm = tapped()
+        val (b, thread) = knownContact(vm)
+        val me = vm.uiState.value.localNodeId
+        val tail = me.takeLast(4)
+
+        plantPlain(vm, b, "other", "0x" + (if (tail == "0000") "1111" else "0000"), thread)
+        plantPlain(vm, b, "lookalike", "0x00C0FFEE1234$tail", thread)
+        assertEquals(emptyList<Any>(), files(vm))
+
+        plantPlain(vm, b, "mine", me, thread)
+        assertEquals(1, files(vm).size)
     }
 
     @Test
