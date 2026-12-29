@@ -1,1 +1,1 @@
-Off-grid E2EE mesh chat, WebRTC voice, LoRa bridge, Acoustic 2.0 & offline map.
+Encrypted off-grid mesh chat, voice calls, LoRa bridge and offline map.
