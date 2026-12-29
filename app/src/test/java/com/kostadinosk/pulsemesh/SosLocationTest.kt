@@ -708,11 +708,18 @@ class SosLocationTest {
         val refused = SignedMeshPacketGuard.CRITICAL_SIGNED_TYPES.filter { type ->
             val packet = signed(type = type, payload = "x", id = "id_$type", dst = vm.uiState.value.localNodeId)
             val isRefused = vm.buildIncomingContext(packet.copy(headerSig = "")) == null
-            val compact = CompactMeshProtocol.isCompactLine(vm.offGridBleEngine.gattWireLine(packet, useCompactBinary = true))
-            assertEquals(type, isRefused, !compact)
+            val line = vm.offGridBleEngine.gattWireLine(packet, useCompactBinary = true)
+            // 2.5.0 signs its group invitation, and the signature must arrive. Only the unsigned one of 2.4.9 passes
+            // this far, and its handler decides whether it rings.
+            val needsSignature = isRefused || type == "GROUP_CALL_INVITE"
+            assertEquals(type, needsSignature, !CompactMeshProtocol.isCompactLine(line))
+            if (needsSignature) assertSignatureValid(CompactMeshProtocol.decodeLineAuto(line)!!)
             isRefused
         }
-        assertEquals(setOf("SOS", "SOS_CLEAR") + SignedMeshPacketGuard.SIGNATURE_REQUIRED_CALL_TYPES, refused.toSet())
+        assertEquals(
+            setOf("SOS", "SOS_CLEAR") + SignedMeshPacketGuard.SIGNATURE_REQUIRED_CALL_TYPES - "GROUP_CALL_INVITE",
+            refused.toSet()
+        )
     }
 
     // --- GATT receive buffer ---

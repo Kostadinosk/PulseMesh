@@ -10,10 +10,12 @@ import com.kostadinosk.pulsemesh.crypto.CallWords
 import com.kostadinosk.pulsemesh.model.KeyNotice
 import com.kostadinosk.pulsemesh.model.CallPrivacy
 import com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
+import com.kostadinosk.pulsemesh.service.CompactMeshProtocol
 import com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
 import com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_INCOMING
 import com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
 import com.kostadinosk.pulsemesh.service.SendProbe.Link
+import com.kostadinosk.pulsemesh.service.SignedMeshPacketGuard
 import com.kostadinosk.pulsemesh.service.TacticalAudioService
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.acceptChangedPeerKey
@@ -99,6 +101,33 @@ class OpenVoiceTest : CallTestBase() {
         vm.receive(a.signal("CALL_END", "END|OPEN"))
         assertEquals(IDLE, vm.phase)
         assertEquals(CallPrivacy.NONE, vm.privacy)
+    }
+
+    @Test fun ownGroupInviteIsSignedAndKeepsItsSignatureOnTheWire() {
+        val vm = newViewModel()
+        sent.clear()
+        vm.startSelectiveGroupCall(listOf(vm.contact().node, vm.contact().node))
+        awaitSignal("GROUP_CALL_INVITE")
+        val invites = sent.filter { json(it)?.optString("type") == "GROUP_CALL_INVITE" }
+            .map { CompactMeshProtocol.decodeLineAuto(it.text)!! }
+        for (invite in invites) {
+            val line = vm.offGridBleEngine.gattWireLine(invite, useCompactBinary = true)
+            for (arrived in listOf(invite, CompactMeshProtocol.decodeLineAuto(line)!!)) {
+                assertTrue(SignedMeshPacketGuard.verifyPacketHeader(arrived, vm.prefs.ecPublicKey))
+            }
+        }
+    }
+
+    @Test fun groupInviteWithABadSignatureDoesNotRing() {
+        val vm = newViewModel()
+        val a = vm.contact()
+        val signed = a.signal("GROUP_CALL_INVITE", """{"callId":"gcall_1"}""")
+        vm.receive(signed.copy(packetId = "changed", payload = """{"callId":"gcall_2"}"""))
+        assertEquals("changed after signing", IDLE, vm.phase)
+        vm.receive(signed.copy(packetId = "garbage", headerSig = "AAAA"))
+        assertEquals("not a signature", IDLE, vm.phase)
+        vm.receive(signed)
+        assertEquals(RINGING_INCOMING, vm.phase)
     }
 
     private fun claim(p: Phone, name: String, at: Long) = TacticalE2eeManager.signUsernameClaim(

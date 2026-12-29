@@ -1179,12 +1179,12 @@ class MainActivity : FragmentActivity() {
                 }
 
                 if (state.showDuressPinRemovedNotice) {
-                    val notice: (String, String) -> String = { en, el -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, en, el) }
                     AlertDialog(
                         onDismissRequest = { viewModel.dismissDuressPinRemovedNotice() },
-                        title = { Text(notice("Duress PIN turned off", "Το PIN εξαναγκασμού απενεργοποιήθηκε")) },
+                        title = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Duress PIN turned off", "Το PIN εξαναγκασμού απενεργοποιήθηκε")) },
                         text = {
-                            Text(notice(
+                            Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                state.appLanguage,
                                 "It was, or may have been, the same as an App Lock PIN, so typing it from habit could erase everything. You can set a new one in Settings, Security.",
                                 "Ήταν, ή μπορεί να ήταν, ίδιο με PIN κλειδώματος, οπότε αν το πληκτρολογούσατε από συνήθεια θα μπορούσαν να σβηστούν όλα. Ορίστε νέο στις Ρυθμίσεις, Ασφάλεια."
                             ))
