@@ -2363,6 +2363,9 @@ async function boot() {
       return;
     }
 
+    // Public text in the clear: where nothing can be encrypted, and to the hotspot phone's Everyone without a key.
+    const inClear = !threadId.startsWith("dm_") && (!canEncrypt || (state.isLocalHost && !state.passphrase));
+
     if (threadId.startsWith("dm_")) {
       dstNodeId = threadId.slice(3);
       wireType = "E2EE_DM";
@@ -2406,7 +2409,7 @@ async function boot() {
         return;
       }
       var dmTransportLabel = usedProtocol;
-    } else if (canEncrypt) {
+    } else if (!inClear) {
       wirePayload = await encryptChannelPayload(asTypedText(text), state.passphrase);
       if (!wirePayload) {
         appendMessage({
@@ -2427,7 +2430,7 @@ async function boot() {
       threadId: here(),
       sender: state.callsign,
       text: asTypedText(text),
-      transport: wireType === "E2EE_DM" ? (dmTransportLabel || "PMDR3 E2EE") : canEncrypt ? "PM2 E2EE" : "NOT ENCRYPTED",
+      transport: wireType === "E2EE_DM" ? (dmTransportLabel || "PMDR3 E2EE") : inClear ? "NOT ENCRYPTED" : "PM2 E2EE",
       isSelf: true,
       deliveryStatus: "SENT"
     });

@@ -277,12 +277,21 @@ async function testEncryptionClaimIsNotTooBroad() {
   assert.match(TRANSLATIONS.en.cryptoDetails, /check-ins/);
 }
 
+/** What the hotspot note advises has to work: with no key, text goes to Everyone, also from an HTTPS page. */
+async function testHotspotPageWithoutKeySendsPublicText() {
+  const { sent, chat } = await submit({ canEncrypt: true, host: true, isLocalHost: true });
+  assert.deepEqual(sent.map((p) => [p.type, p.dstNodeId, p.payload]), [["CHAT", "ALL", "rally at nine"]]);
+  assert.equal(chat[0].transport, "NOT ENCRYPTED");
+  assert.equal(chat[0].deliveryStatus, "SENT");
+}
+
 const failed = [];
 for (const test of [
   testNoCryptoRefusesPrivateChats, testNoCryptoPublicChannelIsLabelled, testWithCryptoTheTeamChannelStaysEncrypted,
   testSosAndCheckInSayWhatLeft, testVoiceNotesAndFilesAreNotPretended, testStoredChatsNoLongerClaimTooMuch,
   testHotspotPageKeepsPrivateThingsFromThePhone, testFindPeopleSaysOnlyWhatHappens, testHotspotRefusalIsNotShownAsSent,
-  testHotspotChangeThatCannotGoIsNotApplied, testTeamKeyChannelIsRefusedOnTheHotspotPage, testEncryptionClaimIsNotTooBroad
+  testHotspotChangeThatCannotGoIsNotApplied, testTeamKeyChannelIsRefusedOnTheHotspotPage, testEncryptionClaimIsNotTooBroad,
+  testHotspotPageWithoutKeySendsPublicText
 ]) {
   try {
     await test();
