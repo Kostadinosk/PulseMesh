@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
@@ -130,10 +132,36 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
     )
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().testTag("map_screen")) {
-        // The sheet never takes so much that the map is gone on a small screen.
-        val listMax = minOf(150.dp, maxHeight * 0.2f)
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+        // The sheet never takes so much that the map is gone. When there is little height (a phone on its
+        // side, or warnings above), it goes beside a wide map, and under a narrow one it starts closed.
+        val sheetBeside = maxWidth >= 600.dp && maxHeight < 480.dp
+        val sheetCollapsible = !sheetBeside && maxHeight < 440.dp
+        val listMax = if (sheetBeside || sheetCollapsible) 150.dp else minOf(150.dp, maxHeight * 0.2f)
+        val openMax = maxHeight * 0.7f
+        val sheet: @Composable (Modifier) -> Unit = { sheetModifier ->
+            MapBottomSheet(
+                state = state,
+                onSelectPeer = { node ->
+                    if (hasPosition(node.latitude, node.longitude)) controller.showPlace(node.latitude, node.longitude)
+                    actions.onSelectPeer(node)
+                },
+                onSelectPin = { controller.showPlace(it.latitude, it.longitude) },
+                onDropPin = { controller.dropPinAtCenter() },
+                onShareLocationNow = actions.onShareLocationNow,
+                onSelectLocationShareMode = actions.onSelectLocationShareMode,
+                onRequestGps = actions.onRequestGps,
+                modifier = sheetModifier,
+                listMaxHeight = listMax,
+                collapsible = sheetCollapsible,
+                openMaxHeight = openMax
+            )
+        }
+        // The map keeps its place in this tree in both layouts, so it is not rebuilt when the height changes.
+        Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().testTag("map_area")) {
+                // Three buttons on top of each other need this much; otherwise they go side by side.
+                val buttonsInRow = maxHeight < 190.dp
                 TacticalMap(
                     userLat = state.userLatitude,
                     userLon = state.userLongitude,
@@ -171,10 +199,7 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
                     modifier = Modifier.fillMaxSize()
                 )
 
-                Column(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                val buttons: @Composable () -> Unit = {
                     RoundButton(
                         icon = if (state.isGpsLocked) Icons.Default.MyLocation else Icons.Default.LocationSearching,
                         label = tr(lang, "Center on me", "Κεντράρισμα σε εμένα"),
@@ -223,6 +248,12 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
                         }
                     }
                 }
+                val atTopEnd = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                if (buttonsInRow) {
+                    Row(atTopEnd, horizontalArrangement = Arrangement.spacedBy(10.dp)) { buttons() }
+                } else {
+                    Column(atTopEnd, verticalArrangement = Arrangement.spacedBy(10.dp)) { buttons() }
+                }
 
                 if (rulerOn) {
                     Text(
@@ -240,19 +271,9 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
                     )
                 }
             }
-            MapBottomSheet(
-                state = state,
-                onSelectPeer = { node ->
-                    if (hasPosition(node.latitude, node.longitude)) controller.showPlace(node.latitude, node.longitude)
-                    actions.onSelectPeer(node)
-                },
-                onSelectPin = { controller.showPlace(it.latitude, it.longitude) },
-                onDropPin = { controller.dropPinAtCenter() },
-                onShareLocationNow = actions.onShareLocationNow,
-                onSelectLocationShareMode = actions.onSelectLocationShareMode,
-                onRequestGps = actions.onRequestGps,
-                listMaxHeight = listMax
-            )
+            if (!sheetBeside) sheet(Modifier)
+        }
+        if (sheetBeside) sheet(Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState()))
         }
     }
 
@@ -305,5 +326,17 @@ private fun PreviewMapScreen() {
 @Preview(name = "Map, Greek", heightDp = 700)
 @Composable
 private fun PreviewMapScreenGreek() {
+    PulseMeshTheme { MapScreen(MeshUiState(appLanguage = "el"), MapLayerStyle.STANDARD, MapActions()) }
+}
+
+@Preview(name = "Map on its side, English", widthDp = 720, heightDp = 270)
+@Composable
+private fun PreviewMapScreenLandscape() {
+    PulseMeshTheme { MapScreen(MeshUiState(), MapLayerStyle.STANDARD, MapActions()) }
+}
+
+@Preview(name = "Map on its side, Greek", widthDp = 720, heightDp = 270)
+@Composable
+private fun PreviewMapScreenLandscapeGreek() {
     PulseMeshTheme { MapScreen(MeshUiState(appLanguage = "el"), MapLayerStyle.STANDARD, MapActions()) }
 }
