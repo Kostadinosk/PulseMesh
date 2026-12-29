@@ -394,9 +394,13 @@ class MainActivity : FragmentActivity() {
                 val isChatsTab = state.selectedTabIndex == 1
                 val openSos = { showEmergencySosSheet = true }
                 val openConnectHub = { showConnectHub = true }
+                // The Calls tab has its own title, menu and SOS, on the chat background; a call takes the whole screen.
+                val isCallsTab = BuildConfig.IS_FULL_FLAVOR && state.selectedTabIndex == 2
+                val isOnCallPage = isCallsTab && com.kostadinosk.pulsemesh.ui.screens.voice.isCallPage(state.duplexCallState)
+                val hasChatLook = isChatsTab || isCallsTab
 
                 Scaffold(
-                    containerColor = if (isChatsTab || p.isAero || p.isLiquidGlass) Color.Transparent else p.background,
+                    containerColor = if (hasChatLook || p.isAero || p.isLiquidGlass) Color.Transparent else p.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -413,6 +417,7 @@ class MainActivity : FragmentActivity() {
                                 onOpenConnectHub = { showConnectHub = true },
                                 onOpenSosDrawer = openSos,
                                 mode = when {
+                                    isCallsTab -> TopBarMode.WARNINGS_ONLY
                                     !isChatsTab -> TopBarMode.STANDARD
                                     isInsideChatThread && !isWideTablet -> TopBarMode.WARNINGS_ONLY
                                     else -> TopBarMode.CHAT_LIST
@@ -534,7 +539,7 @@ class MainActivity : FragmentActivity() {
                         }
                     },
                     bottomBar = {
-                        if (!isWideTablet && !isImeVisible && !isInsideChatThread) {
+                        if (!isWideTablet && !isImeVisible && !isInsideChatThread && !isOnCallPage) {
                             ChatTabBar(
                                 tabs = tabs.map { (tabId, item) -> ChatTab(tabId, item.title, item.icon) },
                                 selected = state.selectedTabIndex,
@@ -548,7 +553,7 @@ class MainActivity : FragmentActivity() {
                     },
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (isChatsTab) Modifier.chatBackground(look) else Modifier.aeroCanvasBackground(p)),
+                        .then(if (hasChatLook) Modifier.chatBackground(look) else Modifier.aeroCanvasBackground(p)),
                 ) { innerPadding ->
                     Row(
                         modifier = Modifier
@@ -891,7 +896,10 @@ class MainActivity : FragmentActivity() {
                                     onKickConferencePeer = { nid -> viewModel.kickConferencePeer(nid) },
                                     onStartSelectiveGroupCall = { chosen -> viewModel.startSelectiveGroupCall(chosen) },
                                     onSelectBluetoothDevice = { route, devId -> viewModel.selectAudioRoute(route, devId) },
-                                    onSearchBluetoothAudio = { viewModel.searchBluetoothAudioDevices() }
+                                    onSearchBluetoothAudio = { viewModel.searchBluetoothAudioDevices() },
+                                    onOpenSos = openSos,
+                                    onOpenConnectHub = openConnectHub,
+                                    onBack = { viewModel.setTab(1) }
                                 )
                             } else {
                                 LaunchedEffect(Unit) { viewModel.setTab(1) }

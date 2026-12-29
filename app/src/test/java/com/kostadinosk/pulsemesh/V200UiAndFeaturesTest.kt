@@ -430,8 +430,10 @@ class V200UiAndFeaturesTest {
         composeTestRule.onNodeWithTag("chat_search_toggle_button").assertExists()
         composeTestRule.onNodeWithTag("chat_new_button").assertExists()
         composeTestRule.onNodeWithTag("quick_status_expand_toggle").assertExists()
-        composeTestRule.onNodeWithTag("voice_quick_route_pill").assertExists()
         composeTestRule.onNodeWithTag("phone_dialer_page").assertExists()
+        // Audio and Bluetooth moved into the menu of the Calls tab.
+        composeTestRule.onNodeWithTag("voice_menu_btn").performClick()
+        composeTestRule.onNodeWithTag("voice_quick_route_pill").assertExists()
     }
 
     @Test
