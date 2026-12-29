@@ -418,13 +418,17 @@ class PersistentChatManager(context: Context) {
 
     /**
      * Moves every message of [fromThread] into [toThread] and removes the old thread. Used when the same person
-     * shows up under two node IDs so one chat holds the history. [isMessage]: see [addEntries].
+     * shows up under two node IDs so one chat holds the history. [isMessage]: see [addEntries]. What cannot be
+     * decrypted cannot be moved: it stays where it is.
      */
     @Synchronized
     fun mergeThread(fromThread: String, toThread: String, isMessage: (MeshPacket) -> Boolean): Int {
         if (fromThread == toThread || !memoryCache.containsKey(fromThread)) return 0
-        val moved = addEntries(toThread, allEntries(fromThread), isMessage)
-        dropThread(fromThread)
+        val entries = allEntries(fromThread)
+        val moved = addEntries(toThread, entries, isMessage)
+        val copied = entries.mapTo(HashSet()) { it.id }
+        deleteRows(messageDao.getThreadMessagesDesc(fromThread).filter { it.id in copied }.map { it.rowId })
+        memoryCache.remove(fromThread)
         return moved
     }
 

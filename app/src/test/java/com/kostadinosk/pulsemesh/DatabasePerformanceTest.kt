@@ -94,6 +94,24 @@ class DatabasePerformanceTest {
         assertEquals(3, PersistentChatManager(app).getPacketsForThread(b).size)
     }
 
+    @Test fun mergeThreadKeepsWhatItCannotRead() {
+        val chat = PersistentChatManager(app)
+        val a = "dm_locked_a_${System.nanoTime()}"
+        val b = "dm_locked_b_${System.nanoTime()}"
+        chat.savePacket(a, packet("m1_$a", 1_000))
+        chat.savePacket(a, packet("m2_$a", 2_000))
+        // Stored under a key that the keystore no longer opens.
+        val dao = DatabaseFactory.getDatabase(app).messageDao()
+        dao.upsert(dao.getOneInThread(a, "m1_$a")!!.copy(content = "KSGCM1:AAAA"))
+        val reopened = PersistentChatManager(app)
+
+        assertEquals(1, reopened.mergeThread(a, b) { true })
+
+        assertEquals(listOf("m2_$a"), reopened.getPacketsForThread(b).map { it.id })
+        assertEquals(listOf("m1_$a"), dao.getThreadMessagesDesc(a).map { it.id })
+        assertEquals("KSGCM1:AAAA", dao.getThreadMessagesDesc(a).single().content)
+    }
+
     @Test fun usernameClaimsSeeNewSavesAfterBeingCached() {
         val p = DevicePreferences(app)
         fun claim(u: String, node: String) = UsernameClaimRecord(
