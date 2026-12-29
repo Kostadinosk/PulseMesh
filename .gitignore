@@ -27,3 +27,6 @@ web-pwa/dist/
 
 # Local Cloudflare Wrangler state holds the account email and ID.
 .wrangler/
+
+# A D1 export holds the whole relay database.
+*backup*.sql

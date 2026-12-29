@@ -50,7 +50,7 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
    ```bash
    npx wrangler deploy
    ```
-5. Open `/v1/health` on the deployed Worker: it must show `"schemaOk":true` and `"ipHashSecretSet":true`.
+5. Open `/v1/health` on the deployed Worker: it must show `"ok":true`, `"schemaOk":true` and `"ipHashSecretSet":true`.
 
 ## Web Push (optional)
 Push is off until both secrets are set. Generate one pair, keep it out of git, and do not change it later (browsers would have to subscribe again):
@@ -63,7 +63,7 @@ A push has no body. It goes only to the push services of Apple, Google, Mozilla 
 
 ## Upgrading an existing deployment
 In this order:
-1. Back up the database: `npx wrangler d1 export pulsemesh_registry --remote --output=backup.sql` (keep the file private).
+1. Back up the database: `npx wrangler d1 export pulsemesh_registry --remote --output="$HOME/pulsemesh-relay-backup.sql"` (the file holds the whole database: keep it private and outside the repository).
 2. Run each migration file that this database has not had yet, once, in this order. One that already has the `sender_tag` column does not need the first:
    ```bash
    npx wrangler d1 execute pulsemesh_registry --remote --file=./migrations/2026-12-inbox-sender-tag.sql
@@ -73,4 +73,4 @@ In this order:
 3. Set `IP_HASH_SECRET` as above, if it is not set yet.
 4. `npx wrangler deploy`, then check `/v1/health` as above.
 
-The old Worker keeps working after the migration. Without the first migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the second it does not remember deleted names and `/v1/health` says `"ok":false`. Without the third a new device cannot sign in with the Recovery Key alone. Without the secret it keeps only a 16-bit tag, which cannot name an address, and `/v1/health` says `"ok":false`.
+The old Worker keeps working after the migration. Without the first migration the new Worker still stores messages, but has no per network limit and `/v1/health` reports a failure. Without the second it does not remember deleted names and `/v1/health` says `"ok":false`. Without the third a new device cannot sign in with the Recovery Key alone and `/v1/health` says `"ok":false`. Without the secret it keeps only a 16-bit tag, which cannot name an address, and `/v1/health` says `"ok":false`.

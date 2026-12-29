@@ -105,6 +105,16 @@ test("health says ok:false, with 200, when the deleted_names table is missing", 
   assert.equal(res.json.ok, false);
 });
 
+test("health says ok:false, with 200, when the Recovery Key column is missing", async () => {
+  const env = createEnv();
+  env.DB.raw.exec("ALTER TABLE users DROP COLUMN recovery_verifier_hash");
+  const res = await call(env, "GET", "/v1/health");
+  assert.equal(res.status, 200);
+  assert.equal(res.json.ok, false);
+  env.DB.raw.exec(relayFile("migrations/2026-12-recovery-verifier.sql"));
+  assert.equal((await call(env, "GET", "/v1/health")).json.ok, true);
+});
+
 test("each migration file brings its own change, so a database with sender_tag gets the table", async () => {
   const env = createEnv();
   env.DB.raw.exec("DROP TABLE deleted_names");

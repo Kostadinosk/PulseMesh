@@ -640,9 +640,16 @@ export default {
       } catch {
         deletedNamesOk = false;
       }
+      // Nor without this column, but then the Recovery Key alone cannot sign in on a new device.
+      let recoveryOk = true;
+      try {
+        await env.DB.prepare("SELECT recovery_verifier_hash FROM users LIMIT 1").first();
+      } catch {
+        recoveryOk = false;
+      }
       return jsonResponse({
         // Without the secret the relay still works, but it is not set up as it should be.
-        ok: schemaOk && deletedNamesOk && Boolean(env.IP_HASH_SECRET),
+        ok: schemaOk && deletedNamesOk && recoveryOk && Boolean(env.IP_HASH_SECRET),
         service: "pulsemesh-e2ee-relay",
         version: 3,
         realtimeWs: Boolean(env.REALTIME_HUB),
