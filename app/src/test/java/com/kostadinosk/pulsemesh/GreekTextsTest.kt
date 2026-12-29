@@ -41,7 +41,7 @@ class GreekTextsTest {
             "screens/SimpleCallVoiceScreen.kt", "screens/chat/ChatSearchAndFilters.kt", "screens/chat/GroupManagementSheet.kt",
             "screens/chat/GroupRequestCard.kt", "screens/chat/VoiceNoteWaveformBubble.kt", "screens/voice/ConferenceGridPanel.kt",
             "screens/voice/VoiceHubScreen.kt", "screens/voice/WalkieTalkieDeckPanel.kt", "screens/map/ExternalMapSourceCard.kt",
-            "screens/map/TacticalMapBottomSheet.kt", "components/AppLockOverlay.kt", "components/InformationArchitectureComponents.kt",
+            "screens/map/TacticalMapBottomSheet.kt", "screens/map/MapScreen.kt", "components/AppLockOverlay.kt", "components/InformationArchitectureComponents.kt",
             "components/LockScreenCallCoverOverlay.kt", "components/PersistentMiniCallBar.kt", "components/PulseMeshTopBar.kt",
             "components/SafetyNumberSheet.kt", "components/KeyChangeNotice.kt", "components/TacticalMap.kt",
             "components/TelemetryHudCard.kt", "components/TelemetryStatusDrawer.kt"
@@ -59,7 +59,7 @@ class GreekTextsTest {
         // Stored default callsign and offline area, not labels; stored data stays English.
         "Operator", "Selected Area (%.2f, %.2f)", "Custom user-selected offline area",
         // Keys of the chart's data and other values that never reach the screen.
-        "UTF-8", "UNUSED_VARIABLE", "LOCAL_RF", "SetJavaScriptEnabled", "robolectric", "isLight", "bg", "grid",
+        "UTF-8", "wt", "UNUSED_VARIABLE", "LOCAL_RF", "SetJavaScriptEnabled", "robolectric", "isLight", "bg", "grid",
         "text", "label", "id", "name", "color", "rssi", "snr", "hops", "values", "series",
         // Names of radios, protocols, flavors and formats on the main screens.
         "iPhone / Web", "Walkie-Talkie PTT", "Ping GPS", "SOS", "ACK ✓", "BLE 0xCAFF MESH", "BLE 0xCAFF", "• BLE 0xCAFF",

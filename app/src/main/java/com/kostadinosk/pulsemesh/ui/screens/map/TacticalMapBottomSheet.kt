@@ -3,424 +3,391 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.map
 
-import com.kostadinosk.pulsemesh.util.AppStrings.tr
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocationAlt
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Radar
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kostadinosk.pulsemesh.mesh.PeerProximity
+import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.model.MeshNode
-import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
+import com.kostadinosk.pulsemesh.model.TacticalWaypoint
+import com.kostadinosk.pulsemesh.model.WaypointType
+import com.kostadinosk.pulsemesh.service.LiveMeshNetworkService
+import com.kostadinosk.pulsemesh.service.TacticalSensorService
+import com.kostadinosk.pulsemesh.ui.screens.ChatAvatar
+import com.kostadinosk.pulsemesh.ui.theme.ChatLook
+import com.kostadinosk.pulsemesh.ui.theme.ChatTypography
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
-import com.kostadinosk.pulsemesh.util.AppStrings
-import com.kostadinosk.pulsemesh.util.ThemeBrightness
-import com.kostadinosk.pulsemesh.util.ThemePreset
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
+import java.util.Locale
 
-/**
- * PulseMesh v2.0 Edge-to-Edge Map 2.0 Overlay & 3-State Draggable/Expandable Sheet:
- * - State 0 (Collapsed): compact peer count & GPS status handle
- * - State 1 (Half): live peers list + waypoints quick jump
- * - State 2 (Expanded): offline map packs (.mbtiles/.pmtiles), GPX/KML import & export, ATAK CoT bridge toggle
- */
+/** The device has a position that can be sent or measured from. */
+internal fun hasPosition(lat: Double?, lon: Double?): Boolean = lat != null && lon != null && (lat != 0.0 || lon != 0.0)
+
+/** A position sent as "approximate" is rounded to two decimals, so what is measured to it is approximate too. */
+private fun isRounded(value: Double) = kotlin.math.abs(value * 100.0 - kotlin.math.round(value * 100.0)) < 1e-6
+
+/** "350 m, north" from the real positions, or null when either of them is not known. */
+internal fun placeLabel(lang: String, userLat: Double?, userLon: Double?, lat: Double, lon: Double): String? {
+    if (!hasPosition(userLat, userLon) || !hasPosition(lat, lon)) return null
+    val meters = LiveMeshNetworkService.calculateDistanceMeters(userLat!!, userLon!!, lat, lon)
+    val locale = if (lang == "el") Locale.forLanguageTag("el") else Locale.US
+    val distance = if (meters >= 1000) "%.1f km".format(locale, meters / 1000.0) else "${meters.toInt()} m"
+    // Eight directions, starting at north and going clockwise.
+    val bearing = TacticalSensorService.calculateBearingDegrees(userLat, userLon, lat, lon)
+    val direction = listOf(
+        tr(lang, "north", "βόρεια"), tr(lang, "north-east", "βορειοανατολικά"),
+        tr(lang, "east", "ανατολικά"), tr(lang, "south-east", "νοτιοανατολικά"),
+        tr(lang, "south", "νότια"), tr(lang, "south-west", "νοτιοδυτικά"),
+        tr(lang, "west", "δυτικά"), tr(lang, "north-west", "βορειοδυτικά")
+    )[((bearing + 22.5f) / 45f).toInt() % 8]
+    val about = if (isRounded(lat) && isRounded(lon)) tr(lang, "about ", "περίπου ") else ""
+    return "$about$distance, $direction"
+}
+
+/** Where someone is and how they were last heard, saying only what is known. */
+internal fun personLine(lang: String, userLat: Double?, userLon: Double?, node: MeshNode, nowMs: Long): String {
+    val place = placeLabel(lang, userLat, userLon, node.latitude, node.longitude)
+        ?: if (hasPosition(node.latitude, node.longitude)) tr(lang, "Distance unknown", "Άγνωστη απόσταση")
+        else tr(lang, "No location", "Χωρίς τοποθεσία")
+    val minutes = (nowMs - node.lastSeenMs) / 60_000
+    val heard = when {
+        nowMs - node.lastSeenMs > PeerProximity.NEARBY_WINDOW_MS ->
+            tr(lang, "last heard ${maxOf(1, minutes)} min ago", "τελευταίο σήμα πριν ${maxOf(1, minutes)} λ.")
+        node.hopCount > 1 -> tr(lang, "through other phones", "μέσω άλλων τηλεφώνων")
+        PeerProximity.isNearby(node.transports, node.lastSeenMs, nowMs) -> tr(lang, "nearby", "κοντά")
+        else -> ""
+    }
+    return listOf(place, heard).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+internal fun shareModeName(lang: String, mode: LocationShareMode): String = when (mode) {
+    LocationShareMode.OFF -> tr(lang, "Off", "Ανενεργή")
+    LocationShareMode.COARSE -> tr(lang, "Approximate", "Κατά προσέγγιση")
+    LocationShareMode.EXACT -> tr(lang, "Exact", "Ακριβής")
+}
+
+private fun pinTypeName(lang: String, type: WaypointType): String = when (type) {
+    WaypointType.SOS -> "SOS"
+    WaypointType.HAZARD -> tr(lang, "Hazard", "Κίνδυνος")
+    WaypointType.SUPPLY -> tr(lang, "Supplies", "Εφόδια")
+    WaypointType.WATER -> tr(lang, "Water", "Νερό")
+    WaypointType.CACHE -> tr(lang, "Cache", "Κρύπτη")
+    WaypointType.RALLY -> tr(lang, "Rally point", "Σημείο συγκέντρωσης")
+    WaypointType.MEETUP -> tr(lang, "Meeting place", "Σημείο συνάντησης")
+    WaypointType.CAMP -> tr(lang, "Camp", "Καταυλισμός")
+}
+
+/** The sheet under the map: people, pins, and sharing your own location. */
 @Composable
-fun TacticalMapOverlaySheet(
+fun MapBottomSheet(
     state: MeshUiState,
-    selectedLayerStyle: com.kostadinosk.pulsemesh.map.MapLayerStyle = com.kostadinosk.pulsemesh.map.MapLayerStyle.STANDARD,
-    onSelectLayerStyle: (com.kostadinosk.pulsemesh.map.MapLayerStyle) -> Unit = {},
     onSelectPeer: (MeshNode) -> Unit,
-    onImportMapPack: () -> Unit,
-    onImportGpxKml: () -> Unit,
-    onExportGpx: () -> Unit,
-    onToggleCotBridge: (Boolean) -> Unit,
-    onBroadcastGpsPin: () -> Unit,
-    onSelectLocationShareMode: (com.kostadinosk.pulsemesh.model.LocationShareMode) -> Unit = {},
-    compassRotateEnabled: Boolean = false,
-    onToggleCompassRotate: () -> Unit = {},
-    isRulerMode: Boolean = false,
-    onToggleRulerMode: () -> Unit = {},
-    onOpenOfflineDownload: () -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
+    onSelectPin: (TacticalWaypoint) -> Unit,
+    onDropPin: () -> Unit,
+    onShareLocationNow: () -> Unit,
+    onSelectLocationShareMode: (LocationShareMode) -> Unit,
+    onRequestGps: () -> Unit,
+    modifier: Modifier = Modifier,
+    listMaxHeight: Dp = 168.dp
+) = ChatTypography {
+    val look = chatLook()
     val lang = state.appLanguage
+    var showPins by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var choosingMode by remember { mutableStateOf(false) }
+    val people = state.nodes.filter { !it.isSelf }
+    val mode = state.locationShareMode
 
-    // 0 = Collapsed, 1 = Half (Layer & Peers), 2 = Expanded (Offline Download, Location Privacy, GPX, CoT)
-    var sheetLevel by remember { mutableIntStateOf(0) }
-    val peers = remember(state.nodes) { state.nodes.filter { !it.isSelf } }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        // Single Clean Floating Top Pill (GPS status + Coordinates + 1-Tap Map Style chip)
-        Surface(
-            color = p.surface.copy(alpha = 0.92f),
-            shape = tokens.pillShape,
-            border = BorderStroke(tokens.borderWidth, p.border),
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(look.sheetShape)
+            .background(look.nav)
+            .border(look.borderWidth, if (look.borderWidth > 0.dp) look.line else Color.Transparent, look.sheetShape)
+            .testTag("map_3state_bottom_sheet")
+    ) {
+        // The handle makes the list taller and shorter.
+        Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
-                .testTag("map_top_coord_pill")
+                .fillMaxWidth()
+                .clickable(onClickLabel = tr(lang, "Resize the list", "Αλλαγή ύψους της λίστας")) { expanded = !expanded }
+                .padding(vertical = 10.dp)
+                .testTag("map_sheet_toggle_handle"),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (state.isGpsLocked) tokens.statusOnline else tokens.statusWarning)
-                )
+            Box(Modifier.width(38.dp).height(4.dp).clip(look.shape).background(look.muted.copy(alpha = 0.45f)))
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(look.shape)
+                .background(look.field)
+                .padding(4.dp)
+        ) {
+            listOf(false, true).forEach { pins ->
+                val selected = showPins == pins
                 Text(
-                    text = if (state.userLatitude != null && state.userLongitude != null && (state.userLatitude != 0.0 || state.userLongitude != 0.0)) {
-                        "%.4f, %.4f".format(state.userLatitude, state.userLongitude)
-                    } else {
-                        AppStrings.tr(lang, "Acquiring GPS...", "Αναζήτηση GPS...")
-                    },
-                    color = p.textPrimary,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp
-                )
-                Surface(
-                    color = p.surfaceVariant,
-                    shape = tokens.pillShape,
+                    text = if (pins) tr(lang, "Pins", "Σημεία") else tr(lang, "People", "Άτομα"),
+                    color = if (selected) look.onFill else look.muted,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier
-                        .clip(tokens.pillShape)
-                        .clickable {
-                            val entries = com.kostadinosk.pulsemesh.map.MapLayerStyle.entries
-                            onSelectLayerStyle(entries[(selectedLayerStyle.ordinal + 1) % entries.size])
-                        }
-                        .testTag("map_quick_layer_pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .weight(1f)
+                        .clip(look.shape)
+                        .then(if (selected) Modifier.background(look.fill) else Modifier)
+                        .selectable(selected = selected, role = Role.Tab) { showPins = pins }
+                        .padding(vertical = 10.dp)
+                        .testTag(if (pins) "map_tab_pins" else "map_tab_people")
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = if (expanded) listMaxHeight * 2 else listMaxHeight)
+                .testTag("map_sheet_list")
+        ) {
+            if (!showPins) {
+                if (people.isEmpty()) {
+                    item {
+                        EmptyLine(look, tr(lang, "No one else on the map yet.", "Δεν υπάρχει κανείς άλλος στον χάρτη ακόμη."))
+                    }
+                }
+                items(people, key = { it.id }) { node ->
+                    val convo = state.conversations.find { it.peerNodeId == node.id }
+                    val now = System.currentTimeMillis()
+                    SheetRow(
+                        look = look,
+                        title = node.callsign,
+                        line = personLine(lang, state.userLatitude, state.userLongitude, node, now),
+                        onClick = { onSelectPeer(node) },
+                        tag = "map_person_${node.id}"
                     ) {
-                        Icon(Icons.Default.Layers, contentDescription = tr(state.appLanguage, "Map Style", "Στυλ χάρτη"), tint = tokens.accentPrimary, modifier = Modifier.size(12.dp))
-                        Text(
-                            text = selectedLayerStyle.label,
-                            color = p.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.sp
+                        ChatAvatar(
+                            convo, convo?.threadId ?: "dm_${node.id}", node.callsign, 40.dp, lang,
+                            showOnline = PeerProximity.isNearby(node.transports, node.lastSeenMs, now)
                         )
+                    }
+                }
+            } else {
+                if (state.waypoints.isEmpty()) {
+                    item {
+                        EmptyLine(look, tr(lang, "No pins yet. Long-press the map to drop one.", "Δεν υπάρχουν σημεία ακόμη. Πατήστε παρατεταμένα τον χάρτη για να βάλετε ένα."))
+                    }
+                }
+                items(state.waypoints) { pin ->
+                    SheetRow(
+                        look = look,
+                        title = pin.title,
+                        line = listOfNotNull(
+                            pinTypeName(lang, pin.type),
+                            placeLabel(lang, state.userLatitude, state.userLongitude, pin.latitude, pin.longitude),
+                            tr(lang, "by ${pin.creatorCallsign}", "από ${pin.creatorCallsign}")
+                        ).joinToString(" · "),
+                        onClick = { onSelectPin(pin) },
+                        tag = "map_pin_${pin.id}"
+                    ) {
+                        Icon(Icons.Default.LocationOn, contentDescription = null, tint = look.accent, modifier = Modifier.size(28.dp))
+                    }
+                }
+                item {
+                    SheetRow(
+                        look = look,
+                        title = tr(lang, "Drop a pin", "Νέο σημείο"),
+                        line = tr(lang, "At the middle of the map", "Στο κέντρο του χάρτη"),
+                        onClick = onDropPin,
+                        tag = "map_sheet_drop_pin"
+                    ) {
+                        Icon(Icons.Default.AddLocationAlt, contentDescription = null, tint = look.accent, modifier = Modifier.size(28.dp))
                     }
                 }
             }
         }
 
-        // Clean Collapsible Bottom Sheet (zero duplicate floating FABs!)
-        Surface(
-            color = p.surface.copy(alpha = 0.96f),
-            shape = tokens.sheetShape,
-            border = BorderStroke(tokens.borderWidth, p.border),
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .testTag("map_3state_bottom_sheet")
+                .clickable(role = Role.Button) { choosingMode = true }
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 20.dp)
+                .testTag("map_location_share_selector"),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Drag / Tap Handle Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { sheetLevel = (sheetLevel + 1) % 3 }
-                        .testTag("map_sheet_toggle_handle"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Box(
+            Icon(
+                if (mode == LocationShareMode.OFF) Icons.Default.LocationOff else Icons.Default.LocationOn,
+                contentDescription = null, tint = look.muted, modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = tr(lang, "Location sharing: ", "Κοινοποίηση θέσης: ") + shareModeName(lang, mode),
+                color = look.ink, fontSize = 14.sp, modifier = Modifier.weight(1f)
+            )
+            Text(tr(lang, "Change", "Αλλαγή"), color = look.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        }
+
+        val located = hasPosition(state.userLatitude, state.userLongitude)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
+                .heightIn(min = 48.dp)
+                .clip(look.shape)
+                .background(look.fill)
+                .clickable(role = Role.Button) {
+                    when {
+                        mode == LocationShareMode.OFF -> choosingMode = true
+                        !located -> onRequestGps()
+                        else -> onShareLocationNow()
+                    }
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("map_share_location_button"),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.LocationOn, contentDescription = null, tint = look.onFill, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = when {
+                    mode == LocationShareMode.OFF -> tr(lang, "Share my location", "Κοινοποίηση της θέσης μου")
+                    !located -> tr(lang, "Waiting for GPS", "Αναμονή για GPS")
+                    else -> tr(lang, "Share my location now", "Αποστολή της θέσης μου τώρα")
+                },
+                color = look.onFill, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, textAlign = TextAlign.Center
+            )
+        }
+    }
+
+    if (choosingMode) {
+        AlertDialog(
+            onDismissRequest = { choosingMode = false },
+            title = { Text(tr(lang, "Location sharing", "Κοινοποίηση θέσης")) },
+            text = {
+                Column {
+                    LocationShareMode.entries.forEach { option ->
+                        Row(
                             modifier = Modifier
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(tokens.pillShape)
-                                .background(p.borderBright)
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "${peers.size} ${AppStrings.tr(lang, "Peers", "Κόμβοι")} · ${state.waypoints.size} ${AppStrings.tr(lang, "Pins", "Σημεία")}",
-                            color = p.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = when (sheetLevel) {
-                                0 -> AppStrings.tr(lang, "Map & Peers", "Χάρτης & Κόμβοι")
-                                1 -> AppStrings.tr(lang, "More Tools", "Εργαλεία")
-                                else -> AppStrings.tr(lang, "Close", "Κλείσιμο")
-                            },
-                            color = tokens.accentPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Icon(
-                            imageVector = if (sheetLevel == 2) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                            contentDescription = tr(state.appLanguage, "Toggle Sheet", "Άνοιγμα ή κλείσιμο πίνακα"),
-                            tint = tokens.accentPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                // State 1+: Map Style Mode Switcher + Peers List
-                AnimatedVisibility(visible = sheetLevel >= 1) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            com.kostadinosk.pulsemesh.map.MapLayerStyle.entries.forEach { style ->
-                                val active = selectedLayerStyle == style
-                                Surface(
-                                    color = if (active) tokens.accentPrimary else p.surfaceVariant,
-                                    shape = tokens.pillShape,
-                                    border = BorderStroke(1.dp, if (active) tokens.accentPrimary else p.border),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(tokens.pillShape)
-                                        .clickable { onSelectLayerStyle(style) }
-                                        .testTag("map_sheet_layer_${style.name.lowercase()}")
-                                ) {
-                                    Text(
-                                        text = style.label,
-                                        color = if (active) (if (tokens.isDark) Color.Black else Color.White) else p.textSecondary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                    )
+                                .fillMaxWidth()
+                                .selectable(selected = option == mode, role = Role.RadioButton) {
+                                    choosingMode = false
+                                    onSelectLocationShareMode(option)
                                 }
-                            }
-                        }
-                        if (peers.isEmpty()) {
-                            Text(
-                                text = AppStrings.tr(lang, "No nearby peers on map yet. Long-press anywhere on the map to drop a pin.", "Δεν υπάρχουν κόμβοι στον χάρτη ακόμη. Πατήστε παρατεταμένα για νέο σημείο."),
-                                color = p.textSecondary,
-                                fontSize = 11.sp
-                            )
-                        } else {
-                            peers.take(4).forEach { peer ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(tokens.buttonShape)
-                                        .background(p.surfaceVariant)
-                                        .clickable { onSelectPeer(peer) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(peer.callsign, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                    Text(
-                                        text = if (peer.hopCount <= 1) AppStrings.tr(lang, "Nearby", "Κοντά") else tr(state.appLanguage, "${peer.hopCount} hops", "${peer.hopCount} άλματα"),
-                                        color = tokens.statusOnline,
-                                        fontSize = 11.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // State 2: Location Privacy, Offline Download, Ruler, Compass, Packs, GPX & ATAK CoT
-                AnimatedVisibility(visible = sheetLevel == 2) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Location Sharing Privacy selector
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .padding(vertical = 8.dp)
+                                .testTag("map_loc_mode_${option.name.lowercase()}"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = AppStrings.tr(lang, "Share GPS:", "GPS:"),
-                                color = p.textSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            com.kostadinosk.pulsemesh.model.LocationShareMode.entries.forEach { mode ->
-                                val active = state.locationShareMode == mode
-                                Surface(
-                                    color = if (active) tokens.accentPrimary else p.surfaceVariant,
-                                    shape = tokens.pillShape,
-                                    border = BorderStroke(1.dp, if (active) tokens.accentPrimary else p.border),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(tokens.pillShape)
-                                        .clickable { onSelectLocationShareMode(mode) }
-                                ) {
-                                    Text(
-                                        text = mode.label,
-                                        color = if (active) (if (tokens.isDark) Color.Black else Color.White) else p.textSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        modifier = Modifier.padding(vertical = 8.dp)
-                                    )
-                                }
+                            RadioButton(selected = option == mode, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = look.accent))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(shareModeName(lang, option), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    when (option) {
+                                        LocationShareMode.OFF -> tr(lang, "Your position is not sent on its own. An SOS you start can still include it.", "Η θέση σας δεν στέλνεται από μόνη της. Ένα SOS που ξεκινάτε μπορεί και πάλι να την περιλαμβάνει.")
+                                        LocationShareMode.COARSE -> tr(lang, "Rounded to about 1 km", "Στρογγυλεμένη σε περίπου 1 km")
+                                        LocationShareMode.EXACT -> tr(lang, "Your exact position", "Η ακριβής θέση σας")
+                                    },
+                                    fontSize = 13.sp
+                                )
                             }
                         }
-
-                        // Quick Map Tools Row (Ruler, Compass Heading-Up, Broadcast Ping)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onToggleRulerMode,
-                                shape = tokens.pillShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(if (isRulerMode) tr(state.appLanguage, "Ruler: On", "Χάρακας: Ναι") else tr(state.appLanguage, "Ruler", "Χάρακας"), fontSize = 11.sp)
-                            }
-                            OutlinedButton(
-                                onClick = onToggleCompassRotate,
-                                shape = tokens.pillShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(if (compassRotateEnabled) tr(state.appLanguage, "Heading Up", "Προς την πορεία") else tr(state.appLanguage, "North Up", "Βορράς πάνω"), fontSize = 11.sp)
-                            }
-                            OutlinedButton(
-                                onClick = onBroadcastGpsPin,
-                                shape = tokens.pillShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Ping GPS", fontSize = 11.sp)
-                            }
-                        }
-
-                        // Offline Map Region Download + Import Packs / GPX
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onOpenOfflineDownload,
-                                shape = tokens.buttonShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(tr(state.appLanguage, "Offline Area", "Περιοχή εκτός σύνδεσης"), fontSize = 11.sp)
-                            }
-                            OutlinedButton(
-                                onClick = onImportMapPack,
-                                shape = tokens.buttonShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(tr(state.appLanguage, "Map Pack", "Πακέτο χάρτη"), fontSize = 11.sp)
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onImportGpxKml,
-                                shape = tokens.buttonShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(tr(state.appLanguage, "Import GPX", "Εισαγωγή GPX"), fontSize = 11.sp)
-                            }
-                            OutlinedButton(
-                                onClick = onExportGpx,
-                                shape = tokens.buttonShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(tr(state.appLanguage, "Export GPX", "Εξαγωγή GPX"), fontSize = 11.sp)
-                            }
-                        }
-
-                        ExternalMapSourceCard(lang = state.appLanguage)
                     }
                 }
+            },
+            confirmButton = {
+                TextButton(onClick = { choosingMode = false }) { Text(tr(lang, "Close", "Κλείσιμο")) }
             }
+        )
+    }
+}
+
+@Composable
+private fun EmptyLine(look: ChatLook, text: String) {
+    Text(text, color = look.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+}
+
+@Composable
+private fun SheetRow(look: ChatLook, title: String, line: String, onClick: () -> Unit, tag: String, leading: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { leading() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = look.ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, color = look.muted, fontFamily = look.metaFont, fontSize = 13.sp)
         }
     }
 }
 
-@Preview(name = "Map 2.0 Edge-to-Edge Overlay Sheet", showBackground = true)
+private fun previewState(lang: String) = MeshUiState(
+    appLanguage = lang, userLatitude = 37.983812, userLongitude = 23.727538, isGpsLocked = true,
+    locationShareMode = LocationShareMode.EXACT,
+    nodes = listOf(MeshNode(id = "0xA1B2", callsign = "Maria", latitude = 37.987001, longitude = 23.727539, transports = setOf("BLE 1M")))
+)
+
+@Preview(name = "Map sheet, English")
 @Composable
-fun PreviewMapOverlaySheet() {
-    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
-        Surface(color = LocalPulseTokens.current.palette.background, modifier = Modifier.height(460.dp)) {
-            TacticalMapOverlaySheet(
-                state = MeshUiState(userLatitude = 37.9838, userLongitude = 23.7275, isGpsLocked = true, isCotBridgeEnabled = true),
-                onSelectPeer = {},
-                onImportMapPack = {},
-                onImportGpxKml = {},
-                onExportGpx = {},
-                onToggleCotBridge = {},
-                onBroadcastGpsPin = {}
-            )
-        }
-    }
+private fun PreviewMapBottomSheet() {
+    PulseMeshTheme { MapBottomSheet(previewState("en"), {}, {}, {}, {}, {}, {}) }
+}
+
+@Preview(name = "Map sheet, Greek")
+@Composable
+private fun PreviewMapBottomSheetGreek() {
+    PulseMeshTheme { MapBottomSheet(previewState("el"), {}, {}, {}, {}, {}, {}) }
 }

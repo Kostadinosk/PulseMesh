@@ -29,7 +29,7 @@ import com.kostadinosk.pulsemesh.ui.components.PulseMeshTopBar
 import com.kostadinosk.pulsemesh.ui.components.SafetyNumberSheetContent
 import com.kostadinosk.pulsemesh.ui.components.TelemetryDrawerContent
 import com.kostadinosk.pulsemesh.ui.onboarding.PulseOnboardingScreen
-import com.kostadinosk.pulsemesh.ui.screens.map.TacticalMapOverlaySheet
+import com.kostadinosk.pulsemesh.ui.screens.map.MapBottomSheet
 import com.kostadinosk.pulsemesh.ui.screens.settings.AppearanceSettingsScreen
 import com.kostadinosk.pulsemesh.ui.screens.settings.ModularSettingsHub
 import com.kostadinosk.pulsemesh.ui.screens.settings.RadioLabDiagnosticsScreen
@@ -308,9 +308,9 @@ class V200UiAndFeaturesTest {
                     onCheckUpdates = {}, onInstallVerifiedUpdate = {},
                     onExportEncryptedBackup = {}, onImportEncryptedBackup = {}
                 )
-                TacticalMapOverlaySheet(
-                    state = MeshUiState(), onSelectPeer = {}, onImportMapPack = {},
-                    onImportGpxKml = {}, onExportGpx = {}, onToggleCotBridge = {}, onBroadcastGpsPin = {}
+                MapBottomSheet(
+                    state = MeshUiState(), onSelectPeer = {}, onSelectPin = {}, onDropPin = {},
+                    onShareLocationNow = {}, onSelectLocationShareMode = {}, onRequestGps = {}
                 )
             }
         }

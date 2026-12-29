@@ -70,7 +70,6 @@ import com.kostadinosk.pulsemesh.ui.components.SafetyNumberSheet
 import com.kostadinosk.pulsemesh.viewmodel.acceptChangedPeerKey
 import com.kostadinosk.pulsemesh.viewmodel.answerOldChatQuestion
 import com.kostadinosk.pulsemesh.viewmodel.safetyNumberOf
-import com.kostadinosk.pulsemesh.ui.components.TacticalMap
 import com.kostadinosk.pulsemesh.ui.components.TelemetryStatusDrawer
 import com.kostadinosk.pulsemesh.ui.components.TelemetryHudCard
 import com.kostadinosk.pulsemesh.ui.screens.*
@@ -220,6 +219,28 @@ class MainActivity : FragmentActivity() {
                         }.getOrNull().orEmpty()
                         val (_, msg) = viewModel.importGpxOrKmlContent(raw)
                         android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                val gpxSaver = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/gpx+xml")
+                ) { uri ->
+                    if (uri != null) {
+                        val gpx = com.kostadinosk.pulsemesh.map.GpxKmlInterop.exportGpx(
+                            waypoints = state.waypoints,
+                            tracks = mapOf("SelfTrack" to state.breadcrumbs)
+                        )
+                        val saved = try {
+                            contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(gpx) } != null
+                        } catch (e: Exception) {
+                            android.util.Log.w("PulseMesh", e.toString())
+                            false
+                        }
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            if (saved) tr(state.appLanguage, "GPX saved", "Το GPX αποθηκεύτηκε") else tr(state.appLanguage, "The GPX file could not be saved", "Δεν ήταν δυνατή η αποθήκευση του GPX"),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
 
@@ -394,19 +415,23 @@ class MainActivity : FragmentActivity() {
                 val isChatsTab = state.selectedTabIndex == 1
                 // Settings has its own title bar with SOS; only warnings and the link status stay above it.
                 val isSettingsTab = state.selectedTabIndex == 3
+                val isMapTab = state.selectedTabIndex == 0
                 val openSos = { showEmergencySosSheet = true }
                 val openConnectHub = { showConnectHub = true }
                 // The Calls tab has its own title, menu and SOS, on the chat background; a call takes the whole screen.
                 val isCallsTab = BuildConfig.IS_FULL_FLAVOR && state.selectedTabIndex == 2
                 val isOnCallPage = isCallsTab && com.kostadinosk.pulsemesh.ui.screens.voice.isCallPage(state.duplexCallState)
-                val hasChatLook = isChatsTab || isSettingsTab || isCallsTab
+                val hasChatLook = isChatsTab || isMapTab || isSettingsTab || isCallsTab
 
                 Scaffold(
                     containerColor = if (hasChatLook || p.isAero || p.isLiquidGlass) Color.Transparent else p.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            if (isMapTab) com.kostadinosk.pulsemesh.ui.screens.map.MapTopBar(state, openSos)
                             PulseMeshTopBar(
+                                // The Map title above has already taken the space of the status bar.
+                                modifier = if (isMapTab) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier,
                                 state = state,
                                 onToggleSimpleMode = { viewModel.toggleSimpleMode() },
                                 onToggleTransportMode = { viewModel.toggleInternetEnabled() },
@@ -419,7 +444,7 @@ class MainActivity : FragmentActivity() {
                                 onOpenConnectHub = { showConnectHub = true },
                                 onOpenSosDrawer = openSos,
                                 mode = when {
-                                    isSettingsTab || isCallsTab -> TopBarMode.WARNINGS_ONLY
+                                    isMapTab || isSettingsTab || isCallsTab -> TopBarMode.WARNINGS_ONLY
                                     !isChatsTab -> TopBarMode.STANDARD
                                     isInsideChatThread && !isWideTablet -> TopBarMode.WARNINGS_ONLY
                                     else -> TopBarMode.CHAT_LIST
@@ -595,72 +620,27 @@ class MainActivity : FragmentActivity() {
                         ) {
                         when (state.selectedTabIndex) {
                             0 -> Box(modifier = Modifier.fillMaxSize()) {
-                                var mapCompassRotate by remember { mutableStateOf(false) }
-                                var mapRulerMode by remember { mutableStateOf(false) }
-                                var mapOfflineDownloadTrigger by remember { mutableIntStateOf(0) }
-                                TacticalMap(
-                                    userLat = state.userLatitude,
-                                    userLon = state.userLongitude,
-                                    isGpsLocked = state.isGpsLocked,
-                                    nodes = state.nodes,
-                                    selectedNode = state.selectedNode,
-                                    onSelectNode = { viewModel.selectNode(it) },
-                                    onSetManualLocation = { lat, lon -> viewModel.setManualGpsLocation(lat, lon) },
-                                    onRequestGps = {
-                                        permissionLauncher.launch(permissionsToRequest)
-                                        viewModel.requestGpsUpdates()
-                                    },
-                                    isInternetEnabled = state.isInternetEnabled,
-                                    deviceHeadingDeg = state.deviceHeadingDeg,
-                                    barometricAltitudeMeters = state.barometricAltitudeMeters,
-                                    waypoints = state.waypoints,
-                                    onDropWaypoint = { title, type, lat, lon ->
-                                        viewModel.dropWaypoint(title, type, lat, lon)
-                                    },
-                                    broadcastCoarseLocationInBle = state.broadcastCoarseLocationInBle,
-                                    onToggleBroadcastCoarseLocation = { viewModel.toggleBroadcastCoarseLocationInBle() },
-                                    locationShareMode = state.locationShareMode,
-                                    onSelectLocationShareMode = { viewModel.setLocationShareMode(it) },
-                                    breadcrumbs = if (state.showMapTrail) state.breadcrumbs else emptyList(),
-                                    geofenceEnabled = state.geofenceEnabled,
-                                    geofenceLat = state.geofenceLat,
-                                    geofenceLng = state.geofenceLng,
-                                    geofenceRadiusMeters = state.geofenceRadiusMeters,
-                                    geofenceAlertMessage = state.geofenceAlertMessage,
-                                    onDismissGeofenceAlert = { viewModel.dismissGeofenceAlert() },
-                                    hasBarometerSensor = state.hasBarometerSensor,
-                                    barometricPressureHpa = state.barometricPressureHpa,
-                                    weatherTrendLabel = state.weatherTrendLabel,
-                                    isStormAlertActive = state.isStormAlertActive,
-                                    appLanguage = state.appLanguage,
-                                    onExportGpx = { viewModel.exportBreadcrumbsAsGpx() },
-                                    onToggleCotBridge = { enabled -> viewModel.setCotBridgeEnabled(enabled) },
-                                    isCotBridgeEnabled = state.isCotBridgeEnabled,
-                                    onImportMapPack = { mapPackPicker.launch(arrayOf("*/*")) },
-                                    onImportGpxKml = { gpxKmlPicker.launch(arrayOf("*/*")) },
-                                    externalLayerStyle = activeMapLayerStyle,
-                                    onLayerStyleChanged = { activeMapLayerStyle = it },
-                                    compactHudMode = true,
-                                    externalCompassRotateEnabled = mapCompassRotate,
-                                    externalRulerMode = mapRulerMode,
-                                    openDownloadDialogTrigger = mapOfflineDownloadTrigger,
-                                )
-                                com.kostadinosk.pulsemesh.ui.screens.map.TacticalMapOverlaySheet(
+                                com.kostadinosk.pulsemesh.ui.screens.map.MapScreen(
                                     state = state,
-                                    selectedLayerStyle = activeMapLayerStyle,
-                                    onSelectLayerStyle = { activeMapLayerStyle = it },
-                                    onSelectPeer = { viewModel.selectNode(it) },
-                                    onImportMapPack = { mapPackPicker.launch(arrayOf("*/*")) },
-                                    onImportGpxKml = { gpxKmlPicker.launch(arrayOf("*/*")) },
-                                    onExportGpx = { viewModel.exportBreadcrumbsAsGpx() },
-                                    onToggleCotBridge = { enabled -> viewModel.setCotBridgeEnabled(enabled) },
-                                    onBroadcastGpsPin = { viewModel.pingMeshNow() },
-                                    onSelectLocationShareMode = { viewModel.setLocationShareMode(it) },
-                                    compassRotateEnabled = mapCompassRotate,
-                                    onToggleCompassRotate = { mapCompassRotate = !mapCompassRotate },
-                                    isRulerMode = mapRulerMode,
-                                    onToggleRulerMode = { mapRulerMode = !mapRulerMode },
-                                    onOpenOfflineDownload = { mapOfflineDownloadTrigger++ }
+                                    layerStyle = activeMapLayerStyle,
+                                    actions = com.kostadinosk.pulsemesh.ui.screens.map.MapActions(
+                                        onSelectPeer = { viewModel.selectNode(it) },
+                                        onSelectLayerStyle = { activeMapLayerStyle = it },
+                                        onSetManualLocation = { lat, lon -> viewModel.setManualGpsLocation(lat, lon) },
+                                        onRequestGps = {
+                                            permissionLauncher.launch(permissionsToRequest)
+                                            viewModel.requestGpsUpdates()
+                                        },
+                                        onDropWaypoint = { title, type, lat, lon -> viewModel.dropWaypoint(title, type, lat, lon) },
+                                        onDismissGeofenceAlert = { viewModel.dismissGeofenceAlert() },
+                                        onShareLocationNow = { viewModel.pingMeshNow() },
+                                        onSelectLocationShareMode = { viewModel.setLocationShareMode(it) },
+                                        onImportMapPack = { mapPackPicker.launch(arrayOf("*/*")) },
+                                        onImportGpxKml = { gpxKmlPicker.launch(arrayOf("*/*")) },
+                                        onExportGpx = { gpxSaver.launch("pulsemesh_tactical.gpx") },
+                                        onOpenConnectHub = openConnectHub,
+                                        onOpenConnectionDetails = { showTelemetryDrawer = true }
+                                    )
                                 )
                                 state.selectedNode?.let { selNode ->
                                     TelemetryHudCard(
