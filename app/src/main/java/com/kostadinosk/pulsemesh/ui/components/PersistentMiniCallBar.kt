@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.model.CallTexts
@@ -54,7 +55,9 @@ fun PersistentMiniCallBar(
         duplexCallState.signalingState
     }
 
-    val isVisible = effectiveSignaling != CallSignalingState.IDLE && state.selectedTabIndex != 2
+    // A voice message records without any call signalling. An open microphone must show on every page.
+    val isVoiceMessage = duplexCallState.isRecordingVoicemail && effectiveSignaling == CallSignalingState.IDLE
+    val isVisible = (effectiveSignaling != CallSignalingState.IDLE || isVoiceMessage) && state.selectedTabIndex != 2
 
     AnimatedVisibility(
         visible = isVisible,
@@ -70,7 +73,7 @@ fun PersistentMiniCallBar(
         val secs = duplexCallState.durationSeconds % 60
         val timerText = "%02d:%02d".format(mins, secs)
 
-        val accentColor = when (effectiveSignaling) {
+        val accentColor = if (isVoiceMessage) p.red else when (effectiveSignaling) {
             CallSignalingState.RINGING_INCOMING -> p.emerald
             CallSignalingState.RINGING_OUTGOING -> p.cyan
             CallSignalingState.IN_CALL_ACTIVE -> when {
@@ -84,7 +87,7 @@ fun PersistentMiniCallBar(
             CallSignalingState.IDLE -> p.emerald
         }
 
-        val statusSummary = when (effectiveSignaling) {
+        val statusSummary = if (isVoiceMessage) "$timerText • $peerName" else when (effectiveSignaling) {
             CallSignalingState.RINGING_INCOMING -> tr(state.appLanguage, "INCOMING • $peerName", "ΕΙΣΕΡΧΟΜΕΝΗ • $peerName")
             CallSignalingState.RINGING_OUTGOING -> tr(state.appLanguage, "CALLING • $peerName...", "ΚΛΗΣΗ • $peerName...")
             CallSignalingState.IN_CALL_ACTIVE -> {
@@ -138,7 +141,8 @@ fun PersistentMiniCallBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = CallTexts.of(state.unifiedCallState.privacy, state.appLanguage).ifBlank { tr(state.appLanguage, "Tap to open call view", "Πατήστε για την οθόνη κλήσης") },
+                        text = if (isVoiceMessage) tr(state.appLanguage, "Voice message, microphone on", "Φωνητικό μήνυμα, ανοιχτό μικρόφωνο")
+                        else CallTexts.of(state.unifiedCallState.privacy, state.appLanguage).ifBlank { tr(state.appLanguage, "Tap to open call view", "Πατήστε για την οθόνη κλήσης") },
                         color = accentColor,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -217,7 +221,8 @@ fun PersistentMiniCallBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CallEnd,
-                            contentDescription = tr(state.appLanguage, "End Call", "Τερματισμός κλήσης"),
+                            contentDescription = if (isVoiceMessage) tr(state.appLanguage, "Hang up and send", "Τερματισμός και αποστολή")
+                            else tr(state.appLanguage, "End Call", "Τερματισμός κλήσης"),
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
@@ -227,3 +232,20 @@ fun PersistentMiniCallBar(
         }
     }
 }
+
+@Composable
+private fun PreviewRecordingBar(lang: String) = PulseMeshTheme {
+    PersistentMiniCallBar(
+        MeshUiState(appLanguage = lang, selectedTabIndex = 1),
+        DuplexCallState(isRecordingVoicemail = true, peerCallsign = "Maria", durationSeconds = 7),
+        {}, {}, {}, {}, {}
+    )
+}
+
+@Preview(name = "Voice message bar, English")
+@Composable
+private fun PreviewVoiceMessageBar() = PreviewRecordingBar("en")
+
+@Preview(name = "Voice message bar, Greek")
+@Composable
+private fun PreviewVoiceMessageBarGreek() = PreviewRecordingBar("el")
