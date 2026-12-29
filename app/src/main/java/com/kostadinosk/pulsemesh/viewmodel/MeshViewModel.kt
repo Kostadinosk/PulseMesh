@@ -604,6 +604,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     val autoHotspotNegotiator: com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator = com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator(
         context = application,
         scope = viewModelScope,
+        autoStart = false,
         localNodeId = { _uiState.value.localNodeId },
         onSendBleGattPacket = { json -> offGridBleEngine.sendGattPacketChunked(json) },
         onPacketReceived = { json -> handleIncomingRawJson(json) },
@@ -801,782 +802,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
                 application.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
         }.getOrNull()
-    }
-
-    init {
-        // First of all: who owns which short ID, so that no packet, screen or clean-up sees an open question.
-        securityController.hydrateRatchetSessions()
-        bindSavedContacts()
-        recordGroupMemberIds()
-        findEarlierAccounts()
-
-        // Automatic startup migration: scrub any legacy bot claims/threads (e.g. "Bravo Relay") left from older installs
-        prefs.purgeLegacyBotRecords()
-        persistentChatManager.purgeCachedFakeThreads()
-        initializeNodes()
-        initializeWaypoints()
-        initializePackets()
-        startTelemetrySimulation()
-        verifyRootStatus()
-
-        // 1. Auto-match phone chipset profile against real hardware on launch (works for ANY Android brand)
-        val autoProfile = HardwareDetector.resolveAutoMatchedProfile(detectedHw)
-        if (prefs.selectedProfileId.isBlank() ||
-            prefs.selectedProfileId == "desktop_emulator_container" ||
-            prefs.selectedProfileId == "oneplus_15" ||
-            prefs.selectedProfileId.startsWith("live_")
-        ) {
-            selectPhoneModel(autoProfile)
-        }
-
-        // 2. Wire adaptive VOICE_STREAM pipeline, foreground mic gates & Hotspot Autoconnect engine
-        val fastLinkDetector: () -> Boolean = {
-            autoHotspotNegotiator.hasHighSpeedLink() ||
-                _uiState.value.isInternetEnabled ||
-                (pulseMeshWebServer.isRunning() && _uiState.value.webPortalStatus.activeClientCount > 0)
-        }
-        audioService.isHighSpeedLinkActive = fastLinkDetector
-        tacticalCallService.isHighSpeedLinkActive = fastLinkDetector
-        audioService.isBleVoiceSending = { offGridBleEngine.isBleVoiceSendingNow }
-        tacticalCallService.isBleVoiceSending = { offGridBleEngine.isBleVoiceSendingNow }
-        audioService.isCapturePermitted = {
-            appInForeground && (
-                audioService.isRecording.value ||
-                    audioService.isRecordingVoiceDrop.value ||
-                    _uiState.value.isPttPressed
-                )
-        }
-        tacticalCallService.isCapturePermitted = {
-            appInForeground && (
-                tacticalCallService.callState.value.isRecordingVoicemail ||
-                    (tacticalCallService.callState.value.isInCall && mayCaptureCallAudio())
-                )
-        }
-
-        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.isInternetEnabled = prefs.isInternetEnabled
-        autoHotspotNegotiator.setAutoHotspotPopupEnabled(prefs.isHotspotAutoPopupEnabled)
-        autoHotspotNegotiator.getLocalPairLinkSecret = { prefs.getOrCreateLocalPairLinkSecret() }
-        autoHotspotNegotiator.getPeerLinkSecret = { peerId -> prefs.getPeerLinkSecret(fullIdOf(peerId)) }
-        autoHotspotNegotiator.onEncryptedHotspotCredentialsReady = { ssid, passphrase, hostIp ->
-            shareHotspotCredentialsWithPairedPeers(ssid, passphrase, hostIp)
-        }
-        autoHotspotNegotiator.onWifiInvitePromptReady = { prompt ->
-            notificationManager.showWifiInviteNotification(
-                hostCallsign = prompt.hostCallsign.ifBlank { prompt.hostNodeId },
-                hostNodeId = prompt.hostNodeId,
-                trustLabel = prompt.trustLabel,
-                ssid = prompt.ssid
-            )
-        }
-        offGridBleEngine.getLocalBeaconKeyBytes = {
-            TacticalE2eeManager.decodePairLinkSecretBytes(prefs.getOrCreateLocalPairLinkSecret())
-                ?: ByteArray(32)
-        }
-        offGridBleEngine.getPairedPeerBeaconKeys = { prefs.getAllPairedPeerLinkSecretBytes() }
-        offGridBleEngine.allowLegacyCafeBeaconParsing = { prefs.legacyBleCafeBeaconEnabled }
-        offGridBleEngine.compatibilityModeAdvertiseLegacy = { prefs.compatibilityModeAdvertiseLegacy }
-        autoHotspotNegotiator.experimentalTransportsEnabledProvider = { prefs.experimentalTransportsEnabled }
-        if (prefs.autoCheckInIntervalMin > 0) {
-            scheduleAutoCheckInLoop(prefs.autoCheckInIntervalMin)
-        }
-        tacticalCallService.onUnansweredCallResetToIdle = { onCallUnanswered() }
-
-        // Listen for Lock-Screen / Notification Shade Call Action Broadcasts (Accept / Decline / End / Mute)
-        viewModelScope.launch {
-            com.kostadinosk.pulsemesh.service.TacticalNotificationManager.callActions.collect { action ->
-                when (action) {
-                    com.kostadinosk.pulsemesh.service.CallNotificationAction.ACCEPT -> acceptDuplexCall()
-                    com.kostadinosk.pulsemesh.service.CallNotificationAction.DECLINE -> declineDuplexCall()
-                    com.kostadinosk.pulsemesh.service.CallNotificationAction.END -> endDuplexCall()
-                    com.kostadinosk.pulsemesh.service.CallNotificationAction.MUTE_TOGGLE -> toggleCallMute()
-                }
-            }
-        }
-
-        // Listen for Notification Shade "MARK AS READ" action on chat notifications
-        viewModelScope.launch {
-            com.kostadinosk.pulsemesh.service.TacticalNotificationManager.markThreadReadEvents.collect { threadId ->
-                markThreadAsRead(threadId)
-            }
-        }
-
-        // Listen for Notification Shade inline "REPLY" action on chat notifications
-        viewModelScope.launch {
-            com.kostadinosk.pulsemesh.service.TacticalNotificationManager.chatReplyEvents.collect { reply ->
-                sendMessageInThread(reply.threadId, reply.text)
-                markThreadAsRead(reply.threadId)
-            }
-        }
-
-        // Watch real network connectivity so held offline usernames auto-claim when back online
-        runCatching {
-            val cm = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            if (cm != null) {
-                val req = NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .build()
-                val lastNetKickMs = java.util.concurrent.atomic.AtomicLong(0L)
-                val cb = object : ConnectivityManager.NetworkCallback() {
-                    override fun onLost(network: Network) {
-                        reevaluateHybridAutoMode()
-                    }
-
-                    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                        reevaluateHybridAutoMode()
-                    }
-
-                    override fun onAvailable(network: Network) {
-                        reevaluateHybridAutoMode()
-                        if (_uiState.value.isInternetEnabled) {
-                            val now = System.currentTimeMillis()
-                            if (now - lastNetKickMs.get() > 2_000L && lastNetKickMs.compareAndSet(lastNetKickMs.get(), now)) {
-                                // Instant online WebSocket + SSE reconnect on Wi-Fi <-> 5G/LTE transitions
-                                meshNetworkService.reconnect()
-                                flushPendingDtnPacketsToPeer("ALL")
-                            }
-                            if (prefs.isUsernameOnHold) {
-                                syncPendingUsernameHoldIfOnline()
-                            }
-                        }
-                    }
-                }
-                cm.registerNetworkCallback(req, cb)
-                internetNetworkCallback = cb
-            }
-        }
-        if (prefs.isUsernameOnHold && _uiState.value.isInternetEnabled) {
-            syncPendingUsernameHoldIfOnline()
-        } else if (_uiState.value.isInternetEnabled) {
-            refreshSignedUsernameClaimIfNeeded()
-        }
-        // One app-wide relay channel key so every phone lands on the same channel with no setup.
-        // Phones that got their own random key in 2.3.9/2.4.0 move to it once; a team key scanned from a QR
-        // code later still wins. A typed team passphrase is kept.
-        if (!prefs.appWideChannelKeyApplied) {
-            val current = prefs.meshPassphrase
-            if (!TacticalE2eeManager.isValidChannelSecret(current) || TacticalE2eeManager.isRandomChannelKey(current)) {
-                prefs.meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY
-                _uiState.update { it.copy(meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY) }
-            }
-            prefs.appWideChannelKeyApplied = true
-        }
-        reevaluateHybridAutoMode()
-
-        // Automatic startup update check (strictly skipped when Off-Grid Mode is active)
-        checkForAppUpdateOnStartup()
-
-        val identitySetupGate: () -> Boolean = {
-            _uiState.value.showSetupWizard || _uiState.value.isReservingUsername
-        }
-        offGridBleEngine.isIdentitySetupInProgress = identitySetupGate
-        autoHotspotNegotiator.isIdentitySetupInProgress = identitySetupGate
-        offGridBleEngine.fullIdOf = { fullIdOf(it) }
-        offGridBleEngine.onImmediatePeerRegistered = { nodeId, callsign, lat, lng, battery, rssi, isHost, transport ->
-            registerOrUpdatePeerInstant(
-                peerNodeId = nodeId,
-                callsign = callsign,
-                // Nothing is checked yet: the packet moves its sender once its signature is.
-                lat = lat.takeIf { mayMoveUnsigned(nodeId) },
-                lng = lng.takeIf { mayMoveUnsigned(nodeId) },
-                battery = battery,
-                rssiDbm = rssi,
-                isHotspotHost = isHost,
-                sourceTransport = transport
-            )
-        }
-
-        autoHotspotNegotiator.onImmediatePeerRegistered = { nodeId, callsign, peerIp, lat, lng, battery, transport ->
-            registerOrUpdatePeerInstant(
-                peerNodeId = nodeId,
-                callsign = callsign,
-                lat = lat.takeIf { mayMoveUnsigned(nodeId) },
-                lng = lng.takeIf { mayMoveUnsigned(nodeId) },
-                battery = battery,
-                ipAddress = peerIp,
-                sourceTransport = transport
-            )
-        }
-
-        autoHotspotNegotiator.onPeerIpDiscovered = { peerNodeId, peerIp ->
-            updatePeerIpAddress(peerNodeId, peerIp)
-            flushPendingDtnPacketsToPeer(peerNodeId)
-        }
-
-        offGridBleEngine.onPeerBleDiscovered = { peerNodeId, _, _, isHotspotHost ->
-            val knownPeerIds = peersBackingMap.values.map { it.id }
-            autoHotspotNegotiator.onPeerDiscovered(
-                peerId = peerNodeId,
-                peerIsHost = isHotspotHost,
-                allKnownPeerIds = knownPeerIds,
-                authoritativeHostFlag = true
-            )
-            flushPendingDtnPacketsToPeer(peerNodeId)
-        }
-
-        // Walkie-Talkie PTT 160ms G.711 u-Law Base64 frames routed exclusively over 0xCAFF + UDP ("VOICE")
-        audioService.onMuLawPttBytesReady = null
-        audioService.onStreamingPttChunkReady = { b64Audio ->
-            val cleanB64 = b64Audio.removePrefix("ULAW:")
-            sendVoiceStreamBase64(cleanB64, packetType = "VOICE")
-            noteVoiceSent("TX VOICE (640B G.711 u-Law)")
-        }
-        offGridBleEngine.onGattPeerConnectedForKeyExchange = { _ ->
-            announcePublicKey(force = true)
-        }
-        autoHotspotNegotiator.onTcpOrIpPeerReady = { _, _ ->
-            announcePublicKey(force = true)
-        }
-
-        // Note: offGridBleEngine.incomingPackets and meshNetworkService.incomingPackets already emit
-        // every parsed packet once; do not double-subscribe via onRawJsonPacketReceived.
-        autoHotspotNegotiator.onPacketReceivedWithMeta = { rawJson, transport, wifiRssi ->
-            handleIncomingRawJson(rawJson, transport, wifiRssi)
-        }
-        autoHotspotNegotiator.onAudioFrameReceived = { rawAudioBytes -> onBinaryVoiceFrame(rawAudioBytes) }
-        autoHotspotNegotiator.onHotspotButtonStateChanged = { btnText ->
-            _uiState.update { it.copy(hotspotButtonText = btnText) }
-        }
-        autoHotspotNegotiator.onLocalHotspotCredentialsUpdated = { ssid, pass ->
-            offGridBleEngine.localHotspotSsid = ssid
-            offGridBleEngine.localHotspotPassphrase = pass
-        }
-        offGridBleEngine.onPeerHotspotPassphraseDiscovered = { peerNodeId, ssidHint, passphrase ->
-            val normPeer = normalizeId(peerNodeId)
-            val existing = peersBackingMap[normPeer]
-            val peerIpHint = existing?.ipAddress?.ifBlank { com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator.P2P_GO_IP }
-                ?: com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator.P2P_GO_IP
-            if (existing != null) {
-                peersBackingMap[normPeer] = existing.copy(
-                    isHotspotHost = true,
-                    hotspotSsid = ssidHint.ifBlank { existing.hotspotSsid },
-                    hotspotPass = passphrase
-                )
-            }
-            autoHotspotNegotiator.handleHotspotAutoJoin(peerNodeId, ssidHint, passphrase, peerIpHint)
-        }
-        hotspotManager.onHotspotStartedCallback = { ssid, pass, hostIp ->
-            hotspotWebPortalRequested = true
-            autoHotspotNegotiator.onExternalLocalHotspotStarted(ssid, pass, hostIp)
-            pulseMeshWebServer.start(hostIp)
-            pulseMeshWebServer.updateHostIpHint(hostIp)
-        }
-        hotspotManager.onHotspotStoppedCallback = {
-            hotspotWebPortalRequested = false
-            autoHotspotNegotiator.stopHotspotGroup()
-            if (!manualWebPortalPinned) {
-                pulseMeshWebServer.stop()
-            }
-        }
-        autoHotspotNegotiator.onFallbackToLocalHotspotCallback = {
-            hotspotManager.startLocalHotspot()
-        }
-        offGridBleEngine.start()
-
-        // Migrate legacy SharedPreferences DTN packets
-        runCatching {
-            val legacyDtn = prefs.loadPendingDtnPackets()
-            if (legacyDtn.isNotEmpty()) {
-                legacyDtn.forEach { dtnController.enqueue(it) }
-                prefs.savePendingDtnPackets(emptyList())
-            }
-            _uiState.update { it.copy(pendingDtnCount = dtnController.activeCount()) }
-        }
-        viewModelScope.launch {
-            chunkedFileTransferManager.transfers.collect { map ->
-                _uiState.update { it.copy(fileTransfers = map) }
-            }
-        }
-        viewModelScope.launch {
-            chatController.typingPeersByThread.collect { typingMap ->
-                _uiState.update { it.copy(typingPeersByThread = typingMap) }
-            }
-        }
-
-        // Wire Offline-to-Internet Gateway Map Tile Bridge (HTTP proxy over Wi-Fi Direct/Hotspot + BLE mesh TILE_REQ fallback)
-        val resolveGatewayProxyUrl: () -> String? = {
-            val gwPeer = peersBackingMap.values
-                .filter { it.isGateway && it.ipAddress.isNotBlank() }
-                .minByOrNull { it.hopCount }
-            val fallbackHostIp = autoHotspotNegotiator.status.value.hostIp
-                .takeIf { it.isNotBlank() && autoHotspotNegotiator.status.value.isConnected && !autoHotspotNegotiator.status.value.isHotspotHost && peersBackingMap.values.any { p -> p.isGateway } }
-            val targetIp = gwPeer?.ipAddress?.ifBlank { fallbackHostIp.orEmpty() } ?: fallbackHostIp.orEmpty()
-            if (targetIp.isNotBlank()) "http://$targetIp:8080" else null
-        }
-        val resolveGatewayCallsign: () -> String? = {
-            peersBackingMap.values
-                .filter { it.isGateway }
-                .minByOrNull { it.hopCount }
-                ?.callsign
-        }
-        val requestTileViaBleGateway: (Int, Int, Int) -> Boolean = { z, x, y ->
-            requestMapTileFromGatewayPeer(z, x, y)
-        }
-        com.kostadinosk.pulsemesh.util.NativeTileMapManager.gatewayTileProxyBaseUrl = resolveGatewayProxyUrl
-        com.kostadinosk.pulsemesh.util.NativeTileMapManager.gatewayMeshTileRequester = requestTileViaBleGateway
-        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.gatewayTileProxyBaseUrl = resolveGatewayProxyUrl
-        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.gatewayPeerCallsign = resolveGatewayCallsign
-        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.gatewayMeshTileRequester = requestTileViaBleGateway
-
-        // Collect v1.2 Wi-Fi Direct Embedded Web Portal Status
-        viewModelScope.launch {
-            pulseMeshWebServer.status.collect { wStatus ->
-                _uiState.update { it.copy(webPortalStatus = wStatus) }
-                if (wStatus.isRunning) {
-                    syncBackgroundRelayService(
-                        statusSummary = "Hotspot Web Portal LIVE at ${wStatus.portalUrl.ifBlank { ":${wStatus.port}" }}"
-                    )
-                }
-            }
-        }
-
-        // Collect BLE mesh telemetry
-        viewModelScope.launch {
-            offGridBleEngine.telemetry.collect { telem ->
-                _uiState.update { current ->
-                    current.copy(
-                        txFramesCount = telem.txFramesCount,
-                        rxFramesCount = telem.rxFramesCount,
-                        lastRssiDbm = if (telem.lastRssiDbm != 0) telem.lastRssiDbm else current.lastRssiDbm,
-                        bleTxStatus = telem.bleTxStatus,
-                        connectedServerDeviceAddresses = telem.connectedServerDeviceAddresses,
-                        connectedGattClientAddresses = telem.connectedGattClientAddresses,
-                        isTwoWayGattSymmetric = telem.isTwoWayGattSymmetric,
-                        activeL2capChannelsCount = telem.activeL2capChannelsCount,
-                        localL2capPsm = telem.localL2capPsm
-                    )
-                }
-            }
-        }
-
-        // Collect Local-Only & P2P Wi-Fi Hotspot State
-        viewModelScope.launch {
-            autoHotspotNegotiator.status.collect { aStatus ->
-                val isStartingHotspot = aStatus.buttonStateText.contains("STARTING", ignoreCase = true) ||
-                    aStatus.role == "P2P_GO" ||
-                    aStatus.role == "HOST_AP"
-                if (aStatus.isHotspotHost || aStatus.isConnected || hotspotWebPortalRequested) {
-                    val hintIp = aStatus.hostIp.ifBlank { com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator.P2P_GO_IP }
-                    if (!pulseMeshWebServer.isRunning()) {
-                        pulseMeshWebServer.start(hintIp)
-                    } else {
-                        pulseMeshWebServer.updateHostIpHint(hintIp)
-                    }
-                } else if (!isStartingHotspot &&
-                    !hotspotManager.hotspotState.value.isActive &&
-                    !manualWebPortalPinned &&
-                    !hotspotWebPortalRequested &&
-                    pulseMeshWebServer.isRunning()
-                ) {
-                    pulseMeshWebServer.stop()
-                }
-                _uiState.update { current ->
-                    current.copy(
-                        hotspotButtonText = aStatus.buttonStateText,
-                        pendingHotspotPrompt = if (current.isHotspotAutoPopupEnabled) aStatus.pendingHotspotPrompt else null,
-                        hotspotState = current.hotspotState.copy(
-                            isActive = aStatus.isConnected || current.hotspotState.isActive,
-                            ssid = aStatus.ssid.ifBlank { current.hotspotState.ssid },
-                            passphrase = aStatus.passphrase.ifBlank { current.hotspotState.passphrase },
-                            statusMessage = aStatus.statusMessage
-                        )
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            hotspotManager.hotspotState.collect { hState ->
-                _uiState.update { current ->
-                    current.copy(
-                        hotspotState = com.kostadinosk.pulsemesh.util.HotspotState(
-                            isActive = hState.isActive || autoHotspotNegotiator.status.value.isConnected,
-                            ssid = hState.ssid.ifBlank { autoHotspotNegotiator.status.value.ssid },
-                            passphrase = hState.passphrase.ifBlank { autoHotspotNegotiator.status.value.passphrase },
-                            statusMessage = if (hState.isActive) hState.statusMessage else autoHotspotNegotiator.status.value.statusMessage
-                        )
-                    )
-                }
-            }
-        }
-
-        // Register self-managed Telecom PhoneAccount for native call routing & BT controls
-        runCatching {
-            com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.registerSelfManagedPhoneAccount(application)
-            com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.onSystemAnswerRequested = {
-                acceptDuplexCall()
-            }
-            com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.onSystemDisconnectRequested = {
-                endDuplexCall()
-            }
-        }
-
-        // Collect Duplex Call State (duration, mute, speaker, signalingState) & sync UnifiedCallState + FGS escalation
-        viewModelScope.launch {
-            tacticalCallService.callState.collect { cState ->
-                val vStats = voiceTransportEngine.stats.value
-                val unified = voiceCallController.buildUnifiedState(
-                    duplex = cState,
-                    privacy = callPrivacy(),
-                    routeLabel = audioRouteManager.activeRoute.value.label,
-                    rttMs = vStats.rttMs,
-                    lossPct = vStats.packetLossPct,
-                    jitterMs = vStats.jitterMs,
-                    codecOverride = vStats.codecName,
-                    conferencePeers = conferenceAudioMixer.peerStatuses.value
-                )
-                _uiState.update {
-                    it.copy(
-                        duplexCallState = cState,
-                        unifiedCallState = unified,
-                        callState = cState.signalingState,
-                        remoteCallerId = cState.peerNodeId.ifBlank { it.remoteCallerId },
-                        remoteCallerName = cState.peerCallsign.ifBlank { it.remoteCallerName }
-                    )
-                }
-                if (prefs.isBackgroundRelayServiceEnabled) {
-                    syncBackgroundRelayService()
-                }
-            }
-        }
-
-        // Collect Audio Routes, Bluetooth Audio Devices, Conference Mixer & Voice Codec Telemetry
-        // Only hand over mic capture to WebRTC once ICE is genuinely CONNECTED/COMPLETED so TacticalCallService
-        // always captures and streams audio with zero hardware AudioRecord contention.
-        tacticalCallService.isExternalWebRtcMicActive = {
-            val iceUpper = voiceTransportEngine.stats.value.iceState.uppercase()
-            voiceTransportEngine.isNativeWebRtcAvailable() &&
-                (iceUpper == "CONNECTED" || iceUpper == "COMPLETED")
-        }
-        viewModelScope.launch {
-            audioRouteManager.refreshRoutes()
-            audioRouteManager.availableRoutes.collect { routes ->
-                _uiState.update { it.copy(availableAudioRoutes = routes) }
-            }
-        }
-        viewModelScope.launch {
-            audioRouteManager.bluetoothDevices.collect { btList ->
-                _uiState.update { it.copy(bluetoothAudioDevices = btList) }
-            }
-        }
-        viewModelScope.launch {
-            audioRouteManager.activeDeviceName.collect { devName ->
-                _uiState.update { cur ->
-                    cur.copy(
-                        activeAudioDeviceName = devName,
-                        unifiedCallState = cur.unifiedCallState.copy(audioRouteLabel = devName)
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            audioRouteManager.isScanningBluetoothAudio.collect { scanning ->
-                _uiState.update { it.copy(isScanningBluetoothAudio = scanning) }
-            }
-        }
-        viewModelScope.launch {
-            voiceNoteEngine.recordingState.collect { rec ->
-                _uiState.update { it.copy(voiceNoteRecordingState = rec) }
-            }
-        }
-        viewModelScope.launch {
-            voiceNoteEngine.playbackState.collect { pb ->
-                _uiState.update { it.copy(voiceNotePlaybackState = pb) }
-            }
-        }
-        viewModelScope.launch {
-            audioRouteManager.activeRoute.collect { route ->
-                val resolvedDev = audioRouteManager.resolvePreferredOutputDevice(route)
-                audioService.setAudioRoute(route, resolvedDev)
-                tacticalCallService.setAudioRoute(route, resolvedDev, audioRouteManager.activeDeviceName.value)
-                _uiState.update { cur ->
-                    cur.copy(
-                        activeAudioRoute = route,
-                        unifiedCallState = cur.unifiedCallState.copy(audioRouteLabel = audioRouteManager.activeDeviceName.value)
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            pttChannelController.channels.collect { chs ->
-                _uiState.update { it.copy(pttChannels = chs) }
-            }
-        }
-        viewModelScope.launch {
-            pttChannelController.activeChannelId.collect { cid ->
-                _uiState.update { it.copy(activePttChannelId = cid) }
-            }
-        }
-        viewModelScope.launch {
-            pttChannelController.courtesyBeepEnabled.collect { enabled ->
-                _uiState.update { it.copy(pttCourtesyBeepEnabled = enabled) }
-            }
-        }
-        viewModelScope.launch {
-            conferenceAudioMixer.peerStatuses.collect { peers ->
-                _uiState.update { cur ->
-                    cur.copy(
-                        conferencePeers = peers,
-                        unifiedCallState = cur.unifiedCallState.copy(
-                            conferencePeers = peers,
-                            isConferenceCall = peers.size > 1 || cur.unifiedCallState.isConferenceCall
-                        )
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            voiceTransportEngine.stats.collect { st ->
-                _uiState.update { cur ->
-                    cur.copy(
-                        voiceCodecStats = st,
-                        unifiedCallState = cur.unifiedCallState.copy(
-                            codecLabel = st.codecName,
-                            rttMs = st.rttMs,
-                            packetLossPct = st.packetLossPct,
-                            jitterMs = st.jitterMs
-                        )
-                    )
-                }
-                onWebRtcState(st.iceState)
-            }
-        }
-
-        // Collect incoming 12-byte BLE mesh beacons & GATT packets from peer devices
-        viewModelScope.launch {
-            offGridBleEngine.incomingPackets.collect { packet ->
-                handleIncomingMeshPacket(packet)
-            }
-        }
-
-        // Start live cross-device hybrid mesh packet pub/sub
-        meshNetworkService.start()
-
-        // Listen for real-time incoming mesh packets from hybrid relay
-        viewModelScope.launch {
-            meshNetworkService.incomingPackets.collect { packet ->
-                handleIncomingMeshPacket(packet)
-            }
-        }
-
-        // Collect live hybrid relay status
-        viewModelScope.launch {
-            meshNetworkService.relayStatus.collect { status ->
-                _uiState.update { it.copy(relayStatus = status) }
-            }
-        }
-
-        // Listen for real device GPS state
-        viewModelScope.launch {
-            gpsService.gpsState.collect { gps ->
-                _uiState.update { current ->
-                    val userLat = gps.latitude ?: current.userLatitude
-                    val userLon = gps.longitude ?: current.userLongitude
-
-                    val updatedNodes = current.nodes.map { node ->
-                        if (node.isSelf) {
-                            node.copy(
-                                latitude = userLat ?: 0.0,
-                                longitude = userLon ?: 0.0
-                            )
-                        } else if (userLat != null && userLon != null && node.latitude != 0.0 && node.longitude != 0.0) {
-                            val dist = com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
-                                userLat, userLon, node.latitude, node.longitude
-                            )
-                            node.copy(distanceMeters = dist)
-                        } else {
-                            node
-                        }
-                    }
-
-                    val nextBreadcrumbs = if (current.isBreadcrumbRecording && userLat != null && userLon != null && (userLat != 0.0 || userLon != 0.0)) {
-                        val lastPt = current.breadcrumbs.lastOrNull()
-                        val movedEnough = lastPt == null || com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
-                            lastPt.lat, lastPt.lon, userLat, userLon
-                        ) >= 4.0
-                        if (movedEnough) {
-                            val updatedTrail = (current.breadcrumbs + BreadcrumbPoint(
-                                lat = userLat,
-                                lon = userLon,
-                                altM = current.barometricAltitudeMeters ?: 0.0,
-                                timestamp = System.currentTimeMillis()
-                            )).takeLast(500)
-                            prefs.saveBreadcrumbs(updatedTrail)
-                            updatedTrail
-                        } else {
-                            current.breadcrumbs
-                        }
-                    } else {
-                        current.breadcrumbs
-                    }
-
-                    current.copy(
-                        userLatitude = userLat,
-                        userLongitude = userLon,
-                        isGpsLocked = gps.isLocked,
-                        gpsStatusMessage = gps.statusMessage,
-                        usingRealGps = gps.isLocked && !gps.isManualPin,
-                        nodes = updatedNodes,
-                        breadcrumbs = nextBreadcrumbs
-                    )
-                }
-            }
-        }
-
-        viewModelScope.launch {
-            bleRadioService.txState.collect { tx ->
-                _uiState.update { it.copy(bleTxState = tx) }
-            }
-        }
-        viewModelScope.launch {
-            bleRadioService.isRxSnifferActive.collect { active ->
-                _uiState.update { it.copy(isBleRxSnifferActive = active) }
-            }
-        }
-        viewModelScope.launch {
-            bleRadioService.scannedDevices.collect { list ->
-                _uiState.update { it.copy(scannedBleDevices = list) }
-            }
-        }
-        viewModelScope.launch {
-            bleRadioService.totalRxPacketsCount.collect { count ->
-                _uiState.update { it.copy(totalBleRxPackets = count) }
-            }
-        }
-
-        // Start real-time Compass (Rotation Vector / Magnetometer), Barometer Altitude & Step Dead-Reckoning service
-        val detectedHwReport = runCatching { com.kostadinosk.pulsemesh.util.HardwareCapabilityDetector.detect(application) }.getOrNull()
-        val initialWifiAwareActive = autoHotspotNegotiator.isWifiAwareEnabled &&
-            (detectedHwReport?.wifiAwareSupported != false)
-        _uiState.update {
-            it.copy(
-                themePreset = prefs.themePreset,
-                themeBrightness = prefs.themeBrightness,
-                hardwareReport = detectedHwReport,
-                localDeviceModel = detectedHwReport?.resolvedMarketingName ?: it.localDeviceModel,
-                wifiAwareEnabled = initialWifiAwareActive
-            )
-        }
-        if (prefs.isBackgroundRelayServiceEnabled) {
-            syncBackgroundRelayService()
-        }
-        sensorService.onStepDetected = { headingDeg ->
-            val st = _uiState.value
-            if (st.isDeadReckoningEnabled) {
-                val baseLat = st.userLatitude.takeIf { it != 0.0 } ?: 37.9838
-                val baseLon = st.userLongitude.takeIf { it != 0.0 } ?: 23.7275
-                val (nextLat, nextLon) = com.kostadinosk.pulsemesh.service.TacticalSensorService.stepAdvanceLatLon(
-                    lat = baseLat,
-                    lon = baseLon,
-                    headingDeg = headingDeg
-                )
-                val updatedTrail = if (st.isBreadcrumbRecording) {
-                    (st.breadcrumbs + BreadcrumbPoint(
-                        lat = nextLat,
-                        lon = nextLon,
-                        altM = st.barometricAltitudeMeters ?: 0.0,
-                        timestamp = System.currentTimeMillis()
-                    )).takeLast(500).also { prefs.saveBreadcrumbs(it) }
-                } else {
-                    st.breadcrumbs
-                }
-                _uiState.update { cur ->
-                    cur.copy(
-                        userLatitude = nextLat,
-                        userLongitude = nextLon,
-                        breadcrumbs = updatedTrail
-                    )
-                }
-            }
-        }
-        sensorService.start()
-        gpsService.startWatchingLocation()
-        viewModelScope.launch {
-            sensorService.sensorState.collect { sState ->
-                _uiState.update { current ->
-                    val resolvedAlt = sState.barometricAltitudeMeters ?: current.barometricAltitudeMeters
-                    val rawDeltaHdg = kotlin.math.abs(sState.deviceHeadingDeg - current.deviceHeadingDeg) % 360f
-                    val wrappedDeltaHdg = minOf(rawDeltaHdg, 360f - rawDeltaHdg)
-                    val altDelta = if (resolvedAlt != null && current.barometricAltitudeMeters != null) {
-                        kotlin.math.abs(resolvedAlt - current.barometricAltitudeMeters)
-                    } else if (resolvedAlt != current.barometricAltitudeMeters) 999.0 else 0.0
-
-                    val meaningfulChange = wrappedDeltaHdg >= 2.5f ||
-                        altDelta >= 0.8 ||
-                        sState.stepCount != current.stepCount ||
-                        sState.weatherTrendLabel != current.weatherTrendLabel ||
-                        sState.isStormAlertActive != current.isStormAlertActive ||
-                        sState.hasBarometerSensor != current.hasBarometerSensor
-
-                    if (!meaningfulChange) {
-                        current
-                    } else {
-                        val selfAlt = current.nodes.firstOrNull { it.isSelf }?.altitudeM
-                        val updatedNodes = if (resolvedAlt != null && (selfAlt == null || kotlin.math.abs(selfAlt - resolvedAlt) >= 1.0)) {
-                            current.nodes.map { node ->
-                                if (node.isSelf) node.copy(altitudeM = resolvedAlt) else node
-                            }
-                        } else {
-                            current.nodes
-                        }
-                        current.copy(
-                            deviceHeadingDeg = sState.deviceHeadingDeg,
-                            barometricPressureHpa = sState.barometricPressureHpa,
-                            barometricAltitudeMeters = resolvedAlt,
-                            hasBarometerSensor = sState.hasBarometerSensor,
-                            pressureTrendHpaPer3h = sState.pressureTrendHpaPer3h,
-                            weatherTrendLabel = sState.weatherTrendLabel,
-                            isStormAlertActive = sState.isStormAlertActive,
-                            stepCount = sState.stepCount,
-                            nodes = updatedNodes
-                        )
-                    }
-                }
-                if (sState.hasBarometerSensor && sState.isStormAlertActive) {
-                    val nowStorm = System.currentTimeMillis()
-                    if (nowStorm - lastStormAlertBroadcastMs > 30 * 60_000L) {
-                        lastStormAlertBroadcastMs = nowStorm
-                        val deltaStr = String.format(java.util.Locale.US, "%.1f", sState.pressureTrendHpaPer3h ?: -3.0f)
-                        val pVal = String.format(java.util.Locale.US, "%.1f", sState.barometricPressureHpa ?: 1000f)
-                        // Sent to other phones, so it stays English.
-                        val alertText = "BAROMETRIC STORM ALERT: Pressure dropped $deltaStr hPa (now $pVal hPa)"
-                        val st = _uiState.value
-                        val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-                            packetId = "wx_${nowStorm and 0xFFFFF}",
-                            srcNodeId = st.localNodeId,
-                            srcCallsign = st.operatorCallsign,
-                            dstNodeId = "ALL",
-                            type = "WEATHER_ALERT",
-                            payload = alertText,
-                            ttl = 5,
-                            hops = 0,
-                            timestamp = nowStorm
-                        )
-                        sendOmniPacket(pkt)
-                    }
-                }
-            }
-        }
-
-        // Sync LoRa Companion Bridge, Verified APK Updater state, and NFC Tap-to-Pair Identity Payload
-        viewModelScope.launch {
-            loraBridge.state.collect { lState ->
-                _uiState.update { it.copy(loraBridgeState = lState) }
-            }
-        }
-        viewModelScope.launch {
-            com.kostadinosk.pulsemesh.service.VerifiedApkUpdater.status.collect { uState ->
-                _uiState.update { it.copy(apkUpdateInstallState = uState) }
-            }
-        }
-        syncNfcPairingPayload()
-        viewModelScope.launch {
-            _uiState.collect { st ->
-                val fpKey = "${st.localNodeId}|${st.operatorCallsign}|${st.claimedUsername}|${st.ecPublicKey}"
-                if (fpKey != lastNfcIdentityKey) {
-                    lastNfcIdentityKey = fpKey
-                    syncNfcPairingPayload()
-                }
-            }
-        }
     }
 
     internal fun buildMergedNodesList(currentSelfNodes: List<MeshNode>): List<MeshNode> {
@@ -5195,5 +4420,785 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         conferenceAudioMixer.clear()
         audioRouteManager.clearCallAudioMode()
         audioRouteManager.release()
+    }
+
+    // Keep this the last member of the class. It registers callbacks that may run at once or on another thread,
+    // and a property declared below it would still be null for them.
+    init {
+        // First of all: who owns which short ID, so that no packet, screen or clean-up sees an open question.
+        securityController.hydrateRatchetSessions()
+        bindSavedContacts()
+        recordGroupMemberIds()
+        findEarlierAccounts()
+
+        // Automatic startup migration: scrub any legacy bot claims/threads (e.g. "Bravo Relay") left from older installs
+        prefs.purgeLegacyBotRecords()
+        persistentChatManager.purgeCachedFakeThreads()
+        initializeNodes()
+        initializeWaypoints()
+        initializePackets()
+        startTelemetrySimulation()
+        verifyRootStatus()
+
+        // 1. Auto-match phone chipset profile against real hardware on launch (works for ANY Android brand)
+        val autoProfile = HardwareDetector.resolveAutoMatchedProfile(detectedHw)
+        if (prefs.selectedProfileId.isBlank() ||
+            prefs.selectedProfileId == "desktop_emulator_container" ||
+            prefs.selectedProfileId == "oneplus_15" ||
+            prefs.selectedProfileId.startsWith("live_")
+        ) {
+            selectPhoneModel(autoProfile)
+        }
+
+        // 2. Wire adaptive VOICE_STREAM pipeline, foreground mic gates & Hotspot Autoconnect engine
+        val fastLinkDetector: () -> Boolean = {
+            autoHotspotNegotiator.hasHighSpeedLink() ||
+                _uiState.value.isInternetEnabled ||
+                (pulseMeshWebServer.isRunning() && _uiState.value.webPortalStatus.activeClientCount > 0)
+        }
+        audioService.isHighSpeedLinkActive = fastLinkDetector
+        tacticalCallService.isHighSpeedLinkActive = fastLinkDetector
+        audioService.isBleVoiceSending = { offGridBleEngine.isBleVoiceSendingNow }
+        tacticalCallService.isBleVoiceSending = { offGridBleEngine.isBleVoiceSendingNow }
+        audioService.isCapturePermitted = {
+            appInForeground && (
+                audioService.isRecording.value ||
+                    audioService.isRecordingVoiceDrop.value ||
+                    _uiState.value.isPttPressed
+                )
+        }
+        tacticalCallService.isCapturePermitted = {
+            appInForeground && (
+                tacticalCallService.callState.value.isRecordingVoicemail ||
+                    (tacticalCallService.callState.value.isInCall && mayCaptureCallAudio())
+                )
+        }
+
+        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.isInternetEnabled = prefs.isInternetEnabled
+        autoHotspotNegotiator.setAutoHotspotPopupEnabled(prefs.isHotspotAutoPopupEnabled)
+        autoHotspotNegotiator.getLocalPairLinkSecret = { prefs.getOrCreateLocalPairLinkSecret() }
+        autoHotspotNegotiator.getPeerLinkSecret = { peerId -> prefs.getPeerLinkSecret(fullIdOf(peerId)) }
+        autoHotspotNegotiator.onEncryptedHotspotCredentialsReady = { ssid, passphrase, hostIp ->
+            shareHotspotCredentialsWithPairedPeers(ssid, passphrase, hostIp)
+        }
+        autoHotspotNegotiator.onWifiInvitePromptReady = { prompt ->
+            notificationManager.showWifiInviteNotification(
+                hostCallsign = prompt.hostCallsign.ifBlank { prompt.hostNodeId },
+                hostNodeId = prompt.hostNodeId,
+                trustLabel = prompt.trustLabel,
+                ssid = prompt.ssid
+            )
+        }
+        offGridBleEngine.getLocalBeaconKeyBytes = {
+            TacticalE2eeManager.decodePairLinkSecretBytes(prefs.getOrCreateLocalPairLinkSecret())
+                ?: ByteArray(32)
+        }
+        offGridBleEngine.getPairedPeerBeaconKeys = { prefs.getAllPairedPeerLinkSecretBytes() }
+        offGridBleEngine.allowLegacyCafeBeaconParsing = { prefs.legacyBleCafeBeaconEnabled }
+        offGridBleEngine.compatibilityModeAdvertiseLegacy = { prefs.compatibilityModeAdvertiseLegacy }
+        autoHotspotNegotiator.experimentalTransportsEnabledProvider = { prefs.experimentalTransportsEnabled }
+        if (prefs.autoCheckInIntervalMin > 0) {
+            scheduleAutoCheckInLoop(prefs.autoCheckInIntervalMin)
+        }
+        tacticalCallService.onUnansweredCallResetToIdle = { onCallUnanswered() }
+
+        // Listen for Lock-Screen / Notification Shade Call Action Broadcasts (Accept / Decline / End / Mute)
+        viewModelScope.launch {
+            com.kostadinosk.pulsemesh.service.TacticalNotificationManager.callActions.collect { action ->
+                when (action) {
+                    com.kostadinosk.pulsemesh.service.CallNotificationAction.ACCEPT -> acceptDuplexCall()
+                    com.kostadinosk.pulsemesh.service.CallNotificationAction.DECLINE -> declineDuplexCall()
+                    com.kostadinosk.pulsemesh.service.CallNotificationAction.END -> endDuplexCall()
+                    com.kostadinosk.pulsemesh.service.CallNotificationAction.MUTE_TOGGLE -> toggleCallMute()
+                }
+            }
+        }
+
+        // Listen for Notification Shade "MARK AS READ" action on chat notifications
+        viewModelScope.launch {
+            com.kostadinosk.pulsemesh.service.TacticalNotificationManager.markThreadReadEvents.collect { threadId ->
+                markThreadAsRead(threadId)
+            }
+        }
+
+        // Listen for Notification Shade inline "REPLY" action on chat notifications
+        viewModelScope.launch {
+            com.kostadinosk.pulsemesh.service.TacticalNotificationManager.chatReplyEvents.collect { reply ->
+                sendMessageInThread(reply.threadId, reply.text)
+                markThreadAsRead(reply.threadId)
+            }
+        }
+
+        // Watch real network connectivity so held offline usernames auto-claim when back online
+        runCatching {
+            val cm = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm != null) {
+                val req = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                val lastNetKickMs = java.util.concurrent.atomic.AtomicLong(0L)
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onLost(network: Network) {
+                        reevaluateHybridAutoMode()
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                        reevaluateHybridAutoMode()
+                    }
+
+                    override fun onAvailable(network: Network) {
+                        reevaluateHybridAutoMode()
+                        if (_uiState.value.isInternetEnabled) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastNetKickMs.get() > 2_000L && lastNetKickMs.compareAndSet(lastNetKickMs.get(), now)) {
+                                // Instant online WebSocket + SSE reconnect on Wi-Fi <-> 5G/LTE transitions
+                                meshNetworkService.reconnect()
+                                flushPendingDtnPacketsToPeer("ALL")
+                            }
+                            if (prefs.isUsernameOnHold) {
+                                syncPendingUsernameHoldIfOnline()
+                            }
+                        }
+                    }
+                }
+                cm.registerNetworkCallback(req, cb)
+                internetNetworkCallback = cb
+            }
+        }
+        if (prefs.isUsernameOnHold && _uiState.value.isInternetEnabled) {
+            syncPendingUsernameHoldIfOnline()
+        } else if (_uiState.value.isInternetEnabled) {
+            refreshSignedUsernameClaimIfNeeded()
+        }
+        // One app-wide relay channel key so every phone lands on the same channel with no setup.
+        // Phones that got their own random key in 2.3.9/2.4.0 move to it once; a team key scanned from a QR
+        // code later still wins. A typed team passphrase is kept.
+        if (!prefs.appWideChannelKeyApplied) {
+            val current = prefs.meshPassphrase
+            if (!TacticalE2eeManager.isValidChannelSecret(current) || TacticalE2eeManager.isRandomChannelKey(current)) {
+                prefs.meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY
+                _uiState.update { it.copy(meshPassphrase = TacticalE2eeManager.APP_WIDE_CHANNEL_KEY) }
+            }
+            prefs.appWideChannelKeyApplied = true
+        }
+        reevaluateHybridAutoMode()
+
+        // Automatic startup update check (strictly skipped when Off-Grid Mode is active)
+        checkForAppUpdateOnStartup()
+
+        val identitySetupGate: () -> Boolean = {
+            _uiState.value.showSetupWizard || _uiState.value.isReservingUsername
+        }
+        offGridBleEngine.isIdentitySetupInProgress = identitySetupGate
+        autoHotspotNegotiator.isIdentitySetupInProgress = identitySetupGate
+        offGridBleEngine.fullIdOf = { fullIdOf(it) }
+        offGridBleEngine.onImmediatePeerRegistered = { nodeId, callsign, lat, lng, battery, rssi, isHost, transport ->
+            registerOrUpdatePeerInstant(
+                peerNodeId = nodeId,
+                callsign = callsign,
+                // Nothing is checked yet: the packet moves its sender once its signature is.
+                lat = lat.takeIf { mayMoveUnsigned(nodeId) },
+                lng = lng.takeIf { mayMoveUnsigned(nodeId) },
+                battery = battery,
+                rssiDbm = rssi,
+                isHotspotHost = isHost,
+                sourceTransport = transport
+            )
+        }
+
+        autoHotspotNegotiator.onImmediatePeerRegistered = { nodeId, callsign, peerIp, lat, lng, battery, transport ->
+            registerOrUpdatePeerInstant(
+                peerNodeId = nodeId,
+                callsign = callsign,
+                lat = lat.takeIf { mayMoveUnsigned(nodeId) },
+                lng = lng.takeIf { mayMoveUnsigned(nodeId) },
+                battery = battery,
+                ipAddress = peerIp,
+                sourceTransport = transport
+            )
+        }
+
+        autoHotspotNegotiator.onPeerIpDiscovered = { peerNodeId, peerIp ->
+            updatePeerIpAddress(peerNodeId, peerIp)
+            flushPendingDtnPacketsToPeer(peerNodeId)
+        }
+
+        offGridBleEngine.onPeerBleDiscovered = { peerNodeId, _, _, isHotspotHost ->
+            val knownPeerIds = peersBackingMap.values.map { it.id }
+            autoHotspotNegotiator.onPeerDiscovered(
+                peerId = peerNodeId,
+                peerIsHost = isHotspotHost,
+                allKnownPeerIds = knownPeerIds,
+                authoritativeHostFlag = true
+            )
+            flushPendingDtnPacketsToPeer(peerNodeId)
+        }
+
+        // Walkie-Talkie PTT 160ms G.711 u-Law Base64 frames routed exclusively over 0xCAFF + UDP ("VOICE")
+        audioService.onMuLawPttBytesReady = null
+        audioService.onStreamingPttChunkReady = { b64Audio ->
+            val cleanB64 = b64Audio.removePrefix("ULAW:")
+            sendVoiceStreamBase64(cleanB64, packetType = "VOICE")
+            noteVoiceSent("TX VOICE (640B G.711 u-Law)")
+        }
+        offGridBleEngine.onGattPeerConnectedForKeyExchange = { _ ->
+            announcePublicKey(force = true)
+        }
+        autoHotspotNegotiator.onTcpOrIpPeerReady = { _, _ ->
+            announcePublicKey(force = true)
+        }
+
+        // Note: offGridBleEngine.incomingPackets and meshNetworkService.incomingPackets already emit
+        // every parsed packet once; do not double-subscribe via onRawJsonPacketReceived.
+        autoHotspotNegotiator.onPacketReceivedWithMeta = { rawJson, transport, wifiRssi ->
+            handleIncomingRawJson(rawJson, transport, wifiRssi)
+        }
+        autoHotspotNegotiator.onAudioFrameReceived = { rawAudioBytes -> onBinaryVoiceFrame(rawAudioBytes) }
+        autoHotspotNegotiator.onHotspotButtonStateChanged = { btnText ->
+            _uiState.update { it.copy(hotspotButtonText = btnText) }
+        }
+        autoHotspotNegotiator.onLocalHotspotCredentialsUpdated = { ssid, pass ->
+            offGridBleEngine.localHotspotSsid = ssid
+            offGridBleEngine.localHotspotPassphrase = pass
+        }
+        offGridBleEngine.onPeerHotspotPassphraseDiscovered = { peerNodeId, ssidHint, passphrase ->
+            val normPeer = normalizeId(peerNodeId)
+            val existing = peersBackingMap[normPeer]
+            val peerIpHint = existing?.ipAddress?.ifBlank { com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator.P2P_GO_IP }
+                ?: com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator.P2P_GO_IP
+            if (existing != null) {
+                peersBackingMap[normPeer] = existing.copy(
+                    isHotspotHost = true,
+                    hotspotSsid = ssidHint.ifBlank { existing.hotspotSsid },
+                    hotspotPass = passphrase
+                )
+            }
+            autoHotspotNegotiator.handleHotspotAutoJoin(peerNodeId, ssidHint, passphrase, peerIpHint)
+        }
+        hotspotManager.onHotspotStartedCallback = { ssid, pass, hostIp ->
+            hotspotWebPortalRequested = true
+            autoHotspotNegotiator.onExternalLocalHotspotStarted(ssid, pass, hostIp)
+            pulseMeshWebServer.start(hostIp)
+            pulseMeshWebServer.updateHostIpHint(hostIp)
+        }
+        hotspotManager.onHotspotStoppedCallback = {
+            hotspotWebPortalRequested = false
+            autoHotspotNegotiator.stopHotspotGroup()
+            if (!manualWebPortalPinned) {
+                pulseMeshWebServer.stop()
+            }
+        }
+        autoHotspotNegotiator.onFallbackToLocalHotspotCallback = {
+            hotspotManager.startLocalHotspot()
+        }
+        offGridBleEngine.start()
+
+        // Migrate legacy SharedPreferences DTN packets
+        runCatching {
+            val legacyDtn = prefs.loadPendingDtnPackets()
+            if (legacyDtn.isNotEmpty()) {
+                legacyDtn.forEach { dtnController.enqueue(it) }
+                prefs.savePendingDtnPackets(emptyList())
+            }
+            _uiState.update { it.copy(pendingDtnCount = dtnController.activeCount()) }
+        }
+        viewModelScope.launch {
+            chunkedFileTransferManager.transfers.collect { map ->
+                _uiState.update { it.copy(fileTransfers = map) }
+            }
+        }
+        viewModelScope.launch {
+            chatController.typingPeersByThread.collect { typingMap ->
+                _uiState.update { it.copy(typingPeersByThread = typingMap) }
+            }
+        }
+
+        // Wire Offline-to-Internet Gateway Map Tile Bridge (HTTP proxy over Wi-Fi Direct/Hotspot + BLE mesh TILE_REQ fallback)
+        val resolveGatewayProxyUrl: () -> String? = {
+            val gwPeer = peersBackingMap.values
+                .filter { it.isGateway && it.ipAddress.isNotBlank() }
+                .minByOrNull { it.hopCount }
+            val fallbackHostIp = autoHotspotNegotiator.status.value.hostIp
+                .takeIf { it.isNotBlank() && autoHotspotNegotiator.status.value.isConnected && !autoHotspotNegotiator.status.value.isHotspotHost && peersBackingMap.values.any { p -> p.isGateway } }
+            val targetIp = gwPeer?.ipAddress?.ifBlank { fallbackHostIp.orEmpty() } ?: fallbackHostIp.orEmpty()
+            if (targetIp.isNotBlank()) "http://$targetIp:8080" else null
+        }
+        val resolveGatewayCallsign: () -> String? = {
+            peersBackingMap.values
+                .filter { it.isGateway }
+                .minByOrNull { it.hopCount }
+                ?.callsign
+        }
+        val requestTileViaBleGateway: (Int, Int, Int) -> Boolean = { z, x, y ->
+            requestMapTileFromGatewayPeer(z, x, y)
+        }
+        com.kostadinosk.pulsemesh.util.NativeTileMapManager.gatewayTileProxyBaseUrl = resolveGatewayProxyUrl
+        com.kostadinosk.pulsemesh.util.NativeTileMapManager.gatewayMeshTileRequester = requestTileViaBleGateway
+        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.gatewayTileProxyBaseUrl = resolveGatewayProxyUrl
+        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.gatewayPeerCallsign = resolveGatewayCallsign
+        com.kostadinosk.pulsemesh.util.OfflineRegionDownloader.gatewayMeshTileRequester = requestTileViaBleGateway
+
+        // Collect v1.2 Wi-Fi Direct Embedded Web Portal Status
+        viewModelScope.launch {
+            pulseMeshWebServer.status.collect { wStatus ->
+                _uiState.update { it.copy(webPortalStatus = wStatus) }
+                if (wStatus.isRunning) {
+                    syncBackgroundRelayService(
+                        statusSummary = "Hotspot Web Portal LIVE at ${wStatus.portalUrl.ifBlank { ":${wStatus.port}" }}"
+                    )
+                }
+            }
+        }
+
+        // Collect BLE mesh telemetry
+        viewModelScope.launch {
+            offGridBleEngine.telemetry.collect { telem ->
+                _uiState.update { current ->
+                    current.copy(
+                        txFramesCount = telem.txFramesCount,
+                        rxFramesCount = telem.rxFramesCount,
+                        lastRssiDbm = if (telem.lastRssiDbm != 0) telem.lastRssiDbm else current.lastRssiDbm,
+                        bleTxStatus = telem.bleTxStatus,
+                        connectedServerDeviceAddresses = telem.connectedServerDeviceAddresses,
+                        connectedGattClientAddresses = telem.connectedGattClientAddresses,
+                        isTwoWayGattSymmetric = telem.isTwoWayGattSymmetric,
+                        activeL2capChannelsCount = telem.activeL2capChannelsCount,
+                        localL2capPsm = telem.localL2capPsm
+                    )
+                }
+            }
+        }
+
+        // Collect Local-Only & P2P Wi-Fi Hotspot State
+        viewModelScope.launch {
+            autoHotspotNegotiator.status.collect { aStatus ->
+                val isStartingHotspot = aStatus.buttonStateText.contains("STARTING", ignoreCase = true) ||
+                    aStatus.role == "P2P_GO" ||
+                    aStatus.role == "HOST_AP"
+                if (aStatus.isHotspotHost || aStatus.isConnected || hotspotWebPortalRequested) {
+                    val hintIp = aStatus.hostIp.ifBlank { com.kostadinosk.pulsemesh.service.AutoHotspotNegotiator.P2P_GO_IP }
+                    if (!pulseMeshWebServer.isRunning()) {
+                        pulseMeshWebServer.start(hintIp)
+                    } else {
+                        pulseMeshWebServer.updateHostIpHint(hintIp)
+                    }
+                } else if (!isStartingHotspot &&
+                    !hotspotManager.hotspotState.value.isActive &&
+                    !manualWebPortalPinned &&
+                    !hotspotWebPortalRequested &&
+                    pulseMeshWebServer.isRunning()
+                ) {
+                    pulseMeshWebServer.stop()
+                }
+                _uiState.update { current ->
+                    current.copy(
+                        hotspotButtonText = aStatus.buttonStateText,
+                        pendingHotspotPrompt = if (current.isHotspotAutoPopupEnabled) aStatus.pendingHotspotPrompt else null,
+                        hotspotState = current.hotspotState.copy(
+                            isActive = aStatus.isConnected || current.hotspotState.isActive,
+                            ssid = aStatus.ssid.ifBlank { current.hotspotState.ssid },
+                            passphrase = aStatus.passphrase.ifBlank { current.hotspotState.passphrase },
+                            statusMessage = aStatus.statusMessage
+                        )
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            hotspotManager.hotspotState.collect { hState ->
+                _uiState.update { current ->
+                    current.copy(
+                        hotspotState = com.kostadinosk.pulsemesh.util.HotspotState(
+                            isActive = hState.isActive || autoHotspotNegotiator.status.value.isConnected,
+                            ssid = hState.ssid.ifBlank { autoHotspotNegotiator.status.value.ssid },
+                            passphrase = hState.passphrase.ifBlank { autoHotspotNegotiator.status.value.passphrase },
+                            statusMessage = if (hState.isActive) hState.statusMessage else autoHotspotNegotiator.status.value.statusMessage
+                        )
+                    )
+                }
+            }
+        }
+
+        // Register self-managed Telecom PhoneAccount for native call routing & BT controls
+        runCatching {
+            com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.registerSelfManagedPhoneAccount(application)
+            com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.onSystemAnswerRequested = {
+                acceptDuplexCall()
+            }
+            com.kostadinosk.pulsemesh.voice.PulseMeshTelecomConnectionService.onSystemDisconnectRequested = {
+                endDuplexCall()
+            }
+        }
+
+        // Collect Duplex Call State (duration, mute, speaker, signalingState) & sync UnifiedCallState + FGS escalation
+        viewModelScope.launch {
+            tacticalCallService.callState.collect { cState ->
+                val vStats = voiceTransportEngine.stats.value
+                val unified = voiceCallController.buildUnifiedState(
+                    duplex = cState,
+                    privacy = callPrivacy(),
+                    routeLabel = audioRouteManager.activeRoute.value.label,
+                    rttMs = vStats.rttMs,
+                    lossPct = vStats.packetLossPct,
+                    jitterMs = vStats.jitterMs,
+                    codecOverride = vStats.codecName,
+                    conferencePeers = conferenceAudioMixer.peerStatuses.value
+                )
+                _uiState.update {
+                    it.copy(
+                        duplexCallState = cState,
+                        unifiedCallState = unified,
+                        callState = cState.signalingState,
+                        remoteCallerId = cState.peerNodeId.ifBlank { it.remoteCallerId },
+                        remoteCallerName = cState.peerCallsign.ifBlank { it.remoteCallerName }
+                    )
+                }
+                if (prefs.isBackgroundRelayServiceEnabled) {
+                    syncBackgroundRelayService()
+                }
+            }
+        }
+
+        // Collect Audio Routes, Bluetooth Audio Devices, Conference Mixer & Voice Codec Telemetry
+        // Only hand over mic capture to WebRTC once ICE is genuinely CONNECTED/COMPLETED so TacticalCallService
+        // always captures and streams audio with zero hardware AudioRecord contention.
+        tacticalCallService.isExternalWebRtcMicActive = {
+            val iceUpper = voiceTransportEngine.stats.value.iceState.uppercase()
+            voiceTransportEngine.isNativeWebRtcAvailable() &&
+                (iceUpper == "CONNECTED" || iceUpper == "COMPLETED")
+        }
+        viewModelScope.launch {
+            audioRouteManager.refreshRoutes()
+            audioRouteManager.availableRoutes.collect { routes ->
+                _uiState.update { it.copy(availableAudioRoutes = routes) }
+            }
+        }
+        viewModelScope.launch {
+            audioRouteManager.bluetoothDevices.collect { btList ->
+                _uiState.update { it.copy(bluetoothAudioDevices = btList) }
+            }
+        }
+        viewModelScope.launch {
+            audioRouteManager.activeDeviceName.collect { devName ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        activeAudioDeviceName = devName,
+                        unifiedCallState = cur.unifiedCallState.copy(audioRouteLabel = devName)
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            audioRouteManager.isScanningBluetoothAudio.collect { scanning ->
+                _uiState.update { it.copy(isScanningBluetoothAudio = scanning) }
+            }
+        }
+        viewModelScope.launch {
+            voiceNoteEngine.recordingState.collect { rec ->
+                _uiState.update { it.copy(voiceNoteRecordingState = rec) }
+            }
+        }
+        viewModelScope.launch {
+            voiceNoteEngine.playbackState.collect { pb ->
+                _uiState.update { it.copy(voiceNotePlaybackState = pb) }
+            }
+        }
+        viewModelScope.launch {
+            audioRouteManager.activeRoute.collect { route ->
+                val resolvedDev = audioRouteManager.resolvePreferredOutputDevice(route)
+                audioService.setAudioRoute(route, resolvedDev)
+                tacticalCallService.setAudioRoute(route, resolvedDev, audioRouteManager.activeDeviceName.value)
+                _uiState.update { cur ->
+                    cur.copy(
+                        activeAudioRoute = route,
+                        unifiedCallState = cur.unifiedCallState.copy(audioRouteLabel = audioRouteManager.activeDeviceName.value)
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            pttChannelController.channels.collect { chs ->
+                _uiState.update { it.copy(pttChannels = chs) }
+            }
+        }
+        viewModelScope.launch {
+            pttChannelController.activeChannelId.collect { cid ->
+                _uiState.update { it.copy(activePttChannelId = cid) }
+            }
+        }
+        viewModelScope.launch {
+            pttChannelController.courtesyBeepEnabled.collect { enabled ->
+                _uiState.update { it.copy(pttCourtesyBeepEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            conferenceAudioMixer.peerStatuses.collect { peers ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        conferencePeers = peers,
+                        unifiedCallState = cur.unifiedCallState.copy(
+                            conferencePeers = peers,
+                            isConferenceCall = peers.size > 1 || cur.unifiedCallState.isConferenceCall
+                        )
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            voiceTransportEngine.stats.collect { st ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        voiceCodecStats = st,
+                        unifiedCallState = cur.unifiedCallState.copy(
+                            codecLabel = st.codecName,
+                            rttMs = st.rttMs,
+                            packetLossPct = st.packetLossPct,
+                            jitterMs = st.jitterMs
+                        )
+                    )
+                }
+                onWebRtcState(st.iceState)
+            }
+        }
+
+        // Collect incoming 12-byte BLE mesh beacons & GATT packets from peer devices
+        viewModelScope.launch {
+            offGridBleEngine.incomingPackets.collect { packet ->
+                handleIncomingMeshPacket(packet)
+            }
+        }
+
+        // Start live cross-device hybrid mesh packet pub/sub
+        meshNetworkService.start()
+
+        // Listen for real-time incoming mesh packets from hybrid relay
+        viewModelScope.launch {
+            meshNetworkService.incomingPackets.collect { packet ->
+                handleIncomingMeshPacket(packet)
+            }
+        }
+
+        // Collect live hybrid relay status
+        viewModelScope.launch {
+            meshNetworkService.relayStatus.collect { status ->
+                _uiState.update { it.copy(relayStatus = status) }
+            }
+        }
+
+        // Listen for real device GPS state
+        viewModelScope.launch {
+            gpsService.gpsState.collect { gps ->
+                _uiState.update { current ->
+                    val userLat = gps.latitude ?: current.userLatitude
+                    val userLon = gps.longitude ?: current.userLongitude
+
+                    val updatedNodes = current.nodes.map { node ->
+                        if (node.isSelf) {
+                            node.copy(
+                                latitude = userLat ?: 0.0,
+                                longitude = userLon ?: 0.0
+                            )
+                        } else if (userLat != null && userLon != null && node.latitude != 0.0 && node.longitude != 0.0) {
+                            val dist = com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
+                                userLat, userLon, node.latitude, node.longitude
+                            )
+                            node.copy(distanceMeters = dist)
+                        } else {
+                            node
+                        }
+                    }
+
+                    val nextBreadcrumbs = if (current.isBreadcrumbRecording && userLat != null && userLon != null && (userLat != 0.0 || userLon != 0.0)) {
+                        val lastPt = current.breadcrumbs.lastOrNull()
+                        val movedEnough = lastPt == null || com.kostadinosk.pulsemesh.service.LiveMeshNetworkService.calculateDistanceMeters(
+                            lastPt.lat, lastPt.lon, userLat, userLon
+                        ) >= 4.0
+                        if (movedEnough) {
+                            val updatedTrail = (current.breadcrumbs + BreadcrumbPoint(
+                                lat = userLat,
+                                lon = userLon,
+                                altM = current.barometricAltitudeMeters ?: 0.0,
+                                timestamp = System.currentTimeMillis()
+                            )).takeLast(500)
+                            prefs.saveBreadcrumbs(updatedTrail)
+                            updatedTrail
+                        } else {
+                            current.breadcrumbs
+                        }
+                    } else {
+                        current.breadcrumbs
+                    }
+
+                    current.copy(
+                        userLatitude = userLat,
+                        userLongitude = userLon,
+                        isGpsLocked = gps.isLocked,
+                        gpsStatusMessage = gps.statusMessage,
+                        usingRealGps = gps.isLocked && !gps.isManualPin,
+                        nodes = updatedNodes,
+                        breadcrumbs = nextBreadcrumbs
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            bleRadioService.txState.collect { tx ->
+                _uiState.update { it.copy(bleTxState = tx) }
+            }
+        }
+        viewModelScope.launch {
+            bleRadioService.isRxSnifferActive.collect { active ->
+                _uiState.update { it.copy(isBleRxSnifferActive = active) }
+            }
+        }
+        viewModelScope.launch {
+            bleRadioService.scannedDevices.collect { list ->
+                _uiState.update { it.copy(scannedBleDevices = list) }
+            }
+        }
+        viewModelScope.launch {
+            bleRadioService.totalRxPacketsCount.collect { count ->
+                _uiState.update { it.copy(totalBleRxPackets = count) }
+            }
+        }
+
+        // Start real-time Compass (Rotation Vector / Magnetometer), Barometer Altitude & Step Dead-Reckoning service
+        // Its threads call back into this ViewModel, so it starts only now. What follows reads what it found.
+        autoHotspotNegotiator.start()
+        val detectedHwReport = runCatching { com.kostadinosk.pulsemesh.util.HardwareCapabilityDetector.detect(application) }.getOrNull()
+        val initialWifiAwareActive = autoHotspotNegotiator.isWifiAwareEnabled &&
+            (detectedHwReport?.wifiAwareSupported != false)
+        _uiState.update {
+            it.copy(
+                themePreset = prefs.themePreset,
+                themeBrightness = prefs.themeBrightness,
+                hardwareReport = detectedHwReport,
+                localDeviceModel = detectedHwReport?.resolvedMarketingName ?: it.localDeviceModel,
+                wifiAwareEnabled = initialWifiAwareActive
+            )
+        }
+        if (prefs.isBackgroundRelayServiceEnabled) {
+            syncBackgroundRelayService()
+        }
+        sensorService.onStepDetected = { headingDeg ->
+            val st = _uiState.value
+            if (st.isDeadReckoningEnabled) {
+                val baseLat = st.userLatitude.takeIf { it != 0.0 } ?: 37.9838
+                val baseLon = st.userLongitude.takeIf { it != 0.0 } ?: 23.7275
+                val (nextLat, nextLon) = com.kostadinosk.pulsemesh.service.TacticalSensorService.stepAdvanceLatLon(
+                    lat = baseLat,
+                    lon = baseLon,
+                    headingDeg = headingDeg
+                )
+                val updatedTrail = if (st.isBreadcrumbRecording) {
+                    (st.breadcrumbs + BreadcrumbPoint(
+                        lat = nextLat,
+                        lon = nextLon,
+                        altM = st.barometricAltitudeMeters ?: 0.0,
+                        timestamp = System.currentTimeMillis()
+                    )).takeLast(500).also { prefs.saveBreadcrumbs(it) }
+                } else {
+                    st.breadcrumbs
+                }
+                _uiState.update { cur ->
+                    cur.copy(
+                        userLatitude = nextLat,
+                        userLongitude = nextLon,
+                        breadcrumbs = updatedTrail
+                    )
+                }
+            }
+        }
+        sensorService.start()
+        gpsService.startWatchingLocation()
+        viewModelScope.launch {
+            sensorService.sensorState.collect { sState ->
+                _uiState.update { current ->
+                    val resolvedAlt = sState.barometricAltitudeMeters ?: current.barometricAltitudeMeters
+                    val rawDeltaHdg = kotlin.math.abs(sState.deviceHeadingDeg - current.deviceHeadingDeg) % 360f
+                    val wrappedDeltaHdg = minOf(rawDeltaHdg, 360f - rawDeltaHdg)
+                    val altDelta = if (resolvedAlt != null && current.barometricAltitudeMeters != null) {
+                        kotlin.math.abs(resolvedAlt - current.barometricAltitudeMeters)
+                    } else if (resolvedAlt != current.barometricAltitudeMeters) 999.0 else 0.0
+
+                    val meaningfulChange = wrappedDeltaHdg >= 2.5f ||
+                        altDelta >= 0.8 ||
+                        sState.stepCount != current.stepCount ||
+                        sState.weatherTrendLabel != current.weatherTrendLabel ||
+                        sState.isStormAlertActive != current.isStormAlertActive ||
+                        sState.hasBarometerSensor != current.hasBarometerSensor
+
+                    if (!meaningfulChange) {
+                        current
+                    } else {
+                        val selfAlt = current.nodes.firstOrNull { it.isSelf }?.altitudeM
+                        val updatedNodes = if (resolvedAlt != null && (selfAlt == null || kotlin.math.abs(selfAlt - resolvedAlt) >= 1.0)) {
+                            current.nodes.map { node ->
+                                if (node.isSelf) node.copy(altitudeM = resolvedAlt) else node
+                            }
+                        } else {
+                            current.nodes
+                        }
+                        current.copy(
+                            deviceHeadingDeg = sState.deviceHeadingDeg,
+                            barometricPressureHpa = sState.barometricPressureHpa,
+                            barometricAltitudeMeters = resolvedAlt,
+                            hasBarometerSensor = sState.hasBarometerSensor,
+                            pressureTrendHpaPer3h = sState.pressureTrendHpaPer3h,
+                            weatherTrendLabel = sState.weatherTrendLabel,
+                            isStormAlertActive = sState.isStormAlertActive,
+                            stepCount = sState.stepCount,
+                            nodes = updatedNodes
+                        )
+                    }
+                }
+                if (sState.hasBarometerSensor && sState.isStormAlertActive) {
+                    val nowStorm = System.currentTimeMillis()
+                    if (nowStorm - lastStormAlertBroadcastMs > 30 * 60_000L) {
+                        lastStormAlertBroadcastMs = nowStorm
+                        val deltaStr = String.format(java.util.Locale.US, "%.1f", sState.pressureTrendHpaPer3h ?: -3.0f)
+                        val pVal = String.format(java.util.Locale.US, "%.1f", sState.barometricPressureHpa ?: 1000f)
+                        // Sent to other phones, so it stays English.
+                        val alertText = "BAROMETRIC STORM ALERT: Pressure dropped $deltaStr hPa (now $pVal hPa)"
+                        val st = _uiState.value
+                        val pkt = com.kostadinosk.pulsemesh.service.WireMeshPacket(
+                            packetId = "wx_${nowStorm and 0xFFFFF}",
+                            srcNodeId = st.localNodeId,
+                            srcCallsign = st.operatorCallsign,
+                            dstNodeId = "ALL",
+                            type = "WEATHER_ALERT",
+                            payload = alertText,
+                            ttl = 5,
+                            hops = 0,
+                            timestamp = nowStorm
+                        )
+                        sendOmniPacket(pkt)
+                    }
+                }
+            }
+        }
+
+        // Sync LoRa Companion Bridge, Verified APK Updater state, and NFC Tap-to-Pair Identity Payload
+        viewModelScope.launch {
+            loraBridge.state.collect { lState ->
+                _uiState.update { it.copy(loraBridgeState = lState) }
+            }
+        }
+        viewModelScope.launch {
+            com.kostadinosk.pulsemesh.service.VerifiedApkUpdater.status.collect { uState ->
+                _uiState.update { it.copy(apkUpdateInstallState = uState) }
+            }
+        }
+        syncNfcPairingPayload()
+        viewModelScope.launch {
+            _uiState.collect { st ->
+                val fpKey = "${st.localNodeId}|${st.operatorCallsign}|${st.claimedUsername}|${st.ecPublicKey}"
+                if (fpKey != lastNfcIdentityKey) {
+                    lastNfcIdentityKey = fpKey
+                    syncNfcPairingPayload()
+                }
+            }
+        }
     }
 }

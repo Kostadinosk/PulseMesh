@@ -97,7 +97,9 @@ class AutoHotspotNegotiator(
     /** Signs the immutable header of an outgoing heartbeat. Returns null when no signing key exists. */
     private val signHeartbeat: (WireMeshPacket) -> WireMeshPacket? = { null },
     /** True when the node is already a verified peer. Unauthenticated discovery (DNS-SD, mDNS) may only refresh known peers. */
-    private val isPeerKnown: (String) -> Boolean = { true }
+    private val isPeerKnown: (String) -> Boolean = { true },
+    /** False for an owner that is still being built: it calls [start] when its callbacks can be answered. */
+    autoStart: Boolean = true
 ) {
     companion object {
         const val P2P_UDP_PORT = 45888
@@ -643,20 +645,6 @@ class AutoHotspotNegotiator(
     private val nanRequestedPeers = ConcurrentHashMap.newKeySet<Int>()
     @Volatile
     private var nanPausedForHotspot: Boolean = false
-
-    init {
-        startPassiveSubnetSockets()
-        startGatewayDiscoveryLoop()
-        startNsdMeshService()
-        startWifiP2pDnsSdAutoDiscovery()
-        // v1.4.0 Hotspot-Guarded Wi-Fi Aware (NAN): auto-enable on Android 10+ when Hotspot/P2P GO is idle
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE) }.getOrDefault(false)
-        ) {
-            isWifiAwareEnabled = true
-            startWifiAwareNanSession()
-        }
-    }
 
     fun setWifiAwareEnabled(enabled: Boolean) {
         isWifiAwareEnabled = enabled
@@ -3061,5 +3049,25 @@ class AutoHotspotNegotiator(
         runCatching { tcpServerSocket?.close() }
         runCatching { udpSocket?.close() }
         runCatching { socketListenerDispatcher.close() }
+    }
+
+    /** Opens the sockets and discovery. Their threads call the constructor's callbacks at any moment after this. */
+    fun start() {
+        startPassiveSubnetSockets()
+        startGatewayDiscoveryLoop()
+        startNsdMeshService()
+        startWifiP2pDnsSdAutoDiscovery()
+        // v1.4.0 Hotspot-Guarded Wi-Fi Aware (NAN): auto-enable on Android 10+ when Hotspot/P2P GO is idle
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE) }.getOrDefault(false)
+        ) {
+            isWifiAwareEnabled = true
+            startWifiAwareNanSession()
+        }
+    }
+
+    // Last in the class, so that every property is set before the threads run.
+    init {
+        if (autoStart) start()
     }
 }
