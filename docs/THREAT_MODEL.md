@@ -84,7 +84,7 @@ The warning is only as good as the check. For a contact nobody verified, someone
   - **`Lite` Edition**: Standard Room SQLite with Android Keystore field-level `AES-256-GCM` wrapping on sensitive columns (`ratchet_sessions`, messages).
 - **Active Prekey Window**: Up to 3 recently rotated `SPK` private keys are retained so delayed DTN / offline inbox `PMDR3:` packets can still decrypt. If a device is seized and its Keystore unlocked before those prekeys rotate out, an attacker with recorded wire traffic for those `spkId`s could decrypt Message 0 for those sessions.
 - **App Lock vs Account Vault**: A short 4-8 digit numeric App Lock PIN (`100,000` PBKDF2-HMAC-SHA256 iterations) only gates the local app UI and does **not** protect against offline forensic extraction if the OS lockscreen/Keystore is already bypassed. Always rely on a strong Android device passcode plus a `>= 12` character `PV3:` account passphrase.
-- **Duress Wipe**: Duress mode purges local chat history, account credentials, identity keys, and retained signed prekeys, generating a fresh anonymous identity.
+- **Duress Wipe**: Entering the duress PIN on the App Lock screen (it needs an App Lock PIN) purges chats, contacts, groups, files, account credentials, identity keys and retained signed prekeys, and generates a fresh anonymous identity. Deleted data is not overwritten on flash storage, and backups already on the relay stay there.
 
 ---
 

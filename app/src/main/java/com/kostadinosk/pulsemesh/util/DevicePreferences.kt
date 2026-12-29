@@ -327,6 +327,11 @@ class DevicePreferences(context: Context) {
         get() = prefs.getInt("inbox_held_rows", 0)
         set(value) = prefs.edit().putInt("inbox_held_rows", value).apply()
 
+    /** The key of this phone that the relay no longer has for the account. Stored so that closing a dialog or a restart keeps it. */
+    var isAccountKeyStale: Boolean
+        get() = prefs.getString("stale_account_key", "").let { !it.isNullOrBlank() && it == ecPublicKey }
+        set(value) = prefs.edit().putString("stale_account_key", if (value) ecPublicKey else "").apply()
+
     var unsavedRecoveryKey: String
         get() = prefs.getString(UNSAVED_RECOVERY, null)?.let { KeystoreMasterKeyManager.unwrapString(appContext, it) }.orEmpty()
         set(value) {
@@ -1692,7 +1697,7 @@ class DevicePreferences(context: Context) {
         get() = prefs.getBoolean("ui_advanced_mode", false)
         set(value) = prefs.edit().putBoolean("ui_advanced_mode", value).apply()
 
-    // PulseMesh Field Preferences: Language (en/el), ICE Medical, Dead-Man's Switch, Geofence, Expedition, Decoy PIN, Per-Chat Burn TTL
+    // PulseMesh Field Preferences: Language (en/el), ICE Medical, Dead-Man's Switch, Geofence, Expedition, Per-Chat Burn TTL
     var appLanguage: String
         get() = prefs.getString("app_language", "en")?.takeIf { it == "el" || it == "en" } ?: "en"
         set(value) = prefs.edit().putString("app_language", if (value == "el") "el" else "en").apply()
@@ -1744,10 +1749,6 @@ class DevicePreferences(context: Context) {
     var quickStatusVoiceEnabled: Boolean
         get() = prefs.getBoolean("quick_status_voice_enabled", true)
         set(value) = prefs.edit().putBoolean("quick_status_voice_enabled", value).apply()
-
-    var decoyPinHash: String
-        get() = prefs.getString("decoy_pin_hash", "") ?: ""
-        set(value) = prefs.edit().putString("decoy_pin_hash", value).apply()
 
     fun getPerThreadBurnTtlMap(): Map<String, Int> {
         val raw = prefs.getString("per_thread_burn_ttl_json", null) ?: return emptyMap()
@@ -2079,6 +2080,15 @@ class DevicePreferences(context: Context) {
         get() = prefs.getInt("message_burn_ttl_seconds", 0)
         set(value) = prefs.edit().putInt("message_burn_ttl_seconds", value.coerceAtLeast(0)).apply()
 
+    /** The duress PIN was compared with the app lock PIN and differs. 2.4.9 saved PINs without comparing them. */
+    var isDuressPinDistinct: Boolean
+        get() = prefs.getBoolean("duress_pin_distinct", false)
+        set(value) = prefs.edit().putBoolean("duress_pin_distinct", value).apply()
+
+    var isDuressPinRemovedNoticePending: Boolean
+        get() = prefs.getBoolean("duress_pin_removed_notice", false)
+        set(value) = prefs.edit().putBoolean("duress_pin_removed_notice", value).apply()
+
     var duressPinHash: String
         get() = prefs.getString("duress_pin_hash", "") ?: ""
         set(value) = prefs.edit().putString("duress_pin_hash", value.trim()).apply()
@@ -2153,9 +2163,6 @@ class DevicePreferences(context: Context) {
                 .remove(PREVIOUS_KEYS)
                 .remove(UNSAVED_RECOVERY)
                 .remove("inbox_held_from")
-            .remove(PREVIOUS_KEYS)
-            .remove(UNSAVED_RECOVERY)
-            .remove("inbox_held_from")
                 .remove("account_pin_hash")
                 .remove("account_recovery_key")
                 .remove("account_recovery_hash")
@@ -2188,48 +2195,28 @@ class DevicePreferences(context: Context) {
         return isDeletingActive
     }
 
+    /** Everything goes except how the app looks and locks: a list of what to keep cannot miss a new secret. */
     fun wipeSensitiveVaultForDuress() {
         val kp = TacticalE2eeManager.generateKeyPair()
         val newId = TacticalE2eeManager.derive64BitNodeId(kp.publicKeyBase64)
         val wrappedPriv = KeystoreMasterKeyManager.wrapString(appContext, kp.privateKeyBase64)
         val edit = prefs.edit()
-        prefs.all.keys.filter { it.startsWith("receipt_proof_") }.forEach { edit.remove(it) }
-        removeGroupData(edit)
+        prefs.all.keys.filterNot { isKeptOnDuress(it) }.forEach { edit.remove(it) }
         edit
-            .remove("claimed_username")
-            .remove("account_salt_hex")
-            .remove(PENDING_KEY)
-            .remove(PENDING_CLAIM)
-            .remove(PREVIOUS_KEYS)
-            .remove(UNSAVED_RECOVERY)
-            .remove("inbox_held_from")
-            .remove("account_pin_hash")
-            .remove("account_recovery_key")
-            .remove("account_recovery_hash")
-            .remove("pending_username_hold")
-            .remove("is_username_on_hold")
-            .remove("account_auth_token")
-            .remove("ks_auth_token_v15")
-            .remove("x25519_priv")
-            .remove("x25519_pub")
-            .remove("x25519_fp")
-            .remove("ks_ec_spk_active_v3")
-            .remove("ks_ec_spk_hist_v3")
-            .remove("pending_dtn_packets_json")
-            .remove("pending_message_changes")
-            .remove("held_message_changes")
-            .remove("reaction_times")
-            .remove("breadcrumbs_json")
-            .remove("known_username_claims_json")
-            .remove(LOCAL_ACCOUNTS)
             .putString("node_id", newId)
             .putString("callsign", "User-" + newId.takeLast(4))
             .putString("ec_p256_pub", kp.publicKeyBase64)
             .putString("ks_ec_priv_v15", wrappedPriv)
             .putString("ec_p256_fp", kp.fingerprint)
-            .apply()
+            // At once: a process that dies right after must not come back with the old data.
+            .commit()
         runCatching { rotateSignedPreKey() }
     }
+
+    private fun isKeptOnDuress(key: String): Boolean =
+        key.startsWith("app_lock_") || key.startsWith("ui_") || key.startsWith("theme_") ||
+            key.startsWith("compat_mode_") || key.startsWith("legacy_") || key.startsWith("hybrid_default_") ||
+            key in KEPT_ON_DURESS
 
     init {
         // Ensure real EC P-256 (secp256r1) keypair is initialized & Keystore-wrapped
@@ -2277,6 +2264,12 @@ class DevicePreferences(context: Context) {
     }
 }
 
+private val KEPT_ON_DURESS = setOf(
+    "app_language", "app_theme", "is_simple_mode", "first_launch_done", "first_run_guide_dismissed",
+    "biometric_unlock_enabled", "duress_pin_hash", "duress_pin_distinct", "is_internet_enabled", "pure_off_grid", "username_relay_url",
+    "relay_server_list_json", "location_privacy_v218_prompt_acked", "vault_passphrase_v3_upgraded",
+    "app_wide_channel_key_applied_v1", "local_accounts_filled"
+)
 private const val PREVIOUS_KEYS = "ks_previous_keys_v1"
 private const val MAX_PREVIOUS_KEYS = 3
 private const val INBOX_HOLD_MS = 31L * 24 * 60 * 60 * 1000 // the relay drops messages after 30 days

@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Dialog
 import com.kostadinosk.pulsemesh.ui.theme.*
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.dismissDuressPinRemovedNotice
 import com.kostadinosk.pulsemesh.viewmodel.endPortalSos
 import com.kostadinosk.pulsemesh.viewmodel.acceptGroupRequest
 import com.kostadinosk.pulsemesh.viewmodel.declineGroupRequest
@@ -346,7 +347,7 @@ class MainActivity : FragmentActivity() {
                     AppLockOverlay(
                         hasPinConfigured = state.hasAppLockPin,
                         biometricAvailable = bioAvail && state.isBiometricUnlockEnabled,
-                        onUnlockWithPin = { pin -> viewModel.appLockManager.unlockWithPin(pin) },
+                        onUnlockWithPin = { pin -> viewModel.unlockAppWithPin(pin) },
                         onRequestBiometric = {
                             viewModel.appLockManager.launchBiometricPrompt(
                                 activity = this@MainActivity,
@@ -1120,113 +1121,6 @@ class MainActivity : FragmentActivity() {
                 }
                 }
 
-                // Decoy / Panic Mode Benign Hiking Trail Log Overlay
-                if (state.isDecoyModeActive) {
-                    var exitTapCount by remember { mutableIntStateOf(0) }
-                    Surface(
-                        color = Color(0xFFF6F8F4),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("decoy_hiking_log_overlay")
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .statusBarsPadding()
-                                .navigationBarsPadding()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        exitTapCount += 1
-                                        if (exitTapCount >= 3) {
-                                            exitTapCount = 0
-                                            viewModel.exitDecoyMode()
-                                        }
-                                    },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "TrailNote Compass & Hike Log", "Ημερολόγιο Διαδρομών & Πυξίδα"),
-                                        color = Color(0xFF1E3A2F),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 20.sp
-                                    )
-                                    Text(
-                                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Offline Step & Elevation Journal", "Καταγραφή Βημάτων & Υψομέτρου"),
-                                        color = Color(0xFF5A6B62),
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Default.Terrain,
-                                    contentDescription = tr(state.appLanguage, "Trail Journal", "Ημερολόγιο διαδρομής"),
-                                    tint = Color(0xFF2E6F40),
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                            HorizontalDivider(color = Color(0xFFD6E0D8))
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Today's Trail Summary", "Σημερινή Σύνοψη"), fontWeight = FontWeight.Bold, color = Color(0xFF1E3A2F))
-                                    Text("${com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Compass Heading", "Πυξίδα")}: ${state.deviceHeadingDeg.toInt()}°", color = Color(0xFF3E5248), fontSize = 13.sp)
-                                    Text("${com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Steps Logged", "Βήματα")}: ${state.stepCount}", color = Color(0xFF3E5248), fontSize = 13.sp)
-                                    if (state.hasBarometerSensor && state.barometricPressureHpa != null) {
-                                        Text(
-                                            text = "${com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Barometer", "Βαρόμετρο")}: %.1f hPa (${com.kostadinosk.pulsemesh.util.AppStrings.weatherTrendLabel(state.appLanguage, state.weatherTrendLabel)})".format(state.barometricPressureHpa),
-                                            color = Color(0xFF3E5248),
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                }
-                            }
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                val decoyPrefs = remember { getSharedPreferences("pulsemesh_decoy_notes", android.content.Context.MODE_PRIVATE) }
-                                var personalTrailNote by remember { mutableStateOf(decoyPrefs.getString("user_note", "") ?: "") }
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Personal Trail Notes", "Προσωπικές Σημειώσεις Διαδρομής"),
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF1E3A2F)
-                                    )
-                                    OutlinedTextField(
-                                        value = personalTrailNote,
-                                        onValueChange = {
-                                            personalTrailNote = it
-                                            decoyPrefs.edit().putString("user_note", it).apply()
-                                        },
-                                        placeholder = {
-                                            Text(
-                                                com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                                                    state.appLanguage,
-                                                    "Write your own hiking notes here (saved offline)...",
-                                                    "Γράψτε τις σημειώσεις πεζοπορίας σας εδώ..."
-                                                ),
-                                                fontSize = 12.sp
-                                            )
-                                        },
-                                        minLines = 3,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // PulseMesh v2.0 Dual-Track Onboarding (Fast 3-Step / Custom 5-Step)
                 if (state.showSetupWizard) {
                     com.kostadinosk.pulsemesh.ui.onboarding.PulseOnboardingScreen(
@@ -1282,6 +1176,21 @@ class MainActivity : FragmentActivity() {
                         showRotateKeys = false
                         viewModel.dismissKeyRotationFinish()
                     }
+                }
+
+                if (state.showDuressPinRemovedNotice) {
+                    val notice: (String, String) -> String = { en, el -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, en, el) }
+                    AlertDialog(
+                        onDismissRequest = { viewModel.dismissDuressPinRemovedNotice() },
+                        title = { Text(notice("Duress PIN turned off", "Το PIN εξαναγκασμού απενεργοποιήθηκε")) },
+                        text = {
+                            Text(notice(
+                                "It was, or may have been, the same as an App Lock PIN, so typing it from habit could erase everything. You can set a new one in Settings, Security.",
+                                "Ήταν, ή μπορεί να ήταν, ίδιο με PIN κλειδώματος, οπότε αν το πληκτρολογούσατε από συνήθεια θα μπορούσαν να σβηστούν όλα. Ορίστε νέο στις Ρυθμίσεις, Ασφάλεια."
+                            ))
+                        },
+                        confirmButton = { TextButton(onClick = { viewModel.dismissDuressPinRemovedNotice() }) { Text("OK") } }
+                    )
                 }
 
                 if (state.needsSignInAgain) {

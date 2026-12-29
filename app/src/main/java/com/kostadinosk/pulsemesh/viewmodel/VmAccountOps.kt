@@ -1360,6 +1360,8 @@ internal fun MeshViewModel.syncAccountBackupNowImpl(onResult: ((Boolean, String)
         val ok = syncAccountBackupNowInternal()
         val msg = if (ok) {
             _uiState.value.lastAccountBackupSyncStatus
+        } else if (prefs.isAccountKeyStale) {
+            say("Backup not uploaded: another phone changed this account's key. Sign in again.", "Το αντίγραφο δεν ανέβηκε: άλλο τηλέφωνο άλλαξε το κλειδί του λογαριασμού. Συνδεθείτε ξανά.")
         } else {
             say("Backup sync failed — will retry automatically.", "Ο συγχρονισμός απέτυχε. Θα ξαναδοκιμάσει αυτόματα.")
         }

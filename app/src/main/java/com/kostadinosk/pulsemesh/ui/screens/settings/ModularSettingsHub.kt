@@ -62,7 +62,7 @@ enum class SettingsDestination(
 ) {
     PROFILE("profile callsign username qr nfc identity προφίλ διακριτικό όνομα ταυτότητα", Icons.Default.Badge),
     RADIOS("ble wifi hotspot lora meshtastic meshcore cot battery expedition power ραδιόφωνο μπαταρία ενέργεια αποστολή", Icons.Default.Radio),
-    SECURITY("e2ee encryption safety number key pin lock decoy duress location privacy κρυπτογράφηση αριθμός ασφαλείας κλειδί κλείδωμα δόλωμα εξαναγκασμός θέση ιδιωτικότητα", Icons.Default.Security),
+    SECURITY("e2ee encryption safety number key pin lock duress location privacy κρυπτογράφηση αριθμός ασφαλείας κλειδί κλείδωμα εξαναγκασμός θέση ιδιωτικότητα", Icons.Default.Security),
     SAFETY("sos emergency ice medical dead man geofence barometer weather checkin έκτακτη ανάγκη ιατρικά βαρόμετρο καιρός", Icons.Default.HealthAndSafety),
     APPEARANCE("theme preset dark light aero tactical messenger language greek english θέμα σκούρο φωτεινό γλώσσα ελληνικά αγγλικά", Icons.Default.Palette),
     RADIO_LAB("ble sniffer rssi chart link cost hardware codename battery bypass root ανιχνευτής διάγραμμα υλικό μπαταρία", Icons.Default.Science),

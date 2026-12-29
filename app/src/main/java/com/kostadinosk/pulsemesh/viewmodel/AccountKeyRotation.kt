@@ -155,12 +155,33 @@ internal suspend fun MeshViewModel.isRelayKeyReplaced(): Boolean? {
     val record = fetchRelayRecord(TacticalE2eeManager.normalizeUsername(prefs.claimedUsername))
     return when (record.code) {
         404 -> false
-        in 200..299 -> record.publicKey != prefs.ecPublicKey
+        in 200..299 -> (record.publicKey != prefs.ecPublicKey).also {
+            if (it && !isOwnRelayKey(prefs.claimedUsername, record.publicKey)) askToSignInAgain()
+        }
         else -> null
     }
 }
 
-internal fun MeshViewModel.askToSignInAgain() = _uiState.update { it.copy(needsSignInAgain = true) }
+/**
+ * Asked before every backup upload: a phone with a replaced key must not overwrite the account's backup. False also
+ * if the relay cannot say.
+ */
+internal suspend fun MeshViewModel.mayUploadBackup(username: String): Boolean {
+    val record = fetchRelayRecord(TacticalE2eeManager.normalizeUsername(username))
+    if (record.code == 404) return true
+    if (record.code !in 200..299 || record.publicKey.isBlank()) return false
+    if (record.publicKey == prefs.ecPublicKey) {
+        prefs.isAccountKeyStale = false
+        return true
+    }
+    if (!isOwnRelayKey(username, record.publicKey) && !prefs.isAccountKeyStale) askToSignInAgain()
+    return false
+}
+
+internal fun MeshViewModel.askToSignInAgain() {
+    prefs.isAccountKeyStale = true
+    _uiState.update { it.copy(needsSignInAgain = true) }
+}
 
 internal suspend fun MeshViewModel.rotateAccountKeys(passphrase: String): KeyRotationResult {
     val username = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
@@ -325,6 +346,7 @@ internal suspend fun MeshViewModel.reconcileLocked(): Boolean {
         else askToSignInAgain()
         return true
     }
+    prefs.isAccountKeyStale = false
     _uiState.update { it.copy(needsSignInAgain = false) }
     val nodeId = TacticalE2eeManager.derive64BitNodeId(prefs.ecPublicKey)
     if (PeerKeyPolicy.idHex(record.nodeId) == PeerKeyPolicy.idHex(nodeId)) return true

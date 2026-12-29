@@ -389,8 +389,8 @@ class V200UiAndFeaturesTest {
                 )
                 com.kostadinosk.pulsemesh.ui.screens.settings.SecuritySettingsScreen(
                     state = MeshUiState(), onRotateKeys = {}, onSelectLocationShareMode = {},
-                    onSetAppLockPin = {}, onSetBiometricUnlock = {}, onSetAppLockTimeout = {},
-                    onClearAppLock = {}, onSetDuressPin = {}, onCycleBurnTtl = {}, onPurgeStalePeers = {}
+                    onSetAppLockPin = { true }, onSetBiometricUnlock = {}, onSetAppLockTimeout = {},
+                    onClearAppLock = {}, onSetDuressPin = { true }, onCycleBurnTtl = {}, onPurgeStalePeers = {}
                 )
                 com.kostadinosk.pulsemesh.ui.screens.settings.SafetySettingsScreen(
                     state = MeshUiState(), onOpenEmergencySosSheet = {},

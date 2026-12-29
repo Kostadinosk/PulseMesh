@@ -91,7 +91,7 @@ internal fun SettingsDuressDialog(
                                 duressFeedback = if (duressPinInput.isBlank()) AppStrings.tr(lang, "Duress PIN cleared.", "Το PIN εξαναγκασμού αφαιρέθηκε.") else AppStrings.tr(lang, "Duress PIN armed.", "Το PIN εξαναγκασμού ενεργοποιήθηκε.")
                                 showDuressDialog = false
                             } else {
-                                duressFeedback = AppStrings.tr(lang, "Enter at least 4 characters (or leave empty to clear).", "Πληκτρολογήστε τουλάχιστον 4 χαρακτήρες (ή αφήστε κενό για αφαίρεση).")
+                                duressFeedback = AppStrings.tr(lang, "Use at least 4 characters that are not your App Lock PIN (or leave empty to clear).", "Βάλτε τουλάχιστον 4 χαρακτήρες διαφορετικούς από το PIN κλειδώματος (ή αφήστε κενό για αφαίρεση).")
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = p.amber, contentColor = Color.Black)

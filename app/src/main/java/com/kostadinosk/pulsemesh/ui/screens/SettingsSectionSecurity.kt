@@ -34,14 +34,10 @@ internal fun ColumnScope.SettingsSecurity(
     state: MeshUiState,
     onRotateKeys: () -> Unit,
     onSelectLocationShareMode: (LocationShareMode) -> Unit,
-    onSetDecoyPin: (String) -> Boolean,
-    onTriggerDecoyMode: (String) -> Boolean,
     modifier: Modifier,
     editPassphraseDialogState: MutableState<Boolean>,
     tempPassphraseState: MutableState<String>,
     selectedLaneState: MutableState<String>,
-    decoyPinInputState: MutableState<String>,
-    decoyFeedbackState: MutableState<String>,
 ) {
     val lang = state.appLanguage
     val p = LocalPulsePalette.current
@@ -50,72 +46,10 @@ internal fun ColumnScope.SettingsSecurity(
     var editPassphraseDialog by editPassphraseDialogState
     var tempPassphrase by tempPassphraseState
     var selectedLane by selectedLaneState
-    var decoyPinInput by decoyPinInputState
-    var decoyFeedback by decoyFeedbackState
         // -------------------------------------------------------------
-        // LANE: SECURITY & DECOY (4.2 DECOY PIN + ECDH E2EE + LOCATION PRIVACY)
+        // LANE: SECURITY (ECDH E2EE + LOCATION PRIVACY)
         // -------------------------------------------------------------
         if (selectedLane == "SECURITY" || selectedLane == "SAFETY") {
-        // Decoy / Panic Mode Profile (accessible inside Field Safety & Security)
-        if (selectedLane == "SECURITY" || selectedLane == "SAFETY") {
-            ElevatedCard(
-                shape = cardShape,
-                colors = CardDefaults.elevatedCardColors(containerColor = p.card),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, p.cyan.copy(alpha = 0.7f), cardShape)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = AppStrings.tr(lang, "Decoy / Panic Mode Profile", "Προφίλ Δολώματος / Πανικού (Decoy PIN)"),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = p.cyan)
-                    )
-                    Text(
-                        text = AppStrings.tr(lang, "Set a separate Decoy PIN (4-8 digits). Entering it switches the screen into a benign Hiking Trail Log without erasing your encrypted vault.", "Ορίστε ξεχωριστό Decoy PIN (4-8 ψηφία). Με την εισαγωγή του εμφανίζεται ένα απλό ημερολόγιο πεζοπορίας χωρίς διαγραφή του κρυπτογραφημένου θησαυροφυλακίου."),
-                        style = MaterialTheme.typography.bodySmall.copy(color = p.textSecondary)
-                    )
-                    OutlinedTextField(
-                        value = decoyPinInput,
-                        onValueChange = { decoyPinInput = it },
-                        label = { Text(AppStrings.tr(lang, "Decoy PIN (4-8 digits)", "Decoy PIN (4-8 ψηφία)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                val ok = onSetDecoyPin(decoyPinInput)
-                                decoyFeedback = if (ok) (AppStrings.tr(lang, "Decoy PIN armed.", "Το Decoy PIN ενεργοποιήθηκε.")) else (AppStrings.tr(lang, "Enter 4 to 8 digits.", "Εισάγετε 4 έως 8 ψηφία."))
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (state.hasDecoyPin) (AppStrings.tr(lang, "UPDATE DECOY PIN", "ΕΝΗΜΕΡΩΣΗ DECOY PIN")) else (AppStrings.tr(lang, "ARM DECOY PIN", "ΟΠΛΙΣΜΟΣ DECOY PIN")), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                        if (state.hasDecoyPin) {
-                            OutlinedButton(
-                                onClick = {
-                                    val triggered = onTriggerDecoyMode(decoyPinInput)
-                                    decoyFeedback = if (triggered) (AppStrings.tr(lang, "Decoy Mode active.", "Λειτουργία Decoy ενεργή.")) else (AppStrings.tr(lang, "Enter your armed Decoy PIN to activate.", "Πληκτρολογήστε το Decoy PIN για ενεργοποίηση."))
-                                },
-                                border = androidx.compose.foundation.BorderStroke(1.dp, p.amber),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(AppStrings.tr(lang, "ENTER DECOY", "ΕΙΣΟΔΟΣ ΣΕ ΔΟΛΩΜΑ"), color = p.amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    if (decoyFeedback.isNotBlank()) {
-                        Text(decoyFeedback, color = p.emerald, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                    }
-                }
-            }
-        }
-
         ElevatedCard(
             shape = cardShape,
             colors = CardDefaults.elevatedCardColors(containerColor = p.card),

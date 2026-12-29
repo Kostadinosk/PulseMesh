@@ -8,11 +8,10 @@ import com.kostadinosk.pulsemesh.service.EncryptedBackupManager
 import com.kostadinosk.pulsemesh.service.PulseMeshBackupPayload
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
-import java.security.MessageDigest
 
 /**
  * Cohesive controller extracted from MeshViewModel handling encrypted offline `.pmbackup`
- * export/import and Decoy PIN / Burn TTL preferences.
+ * export/import and Burn TTL preferences.
  */
 class OfflineBackupController(
     private val prefs: DevicePreferences,
@@ -59,29 +58,5 @@ class OfflineBackupController(
             if (payload.iceMedicalInfo.isNotBlank()) prefs.iceNotes = payload.iceMedicalInfo
             if (payload.meshChannel.isNotBlank()) prefs.meshChannel = payload.meshChannel
         }
-    }
-
-    fun hashDecoyPin(cleanPin: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256")
-            .digest("PULSEMESH_DECOY_V13:$cleanPin".toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
-
-    fun setDecoyPin(pin: String): Pair<Boolean, Boolean> {
-        val clean = pin.trim()
-        if (clean.isEmpty()) {
-            prefs.decoyPinHash = ""
-            return true to false
-        }
-        if (clean.length < 4) return false to (prefs.decoyPinHash.isNotBlank())
-        prefs.decoyPinHash = hashDecoyPin(clean)
-        return true to true
-    }
-
-    fun verifyDecoyPin(enteredPin: String): Boolean {
-        val clean = enteredPin.trim()
-        val stored = prefs.decoyPinHash
-        if (clean.length < 4 || stored.isBlank()) return false
-        return hashDecoyPin(clean) == stored
     }
 }
