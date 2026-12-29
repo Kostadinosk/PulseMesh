@@ -92,6 +92,27 @@ data class WebSubmittedPacket(
 )
 
 /**
+ * What the portal takes from a browser. What it does not take would be published, or go out in clear, so it is
+ * refused and the page is told. A private or group chat is taken only as words the phone encrypts itself.
+ */
+fun portalTakes(p: WebSubmittedPacket): Boolean {
+    val toAll = p.dstNodeId.isBlank() || p.dstNodeId.equals("ALL", true) || p.dstNodeId.equals("BROADCAST", true)
+    val everyone = toAll && p.threadId == "channel_primary"
+    return when (val type = p.type.uppercase()) {
+        "CHAT" -> everyone || p.threadId.startsWith("dm_") || p.threadId.startsWith("group_") ||
+            (p.threadId == "channel_encrypted" && (toAll || p.dstNodeId == "ENC_TACNET"))
+        "WAYPOINT", "QUICK_STATUS", "CALL_SPEAK", "REACTION" -> everyone
+        // The walkie-talkie is for everyone, whatever the page says.
+        "VOICE_PTT", "VOICE" -> true
+        // A receipt names a message and a hello says the guest is there: neither carries any words.
+        "CHAT_ACK", "HEARTBEAT" -> true
+        // A guest has no private calls: a ring is declined, the rest is dropped. None of it is passed on.
+        "CALL_RING", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END", "CALL_AUDIO", "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE" -> true
+        else -> PeerKeyPolicy.isSosFamily(type)
+    }
+}
+
+/**
  * Pure-Kotlin/Java Embedded HTTP/1.1 + HTTPS SSL + SSE Web Server for PulseMesh.
  * - Binds wildcard dual-stack ServerSocket exclusively on Dispatchers.IO (never on Main Thread).
  * - Automatically detects dynamic Android 11-16 SoftAP / Wi-Fi Direct gateway IPs (p2p*, ap*, swlan*, softap*, wlan1/2)
@@ -1119,7 +1140,8 @@ class PulseMeshWebServer(
     /** An SOS and its end are taken from everybody at the hotspot, also from a guest whose ID was refused. */
     private fun isCallForHelp(obj: JSONObject) = PeerKeyPolicy.isSosFamily(obj.optString("type").uppercase())
 
-    private fun handleSendJson(obj: JSONObject, boundClientNodeId: String, sessionKey: String): WebSubmittedPacket {
+    /** Null: refused, see [portalTakes]. */
+    private fun handleSendJson(obj: JSONObject, boundClientNodeId: String, sessionKey: String): WebSubmittedPacket? {
         val authoritativeClientId = boundClientNodeId.trim()
         require(authoritativeClientId.isNotBlank() || isCallForHelp(obj)) { "Authenticated session must be bound to a clientNodeId" }
         if (authoritativeClientId.isNotBlank()) activeClients[authoritativeClientId] = System.currentTimeMillis()
@@ -1144,6 +1166,7 @@ class PulseMeshWebServer(
             waypointLat = if (obj.has("waypointLat") && !obj.isNull("waypointLat")) obj.optDouble("waypointLat") else null,
             waypointLng = if (obj.has("waypointLng") && !obj.isNull("waypointLng")) obj.optDouble("waypointLng") else null
         )
+        if (!portalTakes(submitted)) return null
         onWebPacketSubmitted(submitted)
         when (submitted.type) {
             "VOICE_PTT", "VOICE" -> notifyVoiceFrame(submitted.clientNodeId, submitted.callsign, submitted.payload)
@@ -1337,6 +1360,12 @@ class PulseMeshWebServer(
                     return
                 }
                 val submitted = handleSendJson(payloadObj, boundId, conn.sessionKey)
+                if (submitted == null) {
+                    val err = JSONObject().put("event", "error").put("action", "send").put("error", "not_private")
+                        .put("packetId", payloadObj.optString("packetId")).toString()
+                    runCatching { sendWsFrame(conn, 0x1, err.toByteArray(Charsets.UTF_8)) }
+                    return
+                }
                 val ack = JSONObject()
                     .put("event", "ack")
                     .put("action", "send")
@@ -1761,8 +1790,11 @@ class PulseMeshWebServer(
                             writeJson(output, 403, """{"ok":false,"error":"session_not_registered"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
                             if (!keepAlive) break else continue
                         }
-                        handleSendJson(obj, auth.boundClientNodeId, extractBearerOrHeaderToken(headers))
-                        writeJson(output, 200, """{"ok":true}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                        if (handleSendJson(obj, auth.boundClientNodeId, extractBearerOrHeaderToken(headers)) == null) {
+                            writeJson(output, 422, """{"ok":false,"error":"not_private"}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                        } else {
+                            writeJson(output, 200, """{"ok":true}""", keepAlive = keepAlive, allowedOrigin = allowedOrigin)
+                        }
                     }
 
                     method == "GET" && path == "/api/files" -> {
@@ -1925,6 +1957,7 @@ class PulseMeshWebServer(
             200 -> "OK"
             401 -> "Unauthorized"
             403 -> "Forbidden"
+            422 -> "Unprocessable Content"
             404 -> "Not Found"
             410 -> "Gone"
             else -> "Bad Request"

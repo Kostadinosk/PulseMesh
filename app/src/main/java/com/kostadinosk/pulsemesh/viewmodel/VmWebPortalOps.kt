@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 internal fun MeshViewModel.handleWebSubmittedPacketImpl(
     submitted: com.kostadinosk.pulsemesh.service.WebSubmittedPacket
 ) {
+    if (!com.kostadinosk.pulsemesh.service.portalTakes(submitted)) return
     viewModelScope.launch(Dispatchers.Main) {
         val now = System.currentTimeMillis()
         val srcId = submitted.clientNodeId.ifBlank { _uiState.value.localNodeId }
@@ -31,6 +32,8 @@ internal fun MeshViewModel.handleWebSubmittedPacketImpl(
             // A guest cannot prove who it is and has no keys, so it has no private calls. Nothing of this is passed on.
             "WEBRTC_OFFER", "WEBRTC_ANSWER", "WEBRTC_ICE", "CALL_ACCEPT", "CALL_DECLINE", "CALL_END", "CALL_AUDIO" -> Unit
             "CALL_RING" -> refuseGuestCall(srcId)
+            // Being heard from is all a hello is for.
+            "HEARTBEAT" -> Unit
             "VOICE_PTT", "VOICE" -> {
                 val b64 = submitted.payload.trim()
                 if (b64.isBlank()) return@launch

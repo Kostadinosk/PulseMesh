@@ -13,3 +13,14 @@ export function correctStoredClaims(messages, canEncrypt) {
   }
   return messages;
 }
+
+/**
+ * What this page hands the hotspot phone: only what is public anyway, and receipts, which carry no words. The page
+ * cannot ask the phone to send anything privately, so a private packet stays here or goes over the relay, sealed.
+ * The phone refuses the same things (PulseMeshWebServer, portalTakes).
+ */
+export function portalTakes(pkt) {
+  const type = String(pkt.type || "CHAT").toUpperCase();
+  if (type === "SOS" || type === "SOS_CLEAR" || type === "CHAT_ACK") return true;
+  return ["CHAT", "VOICE", "VOICE_PTT", "HEARTBEAT"].includes(type) && /^(ALL|BROADCAST)?$/i.test(String(pkt.dstNodeId || ""));
+}

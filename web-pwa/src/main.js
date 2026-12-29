@@ -45,7 +45,7 @@ import { createTacticalMapController, exportWaypointsToGpx } from "./map/tactica
 import { safetyNumberFor } from "./crypto/safetyNumber.js";
 import { exportEncryptedBackup, importEncryptedBackup } from "./crypto/encryptedBackup.js";
 import { flushOutbox, noteSent, requeue, statusFromOutcome } from "./net/outbox.js";
-import { correctStoredClaims } from "./net/sendRules.js";
+import { correctStoredClaims, portalTakes } from "./net/sendRules.js";
 import { copiesTo, inboxForm, senderFirst } from "./net/oldAddress.js";
 import { createCameraQrScanner, parsePulseMeshQrUri } from "./qr/qrScanner.js";
 import { buildSafeCheckInText, createWebEmergencySiren } from "./emergency/sosKit.js";
@@ -979,6 +979,8 @@ async function boot() {
   }
 
   async function sendToPortal(pkt) {
+    // The WebSocket gives no answer to wait for, so what the phone would refuse is not handed to it.
+    if (!portalTakes(pkt)) return false;
     const body = {
       ...(pkt.packetId ? { packetId: pkt.packetId } : {}),
       srcNodeId: state.nodeId,
@@ -1464,6 +1466,14 @@ async function boot() {
     sendPendingChanges();
   }
 
+  /** On the hotspot page, says once in the chat that the phone does not pass something on. */
+  function sayNotPassedOn(threadId, textKey) {
+    const once = `${threadId}:${textKey}`;
+    if (saidNotices.has(once)) return;
+    saidNotices.add(once);
+    appendMessage({ threadId, sender: "Security", text: t(textKey), transport: "SECURITY", system: true });
+  }
+
   let changesRunning = false;
   let changesAgain = false;
   async function sendPendingChanges() {
@@ -1474,7 +1484,10 @@ async function boot() {
     changesRunning = true;
     try {
       for (const pending of [...state.pendingChanges]) {
-        if (!(await sendChange(pending))) continue;
+        if (!(await sendChange(pending).catch(() => false))) {
+          if (state.isLocalHost) sayNotPassedOn(pending.thread, "hotspotNoChange");
+          continue;
+        }
         state.pendingChanges = state.pendingChanges.filter((c) => c !== pending);
         saveConfig({ pendingChanges: state.pendingChanges });
       }
@@ -2428,6 +2441,7 @@ async function boot() {
       else appended.deliveryStatus = outcome === "none" ? "NOT SENT" : statusFromOutcome(outcome);
       renderMessages();
     }
+    if (state.isLocalHost && wireType === "E2EE_DM" && outcome === "none") sayNotPassedOn(here(), "hotspotNoPrivate");
   });
 
   // Add DM peer by @username or 0xNodeId

@@ -166,10 +166,47 @@ async function testStoredChatsNoLongerClaimTooMuch() {
   assert.equal(correctStoredClaims(stored(), true)[2].transport, "PM2 E2EE");
 }
 
+/** What the page hands the hotspot phone is only what the phone takes (PulseMeshWebServer, portalTakes). */
+async function testHotspotPageKeepsPrivateThingsFromThePhone() {
+  const { portalTakes } = await import("../src/net/sendRules.js");
+  const main = read("../src/main.js");
+  const wire = [];
+  const send = run(`${slice(main, "async function sendToPortal(pkt)", "const VOICE_SIGNAL_TYPES")}\nreturn sendToPortal;`, {
+    portalTakes, state: { nodeId: "0xAAA1", callsign: "Me" }, portalSosKey: () => "k",
+    localWs: { readyState: 1, send: (data) => wire.push(JSON.parse(data).data.type) }, localWsAuthed: true,
+    WebSocket: { OPEN: 1 }
+  });
+  for (const type of ["E2EE_DM", "MSG_CHANGE", "CHAT_DELETE", "REACTION", "CHAT_READ", "KEY_REQ", "RTC_OFFER", "CHAT"]) {
+    assert.equal(await send({ type, dstNodeId: "0xBBB2", payload: "x" }), false, type);
+  }
+  assert.equal(await send({ type: "MSG_CHANGE", dstNodeId: "ALL", payload: "x" }), false);
+  assert.deepEqual(wire, []);
+  for (const type of ["CHAT", "SOS", "SOS_CLEAR", "VOICE", "HEARTBEAT"]) {
+    assert.equal(await send({ type, payload: "x" }), true, type);
+  }
+  assert.equal(await send({ type: "CHAT_ACK", dstNodeId: "0xBBB2", payload: "x" }), true);
+}
+
+async function testHotspotPageSaysWhatDidNotGo() {
+  const main = read("../src/main.js");
+  const said = [];
+  const state = { isLocalHost: true, pendingChanges: [{ thread: "dm_0xBBB2", op: "unsend" }] };
+  const changes = run(`let changesRunning = false, changesAgain = false;
+    ${slice(main, "async function sendPendingChanges()", "/** True if [pending] went out")}\nreturn sendPendingChanges;`, {
+    state, saveConfig: () => {}, sendChange: async () => false,
+    sayNotPassedOn: (threadId, key) => said.push([threadId, key])
+  });
+  await changes();
+  assert.deepEqual(said, [["dm_0xBBB2", "hotspotNoChange"]]);
+  assert.equal(state.pendingChanges.length, 1, "it waits");
+  for (const key of ["hotspotNoChange", "hotspotNoPrivate"]) assert.ok(TRANSLATIONS.en[key] && TRANSLATIONS.el[key], key);
+}
+
 const failed = [];
 for (const test of [
   testNoCryptoRefusesPrivateChats, testNoCryptoPublicChannelIsLabelled, testWithCryptoTheTeamChannelStaysEncrypted,
-  testSosAndCheckInSayWhatLeft, testVoiceNotesAndFilesAreNotPretended, testStoredChatsNoLongerClaimTooMuch
+  testSosAndCheckInSayWhatLeft, testVoiceNotesAndFilesAreNotPretended, testStoredChatsNoLongerClaimTooMuch,
+  testHotspotPageKeepsPrivateThingsFromThePhone, testHotspotPageSaysWhatDidNotGo
 ]) {
   try {
     await test();
