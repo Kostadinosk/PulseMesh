@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.ui.theme.raised
 import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -146,12 +147,16 @@ internal fun MessageBubble(
         horizontalAlignment = if (isOutgoing) Alignment.End else Alignment.Start
     ) {
         Surface(
-            color = if (isOutgoing) look.outBubble else look.inBubble,
+            color = Color.Transparent,
+            contentColor = ink,
             shape = look.bubbleShape,
-            border = (if (isOutgoing) look.outLine else null)?.let { androidx.compose.foundation.BorderStroke(1.dp, it) }
-                ?: if (look.borderWidth > 0.dp) androidx.compose.foundation.BorderStroke(look.borderWidth, look.line) else null,
             modifier = Modifier
                 .widthIn(max = 292.dp)
+                .raised(
+                    look, look.bubbleShape,
+                    tint = if (isOutgoing) look.outBubble else look.inBubble,
+                    border = (if (isOutgoing) look.outLine else null) ?: look.line
+                )
                 .testTag("bubble_${packet.id}")
                 .pointerInput(packet.id) { detectTapGestures(onTap = { showActions = !showActions }) }
         ) {

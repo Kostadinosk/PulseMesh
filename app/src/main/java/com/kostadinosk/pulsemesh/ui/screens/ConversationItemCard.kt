@@ -35,6 +35,8 @@ import com.kostadinosk.pulsemesh.ui.theme.EveryoneAvatarColor
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulsePalette
 import com.kostadinosk.pulsemesh.ui.theme.UnverifiedOnLight
 import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import com.kostadinosk.pulsemesh.ui.theme.raised
+import com.kostadinosk.pulsemesh.ui.theme.sheen
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import java.text.SimpleDateFormat
@@ -80,7 +82,7 @@ internal fun ChatAvatar(
     val color = if (threadId == EVERYONE_THREAD) EveryoneAvatarColor else AvatarColors[Math.floorMod(threadId.hashCode(), AvatarColors.size)]
     Box(modifier = Modifier.size(size)) {
         Box(
-            modifier = Modifier.fillMaxSize().clip(look.avatarShape).background(color),
+            modifier = Modifier.fillMaxSize().sheen(look, look.avatarShape).clip(look.avatarShape).background(color),
             contentAlignment = Alignment.Center
         ) {
             val icon = when {
@@ -152,9 +154,11 @@ internal fun ConversationItemCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("conversation_card_${conversation.threadId}")
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .raised(look)
             .combinedClickable(onClick = onClick, onLongClick = { onDeleteClick?.invoke() })
-            .heightIn(min = 72.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .heightIn(min = 68.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -174,7 +178,7 @@ internal fun ConversationItemCard(
             if (time.isNotEmpty()) Text(time, color = look.muted, fontSize = 12.sp, fontFamily = look.metaFont)
             if (conversation.unreadCount > 0) {
                 Box(
-                    modifier = Modifier.defaultMinSize(22.dp, 22.dp).clip(CircleShape).background(look.badge).padding(horizontal = 6.dp),
+                    modifier = Modifier.defaultMinSize(22.dp, 22.dp).sheen(look, CircleShape).clip(CircleShape).background(look.badge).padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

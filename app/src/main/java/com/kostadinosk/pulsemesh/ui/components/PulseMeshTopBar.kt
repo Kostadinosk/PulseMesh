@@ -81,6 +81,7 @@ import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
 import com.kostadinosk.pulsemesh.ui.theme.ChatLook
 import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import com.kostadinosk.pulsemesh.ui.theme.sheen
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -502,6 +503,7 @@ internal fun SosButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
+            .sheen(chatLook(), shape)
             .clip(shape)
             .semantics {
                 contentDescription = if (state.isSosActive) {

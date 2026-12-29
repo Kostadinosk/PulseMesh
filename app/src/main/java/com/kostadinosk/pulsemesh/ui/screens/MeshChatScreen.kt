@@ -3,6 +3,10 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
+import com.kostadinosk.pulsemesh.ui.theme.DepthButton as Button
+import com.kostadinosk.pulsemesh.ui.theme.raised
+import com.kostadinosk.pulsemesh.ui.theme.glossy
+import com.kostadinosk.pulsemesh.ui.theme.glassBar
 import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -359,14 +363,15 @@ private fun ConversationListView(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = look.accent,
                     unfocusedBorderColor = look.line,
-                    focusedContainerColor = look.panel,
-                    unfocusedContainerColor = look.panel,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
                     focusedTextColor = look.ink,
                     unfocusedTextColor = look.ink
                 ),
                 shape = look.shape,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .raised(look, border = null)
                     .testTag("chat_search_bar")
             )
 
@@ -411,11 +416,8 @@ private fun ConversationListView(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(look.sheetShape)
-                .background(look.panel)
-                .border(look.borderWidth, if (look.borderWidth > 0.dp) look.line else Color.Transparent, look.sheetShape)
                 .testTag("conversation_list_lazy"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
+            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)
         ) {
             items(state.groupRequests, key = { "request_${it.group.groupId}_${it.senderId}" }) { request ->
                 Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -544,10 +546,9 @@ private fun ConversationListView(
                 ) {
                     Surface(
                         onClick = { isQuickStatusExpanded = !isQuickStatusExpanded },
-                        color = p.surfaceVariant,
+                        color = Color.Transparent,
                         shape = RoundedCornerShape(20.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
-                        modifier = Modifier.testTag("quick_status_expand_toggle")
+                        modifier = Modifier.raised(chatLook(), RoundedCornerShape(20.dp)).testTag("quick_status_expand_toggle")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -644,9 +645,7 @@ private fun ConversationListView(
             Row(
                 modifier = Modifier
                     .testTag("chat_new_button")
-                    .clip(fabShape)
-                    .background(look.fill, fabShape)
-                    .border(look.borderWidth, if (look.borderWidth > 0.dp) look.line else Color.Transparent, fabShape)
+                    .glossy(look, fabShape)
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) { showNewChatMenu = true }
                     .heightIn(min = 56.dp)
                     .padding(horizontal = 20.dp),
@@ -1336,6 +1335,7 @@ private fun ConversationThreadView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .glassBar(look, androidx.compose.ui.graphics.RectangleShape)
                 .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1508,8 +1508,7 @@ private fun ConversationThreadView(
                     .align(Alignment.CenterHorizontally)
                     .padding(horizontal = 16.dp, vertical = 4.dp)
                     .clip(look.bubbleShape)
-                    .background(look.note)
-                    .border(look.borderWidth, if (look.borderWidth > 0.dp) look.line else Color.Transparent, look.bubbleShape)
+                    .raised(look, look.bubbleShape, tint = look.note)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
                     .testTag("chat_readers_note")
             )
@@ -1968,9 +1967,11 @@ private fun ConversationThreadView(
 
         // Composer: attach, message, hold to record, send
         if (!isUnknownContact) Surface(
-            color = look.nav,
+            color = Color.Transparent,
+            contentColor = look.ink,
             modifier = Modifier
                 .fillMaxWidth()
+                .glassBar(look, androidx.compose.ui.graphics.RectangleShape)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
         ) {
             Row(
@@ -2105,8 +2106,7 @@ private fun ConversationThreadView(
                     },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(look.shape)
-                        .background(look.fill, look.shape)
+                        .glossy(look, look.shape)
                         .testTag("chat_send_button")
                 ) {
                     Icon(

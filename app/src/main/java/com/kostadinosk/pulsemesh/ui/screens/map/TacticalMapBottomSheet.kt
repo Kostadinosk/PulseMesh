@@ -3,6 +3,9 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.map
 
+import com.kostadinosk.pulsemesh.ui.theme.raised
+import com.kostadinosk.pulsemesh.ui.theme.glossy
+import com.kostadinosk.pulsemesh.ui.theme.glassBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -152,9 +155,7 @@ fun MapBottomSheet(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(look.sheetShape)
-            .background(look.nav)
-            .border(look.borderWidth, if (look.borderWidth > 0.dp) look.line else Color.Transparent, look.sheetShape)
+            .glassBar(look, look.sheetShape)
             .then(if (collapsible) Modifier.heightIn(max = openMaxHeight).verticalScroll(rememberScrollState()) else Modifier)
             .testTag("map_3state_bottom_sheet")
     ) {
@@ -194,8 +195,7 @@ fun MapBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .clip(look.shape)
-                    .background(look.field)
+                    .raised(look, tint = look.field)
                     .padding(4.dp)
             ) {
                 listOf(false, true).forEach { pins ->
@@ -208,8 +208,7 @@ fun MapBottomSheet(
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(look.shape)
-                            .then(if (selected) Modifier.background(look.fill) else Modifier)
+                            .then(if (selected) Modifier.glossy(look) else Modifier.clip(look.shape))
                             .selectable(selected = selected, role = Role.Tab) { showPins = pins }
                             .padding(vertical = 10.dp)
                             .testTag(if (pins) "map_tab_pins" else "map_tab_people")
@@ -309,8 +308,7 @@ fun MapBottomSheet(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
                     .heightIn(min = 48.dp)
-                    .clip(look.shape)
-                    .background(look.fill)
+                    .glossy(look)
                     .clickable(role = Role.Button) {
                         when {
                             mode == LocationShareMode.OFF -> choosingMode = true
@@ -389,10 +387,12 @@ private fun SheetRow(look: ChatLook, title: String, line: String, onClick: () ->
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(tag)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .raised(look)
             .clickable(onClick = onClick)
             .heightIn(min = 56.dp)
-            .padding(horizontal = 20.dp, vertical = 8.dp)
-            .testTag(tag),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { leading() }

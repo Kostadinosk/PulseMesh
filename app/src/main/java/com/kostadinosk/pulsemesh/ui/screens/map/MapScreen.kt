@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.map
 
+import com.kostadinosk.pulsemesh.ui.theme.raised
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -297,8 +298,7 @@ private fun RoundButton(icon: ImageVector, label: String, tag: String, onClick: 
         onClick = onClick,
         modifier = Modifier
             .size(48.dp)
-            .shadow(3.dp, look.shape)
-            .background(look.opaque().nav, look.shape)
+            .raised(look.opaque(), tint = look.opaque().nav)
             .testTag(tag)
     ) {
         Icon(icon, contentDescription = label, tint = look.ink, modifier = Modifier.size(22.dp))

@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.ui.theme.ChatTypography
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
 import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import com.kostadinosk.pulsemesh.ui.theme.glassBar
 
 data class ChatTab(val id: Int, val title: String, val icon: ImageVector)
 
@@ -43,12 +45,13 @@ data class ChatTab(val id: Int, val title: String, val icon: ImageVector)
 fun ChatTabBar(tabs: List<ChatTab>, selected: Int, unreadChats: Int, onSelect: (Int) -> Unit) = ChatTypography {
     val look = chatLook()
     NavigationBar(
-        containerColor = look.nav,
+        containerColor = Color.Transparent,
         contentColor = look.muted,
         tonalElevation = 0.dp,
         windowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier
             .fillMaxWidth()
+            .glassBar(look, RectangleShape)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .navigationBarsPadding(),
     ) {

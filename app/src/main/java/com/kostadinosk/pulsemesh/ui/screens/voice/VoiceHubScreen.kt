@@ -3,6 +3,9 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.voice
 
+import com.kostadinosk.pulsemesh.ui.theme.raised
+import com.kostadinosk.pulsemesh.ui.theme.glossy
+import com.kostadinosk.pulsemesh.ui.theme.sheen
 import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -588,8 +591,7 @@ private fun SegmentedChoice(labels: List<String>, selected: Int, onSelect: (Int)
             .widthIn(max = 640.dp)
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(look.shape)
-            .background(look.field)
+            .raised(look, tint = look.field)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -599,9 +601,7 @@ private fun SegmentedChoice(labels: List<String>, selected: Int, onSelect: (Int)
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 40.dp)
-                    .clip(look.shape)
-                    .then(if (active) Modifier.background(look.fill) else Modifier)
-                    .then(look.outLine?.takeIf { active }?.let { Modifier.border(1.dp, it, look.shape) } ?: Modifier)
+                    .then(if (active) Modifier.glossy(look) else Modifier.clip(look.shape))
                     .selectable(selected = active, role = Role.Tab) { onSelect(index) }
                     .padding(horizontal = 8.dp)
                     .testTag("voice_segment_$index"),
@@ -626,7 +626,6 @@ private fun FilledAction(text: String, icon: ImageVector, onClick: () -> Unit, m
         onClick = onClick,
         enabled = enabled,
         shape = look.shape,
-        border = look.outLine?.let { BorderStroke(1.dp, it) },
         colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = look.onFill),
         contentPadding = PaddingValues(0.dp),
         modifier = modifier.fillMaxWidth()
@@ -634,7 +633,7 @@ private fun FilledAction(text: String, icon: ImageVector, onClick: () -> Unit, m
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (enabled) Modifier.background(look.fill) else Modifier.background(look.field))
+                .then(if (enabled) Modifier.glossy(look) else Modifier.background(look.field))
                 .padding(vertical = 12.dp, horizontal = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -666,9 +665,7 @@ private fun CallList(
         modifier = modifier
             .widthIn(max = 640.dp)
             .fillMaxWidth()
-            .padding(top = 10.dp)
-            .clip(look.sheetShape)
-            .background(look.panel)
+            .padding(top = 6.dp)
             .testTag("phone_dialer_page")
     ) {
         LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -791,8 +788,10 @@ private fun PersonRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .raised(look)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -814,8 +813,7 @@ private fun CallButton(person: CallPerson?, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier
             .size(48.dp)
-            .clip(look.shape)
-            .background(look.field)
+            .raised(look, tint = look.field)
             .testTag(if (person == null) "voice_call_everyone_btn" else "voice_call_btn_${person.node.id}")
     ) {
         Icon(
@@ -876,8 +874,7 @@ private fun NotePill(content: @Composable () -> Unit) {
     val look = chatLook()
     Box(
         modifier = Modifier
-            .clip(look.shape)
-            .background(look.note)
+            .raised(look, tint = look.note)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) { content() }
 }
@@ -912,9 +909,7 @@ private fun WalkieTalkiePage(
             Box(
                 modifier = Modifier
                     .size(circle)
-                    .clip(CircleShape)
-                    .then(if (pressed) Modifier.background(danger) else Modifier.background(look.fill))
-                    .then(look.outLine?.let { Modifier.border(2.dp, it, CircleShape) } ?: Modifier)
+                    .glossy(look, CircleShape, color = if (pressed) danger else null)
                     .pointerInput(isLocked) {
                         detectTapGestures(
                             onPress = {
@@ -1488,6 +1483,7 @@ private fun PhoneCircleActionButton(
             shape = CircleShape,
             modifier = Modifier
                 .size(sizeDp.dp)
+                .sheen(look, CircleShape)
                 .clip(CircleShape)
                 .clickable { onClick() }
                 .testTag(tag)

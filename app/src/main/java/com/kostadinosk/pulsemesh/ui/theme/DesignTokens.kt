@@ -4,8 +4,6 @@
 package com.kostadinosk.pulsemesh.ui.theme
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +19,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -364,32 +361,12 @@ fun Modifier.pulseSurfaceCard(
     shape: Shape? = null
 ): Modifier {
     val tokens = LocalPulseTokens.current
-    val resolvedShape = shape ?: tokens.cardShape
-    val borderColor = accentBorder ?: tokens.palette.border
-    val base = this.clip(resolvedShape)
-    return when {
-        tokens.palette.isLiquidGlass -> {
-            this.glass(
-                shape = resolvedShape,
-                cornerRadius = 24.dp,
-                allowBlur = true,
-                accentTint = null
-            )
-        }
-        tokens.useGlassSheen -> {
-            this.glass(
-                shape = resolvedShape,
-                cornerRadius = 26.dp,
-                allowBlur = true,
-                accentTint = null
-            )
-        }
-        else -> {
-            base
-                .background(tokens.palette.card, resolvedShape)
-                .border(BorderStroke(tokens.borderWidth, borderColor), resolvedShape)
-        }
-    }
+    val look = chatLook()
+    return this.raised(
+        look = look,
+        shape = shape ?: tokens.cardShape,
+        border = accentBorder ?: tokens.palette.border
+    )
 }
 
 @Composable

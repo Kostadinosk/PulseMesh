@@ -3,6 +3,8 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.settings
 
+import com.kostadinosk.pulsemesh.ui.theme.raised
+import com.kostadinosk.pulsemesh.ui.theme.sheen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -230,10 +232,14 @@ fun ModularSettingsHub(
                 placeholder = {
                     Text(AppStrings.tr(lang, "Search settings", "Αναζήτηση ρυθμίσεων"), color = look.muted, fontSize = 15.sp, maxLines = 1)
                 },
-                colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = look.field, unfocusedContainerColor = look.field),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                    focusedBorderColor = look.accent, unfocusedBorderColor = look.line
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
+                    .raised(look, border = null)
                     .testTag("settings_home_search_input")
             )
             Spacer(Modifier.height(10.dp))
@@ -242,11 +248,8 @@ fun ModularSettingsHub(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clip(look.sheetShape)
-                    .background(look.panel)
-                    .border(look.borderWidth, if (look.borderWidth > 0.dp) look.line else Color.Transparent, look.sheetShape)
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = 4.dp)
             ) {
                 if (q.isBlank()) {
                     val username = state.claimedUsername.trim().removePrefix("@")
@@ -269,7 +272,7 @@ fun ModularSettingsHub(
                         modifier = Modifier.testTag("settings_profile_card"),
                         onClick = { onNavigate(SettingsDestination.PROFILE) },
                         leading = {
-                            Box(Modifier.size(48.dp).clip(look.avatarShape).background(AvatarColors[1]), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(48.dp).sheen(look, look.avatarShape).clip(look.avatarShape).background(AvatarColors[1]), contentAlignment = Alignment.Center) {
                                 Text(
                                     name.removePrefix("@").take(1).uppercase(),
                                     color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp
@@ -351,7 +354,8 @@ private fun CategoryRow(dest: SettingsDestination, state: MeshUiState, onNavigat
 
 @Composable
 private fun IconTile(icon: ImageVector, color: Color) {
-    Box(Modifier.size(42.dp).clip(chatLook().avatarShape).background(color), contentAlignment = Alignment.Center) {
+    val look = chatLook()
+    Box(Modifier.size(42.dp).sheen(look, look.avatarShape).clip(look.avatarShape).background(color), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }
@@ -375,9 +379,11 @@ private fun SettingsListRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .raised(look)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
