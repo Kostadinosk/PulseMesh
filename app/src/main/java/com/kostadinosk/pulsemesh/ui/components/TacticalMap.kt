@@ -54,6 +54,16 @@ import com.kostadinosk.pulsemesh.util.NativeTileMapManager
 import com.kostadinosk.pulsemesh.util.OfflineRegionDownloader
 import kotlin.math.*
 
+/** Map commands for a caller that draws its own buttons. The map fills them in while it is on screen. */
+class TacticalMapController {
+    var zoomIn: () -> Unit = {}
+    var zoomOut: () -> Unit = {}
+    var centerOnMe: () -> Unit = {}
+    var dropPinAtCenter: () -> Unit = {}
+    var openOfflineDownload: () -> Unit = {}
+    var showPlace: (Double, Double) -> Unit = { _, _ -> }
+}
+
 /**
  * 100% Native Jetpack Compose Interactive Slippy Street Map.
  * Renders standard 256x256 Web Mercator tiles with persistent disk caching in context.filesDir/osm_tiles/$z/$x/$y.png.
@@ -104,6 +114,9 @@ fun TacticalMap(
     externalCompassRotateEnabled: Boolean? = null,
     externalRulerMode: Boolean? = null,
     openDownloadDialogTrigger: Int = 0,
+    /** When set, the map draws no buttons of its own and takes its commands from here. */
+    controller: TacticalMapController? = null,
+    onRulerModeChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val p = LocalPulsePalette.current
@@ -172,6 +185,27 @@ fun TacticalMap(
         if (downloadProgress.isCompleted) {
             tileRefreshCounter++
             cacheStats = OfflineRegionDownloader.getDiskCacheStats(context)
+        }
+    }
+
+    LaunchedEffect(isRulerMode) { onRulerModeChanged(isRulerMode) }
+    val centerOnMe = {
+        if (userLat != null && userLon != null) {
+            centerLat = userLat
+            centerLon = userLon
+            zoomLevel = 15.0f
+        } else {
+            onRequestGps()
+        }
+    }
+    if (controller != null) {
+        SideEffect {
+            controller.zoomIn = { zoomLevel = (zoomLevel + 1.0f).coerceAtMost(19.0f) }
+            controller.zoomOut = { zoomLevel = (zoomLevel - 1.0f).coerceAtLeast(3.0f) }
+            controller.centerOnMe = centerOnMe
+            controller.dropPinAtCenter = { pendingPinCoords = Pair(centerLat, centerLon) }
+            controller.openOfflineDownload = { showDownloadDialog = true }
+            controller.showPlace = { lat, lon -> centerLat = lat; centerLon = lon; zoomLevel = 15.0f }
         }
     }
 
@@ -505,7 +539,16 @@ fun TacticalMap(
 
                     // Self marker stays clean on canvas (details shown in collapsible chip);
                     // peer markers draw a high-contrast background pill behind text for legibility.
-                    if (!isSelf) {
+                    if (!isSelf && controller != null) {
+                        // The Map tab names the marker only: distance is in the list, the rest in the card on tap.
+                        drawRoundRect(
+                            color = Color(0xCC0B111C),
+                            topLeft = Offset(px + 14f, py - 26f),
+                            size = Size(paintText.measureText(node.callsign) + 16f, 36f),
+                            cornerRadius = CornerRadius(10f, 10f)
+                        )
+                        drawContext.canvas.nativeCanvas.drawText(node.callsign, px + 22f, py, paintText)
+                    } else if (!isSelf) {
                         val title = node.callsign
                         val distStr = node.distanceMeters?.let { d ->
                             if (d >= 1000) " • %.1fkm".format(d / 1000.0) else " • ${d.toInt()}m"
@@ -648,7 +691,22 @@ fun TacticalMap(
         // -----------------------------------------------------------------
         // MAP CONTROLS OVERLAY (Clean minimal right controls in compactHudMode)
         // -----------------------------------------------------------------
-        if (compactHudMode) {
+        if (controller != null) {
+            val attribution = com.kostadinosk.pulsemesh.map.TileSourceRegistry.activeAttribution(selectedLayerStyle, isInternetEnabled)
+            if (attribution.isNotBlank()) {
+                Text(
+                    text = attribution,
+                    color = p.textSecondary,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .background(p.card.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .testTag("map_osm_attribution")
+                )
+            }
+        } else if (compactHudMode) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -828,7 +886,12 @@ fun TacticalMap(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(top = if (compactHudMode) 56.dp else 12.dp, start = 12.dp, end = 12.dp),
+                // A caller with its own buttons has them in the top right corner.
+                .padding(
+                    top = if (compactHudMode && controller == null) 56.dp else 12.dp,
+                    start = 12.dp,
+                    end = if (controller != null) 72.dp else 12.dp
+                ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!compactHudMode) {
