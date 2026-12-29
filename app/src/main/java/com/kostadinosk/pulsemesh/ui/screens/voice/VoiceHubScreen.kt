@@ -4,14 +4,29 @@
 package com.kostadinosk.pulsemesh.ui.screens.voice
 
 import com.kostadinosk.pulsemesh.util.AppStrings.tr
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import com.kostadinosk.pulsemesh.mesh.PeerProximity
+import com.kostadinosk.pulsemesh.service.CallQualityMeter
+import com.kostadinosk.pulsemesh.ui.components.SosButton
+import com.kostadinosk.pulsemesh.ui.screens.ChatAvatar
+import com.kostadinosk.pulsemesh.ui.screens.EVERYONE_THREAD
+import com.kostadinosk.pulsemesh.ui.screens.chatName
+import com.kostadinosk.pulsemesh.ui.theme.ChatTypography
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -23,6 +38,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,6 +60,7 @@ import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HeadsetMic
 import androidx.compose.material.icons.filled.Hearing
@@ -74,9 +94,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -108,8 +125,6 @@ import com.kostadinosk.pulsemesh.util.ThemePreset
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 import com.kostadinosk.pulsemesh.voice.AudioRoute
 import com.kostadinosk.pulsemesh.voice.BluetoothAudioDeviceInfo
-import kotlin.math.abs
-import kotlin.math.sin
 
 /**
  * Compact Voice Hub telemetry & audio-route bar (shared with tests & Phone screen).
@@ -244,9 +259,11 @@ fun VoiceHubHeaderCard(
 }
 
 /**
- * PulseMesh v2.0.1 Phone-App Style Voice & Call Hub:
- * - When ringing or in an active call: clean full-screen Phone Call layout (large avatar, MM:SS timer, circular Mute/Speaker/Replay controls, centered red End Call button).
- * - When idle: starts on the familiar Phone-style **Calls** page (quick dial input, 1-tap Group Mesh Call, and clean contact list with instant green Call buttons), with Walkie-Talkie PTT and Conference right beside it.
+ * The Calls tab, in the look of the chat screens:
+ * - Calls: everyone nearby and one row per person, each with a call button.
+ * - Walkie-talkie: one big hold-to-talk button.
+ * - While ringing, in a call or recording a voice message: the call page.
+ * Controls that have no place on the page are in the menu at the top.
  */
 @Composable
 fun PulseVoiceHubScreen(
@@ -270,24 +287,24 @@ fun PulseVoiceHubScreen(
     onStartSelectiveGroupCall: (List<MeshNode>) -> Unit = { onStartGroupCall() },
     onSelectBluetoothDevice: (AudioRoute, Int?) -> Unit = { route, _ -> onSelectAudioRoute(route) },
     onSearchBluetoothAudio: () -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
+    modifier: Modifier = Modifier,
+    onOpenSos: (() -> Unit)? = null,
+    onOpenConnectHub: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null
+) = ChatTypography {
     val lang = state.appLanguage
 
-    // 0 = Calls (1-to-1 + Selective Group Voice Calls), 1 = Walkie-Talkie (no PTT channels), 2 = Active Room
-    var selectedSegment by remember { mutableIntStateOf(0) }
+    var selectedSegment by remember { mutableIntStateOf(SEGMENT_CALLS) }
     var isPttLocked by remember { mutableStateOf(false) }
-    var quickDialTarget by remember { mutableStateOf("") }
     var showAudioDevicePicker by remember { mutableStateOf(false) }
+    var showDialRow by remember { mutableStateOf(false) }
     var isMultiSelectGroupMode by remember { mutableStateOf(false) }
     var selectedGroupPeerIds by remember { mutableStateOf(setOf<String>()) }
 
-    val peers = remember(state.nodes) { state.nodes.filter { !it.isSelf } }
-    val isIncomingRinging = duplexCallState.signalingState == CallSignalingState.RINGING_INCOMING
-    val isOutgoingRinging = duplexCallState.signalingState == CallSignalingState.RINGING_OUTGOING || duplexCallState.isRinging
-    val isInActiveCall = duplexCallState.isInCall
+    val openAudioPicker = {
+        onSearchBluetoothAudio()
+        showAudioDevicePicker = true
+    }
 
     if (showAudioDevicePicker) {
         AudioOutputPickerDialog(
@@ -302,752 +319,186 @@ fun PulseVoiceHubScreen(
         )
     }
 
-    // Dedicated Full-Panel WhatsApp-Style Voice Call Screen whenever ringing or active
-    if (isIncomingRinging || isOutgoingRinging || isInActiveCall) {
-        val callerName = duplexCallState.peerCallsign.ifBlank {
-            state.remoteCallerName.ifBlank { AppStrings.tr(lang, "Mesh Peer", "Κόμβος Mesh") }
-        }
-        val durationMin = duplexCallState.durationSeconds / 60
-        val durationSec = duplexCallState.durationSeconds % 60
-        val statusText = when {
-            isIncomingRinging -> AppStrings.tr(lang, "Incoming voice call...", "Εισερχόμενη φωνητική κλήση...")
-            isInActiveCall && duplexCallState.callPhase == WhatsAppCallPhase.CONNECTING && duplexCallState.durationSeconds == 0 ->
-                AppStrings.tr(lang, "Connecting...", "Σύνδεση...")
-            isInActiveCall -> "%02d:%02d".format(durationMin, durationSec)
-            duplexCallState.callPhase == WhatsAppCallPhase.RINGING ->
-                AppStrings.tr(lang, "Ringing...", "Κουδουνίζει...")
-            else -> AppStrings.tr(lang, "Calling...", "Κλήση...")
-        }
+    val isIncomingRinging = duplexCallState.signalingState == CallSignalingState.RINGING_INCOMING
+    val isOutgoingRinging = duplexCallState.signalingState == CallSignalingState.RINGING_OUTGOING || duplexCallState.isRinging
 
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .testTag("phone_active_call_page"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            CallPrivacyLabel(state.unifiedCallState.privacy, lang, Modifier.padding(top = 8.dp))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(108.dp)
-                        .clip(CircleShape)
-                        .background(tokens.accentPrimary.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = callerName.trim().take(1).uppercase().ifBlank { "P" },
-                        color = tokens.accentPrimary,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 40.sp
-                    )
-                }
-                Text(
-                    text = callerName,
-                    color = p.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    textAlign = TextAlign.Center
-                )
-                if (duplexCallState.selectedParticipants.size > 1) {
-                    Text(
-                        text = duplexCallState.selectedParticipants.joinToString(", "),
-                        color = p.textSecondary,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
-                Text(
-                    text = statusText,
-                    color = if (isInActiveCall) tokens.statusOnline else p.textSecondary,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    modifier = Modifier.testTag("whatsapp_call_phase_label")
-                )
-                if (isInActiveCall) {
-                    LiveVoiceWaveform(
-                        isActive = true,
-                        accent = tokens.statusOnline
-                    )
-                }
-            }
-
-            if (isIncomingRinging) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PhoneCircleActionButton(
-                        icon = Icons.Default.CallEnd,
-                        label = AppStrings.tr(lang, "Decline", "Απόρριψη"),
-                        containerColor = tokens.statusDanger,
-                        contentColor = Color.White,
-                        sizeDp = 70,
-                        onClick = onDeclineCall,
-                        tag = "phone_call_decline_btn"
-                    )
-                    PhoneCircleActionButton(
-                        icon = Icons.Default.Call,
-                        label = AppStrings.tr(lang, "Accept", "Αποδοχή"),
-                        containerColor = tokens.statusOnline,
-                        contentColor = Color.Black,
-                        sizeDp = 70,
-                        onClick = onAcceptCall,
-                        tag = "phone_call_accept_btn"
-                    )
-                }
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    modifier = Modifier.padding(bottom = 12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pulseSurfaceCard()
-                            .padding(vertical = 16.dp, horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        PhoneCircleActionButton(
-                            icon = if (duplexCallState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                            label = if (duplexCallState.isMuted) AppStrings.tr(lang, "Unmute", "Ήχος") else AppStrings.tr(lang, "Mute", "Σίγαση"),
-                            containerColor = if (duplexCallState.isMuted) tokens.statusWarning else p.surfaceVariant,
-                            contentColor = if (duplexCallState.isMuted) Color.Black else p.textPrimary,
-                            sizeDp = 56,
-                            onClick = onToggleMute,
-                            tag = "phone_call_mute_btn"
-                        )
-                        var showCallRouteMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                        Box {
-                            PhoneCircleActionButton(
-                                icon = iconForRoute(state.activeAudioRoute),
-                                label = when (state.activeAudioRoute) {
-                                    AudioRoute.SPEAKER -> AppStrings.tr(lang, "Speaker", "Ηχείο")
-                                    AudioRoute.EARPIECE -> AppStrings.tr(lang, "Earpiece", "Ακουστικό")
-                                    AudioRoute.WIRED_HEADSET -> AppStrings.tr(lang, "Headset", "Ακουστικά")
-                                    AudioRoute.BLUETOOTH_SCO, AudioRoute.BLE_AUDIO -> state.activeAudioDeviceName.take(10)
-                                },
-                                containerColor = if (state.activeAudioRoute == AudioRoute.SPEAKER || state.activeAudioRoute == AudioRoute.BLUETOOTH_SCO || state.activeAudioRoute == AudioRoute.BLE_AUDIO) tokens.accentSecondary else p.surfaceVariant,
-                                contentColor = if (state.activeAudioRoute == AudioRoute.SPEAKER || state.activeAudioRoute == AudioRoute.BLUETOOTH_SCO || state.activeAudioRoute == AudioRoute.BLE_AUDIO) Color.White else p.textPrimary,
-                                sizeDp = 56,
-                                onClick = {
-                                    onSearchBluetoothAudio()
-                                    showCallRouteMenu = true
-                                },
-                                tag = "phone_call_speaker_btn"
-                            )
-                            DropdownMenu(
-                                expanded = showCallRouteMenu,
-                                onDismissRequest = { showCallRouteMenu = false },
-                                modifier = Modifier.testTag("call_audio_route_dropdown")
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(AppStrings.tr(lang, "Earpiece", "Ακουστικό τηλεφώνου")) },
-                                    leadingIcon = { Icon(Icons.Default.Hearing, contentDescription = null) },
-                                    trailingIcon = {
-                                        if (state.activeAudioRoute == AudioRoute.EARPIECE) {
-                                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("dropdown_route_earpiece"),
-                                    onClick = {
-                                        showCallRouteMenu = false
-                                        onSelectAudioRoute(AudioRoute.EARPIECE)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(AppStrings.tr(lang, "Speaker", "Ανοιχτή ακρόαση")) },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null) },
-                                    trailingIcon = {
-                                        if (state.activeAudioRoute == AudioRoute.SPEAKER) {
-                                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("dropdown_route_speaker"),
-                                    onClick = {
-                                        showCallRouteMenu = false
-                                        onSelectAudioRoute(AudioRoute.SPEAKER)
-                                    }
-                                )
-                                if (AudioRoute.WIRED_HEADSET in state.availableAudioRoutes) {
-                                    DropdownMenuItem(
-                                        text = { Text(AppStrings.tr(lang, "Wired Headphones", "Ενσύρματα Ακουστικά")) },
-                                        leadingIcon = { Icon(Icons.Default.HeadsetMic, contentDescription = null) },
-                                        trailingIcon = {
-                                            if (state.activeAudioRoute == AudioRoute.WIRED_HEADSET) {
-                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("dropdown_route_wired"),
-                                        onClick = {
-                                            showCallRouteMenu = false
-                                            onSelectAudioRoute(AudioRoute.WIRED_HEADSET)
-                                        }
-                                    )
-                                }
-                                val btDevs = state.bluetoothAudioDevices
-                                if (btDevs.isNotEmpty()) {
-                                    HorizontalDivider()
-                                    btDevs.forEach { bt ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = bt.name + if (bt.isConnected) "" else " (${AppStrings.tr(lang, "Paired", "Συζευγμένο")})"
-                                                )
-                                            },
-                                            leadingIcon = { Icon(Icons.Default.BluetoothConnected, contentDescription = null) },
-                                            trailingIcon = {
-                                                if (bt.isActive) {
-                                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                                                }
-                                            },
-                                            modifier = Modifier.testTag("dropdown_route_bt_${bt.deviceId}"),
-                                            onClick = {
-                                                showCallRouteMenu = false
-                                                onSelectBluetoothDevice(bt.route, bt.deviceId)
-                                            }
-                                        )
-                                    }
-                                } else if (AudioRoute.BLUETOOTH_SCO in state.availableAudioRoutes || AudioRoute.BLE_AUDIO in state.availableAudioRoutes) {
-                                    val btRoute = if (AudioRoute.BLE_AUDIO in state.availableAudioRoutes) AudioRoute.BLE_AUDIO else AudioRoute.BLUETOOTH_SCO
-                                    DropdownMenuItem(
-                                        text = { Text(AppStrings.tr(lang, "Bluetooth Headset", "Ακουστικό Bluetooth")) },
-                                        leadingIcon = { Icon(Icons.Default.BluetoothAudio, contentDescription = null) },
-                                        trailingIcon = {
-                                            if (state.activeAudioRoute == btRoute) {
-                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("dropdown_route_bluetooth"),
-                                        onClick = {
-                                            showCallRouteMenu = false
-                                            onSelectAudioRoute(btRoute)
-                                        }
-                                    )
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(AppStrings.tr(lang, "Scan Bluetooth Devices...", "Σάρωση συσκευών Bluetooth...")) },
-                                    leadingIcon = { Icon(Icons.Default.BluetoothSearching, contentDescription = null) },
-                                    modifier = Modifier.testTag("dropdown_scan_bluetooth"),
-                                    onClick = {
-                                        showCallRouteMenu = false
-                                        onSearchBluetoothAudio()
-                                        showAudioDevicePicker = true
-                                    }
-                                )
-                            }
-                        }
-                        PhoneCircleActionButton(
-                            icon = Icons.Default.BluetoothAudio,
-                            label = AppStrings.tr(lang, "Audio / BT", "Ήχος / BT"),
-                            containerColor = if (state.activeAudioRoute == AudioRoute.BLUETOOTH_SCO || state.activeAudioRoute == AudioRoute.BLE_AUDIO) tokens.accentPrimary else p.surfaceVariant,
-                            contentColor = if (state.activeAudioRoute == AudioRoute.BLUETOOTH_SCO || state.activeAudioRoute == AudioRoute.BLE_AUDIO) Color.Black else p.textPrimary,
-                            sizeDp = 56,
-                            onClick = {
-                                onSearchBluetoothAudio()
-                                showAudioDevicePicker = true
-                            },
-                            tag = "phone_call_audio_picker_btn"
-                        )
-                    }
-                    PhoneCircleActionButton(
-                        icon = Icons.Default.CallEnd,
-                        label = AppStrings.tr(lang, "End Call", "Τερματισμός"),
-                        containerColor = tokens.statusDanger,
-                        contentColor = Color.White,
-                        sizeDp = 72,
-                        onClick = onEndCall,
-                        tag = "phone_call_end_btn"
-                    )
-                }
-            }
-        }
-        return
+    if (isCallPage(duplexCallState)) {
+        CallPage(
+            state = state, call = duplexCallState, isIncomingRinging = isIncomingRinging, isOutgoingRinging = isOutgoingRinging,
+            onEndCall = onEndCall, onToggleMute = onToggleMute, onAcceptCall = onAcceptCall, onDeclineCall = onDeclineCall,
+            onSelectAudioRoute = onSelectAudioRoute, onSelectBluetoothDevice = onSelectBluetoothDevice,
+            onSearchBluetoothAudio = onSearchBluetoothAudio, onOpenAudioPicker = openAudioPicker,
+            onShowAudioPicker = { showAudioDevicePicker = true },
+            onOpenSos = onOpenSos, onBack = onBack, modifier = modifier
+        )
+        return@ChatTypography
     }
 
-    // Idle Voice Hub: Calls (1-to-1 + Selective Multi-Person Group Calls) | Walkie-Talkie (No PTT Channels) | Room
+    val people = callPeople(state, System.currentTimeMillis())
+    val nearby = people.filter { it.isNearby }
+    val look = chatLook()
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("voice_hub_screen"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Minimal Header: Title + 1-Tap Audio Output & Bluetooth Search Pill
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = AppStrings.tr(lang, "Calls", "Κλήσεις"),
-                color = p.textPrimary,
+                color = look.ink,
                 fontWeight = FontWeight.Bold,
-                fontSize = 22.sp
+                fontSize = 26.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Surface(
-                color = p.surfaceVariant,
-                shape = tokens.pillShape,
-                border = BorderStroke(1.dp, p.border),
-                modifier = Modifier
-                    .clip(tokens.pillShape)
-                    .clickable {
-                        onSearchBluetoothAudio()
-                        showAudioDevicePicker = true
+            CallsMenu(lang) { close ->
+                fun item(tag: String, text: String, icon: ImageVector, action: () -> Unit): @Composable () -> Unit = {
+                    MenuRow(tag, text, icon) {
+                        close()
+                        action()
                     }
-                    .testTag("voice_quick_route_pill")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = iconForRoute(state.activeAudioRoute),
-                        contentDescription = state.activeAudioRoute.label,
-                        tint = tokens.accentPrimary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = state.activeAudioDeviceName.ifBlank { state.activeAudioRoute.label },
-                        color = p.textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                }
+                if (selectedSegment == SEGMENT_CALLS) {
+                    item("voice_menu_dial", AppStrings.tr(lang, "Call by @username", "Κλήση με @username"), Icons.Default.Person) {
+                        showDialRow = !showDialRow
+                    }()
+                    item(
+                        "voice_selective_group_toggle",
+                        if (isMultiSelectGroupMode) AppStrings.tr(lang, "Cancel group choice", "Άκυρο επιλογής ομάδας")
+                        else AppStrings.tr(lang, "Choose people for a group call", "Επιλογή ατόμων για ομαδική κλήση"),
+                        Icons.Default.Groups
+                    ) {
+                        isMultiSelectGroupMode = !isMultiSelectGroupMode
+                        selectedGroupPeerIds = emptySet()
+                    }()
+                }
+                if (selectedSegment == SEGMENT_WALKIE) {
+                    if (!isPttLocked) {
+                        item("voice_ptt_lock_btn", AppStrings.tr(lang, "Lock mic on", "Κλείδωμα μικροφώνου"), Icons.Default.Lock) {
+                            isPttLocked = true
+                            onStartPtt()
+                        }()
+                    }
+                    item("voice_ptt_replay_btn", AppStrings.tr(lang, "Replay last message", "Επανάληψη τελευταίου μηνύματος"), Icons.Default.Replay) {
+                        onReplayLastRx()
+                    }()
+                }
+                val output = state.activeAudioDeviceName.ifBlank { state.activeAudioRoute.label }
+                item(
+                    if (selectedSegment == SEGMENT_WALKIE) "walkie_audio_route_bar" else "voice_quick_route_pill",
+                    AppStrings.tr(lang, "Audio and Bluetooth: $output", "Ήχος και Bluetooth: $output"),
+                    iconForRoute(state.activeAudioRoute)
+                ) { openAudioPicker() }()
+                item("voice_segment_2", AppStrings.tr(lang, "Group room", "Ομαδικό δωμάτιο"), Icons.Default.HeadsetMic) {
+                    selectedSegment = SEGMENT_ROOM
+                    isMultiSelectGroupMode = false
+                }()
+                if (onOpenConnectHub != null) {
+                    item("voice_menu_connect_hub", AppStrings.tr(lang, "Connect & Share", "Σύνδεση & Κοινοποίηση"), Icons.Default.QrCode2) {
+                        onOpenConnectHub()
+                    }()
                 }
             }
+            if (onOpenSos != null) {
+                SosButton(state, onOpenSos, shape = look.shape)
+            }
         }
+
+        SegmentedChoice(
+            labels = listOf(AppStrings.tr(lang, "Calls", "Κλήσεις"), AppStrings.tr(lang, "Walkie-talkie", "Ασύρματος")),
+            selected = selectedSegment,
+            onSelect = { selectedSegment = it }
+        )
 
         if (state.callNotice.isNotBlank()) {
             Text(
                 text = state.callNotice,
-                color = p.textPrimary,
+                color = look.ink,
                 fontSize = 13.sp,
                 modifier = Modifier
+                    .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .pulseSurfaceCard(accentBorder = tokens.statusDanger)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    .clip(look.shape)
+                    .background(look.note)
+                    .border(1.5.dp, LocalPulseTokens.current.statusDanger, look.shape)
                     .padding(12.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("call_notice")
             )
         }
 
-        // Clean 3-Mode Segmented Switcher
-        val segments = listOf(
-            AppStrings.tr(lang, "Calls", "Κλήσεις"),
-            AppStrings.tr(lang, "Walkie-Talkie", "Ασύρματος"),
-            AppStrings.tr(lang, "Room", "Δωμάτιο")
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(tokens.pillShape)
-                .background(p.surfaceVariant)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            segments.forEachIndexed { idx, label ->
-                val active = selectedSegment == idx
-                Surface(
-                    color = if (active) tokens.accentPrimary else Color.Transparent,
-                    shape = tokens.pillShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(tokens.pillShape)
-                        .clickable { selectedSegment = idx }
-                        .testTag("voice_segment_$idx")
-                ) {
-                    Text(
-                        text = label,
-                        color = if (active) (if (tokens.isDark) Color.Black else Color.White) else p.textSecondary,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                }
-            }
+        if (showDialRow && selectedSegment == SEGMENT_CALLS) {
+            DialRow(
+                lang = lang,
+                peers = people.map { it.node },
+                onCall = {
+                    showDialRow = false
+                    onStartCall(it)
+                },
+                onClose = { showDialRow = false }
+            )
         }
 
         when (selectedSegment) {
-            0 -> {
-                // WhatsApp-style Calls Page: Quick Dial + Selective Multi-Person Group Calls + Contacts
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("phone_dialer_page"),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = quickDialTarget,
-                            onValueChange = { quickDialTarget = it.take(32) },
-                            placeholder = { Text(AppStrings.tr(lang, "Call @username or peer...", "Κλήση @username..."), fontSize = 13.sp) },
-                            singleLine = true,
-                            shape = tokens.pillShape,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("phone_quick_dial_input")
-                        )
-                        Surface(
-                            color = tokens.statusOnline,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    val clean = quickDialTarget.trim()
-                                    if (clean.isNotBlank()) {
-                                        val existing = peers.firstOrNull {
-                                            it.id.equals(clean, ignoreCase = true) ||
-                                                it.callsign.equals(clean.removePrefix("@"), ignoreCase = true)
-                                        }
-                                        val target = existing ?: MeshNode(
-                                            id = if (clean.startsWith("0x", ignoreCase = true)) clean else "0x${clean.removePrefix("@")}",
-                                            callsign = clean
-                                        )
-                                        onStartCall(target)
-                                        quickDialTarget = ""
-                                    }
-                                }
-                                .testTag("phone_quick_dial_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Call, contentDescription = tr(state.appLanguage, "Call", "Κλήση"), tint = Color.Black, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                    }
+            SEGMENT_CALLS -> CallList(
+                state = state,
+                people = people,
+                nearbyCount = nearby.size,
+                isChoosing = isMultiSelectGroupMode,
+                chosen = selectedGroupPeerIds,
+                onChoose = { id ->
+                    selectedGroupPeerIds = if (id in selectedGroupPeerIds) selectedGroupPeerIds - id else selectedGroupPeerIds + id
+                },
+                onStartCall = onStartCall,
+                onStartGroupCall = onStartGroupCall,
+                onCallChosen = { chosenPeers ->
+                    onStartSelectiveGroupCall(chosenPeers)
+                    isMultiSelectGroupMode = false
+                    selectedGroupPeerIds = emptySet()
+                },
+                onCancelChoice = {
+                    isMultiSelectGroupMode = false
+                    selectedGroupPeerIds = emptySet()
+                },
+                modifier = Modifier.weight(1f)
+            )
 
-                    // Selective Group Voice Call Toolbar (pick multiple specific people instead of everyone!)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isMultiSelectGroupMode) {
-                                AppStrings.tr(lang, "Select people to call (${selectedGroupPeerIds.size})", "Επιλέξτε άτομα (${selectedGroupPeerIds.size})")
-                            } else {
-                                AppStrings.tr(lang, "Contacts & Nearby", "Επαφές & Κοντινοί")
-                            },
-                            color = p.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        TextButton(
-                            onClick = {
-                                isMultiSelectGroupMode = !isMultiSelectGroupMode
-                                if (!isMultiSelectGroupMode) selectedGroupPeerIds = emptySet()
-                            },
-                            modifier = Modifier.testTag("voice_selective_group_toggle")
-                        ) {
-                            Icon(Icons.Default.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = if (isMultiSelectGroupMode) {
-                                    AppStrings.tr(lang, "Cancel", "Άκυρο")
-                                } else {
-                                    AppStrings.tr(lang, "Select Group", "Επιλογή Ομάδας")
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+            SEGMENT_WALKIE -> WalkieTalkiePage(
+                state = state,
+                nearbyNames = nearby.map { it.name },
+                isLocked = isPttLocked,
+                onStartPtt = onStartPtt,
+                onStopPtt = onStopPtt,
+                onUnlock = {
+                    isPttLocked = false
+                    onStopPtt()
+                },
+                modifier = Modifier.weight(1f)
+            )
 
-                    if (peers.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .pulseSurfaceCard()
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = p.textMuted, modifier = Modifier.size(28.dp))
-                            Text(
-                                text = AppStrings.tr(lang, "No nearby contacts yet", "Δεν βρέθηκαν κοντινές επαφές"),
-                                color = p.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = AppStrings.tr(lang, "Enter a @username above or wait for nearby devices.", "Πληκτρολογήστε @username επάνω ή περιμένετε κοντινές συσκευές."),
-                                color = p.textSecondary,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            peers.forEach { peer ->
-                                val isChecked = peer.id in selectedGroupPeerIds
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .pulseSurfaceCard(accentBorder = if (isChecked) tokens.accentPrimary else null)
-                                        .clickable {
-                                            if (isMultiSelectGroupMode) {
-                                                selectedGroupPeerIds = if (isChecked) {
-                                                    selectedGroupPeerIds - peer.id
-                                                } else {
-                                                    selectedGroupPeerIds + peer.id
-                                                }
-                                            } else {
-                                                onStartCall(peer)
-                                            }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                                        .testTag("voice_peer_row_${peer.id}"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        if (isMultiSelectGroupMode) {
-                                            Icon(
-                                                imageVector = if (isChecked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                                                contentDescription = null,
-                                                tint = if (isChecked) tokens.accentPrimary else p.textMuted,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(tokens.accentPrimary.copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = peer.callsign.trim().take(1).uppercase().ifBlank { "M" },
-                                                color = tokens.accentPrimary,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 16.sp
-                                            )
-                                        }
-                                        Column {
-                                            Text(peer.callsign, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                            Text(
-                                                text = if (peer.hopCount <= 1) AppStrings.tr(lang, "Nearby", "Κοντά") else tr(state.appLanguage, "${peer.hopCount} hops", "${peer.hopCount} άλματα"),
-                                                color = p.textSecondary,
-                                                fontSize = 12.sp
-                                            )
-                                        }
-                                    }
-                                    if (!isMultiSelectGroupMode) {
-                                        Surface(
-                                            color = tokens.statusOnline.copy(alpha = 0.16f),
-                                            shape = CircleShape,
-                                            modifier = Modifier.size(38.dp)
-                                        ) {
-                                            IconButton(onClick = { onStartCall(peer) }) {
-                                                Icon(Icons.Default.Call, contentDescription = tr(state.appLanguage, "Call ${peer.callsign}", "Κλήση: ${peer.callsign}"), tint = tokens.statusOnline, modifier = Modifier.size(19.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (isMultiSelectGroupMode) {
-                        val chosenPeers = peers.filter { it.id in selectedGroupPeerIds }
-                        Button(
-                            onClick = {
-                                if (chosenPeers.isNotEmpty()) {
-                                    onStartSelectiveGroupCall(chosenPeers)
-                                    isMultiSelectGroupMode = false
-                                    selectedGroupPeerIds = emptySet()
-                                }
-                            },
-                            enabled = chosenPeers.isNotEmpty(),
-                            shape = tokens.pillShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = tokens.statusOnline,
-                                contentColor = Color.Black
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("phone_call_selected_group_btn")
-                        ) {
-                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = AppStrings.tr(lang, "Call Selected (${chosenPeers.size})", "Κλήση Επιλεγμένων (${chosenPeers.size})"),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onStartGroupCall,
-                            shape = tokens.pillShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("phone_group_call_btn")
-                        ) {
-                            Icon(Icons.Default.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(AppStrings.tr(lang, "Call All Nearby", "Κλήση Όλων των Κοντινών"), fontWeight = FontWeight.SemiBold)
-                        }
-                        CallPrivacyLabel(openVoicePrivacy(state.isInternetEnabled), lang)
-                    }
-                }
-            }
-
-            1 -> {
-                // Clean Walkie-Talkie PTT (NO PTT channels — simple direct PTT + working Audio/Bluetooth output bar)
-                Surface(
-                    color = p.surfaceVariant,
-                    shape = tokens.cardShape,
-                    border = BorderStroke(1.dp, p.border),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(tokens.cardShape)
-                        .clickable {
-                            onSearchBluetoothAudio()
-                            showAudioDevicePicker = true
-                        }
-                        .testTag("walkie_audio_route_bar")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(iconForRoute(state.activeAudioRoute), contentDescription = null, tint = tokens.accentPrimary, modifier = Modifier.size(18.dp))
-                            Column {
-                                Text(
-                                    text = AppStrings.tr(lang, "Audio Output", "Έξοδος Ήχου"),
-                                    color = p.textSecondary,
-                                    fontSize = 10.sp
-                                )
-                                Text(
-                                    text = state.activeAudioDeviceName.ifBlank { state.activeAudioRoute.label },
-                                    color = p.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-                        Text(
-                            text = AppStrings.tr(lang, "Switch / BT", "Αλλαγή / BT"),
-                            color = tokens.accentPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pulseSurfaceCard(accentBorder = if (state.isPttPressed) tokens.statusDanger else p.border)
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = state.activeSpeakingBanner.ifBlank { AppStrings.tr(lang, "Walkie-Talkie Ready", "Ασύρματος Έτοιμος") },
-                        color = if (state.isPttPressed) tokens.statusDanger else tokens.statusOnline,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    if (state.isPttPressed) {
-                        LiveVoiceWaveform(
-                            isActive = true,
-                            accent = tokens.statusDanger
-                        )
-                    }
-                    CallPrivacyLabel(openVoicePrivacy(state.isInternetEnabled), lang)
-                    val pttColor = if (state.isPttPressed) tokens.statusDanger else tokens.accentPrimary
-                    Box(
-                        modifier = Modifier
-                            .size(140.dp)
-                            .clip(CircleShape)
-                            .background(pttColor.copy(alpha = if (state.isPttPressed) 0.92f else 0.16f))
-                            .pointerInput(isPttLocked) {
-                                detectTapGestures(
-                                    onPress = {
-                                        if (!isPttLocked) {
-                                            onStartPtt()
-                                            tryAwaitRelease()
-                                            onStopPtt()
-                                        }
-                                    }
-                                )
-                            }
-                            .testTag("voice_ptt_hold_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.Mic, contentDescription = tr(state.appLanguage, "Hold to Talk", "Κρατήστε για να μιλήσετε"), tint = if (state.isPttPressed) Color.White else pttColor, modifier = Modifier.size(40.dp))
-                            Text(
-                                text = if (state.isPttPressed) AppStrings.tr(lang, "Talking...", "Εκπομπή...") else AppStrings.tr(lang, "Hold to Talk", "Κρατήστε"),
-                                color = if (state.isPttPressed) Color.White else p.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                isPttLocked = !isPttLocked
-                                if (isPttLocked) onStartPtt() else onStopPtt()
-                            },
-                            shape = tokens.pillShape,
-                            modifier = Modifier.weight(1f).testTag("voice_ptt_lock_btn")
-                        ) {
-                            Icon(if (isPttLocked) Icons.Default.Lock else Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isPttLocked) AppStrings.tr(lang, "Unlock", "Ξεκλείδωμα") else AppStrings.tr(lang, "Lock Mic", "Κλείδωμα"), fontSize = 12.sp)
-                        }
-                        OutlinedButton(onClick = onReplayLastRx, shape = tokens.pillShape, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(AppStrings.tr(lang, "Replay", "Επανάληψη"), fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                // Group Room
-                Button(
+            else -> Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FilledAction(
+                    text = AppStrings.tr(lang, "Join group call", "Συμμετοχή σε ομαδική κλήση"),
+                    icon = Icons.Default.Groups,
                     onClick = onStartGroupCall,
-                    shape = tokens.pillShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = if (tokens.isDark) Color.Black else Color.White),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(AppStrings.tr(lang, "Join Group Call", "Συμμετοχή σε Ομαδική Κλήση"), fontWeight = FontWeight.SemiBold)
-                }
+                    modifier = Modifier.testTag("voice_room_join_btn")
+                )
                 CallPrivacyLabel(openVoicePrivacy(state.isInternetEnabled), lang)
                 ConferenceGridPanel(
                     peers = state.conferencePeers,
@@ -1056,6 +507,808 @@ fun PulseVoiceHubScreen(
                     lang = state.appLanguage
                 )
             }
+        }
+    }
+}
+
+/** True while the call page is up: ringing, in a call, or recording a voice message for someone who did not answer. */
+fun isCallPage(call: DuplexCallState): Boolean =
+    call.isInCall || call.isRinging || call.isRecordingVoicemail ||
+        call.signalingState == CallSignalingState.RINGING_INCOMING || call.signalingState == CallSignalingState.RINGING_OUTGOING
+
+private val LocalCallsLanguage = staticCompositionLocalOf { "en" }
+
+private const val SEGMENT_CALLS = 0
+private const val SEGMENT_WALKIE = 1
+private const val SEGMENT_ROOM = 2
+
+/** One row of the call list. */
+private data class CallPerson(val node: MeshNode, val name: String, val threadId: String, val isNearby: Boolean, val status: String)
+
+private fun sameIdKey(id: String) = id.trim().uppercase().removePrefix("0X")
+
+/** Who is around, then the people of the private chats who are not. "Nearby" is only for a radio heard lately. */
+private fun callPeople(state: MeshUiState, nowMs: Long): List<CallPerson> {
+    val lang = state.appLanguage
+    val chats = state.conversations.filter { !it.isChannel && !it.isGroup && !it.peerNodeId.isNullOrBlank() }
+        .associateBy { sameIdKey(it.peerNodeId.orEmpty()) }
+    val away = AppStrings.tr(lang, "Not nearby", "Όχι κοντά")
+    val around = state.nodes.filter { !it.isSelf && it.id.isNotBlank() }.distinctBy { sameIdKey(it.id) }.map { node ->
+        val isNearby = PeerProximity.isNearby(node.transports, node.lastSeenMs, nowMs)
+        val others = node.hopCount - 1
+        val status = when {
+            !isNearby && "WEB PORTAL" in node.transports -> AppStrings.tr(lang, "On your hotspot page", "Στη σελίδα του hotspot σας")
+            !isNearby -> away
+            others <= 0 -> AppStrings.tr(lang, "Nearby", "Κοντά")
+            others == 1 -> AppStrings.tr(lang, "Through 1 other phone", "Μέσω 1 άλλου κινητού")
+            else -> AppStrings.tr(lang, "Through $others other phones", "Μέσω $others άλλων κινητών")
+        }
+        CallPerson(node, node.callsign, chats[sameIdKey(node.id)]?.threadId ?: "dm_${node.id}", isNearby, status)
+    }
+    val listed = around.map { sameIdKey(it.node.id) }.toSet()
+    val others = chats.filterKeys { it !in listed }.values.map { chat ->
+        val name = chatName(chat, state.conversations, lang)
+        CallPerson(MeshNode(id = chat.peerNodeId.orEmpty(), callsign = name), name, chat.threadId, false, away)
+    }
+    return around.sortedBy { !it.isNearby } + others.sortedBy { it.name.lowercase() }
+}
+
+/** The round "more" button and its menu. */
+@Composable
+private fun CallsMenu(lang: String, items: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    val look = chatLook()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("voice_menu_btn")) {
+            Icon(Icons.Default.MoreVert, contentDescription = AppStrings.tr(lang, "More", "Περισσότερα"), tint = look.ink)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items { open = false }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(tag: String, text: String, icon: ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(text) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        modifier = Modifier.testTag(tag),
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun SegmentedChoice(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val look = chatLook()
+    Row(
+        modifier = Modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(look.shape)
+            .background(look.field)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        labels.forEachIndexed { index, label ->
+            val active = index == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .clip(look.shape)
+                    .then(if (active) Modifier.background(look.fill) else Modifier)
+                    .then(look.outLine?.takeIf { active }?.let { Modifier.border(1.dp, it, look.shape) } ?: Modifier)
+                    .selectable(selected = active, role = Role.Tab) { onSelect(index) }
+                    .padding(horizontal = 8.dp)
+                    .testTag("voice_segment_$index"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (active) look.onFill else look.muted,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilledAction(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val look = chatLook()
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = look.shape,
+        border = look.outLine?.let { BorderStroke(1.dp, it) },
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = look.onFill),
+        contentPadding = PaddingValues(0.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (enabled) Modifier.background(look.fill) else Modifier.background(look.field))
+                .padding(vertical = 12.dp, horizontal = 16.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = if (enabled) look.onFill else look.muted, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(text, color = if (enabled) look.onFill else look.muted, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun CallList(
+    state: MeshUiState,
+    people: List<CallPerson>,
+    nearbyCount: Int,
+    isChoosing: Boolean,
+    chosen: Set<String>,
+    onChoose: (String) -> Unit,
+    onStartCall: (MeshNode) -> Unit,
+    onStartGroupCall: () -> Unit,
+    onCallChosen: (List<MeshNode>) -> Unit,
+    onCancelChoice: () -> Unit,
+    modifier: Modifier = Modifier
+) = CompositionLocalProvider(LocalCallsLanguage provides state.appLanguage) {
+    val lang = state.appLanguage
+    val look = chatLook()
+    Column(
+        modifier = modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(look.sheetShape)
+            .background(look.panel)
+            .testTag("phone_dialer_page")
+    ) {
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+            item {
+                if (isChoosing) {
+                    Text(
+                        text = AppStrings.tr(lang, "Select people to call (${chosen.size})", "Επιλέξτε άτομα (${chosen.size})"),
+                        color = look.muted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                } else {
+                    PersonRow(
+                        avatar = { ChatAvatar(null, EVERYONE_THREAD, "", 44.dp, lang) },
+                        name = AppStrings.tr(lang, "Call everyone nearby", "Κλήση όλων των κοντινών"),
+                        status = when (nearbyCount) {
+                            0 -> AppStrings.tr(lang, "Group call, nobody nearby right now", "Ομαδική κλήση, κανείς κοντά τώρα")
+                            1 -> AppStrings.tr(lang, "Group call with 1 person", "Ομαδική κλήση με 1 άτομο")
+                            else -> AppStrings.tr(lang, "Group call with $nearbyCount people", "Ομαδική κλήση με $nearbyCount άτομα")
+                        },
+                        onClick = onStartGroupCall,
+                        modifier = Modifier.testTag("phone_group_call_btn"),
+                        trailing = { CallButton(null, onStartGroupCall) }
+                    )
+                    CallPrivacyLabel(
+                        openVoicePrivacy(state.isInternetEnabled), lang,
+                        Modifier.padding(start = 72.dp, end = 16.dp, bottom = 4.dp)
+                    )
+                }
+            }
+            if (people.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = AppStrings.tr(lang, "No nearby contacts yet", "Δεν βρέθηκαν κοντινές επαφές"),
+                            color = look.ink,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = AppStrings.tr(
+                                lang, "Use Call by @username in the menu, or wait for nearby devices.",
+                                "Χρησιμοποιήστε την Κλήση με @username στο μενού ή περιμένετε κοντινές συσκευές."
+                            ),
+                            color = look.muted,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+            items(people, key = { "person_${it.node.id}" }) { person ->
+                val isChecked = person.node.id in chosen
+                val call = { onStartCall(person.node) }
+                PersonRow(
+                    avatar = {
+                        Box {
+                            ChatAvatar(null, person.threadId, person.name, 44.dp, lang)
+                            if (person.isNearby) {
+                                Box(
+                                    Modifier.align(Alignment.BottomEnd).size(13.dp).clip(CircleShape)
+                                        .background(look.base.last()).padding(2.dp).clip(CircleShape).background(look.online)
+                                )
+                            }
+                        }
+                    },
+                    name = person.name,
+                    status = person.status,
+                    onClick = { if (isChoosing) onChoose(person.node.id) else call() },
+                    modifier = Modifier.testTag("voice_peer_row_${person.node.id}"),
+                    trailing = {
+                        if (isChoosing) {
+                            Icon(
+                                imageVector = if (isChecked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                contentDescription = if (isChecked) AppStrings.tr(lang, "Selected", "Επιλεγμένο")
+                                else AppStrings.tr(lang, "Not selected", "Μη επιλεγμένο"),
+                                tint = if (isChecked) look.accent else look.muted,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        } else {
+                            CallButton(person, call)
+                        }
+                    }
+                )
+            }
+        }
+        if (isChoosing) {
+            val chosenPeers = people.map { it.node }.filter { it.id in chosen }
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                FilledAction(
+                    text = AppStrings.tr(lang, "Call Selected (${chosenPeers.size})", "Κλήση Επιλεγμένων (${chosenPeers.size})"),
+                    icon = Icons.Default.Call,
+                    enabled = chosenPeers.isNotEmpty(),
+                    onClick = { onCallChosen(chosenPeers) },
+                    modifier = Modifier.testTag("phone_call_selected_group_btn")
+                )
+                TextButton(onClick = onCancelChoice, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(AppStrings.tr(lang, "Cancel", "Άκυρο"), color = look.accent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(
+    avatar: @Composable () -> Unit,
+    name: String,
+    status: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit
+) {
+    val look = chatLook()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        avatar()
+        Column(modifier = Modifier.weight(1f)) {
+            Text(name, color = look.ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(status, color = look.muted, fontFamily = look.metaFont, fontSize = 13.sp)
+        }
+        trailing()
+    }
+}
+
+/** The call button at the end of a row; [person] is null for the call to everyone. */
+@Composable
+private fun CallButton(person: CallPerson?, onClick: () -> Unit) {
+    val look = chatLook()
+    val lang = LocalCallsLanguage.current
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(look.shape)
+            .background(look.field)
+            .testTag(if (person == null) "voice_call_everyone_btn" else "voice_call_btn_${person.node.id}")
+    ) {
+        Icon(
+            Icons.Outlined.Call,
+            contentDescription = if (person == null) AppStrings.tr(lang, "Call everyone nearby", "Κλήση όλων των κοντινών")
+            else AppStrings.tr(lang, "Call ${person.name}", "Κλήση: ${person.name}"),
+            tint = look.accent,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+/** "Call by @username", opened from the menu. */
+@Composable
+private fun DialRow(lang: String, peers: List<MeshNode>, onCall: (MeshNode) -> Unit, onClose: () -> Unit) {
+    val look = chatLook()
+    var target by remember { mutableStateOf("") }
+    Row(
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        OutlinedTextField(
+            value = target,
+            onValueChange = { target = it.take(32) },
+            placeholder = { Text(AppStrings.tr(lang, "Call @username or peer...", "Κλήση @username..."), fontSize = 13.sp) },
+            singleLine = true,
+            shape = look.shape,
+            modifier = Modifier.weight(1f).testTag("phone_quick_dial_input")
+        )
+        IconButton(
+            onClick = {
+                val clean = target.trim()
+                if (clean.isNotBlank()) {
+                    val existing = peers.firstOrNull {
+                        it.id.equals(clean, ignoreCase = true) || it.callsign.equals(clean.removePrefix("@"), ignoreCase = true)
+                    }
+                    onCall(
+                        existing ?: MeshNode(
+                            id = if (clean.startsWith("0x", ignoreCase = true)) clean else "0x${clean.removePrefix("@")}",
+                            callsign = clean
+                        )
+                    )
+                }
+            },
+            modifier = Modifier.size(48.dp).clip(look.shape).background(look.field).testTag("phone_quick_dial_btn")
+        ) {
+            Icon(Icons.Outlined.Call, contentDescription = AppStrings.tr(lang, "Call", "Κλήση"), tint = look.accent)
+        }
+        IconButton(onClick = onClose) {
+            Icon(Icons.Default.Close, contentDescription = AppStrings.tr(lang, "Close", "Κλείσιμο"), tint = look.muted)
+        }
+    }
+}
+
+@Composable
+private fun NotePill(content: @Composable () -> Unit) {
+    val look = chatLook()
+    Box(
+        modifier = Modifier
+            .clip(look.shape)
+            .background(look.note)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) { content() }
+}
+
+@Composable
+private fun WalkieTalkiePage(
+    state: MeshUiState,
+    nearbyNames: List<String>,
+    isLocked: Boolean,
+    onStartPtt: () -> Unit,
+    onStopPtt: () -> Unit,
+    onUnlock: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lang = state.appLanguage
+    val look = chatLook()
+    val danger = LocalPulseTokens.current.statusDanger
+    val pressed = state.isPttPressed
+    BoxWithConstraints(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        val circle = (maxHeight * 0.45f).coerceIn(132.dp, 232.dp)
+        Column(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+        ) {
+            NotePill { CallPrivacyLabel(openVoicePrivacy(state.isInternetEnabled), lang) }
+            Box(
+                modifier = Modifier
+                    .size(circle)
+                    .clip(CircleShape)
+                    .then(if (pressed) Modifier.background(danger) else Modifier.background(look.fill))
+                    .then(look.outLine?.let { Modifier.border(2.dp, it, CircleShape) } ?: Modifier)
+                    .pointerInput(isLocked) {
+                        detectTapGestures(
+                            onPress = {
+                                if (!isLocked) {
+                                    onStartPtt()
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        onStopPtt()
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    .testTag("voice_ptt_hold_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val tint = if (pressed) Color.White else look.onFill
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = AppStrings.tr(lang, "Hold to talk", "Κρατήστε για να μιλήσετε"),
+                        tint = tint,
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Text(
+                        text = if (pressed) AppStrings.tr(lang, "Talking...", "Εκπομπή...") else AppStrings.tr(lang, "Hold to talk", "Κρατήστε"),
+                        color = tint,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                }
+            }
+            if (isLocked) {
+                FilledAction(
+                    text = AppStrings.tr(lang, "Unlock mic", "Ξεκλείδωμα μικροφώνου"),
+                    icon = Icons.Default.LockOpen,
+                    onClick = onUnlock,
+                    modifier = Modifier.widthIn(max = 320.dp).testTag("voice_ptt_lock_btn")
+                )
+            }
+            if (state.activeSpeakingBanner.isNotBlank()) {
+                Text(
+                    state.activeSpeakingBanner, color = look.accent, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = when (nearbyNames.size) {
+                        0 -> AppStrings.tr(lang, "Nobody nearby right now", "Κανείς κοντά τώρα")
+                        1 -> AppStrings.tr(lang, "1 person nearby", "1 άτομο κοντά")
+                        else -> AppStrings.tr(lang, "${nearbyNames.size} people nearby", "${nearbyNames.size} άτομα κοντά")
+                    },
+                    color = look.ink,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                if (nearbyNames.isNotEmpty()) {
+                    Text(
+                        nearbyNames.joinToString(", "), color = look.muted, fontSize = 13.sp,
+                        textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallPage(
+    state: MeshUiState,
+    call: DuplexCallState,
+    isIncomingRinging: Boolean,
+    isOutgoingRinging: Boolean,
+    onEndCall: () -> Unit,
+    onToggleMute: () -> Unit,
+    onAcceptCall: () -> Unit,
+    onDeclineCall: () -> Unit,
+    onSelectAudioRoute: (AudioRoute) -> Unit,
+    onSelectBluetoothDevice: (AudioRoute, Int?) -> Unit,
+    onSearchBluetoothAudio: () -> Unit,
+    onOpenAudioPicker: () -> Unit,
+    onShowAudioPicker: () -> Unit,
+    onOpenSos: (() -> Unit)?,
+    onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalPulseTokens.current
+    val look = chatLook()
+    val lang = state.appLanguage
+    val isVoiceMessage = call.isRecordingVoicemail
+    val isInActiveCall = call.isInCall
+    val rawName = call.peerCallsign.ifBlank { state.remoteCallerName.ifBlank { AppStrings.tr(lang, "Mesh Peer", "Κόμβος Mesh") } }
+    val callerName = if (rawName == "Group Mesh Call (All Peers)") AppStrings.tr(lang, "Everyone nearby", "Όλοι οι κοντινοί") else rawName
+    val peerId = call.peerNodeId
+    val threadId = if (peerId == "ALL") EVERYONE_THREAD
+    else state.conversations.firstOrNull { !it.isGroup && it.peerNodeId == peerId }?.threadId ?: "dm_$peerId"
+    val timer = "%02d:%02d".format(call.durationSeconds / 60, call.durationSeconds % 60)
+    val quality by CallQualityMeter.level.collectAsState()
+    val isSilent = isInActiveCall && call.peerSilentSeconds >= 8
+    val statusText = when {
+        isVoiceMessage -> timer
+        isIncomingRinging -> AppStrings.tr(lang, "Incoming voice call...", "Εισερχόμενη φωνητική κλήση...")
+        isInActiveCall && call.callPhase == WhatsAppCallPhase.CONNECTING && call.durationSeconds == 0 ->
+            AppStrings.tr(lang, "Connecting...", "Σύνδεση...")
+        isInActiveCall -> when (quality.takeUnless { isSilent }) {
+            CallQualityMeter.Level.GOOD -> AppStrings.tr(lang, "$timer, good connection", "$timer, καλή σύνδεση")
+            CallQualityMeter.Level.WEAK -> AppStrings.tr(lang, "$timer, weak connection", "$timer, αδύναμη σύνδεση")
+            CallQualityMeter.Level.POOR -> AppStrings.tr(lang, "$timer, poor connection, move closer", "$timer, κακή σύνδεση, πλησιάστε")
+            else -> timer
+        }
+        call.callPhase == WhatsAppCallPhase.RINGING -> AppStrings.tr(lang, "Ringing...", "Κουδουνίζει...")
+        else -> AppStrings.tr(lang, "Calling...", "Κλήση...")
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("phone_active_call_page"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            // While a voice message records, leaving this page would hide an open microphone.
+            if (onBack != null && !isVoiceMessage) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("voice_call_back_btn")) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = AppStrings.tr(lang, "Back to Chats", "Πίσω στις συνομιλίες"), tint = look.ink)
+                }
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
+            CallsMenu(lang) { close ->
+                MenuRow("phone_call_audio_picker_btn", AppStrings.tr(lang, "Audio and Bluetooth", "Ήχος και Bluetooth"), Icons.Default.BluetoothAudio) {
+                    close()
+                    onOpenAudioPicker()
+                }
+                if (onOpenSos != null) {
+                    MenuRow("phone_call_sos_btn", AppStrings.tr(lang, "Emergency SOS", "SOS έκτακτης ανάγκης"), Icons.Default.Warning) {
+                        close()
+                        onOpenSos()
+                    }
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+        ) {
+            ChatAvatar(null, threadId, callerName, 120.dp, lang)
+            Text(callerName, color = look.ink, fontWeight = FontWeight.Bold, fontSize = 26.sp, textAlign = TextAlign.Center)
+            if (call.selectedParticipants.size > 1) {
+                Text(call.selectedParticipants.joinToString(", "), color = look.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            }
+            if (isVoiceMessage) {
+                Text(
+                    AppStrings.tr(lang, "Voice message, microphone on", "Φωνητικό μήνυμα, ανοιχτό μικρόφωνο"),
+                    color = tokens.statusDanger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+                )
+            }
+            Text(
+                text = statusText,
+                color = look.muted,
+                fontSize = 15.sp,
+                fontFamily = look.metaFont,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("whatsapp_call_phase_label")
+            )
+            if (isSilent) {
+                Text(
+                    AppStrings.tr(
+                        lang, "No sound from the other phone for ${call.peerSilentSeconds} s.",
+                        "Δεν ακούγεται το άλλο κινητό εδώ και ${call.peerSilentSeconds} δλ."
+                    ),
+                    color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+                )
+            }
+            if (isVoiceMessage) {
+                NotePill { Text(call.voicemailPromptText, color = look.ink, fontSize = 13.sp, textAlign = TextAlign.Center) }
+            } else if (state.unifiedCallState.privacy != CallPrivacy.NONE) {
+                NotePill { CallPrivacyLabel(state.unifiedCallState.privacy, lang) }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Top
+        ) {
+            when {
+                isVoiceMessage -> PhoneCircleActionButton(
+                    icon = Icons.Default.CallEnd,
+                    label = AppStrings.tr(lang, "Hang up and send", "Τερματισμός και αποστολή"),
+                    containerColor = tokens.statusDanger,
+                    contentColor = Color.White,
+                    sizeDp = 72,
+                    onClick = onEndCall,
+                    tag = "phone_call_end_btn"
+                )
+                isIncomingRinging -> {
+                    PhoneCircleActionButton(
+                        icon = Icons.Default.CallEnd,
+                        label = AppStrings.tr(lang, "Decline", "Απόρριψη"),
+                        containerColor = tokens.statusDanger,
+                        contentColor = Color.White,
+                        sizeDp = 72,
+                        onClick = onDeclineCall,
+                        tag = "phone_call_decline_btn"
+                    )
+                    PhoneCircleActionButton(
+                        icon = Icons.Default.Call,
+                        label = AppStrings.tr(lang, "Accept", "Αποδοχή"),
+                        containerColor = tokens.statusOnline,
+                        contentColor = Color.Black,
+                        sizeDp = 72,
+                        onClick = onAcceptCall,
+                        tag = "phone_call_accept_btn"
+                    )
+                }
+                else -> {
+                    PhoneCircleActionButton(
+                        icon = if (call.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                        label = if (call.isMuted) AppStrings.tr(lang, "Unmute", "Ήχος") else AppStrings.tr(lang, "Mute", "Σίγαση"),
+                        containerColor = if (call.isMuted) tokens.statusWarning else look.field,
+                        contentColor = if (call.isMuted) Color.Black else look.ink,
+                        sizeDp = 64,
+                        onClick = onToggleMute,
+                        tag = "phone_call_mute_btn"
+                    )
+                    PhoneCircleActionButton(
+                        icon = Icons.Default.CallEnd,
+                        label = AppStrings.tr(lang, "End call", "Τερματισμός"),
+                        containerColor = tokens.statusDanger,
+                        contentColor = Color.White,
+                        sizeDp = 72,
+                        onClick = onEndCall,
+                        tag = "phone_call_end_btn"
+                    )
+                    AudioRouteButton(
+                        state = state,
+                        onSelectAudioRoute = onSelectAudioRoute,
+                        onSelectBluetoothDevice = onSelectBluetoothDevice,
+                        onSearchBluetoothAudio = onSearchBluetoothAudio,
+                        onShowAudioPicker = onShowAudioPicker
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The speaker button: shows where the sound goes and opens the list of outputs. */
+@Composable
+private fun AudioRouteButton(
+    state: MeshUiState,
+    onSelectAudioRoute: (AudioRoute) -> Unit,
+    onSelectBluetoothDevice: (AudioRoute, Int?) -> Unit,
+    onSearchBluetoothAudio: () -> Unit,
+    onShowAudioPicker: () -> Unit
+) {
+    val tokens = LocalPulseTokens.current
+    val look = chatLook()
+    val lang = state.appLanguage
+    var showCallRouteMenu by remember { mutableStateOf(false) }
+    val isLoud = state.activeAudioRoute != AudioRoute.EARPIECE && state.activeAudioRoute != AudioRoute.WIRED_HEADSET
+    Box {
+        PhoneCircleActionButton(
+            icon = iconForRoute(state.activeAudioRoute),
+            label = when (state.activeAudioRoute) {
+                AudioRoute.SPEAKER -> AppStrings.tr(lang, "Speaker", "Ηχείο")
+                AudioRoute.EARPIECE -> AppStrings.tr(lang, "Earpiece", "Ακουστικό")
+                AudioRoute.WIRED_HEADSET -> AppStrings.tr(lang, "Headset", "Ακουστικά")
+                AudioRoute.BLUETOOTH_SCO, AudioRoute.BLE_AUDIO -> state.activeAudioDeviceName.take(10)
+            },
+            containerColor = if (isLoud) look.accent else look.field,
+            contentColor = if (isLoud) look.base.last() else look.ink,
+            sizeDp = 64,
+            onClick = {
+                onSearchBluetoothAudio()
+                showCallRouteMenu = true
+            },
+            tag = "phone_call_speaker_btn"
+        )
+        DropdownMenu(
+            expanded = showCallRouteMenu,
+            onDismissRequest = { showCallRouteMenu = false },
+            modifier = Modifier.testTag("call_audio_route_dropdown")
+        ) {
+            DropdownMenuItem(
+                text = { Text(AppStrings.tr(lang, "Earpiece", "Ακουστικό τηλεφώνου")) },
+                leadingIcon = { Icon(Icons.Default.Hearing, contentDescription = null) },
+                trailingIcon = {
+                    if (state.activeAudioRoute == AudioRoute.EARPIECE) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                    }
+                },
+                modifier = Modifier.testTag("dropdown_route_earpiece"),
+                onClick = {
+                    showCallRouteMenu = false
+                    onSelectAudioRoute(AudioRoute.EARPIECE)
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(AppStrings.tr(lang, "Speaker", "Ανοιχτή ακρόαση")) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null) },
+                trailingIcon = {
+                    if (state.activeAudioRoute == AudioRoute.SPEAKER) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                    }
+                },
+                modifier = Modifier.testTag("dropdown_route_speaker"),
+                onClick = {
+                    showCallRouteMenu = false
+                    onSelectAudioRoute(AudioRoute.SPEAKER)
+                }
+            )
+            if (AudioRoute.WIRED_HEADSET in state.availableAudioRoutes) {
+                DropdownMenuItem(
+                    text = { Text(AppStrings.tr(lang, "Wired Headphones", "Ενσύρματα Ακουστικά")) },
+                    leadingIcon = { Icon(Icons.Default.HeadsetMic, contentDescription = null) },
+                    trailingIcon = {
+                        if (state.activeAudioRoute == AudioRoute.WIRED_HEADSET) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    modifier = Modifier.testTag("dropdown_route_wired"),
+                    onClick = {
+                        showCallRouteMenu = false
+                        onSelectAudioRoute(AudioRoute.WIRED_HEADSET)
+                    }
+                )
+            }
+            val btDevs = state.bluetoothAudioDevices
+            if (btDevs.isNotEmpty()) {
+                HorizontalDivider()
+                btDevs.forEach { bt ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = bt.name + if (bt.isConnected) "" else " (${AppStrings.tr(lang, "Paired", "Συζευγμένο")})"
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.BluetoothConnected, contentDescription = null) },
+                        trailingIcon = {
+                            if (bt.isActive) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                            }
+                        },
+                        modifier = Modifier.testTag("dropdown_route_bt_${bt.deviceId}"),
+                        onClick = {
+                            showCallRouteMenu = false
+                            onSelectBluetoothDevice(bt.route, bt.deviceId)
+                        }
+                    )
+                }
+            } else if (AudioRoute.BLUETOOTH_SCO in state.availableAudioRoutes || AudioRoute.BLE_AUDIO in state.availableAudioRoutes) {
+                val btRoute = if (AudioRoute.BLE_AUDIO in state.availableAudioRoutes) AudioRoute.BLE_AUDIO else AudioRoute.BLUETOOTH_SCO
+                DropdownMenuItem(
+                    text = { Text(AppStrings.tr(lang, "Bluetooth Headset", "Ακουστικό Bluetooth")) },
+                    leadingIcon = { Icon(Icons.Default.BluetoothAudio, contentDescription = null) },
+                    trailingIcon = {
+                        if (state.activeAudioRoute == btRoute) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    modifier = Modifier.testTag("dropdown_route_bluetooth"),
+                    onClick = {
+                        showCallRouteMenu = false
+                        onSelectAudioRoute(btRoute)
+                    }
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(AppStrings.tr(lang, "Scan Bluetooth Devices...", "Σάρωση συσκευών Bluetooth...")) },
+                leadingIcon = { Icon(Icons.Default.BluetoothSearching, contentDescription = null) },
+                modifier = Modifier.testTag("dropdown_scan_bluetooth"),
+                onClick = {
+                    showCallRouteMenu = false
+                    onSearchBluetoothAudio()
+                    onShowAudioPicker()
+                }
+            )
         }
     }
 }
@@ -1216,8 +1469,12 @@ private fun PhoneCircleActionButton(
     onClick: () -> Unit,
     tag: String
 ) {
-    val p = LocalPulseTokens.current.palette
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val look = chatLook()
+    Column(
+        modifier = Modifier.widthIn(max = 120.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Surface(
             color = containerColor,
             shape = CircleShape,
@@ -1228,41 +1485,10 @@ private fun PhoneCircleActionButton(
                 .testTag(tag)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size((sizeDp * 0.44f).dp))
+                Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size((sizeDp * 0.42f).dp))
             }
         }
-        Text(label, color = p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun LiveVoiceWaveform(
-    isActive: Boolean,
-    accent: Color
-) {
-    val transition = rememberInfiniteTransition(label = "voice_wave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(animation = tween(durationMillis = 900, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "wave_phase"
-    )
-    Canvas(modifier = Modifier.fillMaxWidth().height(34.dp)) {
-        val bars = 28
-        val bw = (size.width / (bars * 1.7f)).coerceAtLeast(3.dp.toPx())
-        val gap = (size.width - bw * bars) / (bars - 1)
-        for (i in 0 until bars) {
-            val amp = if (isActive) 0.2f + 0.8f * abs(sin(phase + i * 0.45f)) else 0.15f + 0.08f * abs(sin(i * 0.6f))
-            val h = size.height * amp
-            val x = i * (bw + gap)
-            val y = (size.height - h) / 2f
-            drawRoundRect(
-                color = if (isActive) accent else accent.copy(alpha = 0.3f),
-                topLeft = Offset(x, y),
-                size = Size(bw, h),
-                cornerRadius = CornerRadius(bw / 2f, bw / 2f)
-            )
-        }
+        Text(label, color = look.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
     }
 }
 
@@ -1312,8 +1538,8 @@ fun PreviewPhoneDialerPage() {
             PulseVoiceHubScreen(
                 state = MeshUiState(
                     nodes = listOf(
-                        MeshNode(id = "0xA1B2", callsign = "Bravo-02", rssiDbm = -58, hopCount = 1),
-                        MeshNode(id = "0xC3D4", callsign = "Sierra-04", rssiDbm = -72, hopCount = 2)
+                        MeshNode(id = "0xA1B2", callsign = "Bravo-02", hopCount = 1, transports = setOf("BLE 1M")),
+                        MeshNode(id = "0xC3D4", callsign = "Sierra-04", hopCount = 2, transports = setOf("BLE 1M"))
                     )
                 ),
                 duplexCallState = DuplexCallState(),
@@ -1358,6 +1584,27 @@ fun PreviewPhoneOpenGroupCallPage() {
                 onDeclineCall = {}, onReplayLastRx = {}, onSelectAudioRoute = {},
                 onJoinPttChannel = {}, onToggleCourtesyBeep = {}, onToggleConferenceMute = {},
                 onKickConferencePeer = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Phone Call Page (Idle, Greek)", showBackground = true)
+@Composable
+fun PreviewPhoneDialerPageGreek() {
+    PulseMeshTheme(themePreset = ThemePreset.CLEAN_MESSENGER, themeBrightness = ThemeBrightness.LIGHT) {
+        Surface(color = LocalPulseTokens.current.palette.background) {
+            PulseVoiceHubScreen(
+                state = MeshUiState(
+                    appLanguage = "el",
+                    nodes = listOf(MeshNode(id = "0xA1B2", callsign = "Bravo-02", transports = setOf("BLE 1M")))
+                ),
+                duplexCallState = DuplexCallState(),
+                onStartCall = {}, onStartGroupCall = {}, onEndCall = {}, onToggleMute = {},
+                onToggleSpeaker = {}, onStartPtt = {}, onStopPtt = {}, onAcceptCall = {},
+                onDeclineCall = {}, onReplayLastRx = {}, onSelectAudioRoute = {},
+                onJoinPttChannel = {}, onToggleCourtesyBeep = {}, onToggleConferenceMute = {},
+                onKickConferencePeer = {}, onOpenSos = {}
             )
         }
     }
