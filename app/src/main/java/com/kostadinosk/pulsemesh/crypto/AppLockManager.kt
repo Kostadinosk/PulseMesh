@@ -83,16 +83,24 @@ class AppLockManager(private val prefs: DevicePreferences) {
     }
 
     fun unlockWithPin(pin: String): Boolean {
+        val ok = isAppLockPin(pin)
+        if (ok) unlock()
+        return ok
+    }
+
+    fun isAppLockPin(pin: String): Boolean {
         val hash = prefs.appLockPinHash
         val saltHex = prefs.appLockPinSaltHex
         if (hash.isBlank() || saltHex.isBlank()) return false
-        val candidate = hashAppLockPin(pin.trim(), saltHex)
-        val ok = constantTimeEquals(candidate, hash)
-        if (ok) {
-            _isLocked.value = false
-            lastBackgroundedAtMs = 0L
-        }
-        return ok
+        return constantTimeEquals(hashAppLockPin(pin.trim(), saltHex), hash)
+    }
+
+    /** The duress PIN opens the emptied app, as the app lock PIN would. */
+    fun unlockAfterDuressWipe() = unlock()
+
+    private fun unlock() {
+        _isLocked.value = false
+        lastBackgroundedAtMs = 0L
     }
 
     fun setAppLockPin(pin: String) {

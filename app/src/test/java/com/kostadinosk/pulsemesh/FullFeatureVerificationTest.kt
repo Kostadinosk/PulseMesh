@@ -604,18 +604,13 @@ class FullFeatureVerificationTest {
         assertTrue(importOk)
         assertTrue(vm.uiState.value.nodes.any { it.id == "0xD888" })
 
-        // Language + Expedition Mode + Per-thread burn + Decoy PIN
+        // Language + Expedition Mode + Per-thread burn
         vm.setAppLanguage("el")
         assertEquals("el", vm.uiState.value.appLanguage)
         vm.toggleExpeditionMode()
         assertTrue(vm.uiState.value.expeditionModeEnabled)
         vm.setThreadBurnTtl("channel_primary", 300)
         assertEquals(300, vm.uiState.value.perThreadBurnTtlMap["channel_primary"])
-        assertTrue(vm.setDecoyPin("2468"))
-        assertTrue(vm.verifyOrEnterDecoyMode("2468"))
-        assertTrue(vm.uiState.value.isDecoyModeActive)
-        vm.exitDecoyMode()
-        assertFalse(vm.uiState.value.isDecoyModeActive)
 
         // Daylight Theme selection works (no double-toggle bug)
         vm.setAppTheme(com.kostadinosk.pulsemesh.util.AppTheme.TACTICAL_LIGHT)

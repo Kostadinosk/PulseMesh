@@ -670,11 +670,11 @@ fun SecuritySettingsScreen(
     state: MeshUiState,
     onRotateKeys: () -> Unit,
     onSelectLocationShareMode: (LocationShareMode) -> Unit,
-    onSetAppLockPin: (String) -> Unit,
+    onSetAppLockPin: (String) -> Boolean,
     onSetBiometricUnlock: (Boolean) -> Unit,
     onSetAppLockTimeout: (AppLockTimeout) -> Unit,
     onClearAppLock: () -> Unit,
-    onSetDuressPin: (String) -> Unit,
+    onSetDuressPin: (String) -> Boolean,
     onCycleBurnTtl: () -> Unit,
     onPurgeStalePeers: () -> Unit,
     modifier: Modifier = Modifier
@@ -684,6 +684,7 @@ fun SecuritySettingsScreen(
     val p = tokens.palette
     var lockPinDraft by remember { mutableStateOf("") }
     var duressPinDraft by remember { mutableStateOf("") }
+    var isPinRefused by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -783,8 +784,8 @@ fun SecuritySettingsScreen(
                 Button(
                     onClick = {
                         if (lockPinDraft.length >= 4) {
-                            onSetAppLockPin(lockPinDraft)
-                            onSetAppLockTimeout(AppLockTimeout.ONE_MIN)
+                            isPinRefused = !onSetAppLockPin(lockPinDraft)
+                            if (!isPinRefused) onSetAppLockTimeout(AppLockTimeout.ONE_MIN)
                             lockPinDraft = ""
                         }
                     },
@@ -811,7 +812,7 @@ fun SecuritySettingsScreen(
                 OutlinedButton(
                     onClick = {
                         if (duressPinDraft.length >= 4) {
-                            onSetDuressPin(duressPinDraft)
+                            isPinRefused = !onSetDuressPin(duressPinDraft)
                             duressPinDraft = ""
                         }
                     },
@@ -821,7 +822,19 @@ fun SecuritySettingsScreen(
                     Text(AppStrings.tr(lang, "Save", "Αποθήκευση"))
                 }
             }
+            Text(
+                text = AppStrings.tr(lang, "Entered on the App Lock screen, the duress PIN erases chats, contacts, keys and files at once. This cannot be undone. It needs an App Lock PIN.", "Αν πληκτρολογηθεί στην οθόνη κλειδώματος, το PIN εξαναγκασμού σβήνει αμέσως συνομιλίες, επαφές, κλειδιά και αρχεία. Δεν αναιρείται. Χρειάζεται PIN κλειδώματος."),
+                color = p.textSecondary, fontSize = 12.sp
+            )
+            if (isPinRefused) {
+                Text(
+                    text = AppStrings.tr(lang, "Not saved. The App Lock PIN and the duress PIN must be different.", "Δεν αποθηκεύτηκε. Το PIN κλειδώματος και το PIN εξαναγκασμού πρέπει να διαφέρουν."),
+                    color = p.red, fontSize = 12.sp
+                )
+            }
         }
+
+
 
         // Hygiene Action
         OutlinedButton(onClick = onPurgeStalePeers, shape = tokens.buttonShape, modifier = Modifier.fillMaxWidth()) {

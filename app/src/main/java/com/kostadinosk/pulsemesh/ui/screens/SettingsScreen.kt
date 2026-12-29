@@ -108,8 +108,6 @@ fun SettingsScreen(
     onExportTripArchive: () -> String = { "" },
     onBuildInstantJoinQr: () -> String = { "" },
     onImportInstantJoinQr: (String) -> Pair<Boolean, String> = { Pair(false, "") },
-    onSetDecoyPin: (String) -> Boolean = { false },
-    onTriggerDecoyMode: (String) -> Boolean = { false },
     onCheckForUpdateNow: () -> Unit = {},
     onToggleBell202Modem: () -> Unit = {},
     onTransmitBell202Chirp: () -> Unit = {},
@@ -232,10 +230,6 @@ fun SettingsScreen(
     var joinQrFeedback by joinQrFeedbackState
     val showInstantJoinQrDialogState = remember { mutableStateOf(false) }
     var showInstantJoinQrDialog by showInstantJoinQrDialogState
-    val decoyPinInputState = remember { mutableStateOf("") }
-    var decoyPinInput by decoyPinInputState
-    val decoyFeedbackState = remember { mutableStateOf("") }
-    var decoyFeedback by decoyFeedbackState
 
     val isGreek = state.appLanguage == "el"
 
@@ -256,7 +250,7 @@ fun SettingsScreen(
     SettingsHotspot(state = state, onPingMeshNow = onPingMeshNow, onToggleInternetEnabled = onToggleInternetEnabled, onHostHotspot = onHostHotspot, onJoinHotspot = onJoinHotspot, onStopHotspot = onStopHotspot, onForceGattReDiscovery = onForceGattReDiscovery, onToggleHotspotAutoPopup = onToggleHotspotAutoPopup, onToggleWebPortal = onToggleWebPortal, onToggleLoraBridge = onToggleLoraBridge, onSelectLoraProtocol = onSelectLoraProtocol, onScanLoraDevices = onScanLoraDevices, modifier = modifier, selectedLaneState = selectedLaneState)
     SettingsPowerHardware(state = state, onAutoMatchHardware = onAutoMatchHardware, onToggleExpeditionMode = onToggleExpeditionMode, onToggleExpeditionAutoBelow20 = onToggleExpeditionAutoBelow20, modifier = modifier, showProfilePickerModalState = showProfilePickerModalState, selectedLaneState = selectedLaneState)
     SettingsSafety(state = state, onRunMeshLinkSweep = onRunMeshLinkSweep, onSelectAutoCheckInInterval = onSelectAutoCheckInInterval, onSendQuickStatus = onSendQuickStatus, onToggleQuickStatusVoice = onToggleQuickStatusVoice, onSaveIceMedicalCard = onSaveIceMedicalCard, onSetDeadManSwitchMinutes = onSetDeadManSwitchMinutes, onCheckInDeadManSwitch = onCheckInDeadManSwitch, onConfigureGeofence = onConfigureGeofence, modifier = modifier, selectedLaneState = selectedLaneState, iceBloodInputState = iceBloodInputState, iceAllergiesInputState = iceAllergiesInputState, iceContactInputState = iceContactInputState, iceSavedNoticeState = iceSavedNoticeState)
-    SettingsSecurity(state = state, onRotateKeys = onRotateKeys, onSelectLocationShareMode = onSelectLocationShareMode, onSetDecoyPin = onSetDecoyPin, onTriggerDecoyMode = onTriggerDecoyMode, modifier = modifier, editPassphraseDialogState = editPassphraseDialogState, tempPassphraseState = tempPassphraseState, selectedLaneState = selectedLaneState, decoyPinInputState = decoyPinInputState, decoyFeedbackState = decoyFeedbackState)
+    SettingsSecurity(state = state, onRotateKeys = onRotateKeys, onSelectLocationShareMode = onSelectLocationShareMode, modifier = modifier, editPassphraseDialogState = editPassphraseDialogState, tempPassphraseState = tempPassphraseState, selectedLaneState = selectedLaneState)
     SettingsIdentity(state = state, onRegenerateNodeId = onRegenerateNodeId, onSyncAccountBackupNow = onSyncAccountBackupNow, onBuildInstantJoinQr = onBuildInstantJoinQr, onImportInstantJoinQr = onImportInstantJoinQr, onOpenQrScanner = onOpenQrScanner, modifier = modifier, editCallsignDialogState = editCallsignDialogState, tempCallsignState = tempCallsignState, showUsernameAccountDialogState = showUsernameAccountDialogState, accountDialogRecoveryModeState = accountDialogRecoveryModeState, accountUsernameInputState = accountUsernameInputState, showRelayUrlDialogState = showRelayUrlDialogState, relayUrlInputState = relayUrlInputState, relayDialogFeedbackState = relayDialogFeedbackState, accountPinInputState = accountPinInputState, accountRecoveryKeyInputState = accountRecoveryKeyInputState, accountDialogStatusState = accountDialogStatusState, selectedLaneState = selectedLaneState, joinQrImportInputState = joinQrImportInputState, joinQrFeedbackState = joinQrFeedbackState, showInstantJoinQrDialogState = showInstantJoinQrDialogState)
     SettingsMaps(state = state, onRequestGpsPermission = onRequestGpsPermission, modifier = modifier, manualGpsDialogState = manualGpsDialogState, selectedLaneState = selectedLaneState)
     SettingsFiles(state = state, onExportGpx = onExportGpx, onShareLocalFile = onShareLocalFile, onDeleteSharedFile = onDeleteSharedFile, onExportTripArchive = onExportTripArchive, modifier = modifier, selectedLaneState = selectedLaneState, shareFileNameInputState = shareFileNameInputState, shareFileTextInputState = shareFileTextInputState, shareFileNoticeState = shareFileNoticeState, tripExportNoticeState = tripExportNoticeState)

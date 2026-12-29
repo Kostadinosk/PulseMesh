@@ -275,8 +275,6 @@ data class MeshUiState(
     val weatherTrendLabel: String = "UNAVAILABLE",
     val isStormAlertActive: Boolean = false,
     val perThreadBurnTtlMap: Map<String, Int> = emptyMap(),
-    val hasDecoyPin: Boolean = false,
-    val isDecoyModeActive: Boolean = false,
 
     // PulseMesh v1.4.0 Smart Router & Startup Update Checker State
     val availableUpdate: com.kostadinosk.pulsemesh.service.AppUpdateInfo? = null,
@@ -385,6 +383,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         MeshUiState(
             localNodeId = prefs.nodeId,
             unsavedRecoveryKey = prefs.unsavedRecoveryKey,
+            needsSignInAgain = prefs.isAccountKeyStale,
             operatorCallsign = prefs.operatorCallsign,
             localDeviceModel = initialSelectedProfile.modelName,
             isPureOffGrid = prefs.isPureOffGrid,
@@ -468,8 +467,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             geofenceRadiusMeters = prefs.geofenceRadiusMeters,
             expeditionModeEnabled = prefs.expeditionModeEnabled,
             expeditionAutoBelow20 = prefs.expeditionAutoBelow20,
-            perThreadBurnTtlMap = prefs.getPerThreadBurnTtlMap(),
-            hasDecoyPin = prefs.decoyPinHash.isNotBlank()
+            perThreadBurnTtlMap = prefs.getPerThreadBurnTtlMap()
         )
     )
     val uiState: StateFlow<MeshUiState> = _uiState.asStateFlow()
@@ -2002,8 +2000,8 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
     internal suspend fun syncAccountBackupNowInternal(): Boolean {
         val uname = prefs.claimedUsername
-        // A phone with an old key must not replace the account's backup.
-        if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled || _uiState.value.needsSignInAgain) return false
+        if (uname.isBlank() || prefs.isUsernameOnHold || !_uiState.value.isInternetEnabled) return false
+        if (!mayUploadBackup(uname)) return false
         val maxJsonChars = if (prefs.usernameRelayUrl.isNotBlank()) 450_000 else 180_000
         val (encrypted, snapshot) = encryptedAccountBackup(maxJsonChars)
         if (encrypted.isBlank()) return false
@@ -4336,6 +4334,15 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
+    /** The PIN of the lock screen. The app lock PIN wins; only then can the duress PIN wipe. */
+    fun unlockAppWithPin(pin: String): Boolean {
+        if (appLockManager.unlockWithPin(pin)) return true
+        if (!verifyOrTriggerDuressWipe(pin)) return false
+        appLockManager.unlockAfterDuressWipe()
+        return true
+    }
+
+    /** False if the PIN is too short or is the app lock PIN. An empty one turns the duress wipe off. */
     fun setDuressPin(pin: String): Boolean {
         val clean = pin.trim()
         if (clean.isEmpty()) {
@@ -4343,50 +4350,19 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(hasDuressPin = false) }
             return true
         }
-        if (clean.length < 4) return false
-        val hash = hashDuressPin(clean)
-        prefs.duressPinHash = hash
+        if (clean.length < 4 || appLockManager.isAppLockPin(clean)) return false
+        prefs.duressPinHash = hashDuressPin(clean)
         _uiState.update { it.copy(hasDuressPin = true) }
         triggerHaptic(40)
         return true
     }
 
+    /** Irreversible: only the exact configured PIN, nothing trimmed or guessed. */
     fun verifyOrTriggerDuressWipe(enteredPin: String): Boolean {
-        val clean = enteredPin.trim()
         val storedHash = prefs.duressPinHash
-        if (clean.length < 4 || storedHash.isBlank()) return false
-        val candidateHash = hashDuressPin(clean)
-        if (candidateHash != storedHash) return false
-
-        // Execute Immediate Emergency Duress Wipe
-        persistentChatManager.wipeAllHistoryForDuress()
-        prefs.wipeSensitiveVaultForDuress()
-        // Nothing may link the new identity to the wiped one.
-        announcedIdentity = AnnouncedIdentity.of(prefs)
-        dtnController.wipeAll()
-        securityController.clearAllRatchetSessions()
-        securityController.forgetOpenedFirstMessages()
-        pulseMeshWebServer.forgetGuests()
-        peersBackingMap.clear()
-        peerIdentity.clearGroups()
-        _uiState.update { cur ->
-            cur.copy(
-                localNodeId = prefs.nodeId,
-                operatorCallsign = prefs.operatorCallsign,
-                ecPublicKey = prefs.ecPublicKey,
-                ecFingerprint = prefs.fingerprint,
-                claimedUsername = "",
-                hasAccountPin = false,
-                accountRecoveryKey = "",
-                pendingDtnCount = 0,
-                breadcrumbs = emptyList(),
-                waypoints = emptyList(),
-                meshGroups = emptyList(),
-                groupRequests = emptyList(),
-                packets = emptyList()
-            )
-        }
-        refreshConversationsList()
+        if (enteredPin.length < 4 || storedHash.isBlank()) return false
+        if (hashDuressPin(enteredPin) != storedHash) return false
+        wipeForDuress()
         triggerHaptic(120)
         return true
     }
@@ -4707,28 +4683,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(20)
     }
 
-    // Decoy / Panic Mode Profile (delegated to OfflineBackupController)
-    fun setDecoyPin(pin: String): Boolean {
-        val (ok, hasPin) = offlineBackupController.setDecoyPin(pin)
-        if (ok) {
-            _uiState.update { it.copy(hasDecoyPin = hasPin, isDecoyModeActive = if (!hasPin) false else it.isDecoyModeActive) }
-            if (hasPin) triggerHaptic(35)
-        }
-        return ok
-    }
-
-    fun verifyOrEnterDecoyMode(enteredPin: String): Boolean {
-        if (!offlineBackupController.verifyDecoyPin(enteredPin)) return false
-        _uiState.update { it.copy(isDecoyModeActive = true) }
-        triggerHaptic(40)
-        return true
-    }
-
-    fun exitDecoyMode() {
-        _uiState.update { it.copy(isDecoyModeActive = false) }
-        triggerHaptic(30)
-    }
-
     /**
      * Shares active hotspot / Wi-Fi Direct credentials ONLY with authenticated, paired peers
      * over a Double-Ratchet (`PMDR3:` / `PMDR2:`) encrypted DM session. Fails closed for peers
@@ -4863,7 +4817,9 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(appLockTimeout = timeout) }
     }
 
+    /** False if the PIN is not valid or is the duress PIN, which would then never wipe. */
     fun setAppLockPin(pin: String): Boolean {
+        if (prefs.duressPinHash == hashDuressPin(pin.trim())) return false
         return runCatching {
             appLockManager.setAppLockPin(pin)
             _uiState.update {

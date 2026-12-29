@@ -62,7 +62,7 @@ internal fun ColumnScope.SettingsLaneTopics(
             val lanes = listOf(
                 SettingsLaneSpec("IDENTITY", AppStrings.tr(lang, "IDENTITY & @USER", "ΛΟΓΑΡΙΑΣΜΟΣ"), if (state.claimedUsername.isNotBlank()) "@${state.claimedUsername}" else AppStrings.tr(lang, "QR & E2EE", "QR & E2EE"), Icons.Default.Badge, p.emerald),
                 SettingsLaneSpec("RADIOS", AppStrings.tr(lang, "RADIOS & PORTAL", "ΡΑΔΙΟ & ΠΥΛΗ"), if (state.webPortalStatus.isRunning) (AppStrings.tr(lang, "HTTP+WS ON", "HTTP+WS ΟΚ")) else (AppStrings.tr(lang, "Hotspot & Files", "Hotspot & Αρχεία")), Icons.Default.WifiTethering, p.cyan),
-                SettingsLaneSpec("SAFETY", AppStrings.tr(lang, "FIELD SAFETY", "ΑΣΦΑΛΕΙΑ ΠΕΔΙΟΥ"), if (state.hasDecoyPin) (AppStrings.tr(lang, "ICE & Decoy", "ICE & Δόλωμα")) else (AppStrings.tr(lang, "ICE, GPS & PIN", "ICE, GPS & PIN")), Icons.Default.HealthAndSafety, p.red),
+                SettingsLaneSpec("SAFETY", AppStrings.tr(lang, "FIELD SAFETY", "ΑΣΦΑΛΕΙΑ ΠΕΔΙΟΥ"), AppStrings.tr(lang, "ICE, GPS & PIN", "ICE, GPS & PIN"), Icons.Default.HealthAndSafety, p.red),
                 SettingsLaneSpec("APPEARANCE", AppStrings.tr(lang, "THEME & LANG", "ΘΕΜΑ & ΓΛΩΣΣΑ"), state.appTheme.displayName.substringBefore(" "), Icons.Default.Palette, p.cyan),
                 SettingsLaneSpec("UPDATES", AppStrings.tr(lang, "ROUTER & UPDATES", "ΔΡΟΜΟΛΟΓΗΣΗ"), if (state.availableUpdate != null) AppStrings.tr(lang, "UPDATE!", "ΕΝΗΜΕΡΩΣΗ!") else AppStrings.tr(lang, "PMB2 & Cache", "PMB2 & Cache"), Icons.Default.SystemUpdate, p.amber)
             )

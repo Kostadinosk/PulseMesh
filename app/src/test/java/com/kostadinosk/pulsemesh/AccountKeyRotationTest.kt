@@ -56,6 +56,8 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
     @Volatile private var isOldRelay = false
     /** The vault endpoint answers 500. */
     @Volatile private var isVaultDown = false
+    /** The public record answers 500; everything else works. */
+    @Volatile private var isRecordDown = false
     @Volatile private var onPut: () -> Unit = {}
     private val inbox = Collections.synchronizedList(mutableListOf<Pair<Long, String>>())
     private val acked = Collections.synchronizedList(mutableListOf<Long>())
@@ -119,6 +121,7 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
                 } else "{}"
             }
             !path.startsWith("/v1/users/") -> null
+            parts.size == 1 && method == "GET" && isRecordDown -> "{}".also { code = 500 }
             parts.size == 1 && method == "GET" -> record?.let { JSONObject(it.toString()).apply {
                 listOf("pinVault", "recoveryVault", "saltHex", "authVerifierHash", "unlockVerifierHash", "recoveryVerifierHash")
                     .forEach { f -> remove(f) }
@@ -420,6 +423,51 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
         // Signing in again takes the account's key.
         old.enter(isLogin = true)
         assertEquals(after[0], old.prefs.ecPublicKey)
+    }
+
+    private fun backupUploads() = log.count { it.startsWith("PUT /v1/users/ann/backup") }
+
+    @Test
+    fun `a phone with a replaced key uploads no backup, also after the dialog was closed and after a restart`() {
+        val a = signedUp()
+        val b = snapshot()
+        assertEquals(KeyRotationResult.Done, a.await { a.rotateAccountKeys(passphrase) })
+        val old = restore(b)
+        old.dismissSignInAgain()
+        log.clear()
+        assertEquals(false, old.await { old.syncAccountBackupNowInternal() })
+        old.dismissSignInAgain()
+        assertEquals(false, old.await { old.syncAccountBackupNowInternal() })
+        assertEquals(0, backupUploads())
+        assertTrue("the stale state is kept", old.prefs.isAccountKeyStale)
+        // A restart asks again, before the relay answered.
+        isDown = true
+        assertTrue(newViewModel().uiState.value.needsSignInAgain)
+        // Signing in again takes the account's key, and backups go up again.
+        isDown = false
+        old.enter(isLogin = true)
+        assertEquals(false, old.prefs.isAccountKeyStale)
+        assertEquals(true, old.await { old.syncAccountBackupNowInternal() })
+    }
+
+    @Test
+    fun `no backup is uploaded while the relay key cannot be checked`() {
+        val vm = signedUp()
+        isRecordDown = true
+        assertEquals(false, vm.await { vm.syncAccountBackupNowInternal() })
+        assertEquals(0, backupUploads())
+        isRecordDown = false
+        assertEquals(true, vm.await { vm.syncAccountBackupNowInternal() })
+    }
+
+    @Test
+    fun `a replacement that the inbox reveals is kept and asks to sign in`() {
+        val vm = signedUp()
+        relayRecord().put("publicKeyBase64", phone().pk)
+        inbox += 1L to sealed(phone().pk)
+        vm.poll()
+        waitFor("noted") { vm.uiState.value.needsSignInAgain }
+        assertTrue(vm.prefs.isAccountKeyStale)
     }
 
     @Test
