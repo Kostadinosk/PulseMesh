@@ -7,7 +7,7 @@ Two versions:
 What you can do:
 • Private and group chats, end-to-end encrypted, with photos, files and voice messages.
 • Encrypted calls with a contact (Full, both sides on 2.5.0 or newer).
-• An open Everyone chat, walkie-talkie and group calls, which anyone nearby can read or hear.
+• An open Everyone chat, walkie-talkie and group calls. These are not private: anyone nearby with PulseMesh can read or hear them, and when the internet relay is on, people online can too.
 • Offline map with waypoints and, if you turn it on, your position.
 • SOS alerts to PulseMesh users around you. SOS does not call emergency services.
 • An optional internet relay (on in new installs, can be turned off). It cannot read private messages, but it sees who sends to whom and when.
