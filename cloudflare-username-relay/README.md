@@ -17,11 +17,18 @@ This is a **100% free ($0/month, no credit card)** serverless backend for PulseM
 - **Free Tier Limits**: 100,000 requests/day & 5 GB D1 storage at `$0/month`.
 
 ## Releasing 2.5.0 (order matters)
-1. Upgrade the relay first (see "Upgrading an existing deployment" below): back up, run the three migrations, set `IP_HASH_SECRET`, deploy, check `/v1/health`. It still serves 2.4.9 clients.
-2. Set the two VAPID secrets (see "Web Push").
-3. Only then release the app, and publish the website and web app (`docs/`), which describe 2.5.0.
+1. Bump the version first, on the release branch, before anything is built, released or published:
+   * `versionCode = 60` and `versionName = "2.5.0"` in `app/build.gradle.kts`
+   * `version` in `web-pwa/package.json`, then `npm run build:sync` in `web-pwa/`, which rebuilds the published web app
+   * the download links and version numbers in `README.md`
+   * the changelog `fastlane/metadata/android/en-US/changelogs/60.txt`
+
+   Check with `node ci/check-docs.mjs` and commit.
+2. Upgrade the relay (see "Upgrading an existing deployment" below): back up, run the three migrations, set `IP_HASH_SECRET`, deploy, check `/v1/health`. It still serves 2.4.9 clients.
+3. Set the two VAPID secrets (see "Web Push").
 4. Copy `ci/github-actions-ci-release.yml` into `.github/workflows/`.
-5. Before tagging: bump `versionCode` and `versionName`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and check with `node ci/check-docs.mjs`.
+5. Only then merge to `main`. GitHub Pages serves `docs/` from `main`, so merging publishes the 2.5.0 website and web app, which need the upgraded relay.
+6. Build, tag and release the app from that commit.
 
 ## Free Deployment
 1. Install / run Wrangler and log in to a free Cloudflare account:
