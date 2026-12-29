@@ -389,14 +389,17 @@ class MainActivity : FragmentActivity() {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideTablet = maxWidth >= 720.dp
 
-                // On the Chats tab the chat background reaches behind the bars.
+                // On the Chats and Settings tabs the chat background reaches behind the bars.
                 val look = com.kostadinosk.pulsemesh.ui.theme.chatLook()
                 val isChatsTab = state.selectedTabIndex == 1
+                // Settings has its own title bar with SOS; only warnings and the link status stay above it.
+                val isSettingsTab = state.selectedTabIndex == 3
+                val hasLookBackground = isChatsTab || isSettingsTab
                 val openSos = { showEmergencySosSheet = true }
                 val openConnectHub = { showConnectHub = true }
 
                 Scaffold(
-                    containerColor = if (isChatsTab || p.isAero || p.isLiquidGlass) Color.Transparent else p.background,
+                    containerColor = if (hasLookBackground || p.isAero || p.isLiquidGlass) Color.Transparent else p.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -413,6 +416,7 @@ class MainActivity : FragmentActivity() {
                                 onOpenConnectHub = { showConnectHub = true },
                                 onOpenSosDrawer = openSos,
                                 mode = when {
+                                    isSettingsTab -> TopBarMode.WARNINGS_ONLY
                                     !isChatsTab -> TopBarMode.STANDARD
                                     isInsideChatThread && !isWideTablet -> TopBarMode.WARNINGS_ONLY
                                     else -> TopBarMode.CHAT_LIST
@@ -548,7 +552,7 @@ class MainActivity : FragmentActivity() {
                     },
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (isChatsTab) Modifier.chatBackground(look) else Modifier.aeroCanvasBackground(p)),
+                        .then(if (hasLookBackground) Modifier.chatBackground(look) else Modifier.aeroCanvasBackground(p)),
                 ) { innerPadding ->
                     Row(
                         modifier = Modifier
@@ -901,6 +905,9 @@ class MainActivity : FragmentActivity() {
                                     state = state,
                                     activeDestination = activeSettingsDest,
                                     onNavigate = { activeSettingsDest = it },
+                                    onOpenSos = openSos,
+                                    onOpenConnectHub = openConnectHub,
+                                    drawBackground = false,
                                     subScreenContent = { dest ->
                                         when (dest) {
                                             com.kostadinosk.pulsemesh.ui.screens.settings.SettingsDestination.APPEARANCE ->
