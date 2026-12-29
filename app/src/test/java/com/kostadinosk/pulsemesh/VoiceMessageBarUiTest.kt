@@ -27,12 +27,12 @@ class VoiceMessageBarUiTest {
     val compose = createComposeRule()
 
     private val events = mutableListOf<String>()
-    private val recording = DuplexCallState(isRecordingVoicemail = true, peerCallsign = "Maria", durationSeconds = 7)
+    private val recording = DuplexCallState(isRecordingVoicemail = true, voicemailMicOn = true, peerCallsign = "Maria", durationSeconds = 7)
 
-    private fun show(state: MeshUiState) = compose.setContent {
+    private fun show(state: MeshUiState, call: DuplexCallState = recording) = compose.setContent {
         PulseMeshTheme {
             PersistentMiniCallBar(
-                state = state, duplexCallState = recording,
+                state = state, duplexCallState = call,
                 onReturnToCallScreen = { events += "return" }, onToggleMute = { events += "mute" },
                 onAcceptCall = {}, onDeclineCall = {}, onEndCall = { events += "end" }
             )
@@ -56,6 +56,30 @@ class VoiceMessageBarUiTest {
         show(MeshUiState(selectedTabIndex = 3, appLanguage = "el"))
         compose.onNodeWithText("Φωνητικό μήνυμα, ανοιχτό μικρόφωνο").assertIsDisplayed()
         compose.onNodeWithContentDescription("Τερματισμός και αποστολή").assertIsDisplayed()
+    }
+
+    @Test
+    fun `after the capture stops the bar says so and still sends`() {
+        show(MeshUiState(selectedTabIndex = 1), recording.copy(voicemailMicOn = false, voicemailCaptureEnded = true, voiceFramesSent = 50))
+        compose.onNodeWithText("Recording stopped, microphone off").assertIsDisplayed()
+        compose.onNodeWithText("Voice message, microphone on").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Hang up and send").performClick()
+        assertEquals(listOf("end"), events)
+    }
+
+    @Test
+    fun `when nothing was recorded the bar offers only to close`() {
+        show(MeshUiState(selectedTabIndex = 1), recording.copy(voicemailMicOn = false, voicemailCaptureEnded = true))
+        compose.onNodeWithText("Nothing was recorded, microphone off").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Hang up and send").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close").performClick()
+        assertEquals(listOf("end"), events)
+    }
+
+    @Test
+    fun `before the microphone opens the bar does not say it is on`() {
+        show(MeshUiState(selectedTabIndex = 1), recording.copy(voicemailMicOn = false, durationSeconds = 0))
+        compose.onNodeWithText("Voice message, microphone off").assertIsDisplayed()
     }
 
     @Test

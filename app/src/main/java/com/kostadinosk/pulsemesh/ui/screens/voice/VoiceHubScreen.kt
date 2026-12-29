@@ -22,6 +22,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.kostadinosk.pulsemesh.mesh.PeerProximity
 import com.kostadinosk.pulsemesh.service.CallQualityMeter
 import com.kostadinosk.pulsemesh.ui.components.SosButton
+import com.kostadinosk.pulsemesh.ui.components.voiceMessageEndLabel
+import com.kostadinosk.pulsemesh.ui.components.voiceMessageStatus
 import com.kostadinosk.pulsemesh.ui.screens.ChatAvatar
 import com.kostadinosk.pulsemesh.ui.screens.EVERYONE_THREAD
 import com.kostadinosk.pulsemesh.ui.screens.chatName
@@ -1079,8 +1081,8 @@ private fun CallPage(
             }
             if (isVoiceMessage) {
                 Text(
-                    AppStrings.tr(lang, "Voice message, microphone on", "Φωνητικό μήνυμα, ανοιχτό μικρόφωνο"),
-                    color = tokens.statusDanger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+                    voiceMessageStatus(lang, call),
+                    color = if (call.voicemailMicOn) tokens.statusDanger else look.ink, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
                 )
             }
             Text(
@@ -1101,7 +1103,13 @@ private fun CallPage(
                 )
             }
             if (isVoiceMessage) {
-                NotePill { Text(call.voicemailPromptText, color = look.ink, fontSize = 13.sp, textAlign = TextAlign.Center) }
+                // The request to speak is only true while the recording can still take it.
+                val note = when {
+                    !call.voicemailCaptureEnded -> call.voicemailPromptText
+                    call.voiceFramesSent > 0 -> AppStrings.tr(lang, "Hang up to send what was recorded.", "Τερματίστε για να σταλεί ό,τι καταγράφηκε.")
+                    else -> ""
+                }
+                if (note.isNotBlank()) NotePill { Text(note, color = look.ink, fontSize = 13.sp, textAlign = TextAlign.Center) }
             } else if (state.unifiedCallState.privacy != CallPrivacy.NONE) {
                 NotePill { CallPrivacyLabel(state.unifiedCallState.privacy, lang) }
             }
@@ -1118,7 +1126,7 @@ private fun CallPage(
             when {
                 isVoiceMessage -> PhoneCircleActionButton(
                     icon = Icons.Default.CallEnd,
-                    label = AppStrings.tr(lang, "Hang up and send", "Τερματισμός και αποστολή"),
+                    label = voiceMessageEndLabel(lang, call),
                     containerColor = tokens.statusDanger,
                     contentColor = Color.White,
                     sizeDp = 72,

@@ -37,6 +37,19 @@ import com.kostadinosk.pulsemesh.service.DuplexCallState
 import com.kostadinosk.pulsemesh.ui.theme.*
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 
+/** What a voice message is doing, from the real state of the microphone. */
+internal fun voiceMessageStatus(lang: String, call: DuplexCallState): String = when {
+    call.voicemailMicOn -> tr(lang, "Voice message, microphone on", "Φωνητικό μήνυμα, ανοιχτό μικρόφωνο")
+    !call.voicemailCaptureEnded -> tr(lang, "Voice message, microphone off", "Φωνητικό μήνυμα, κλειστό μικρόφωνο")
+    call.voiceFramesSent > 0 -> tr(lang, "Recording stopped, microphone off", "Η εγγραφή σταμάτησε, κλειστό μικρόφωνο")
+    else -> tr(lang, "Nothing was recorded, microphone off", "Δεν καταγράφηκε τίποτα, κλειστό μικρόφωνο")
+}
+
+/** The label of the button that ends a voice message. It offers to send only when there is something. */
+internal fun voiceMessageEndLabel(lang: String, call: DuplexCallState): String =
+    if (call.voicemailCaptureEnded && call.voiceFramesSent == 0) tr(lang, "Close", "Κλείσιμο")
+    else tr(lang, "Hang up and send", "Τερματισμός και αποστολή")
+
 @Composable
 fun PersistentMiniCallBar(
     state: MeshUiState,
@@ -141,7 +154,7 @@ fun PersistentMiniCallBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isVoiceMessage) tr(state.appLanguage, "Voice message, microphone on", "Φωνητικό μήνυμα, ανοιχτό μικρόφωνο")
+                        text = if (isVoiceMessage) voiceMessageStatus(state.appLanguage, duplexCallState)
                         else CallTexts.of(state.unifiedCallState.privacy, state.appLanguage).ifBlank { tr(state.appLanguage, "Tap to open call view", "Πατήστε για την οθόνη κλήσης") },
                         color = accentColor,
                         fontSize = 10.sp,
@@ -221,7 +234,7 @@ fun PersistentMiniCallBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CallEnd,
-                            contentDescription = if (isVoiceMessage) tr(state.appLanguage, "Hang up and send", "Τερματισμός και αποστολή")
+                            contentDescription = if (isVoiceMessage) voiceMessageEndLabel(state.appLanguage, duplexCallState)
                             else tr(state.appLanguage, "End Call", "Τερματισμός κλήσης"),
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
@@ -237,7 +250,7 @@ fun PersistentMiniCallBar(
 private fun PreviewRecordingBar(lang: String) = PulseMeshTheme {
     PersistentMiniCallBar(
         MeshUiState(appLanguage = lang, selectedTabIndex = 1),
-        DuplexCallState(isRecordingVoicemail = true, peerCallsign = "Maria", durationSeconds = 7),
+        DuplexCallState(isRecordingVoicemail = true, voicemailMicOn = true, peerCallsign = "Maria", durationSeconds = 7),
         {}, {}, {}, {}, {}
     )
 }

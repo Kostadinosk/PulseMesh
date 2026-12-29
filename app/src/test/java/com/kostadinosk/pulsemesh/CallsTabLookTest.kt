@@ -164,7 +164,7 @@ class CallsTabLookTest {
     }
 
     @Test fun voiceMessageCanBeSeenAndSent() {
-        show(call = DuplexCallState(isRecordingVoicemail = true, peerNodeId = "0xA1", peerCallsign = "Maria", voicemailPromptText = "SPEAK YOUR MESSAGE"))
+        show(call = DuplexCallState(isRecordingVoicemail = true, voicemailMicOn = true, peerNodeId = "0xA1", peerCallsign = "Maria", voicemailPromptText = "SPEAK YOUR MESSAGE"))
         shown("SPEAK YOUR MESSAGE")
         shown("Hang up and send")
         tap("phone_call_end_btn")
@@ -179,4 +179,19 @@ class CallsTabLookTest {
         shown("Μέσω 1 άλλου κινητού")
         shown("Όχι κοντά")
     }
+
+    @Test fun stoppedVoiceMessageSaysSoAndStillSends() {
+        show(call = DuplexCallState(
+            isRecordingVoicemail = true, voicemailCaptureEnded = true, voiceFramesSent = 40,
+            peerNodeId = "0xA1", peerCallsign = "Maria", voicemailPromptText = "SPEAK YOUR MESSAGE"
+        ))
+        shown("Recording stopped, microphone off")
+        shown("Hang up to send what was recorded.")
+        compose.onNodeWithText("Voice message, microphone on").assertDoesNotExist()
+        compose.onNodeWithText("SPEAK YOUR MESSAGE").assertDoesNotExist()
+        shown("Hang up and send")
+        tap("phone_call_end_btn")
+        assertEquals(listOf("end"), events)
+    }
+
 }

@@ -68,6 +68,10 @@ data class DuplexCallState(
     val isCallAcceptAcked: Boolean = false,
     val isRecordingVoicemail: Boolean = false,
     val voicemailPromptText: String = "",
+    /** True only while a voice message is really being recorded from the microphone. */
+    val voicemailMicOn: Boolean = false,
+    /** The voice message will record no more; what it has can still be sent. */
+    val voicemailCaptureEnded: Boolean = false,
     /** Seconds since the other phone last sent sound (0 while sound is arriving). Informational; the call is never ended automatically. */
     val peerSilentSeconds: Int = 0
 )
@@ -371,88 +375,100 @@ class TacticalCallService(
             var sec = 0
             while (isActive && _callState.value.isRecordingVoicemail) {
                 delay(1000L)
+                // The timer is the length of what is recorded, so it only runs with the microphone.
+                if (!_callState.value.voicemailMicOn) continue
                 sec++
                 _callState.update { it.copy(durationSeconds = sec) }
             }
         }
 
         voicemailCaptureJob = scope.launch(Dispatchers.IO) {
-            // Wait 1.6s so the spoken TTS prompt finishes or clears its initial phrase before opening the mic
-            delay(1600L)
-            if (!isActive || !_callState.value.isRecordingVoicemail) return@launch
-            val hasMic = ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!hasMic || !isCapturePermitted()) return@launch
+            try {
+                // Wait 1.6s so the spoken TTS prompt finishes or clears its initial phrase before opening the mic
+                delay(1600L)
+                if (!isActive || !_callState.value.isRecordingVoicemail) return@launch
+                val hasMic = ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasMic || !isCapturePermitted()) return@launch
 
-            runCatching {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            }
-            val (rec, activeRate) = TacticalAudioService.createSafeAudioRecord()
-            if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
-                synchronized(audioRecordLock) {
-                    audioRecord = rec
+                runCatching {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
                 }
-                val audioEffects = TacticalAudioService.attachManagedAudioEffects(rec.audioSessionId)
-                try {
-                    rec.startRecording()
-                    val target8k = 800 // 100ms slices @ 8000 Hz
-                    val captureSamples = if (activeRate == 16000) target8k * 2 else target8k
-                    val rawBuf = ShortArray(captureSamples)
-                    var recordedSlices = 0
-                    // Allow up to 60 seconds (600 x 100ms slices) of voicemail recording until user hangs up
-                    while (isActive && _callState.value.isRecordingVoicemail && recordedSlices < 600 && isCapturePermitted()) {
-                        var totalRead = 0
-                        while (totalRead < captureSamples && isActive && _callState.value.isRecordingVoicemail) {
-                            val r = rec.read(rawBuf, totalRead, captureSamples - totalRead)
-                            if (r > 0) totalRead += r else break
-                        }
-                        if (totalRead >= captureSamples) {
-                            val shortBuf = if (activeRate == 16000) {
-                                TacticalAudioService.downsample16kHzTo8kHz(rawBuf, totalRead)
-                            } else {
-                                rawBuf
-                            }
-                            val validSamples = minOf(target8k, shortBuf.size)
-                            if (validSamples <= 0) continue
-                            TacticalAudioService.removeDcAndLowRumbleInPlace(shortBuf, validSamples)
-
-                            var maxPeak = 0
-                            var sumSq = 0.0
-                            for (i in 0 until validSamples) {
-                                val s = shortBuf[i].toInt()
-                                val absS = kotlin.math.abs(s)
-                                if (absS > maxPeak) maxPeak = absS
-                                sumSq += s.toDouble() * s.toDouble()
-                            }
-                            val rms = sqrt(sumSq / validSamples.coerceAtLeast(1))
-                            val rawNorm = (maxPeak / 16384.0).coerceIn(0.0, 1.0).toFloat()
-                            val peakNorm = if (rawNorm.isFinite()) rawNorm else 0f
-                            val db = if (rms > 1.0 && rms.isFinite()) (20.0 * kotlin.math.log10(rms / 32768.0)).toInt().coerceIn(-60, 0) else -60
-
-                            val muBytes = TacticalAudioService.encode160msVoiceMuLaw8kHz1280(shortBuf, validSamples)
-                            synchronized(voicemailBuffer) {
-                                voicemailBuffer.write(muBytes)
-                            }
-                            recordedSlices++
-                            _callState.update {
-                                it.copy(
-                                    audioLevelRms = peakNorm.coerceAtLeast(0.06f),
-                                    micLevelDb = db,
-                                    voiceFramesSent = recordedSlices,
-                                    isVoiceTransmitting = maxPeak > 250
-                                )
-                            }
-                        } else {
-                            delay(5L)
-                        }
+                val (rec, activeRate) = TacticalAudioService.createSafeAudioRecord()
+                if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
+                    synchronized(audioRecordLock) {
+                        audioRecord = rec
                     }
-                } catch (_: Throwable) {
-                    // Prevent mic HAL errors from crashing voicemail capture
-                } finally {
-                    audioEffects.release()
-                    releaseAudioRecordInstance(rec)
+                    val audioEffects = TacticalAudioService.attachManagedAudioEffects(rec.audioSessionId)
+                    try {
+                        rec.startRecording()
+                        _callState.update { it.copy(voicemailMicOn = true) }
+                        val target8k = 800 // 100ms slices @ 8000 Hz
+                        val captureSamples = if (activeRate == 16000) target8k * 2 else target8k
+                        val rawBuf = ShortArray(captureSamples)
+                        var recordedSlices = 0
+                        // Allow up to 60 seconds (600 x 100ms slices) of voicemail recording until user hangs up
+                        while (isActive && _callState.value.isRecordingVoicemail && recordedSlices < 600 && isCapturePermitted() && audioRecord === rec) {
+                            var totalRead = 0
+                            while (totalRead < captureSamples && isActive && _callState.value.isRecordingVoicemail) {
+                                val r = rec.read(rawBuf, totalRead, captureSamples - totalRead)
+                                if (r > 0) totalRead += r else break
+                            }
+                            if (totalRead >= captureSamples) {
+                                val shortBuf = if (activeRate == 16000) {
+                                    TacticalAudioService.downsample16kHzTo8kHz(rawBuf, totalRead)
+                                } else {
+                                    rawBuf
+                                }
+                                val validSamples = minOf(target8k, shortBuf.size)
+                                if (validSamples <= 0) continue
+                                TacticalAudioService.removeDcAndLowRumbleInPlace(shortBuf, validSamples)
+
+                                var maxPeak = 0
+                                var sumSq = 0.0
+                                for (i in 0 until validSamples) {
+                                    val s = shortBuf[i].toInt()
+                                    val absS = kotlin.math.abs(s)
+                                    if (absS > maxPeak) maxPeak = absS
+                                    sumSq += s.toDouble() * s.toDouble()
+                                }
+                                val rms = sqrt(sumSq / validSamples.coerceAtLeast(1))
+                                val rawNorm = (maxPeak / 16384.0).coerceIn(0.0, 1.0).toFloat()
+                                val peakNorm = if (rawNorm.isFinite()) rawNorm else 0f
+                                val db = if (rms > 1.0 && rms.isFinite()) (20.0 * kotlin.math.log10(rms / 32768.0)).toInt().coerceIn(-60, 0) else -60
+
+                                val muBytes = TacticalAudioService.encode160msVoiceMuLaw8kHz1280(shortBuf, validSamples)
+                                synchronized(voicemailBuffer) {
+                                    voicemailBuffer.write(muBytes)
+                                }
+                                recordedSlices++
+                                _callState.update {
+                                    it.copy(
+                                        audioLevelRms = peakNorm.coerceAtLeast(0.06f),
+                                        micLevelDb = db,
+                                        voiceFramesSent = recordedSlices,
+                                        isVoiceTransmitting = maxPeak > 250
+                                    )
+                                }
+                            } else {
+                                delay(5L)
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        // Prevent mic HAL errors from crashing voicemail capture
+                    } finally {
+                        audioEffects.release()
+                        releaseAudioRecordInstance(rec)
+                    }
+                }
+            } finally {
+                // However it ended, say so. A cancelled job is being replaced or hung up, which resets the state.
+                if (isActive) {
+                    _callState.update {
+                        if (it.isRecordingVoicemail) it.copy(voicemailMicOn = false, voicemailCaptureEnded = true, isVoiceTransmitting = false) else it
+                    }
                 }
             }
         }
