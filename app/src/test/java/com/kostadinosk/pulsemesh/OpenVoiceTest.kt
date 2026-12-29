@@ -3,8 +3,11 @@
 
 package com.kostadinosk.pulsemesh
 
+import com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
 import com.kostadinosk.pulsemesh.crypto.CallForm
 import com.kostadinosk.pulsemesh.crypto.CallWords
+import com.kostadinosk.pulsemesh.model.KeyNotice
 import com.kostadinosk.pulsemesh.model.CallPrivacy
 import com.kostadinosk.pulsemesh.service.CallSignalingState.IDLE
 import com.kostadinosk.pulsemesh.service.CallSignalingState.IN_CALL_ACTIVE
@@ -13,6 +16,8 @@ import com.kostadinosk.pulsemesh.service.CallSignalingState.RINGING_OUTGOING
 import com.kostadinosk.pulsemesh.service.SendProbe.Link
 import com.kostadinosk.pulsemesh.service.TacticalAudioService
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.acceptChangedPeerKey
+import com.kostadinosk.pulsemesh.viewmodel.safetyNumberOf
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -94,6 +99,83 @@ class OpenVoiceTest : CallTestBase() {
         vm.receive(a.signal("CALL_END", "END|OPEN"))
         assertEquals(IDLE, vm.phase)
         assertEquals(CallPrivacy.NONE, vm.privacy)
+    }
+
+    private fun claim(p: Phone, name: String, at: Long) = TacticalE2eeManager.signUsernameClaim(
+        UsernameClaimRecord(
+            username = name, displayName = name, nodeId = p.id, publicKeyBase64 = p.pk, saltHex = "", claimedAt = at
+        ),
+        p.keys.privateKeyBase64
+    )
+
+    /** 2.4.9 does not sign its invitation to a group call, and names this phone by the last four characters. */
+    private fun MeshViewModel.oldInvite(p: Phone, dst: String = "0x" + uiState.value.localNodeId.takeLast(4)) =
+        packet(p, "GROUP_CALL_INVITE", """{"callId":"gcall_1","participants":["A","B"]}""", dst = dst)
+
+    @Test fun unsignedInviteOf249RingsAsAnOpenCall() {
+        val vm = newViewModel()
+        val a = vm.contact()
+        vm.receive(vm.oldInvite(a.phone))
+        assertEquals(RINGING_INCOMING, vm.phase)
+        assertEquals(CallPrivacy.OPEN_NEARBY, vm.privacy)
+        assertFalse(vm.uiState.value.unifiedCallState.isE2eeVerified)
+        sent.clear()
+        vm.acceptDuplexCall()
+        idle()
+        assertEquals("ACCEPT|OPEN", awaitSignal("CALL_ACCEPT"))
+        assertEquals(emptyList<Any>(), sealedFrames(Link.WIFI))
+    }
+
+    @Test fun unsignedInviteIsNotTakenInTheNameOfAContactWhoIsTrustedOrPausedOrSigns() {
+        val vm = newViewModel()
+        val verified = vm.contact()
+        vm.prefs.markPeerExplicitlyVerified(verified.phone.id, true)
+        vm.receive(vm.oldInvite(verified.phone))
+        assertEquals("verified", IDLE, vm.phase)
+
+        val signs = vm.contact()
+        vm.prefs.setKnowsEncryptedCalls(signs.phone.pk)
+        vm.receive(vm.oldInvite(signs.phone))
+        assertEquals("has 2.5.0, which signs", IDLE, vm.phase)
+
+        val bob = phone()
+        val other = phone()
+        vm.receive(announce(bob))
+        assertTrue(vm.prefs.saveUsernameClaim(claim(bob, "bob", 1_000L)))
+        assertTrue(vm.acceptChangedPeerKey(bob.short, vm.safetyNumberOf(bob.short).key.orEmpty()))
+        idle()
+        vm.receive(announce(other))
+        assertTrue(vm.prefs.saveUsernameClaim(claim(other, "bob", 2_000L)))
+        vm.refreshConversationsList()
+        idle()
+        assertEquals(KeyNotice.PAUSED, vm.prefs.keyNotice(other.id))
+        vm.receive(vm.oldInvite(other))
+        assertEquals("paused", IDLE, vm.phase)
+    }
+
+    @Test fun unsignedInviteBringsNoKeyAndMustBeForThisPhone() {
+        val vm = newViewModel()
+        val a = vm.contact()
+        vm.receive(vm.oldInvite(a.phone, dst = "ALL"))
+        assertEquals("2.4.9 invites one phone at a time", IDLE, vm.phase)
+        val mallory = phone()
+        vm.receive(vm.oldInvite(a.phone).copy(senderPubKey = mallory.pk))
+        assertEquals(a.phone.pk, vm.prefs.getPeerPublicKey(a.phone.id))
+        assertEquals(KeyNotice.NONE, vm.prefs.keyNotice(a.phone.id))
+    }
+
+    @Test fun unsignedInviteLeavesAnEncryptedCallAlone() {
+        val vm = newViewModel()
+        val r = vm.calling()
+        val privacy = vm.privacy
+        sent.clear()
+        vm.receive(vm.oldInvite(r.phone), vm.oldInvite(phone()))
+        settle()
+        assertEquals(IN_CALL_ACTIVE, vm.phase)
+        assertEquals(privacy, vm.privacy)
+        assertEquals(emptyList<String>(), payloads("CALL_ACCEPT") + payloads("CALL_BUSY") + payloads("CALL_END"))
+        vm.receive(r.frame())
+        assertEquals("the keys are still those of the call", 1, vm.played)
     }
 
     @Test fun openRingComesFromBothVersions() {

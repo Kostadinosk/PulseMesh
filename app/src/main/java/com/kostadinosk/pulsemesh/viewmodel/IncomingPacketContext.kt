@@ -93,6 +93,9 @@ internal fun bridgedPresenceCopy(
     srcEphemeralId = ""
 )
 
+internal fun isUnsignedGroupInvite(packet: com.kostadinosk.pulsemesh.service.WireMeshPacket): Boolean =
+    packet.type == "GROUP_CALL_INVITE" && packet.headerSig.isBlank()
+
 /** Guards, signature checks and peer registration for an incoming packet. Null means the packet was dropped. */
 internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsemesh.service.WireMeshPacket): IncomingPacketContext? {
         val state = _uiState.value
@@ -129,10 +132,12 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             else allowance.allowFromSource(normSrc, fileLink.floodClock())
             if (!isAllowed) return null
         }
+        val isUnsignedInvite = isUnsignedGroupInvite(received)
         if (received.headerSig.isBlank() && SignedMeshPacketGuard.refusedWhenUnsigned(received.type)) {
             if (SignedMeshPacketGuard.requiresCallSignature(received.type)) {
                 // An unsigned ring, accept, hang-up or WebRTC signal could be forged by anyone who can reach us.
-                if (enforceCallSignatures) {
+                // 2.4.9 does not sign its group invitations. Whether one may ring is decided by its handler.
+                if (enforceCallSignatures && !isUnsignedInvite) {
                     ConnectionDoctor.logEvent(
                         ConnectionDoctor.Transport.CALL,
                         "CALL_SIG_MISSING",
@@ -176,7 +181,7 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
         val isConfirmedSource = sosSigner?.confirmed != false
         // The key of an SOS was decided with its signature: a relaying phone can change the attached one.
         val keyDecision = when {
-            sosSigner == null -> offerAttachedKey(received, who)
+            sosSigner == null -> if (isUnsignedInvite) null else offerAttachedKey(received, who)
             isConfirmedSource -> prefs.offerPeerPublicKey(who.id, sosSigner.key)
             else -> null
         }
@@ -412,7 +417,8 @@ internal fun MeshViewModel.buildIncomingContext(received: com.kostadinosk.pulsem
             )
 
         // An SOS signed with another key says nothing about the contact, so its row stays as it is.
-        if (isConfirmedSource) {
+        // Anyone can write an unsigned invitation, so it changes nothing about a contact.
+        if (isConfirmedSource && !isUnsignedInvite) {
             // An SOS proves itself above.
             val isBelieved = isSosFamily || takesPositionOf(received, who.id)
             registerOrUpdatePeerInstant(

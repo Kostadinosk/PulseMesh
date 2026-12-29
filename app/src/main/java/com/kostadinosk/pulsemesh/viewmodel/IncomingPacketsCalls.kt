@@ -79,6 +79,7 @@ internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
     val isForAll = isToEveryone(packet.dstNodeId)
     // An invitation to a group call has JSON as its text and is always open.
     val words = if (packet.type == "CALL_RING") CallWords.parse(packet.payload) else null
+    if (isUnsignedGroupInvite(packet) && !(isForMe && mayRingUnsigned(c.identityId))) return false
     if (isWithoutCalls()) {
         if (isForMe) {
             sendCallControlBurst(
@@ -109,6 +110,13 @@ internal fun MeshViewModel.handleCallRing(c: IncomingPacketContext): Boolean {
         }
     }
 }
+
+/**
+ * An unsigned invitation of 2.4.9 is not taken in the name of a contact who was verified or whose key is in question,
+ * nor of one who has 2.5.0, which signs.
+ */
+private fun MeshViewModel.mayRingUnsigned(id: String): Boolean = !hasKeyWarning(id) && !prefs.isPeerExplicitlyVerified(id) &&
+    prefs.getPeerPublicKey(id)?.let { prefs.knowsEncryptedCalls(it) } != true
 
 private fun MeshViewModel.isInCooldown(normSrc: String): Boolean {
     // 6-second post-action anti-bounce cooldown: suppress in-flight CALL_RING

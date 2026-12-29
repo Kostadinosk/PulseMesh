@@ -588,6 +588,8 @@ A browser on the hotspot page has no key that a phone could check, so there are 
 
 2.4.9 rings and answers with bare words, such as `RING`, and sends its sound in the clear. A 2.5.0 phone declines such a ring and ends a call that is answered in that way. The chat says that the contact needs 2.5.0. No sound is sent. Open calls and the walkie-talkie work between both versions.
 
+2.4.9 does not sign `GROUP_CALL_INVITE`, the invitation to a group call with picked people. A 2.5.0 phone lets an unsigned one ring only if it is addressed to that phone, and only as an open, unencrypted call with the open label. The key, name and position it carries change nothing about a contact. It does not ring in the name of a contact who was verified, whose key is in question, or who has signed a `PMC1` or `PMW1` signal, and it does nothing while there is another call. Anyone who can send packets can forge such an invitation. An unsigned `CALL_INVITE` is dropped.
+
 Because 2.5.0 answers an old phone with a signed bare word, and the signature does not cover the destination, somebody in between could send that word on to another 2.5.0 phone that is ringing the same person. So a phone remembers, for each identity key, that it has signed a `PMC1` or `PMW1` signal, and from then on ignores bare words under that key outside open calls.
 
 ### 11.9 Limits

@@ -346,10 +346,10 @@ class CallSignalAuthTest : CallTestBase() {
         }
         val vm = newViewModel()
         val p = phone()
-        val invite = packet(p, "GROUP_CALL_INVITE", """{"callId":"gcall_1"}""", dst = vm.uiState.value.localNodeId)
+        val invite = packet(p, "CALL_INVITE", """{"callId":"gcall_1"}""", dst = vm.uiState.value.localNodeId)
         vm.receive(invite)
         assertEquals("unsigned", IDLE, vm.phase)
-        vm.receive(invite.copy(packetId = "signed").signedBy(p))
+        vm.receive(invite.copy(packetId = "signed", type = "GROUP_CALL_INVITE").signedBy(p))
         assertEquals(RINGING_INCOMING, vm.phase)
     }
 
