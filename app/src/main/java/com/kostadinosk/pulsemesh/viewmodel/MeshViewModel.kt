@@ -33,7 +33,6 @@ import com.kostadinosk.pulsemesh.util.DetectedHardwareInfo
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.util.HardwareDetector
 import com.kostadinosk.pulsemesh.util.HardwareMismatchReport
-import com.kostadinosk.pulsemesh.util.RootDetector
 import com.kostadinosk.pulsemesh.service.HybridAutoModePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -3773,31 +3772,11 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         triggerHaptic(30)
     }
 
-    fun setHotspotAutoPopupEnabled(enabled: Boolean) {
-        prefs.isHotspotAutoPopupEnabled = enabled
-        autoHotspotNegotiator.setAutoHotspotPopupEnabled(enabled)
-        _uiState.update {
-            it.copy(
-                isHotspotAutoPopupEnabled = enabled,
-                pendingHotspotPrompt = if (!enabled) null else it.pendingHotspotPrompt
-            )
-        }
-        triggerHaptic(30)
-    }
+    fun setHotspotAutoPopupEnabled(enabled: Boolean) = setHotspotAutoPopupEnabledImpl(enabled)
 
-    fun dismissHotspotPrompt() {
-        autoHotspotNegotiator.dismissHotspotPrompt()
-        notificationManager.clearWifiInviteNotification()
-        _uiState.update { it.copy(pendingHotspotPrompt = null) }
-        triggerHaptic(20)
-    }
+    fun dismissHotspotPrompt() = dismissHotspotPromptImpl()
 
-    fun confirmHotspotPromptJoin() {
-        autoHotspotNegotiator.confirmHotspotPromptJoin()
-        notificationManager.clearWifiInviteNotification()
-        _uiState.update { it.copy(pendingHotspotPrompt = null) }
-        triggerHaptic(40)
-    }
+    fun confirmHotspotPromptJoin() = confirmHotspotPromptJoinImpl()
 
     fun connectPeerViaWifi(peerId: String) {
         val normPeer = normalizeId(peerId)
@@ -3994,43 +3973,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         return removed
     }
 
-    fun verifyRootStatus() {
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isRootVerifying = true) }
-            val probe = RootDetector.checkRootAccess()
-            if (probe.isRooted && !rootRadioBoostApplied) {
-                rootRadioBoostApplied = true
-                runCatching {
-                    val proc = Runtime.getRuntime().exec(
-                        arrayOf(
-                            "su",
-                            "-c",
-                            "settings put global ble_scan_always_enabled 1; iw dev wlan0 set power_save off"
-                        )
-                    )
-                    proc.waitFor()
-                }
-            }
-            _uiState.update { current ->
-                val newTxPower = if (probe.isRooted) "OS Radio (Root uid=0)" else "Standard OS Radio"
-                current.copy(
-                    isRootVerifying = false,
-                    isRootGranted = probe.isRooted,
-                    rootStatusMessage = if (probe.isRooted) {
-                        say("Root Verified (${probe.rootType}) — uid=0(root) active (Wi-Fi power_save disabled).", "Το root επιβεβαιώθηκε (${probe.rootType}): uid=0(root) ενεργό (η εξοικονόμηση Wi-Fi απενεργοποιήθηκε).")
-                    } else {
-                        say("Standard Unrooted Android Mode — All PulseMesh transports operate natively without root.", "Κανονική λειτουργία Android χωρίς root: όλοι οι τρόποι μετάδοσης λειτουργούν χωρίς root.")
-                    },
-                    rootProbeLogs = probe.probeLogs,
-                    txPowerDesc = newTxPower,
-                    rangeMultiplier = 1.0f,
-                    wifiBeaconStuffingEnabled = false,
-                    unthrottledScanEnabled = false,
-                    systemlessMountEnabled = false
-                )
-            }
-        }
-    }
+    fun verifyRootStatus() = verifyRootStatusImpl()
 
     fun toggleWifiAware() {
         if (!isWifiAwareHardwareSupported()) {

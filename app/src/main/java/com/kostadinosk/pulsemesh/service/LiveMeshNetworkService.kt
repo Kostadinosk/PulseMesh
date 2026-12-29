@@ -102,7 +102,7 @@ class LiveMeshNetworkService(
                 } else {
                     onRealtimeSignalReceived?.invoke(obj)
                 }
-            }
+            }.onFailure { ConnectionDoctor.logFailure("RELAY_RECEIVE_FAILED", it) }
         },
         onBinaryMessage = { bytes ->
             onRealtimeBinaryFrameReceived?.invoke(bytes)
@@ -128,7 +128,7 @@ class LiveMeshNetworkService(
                     channelRx.incrementAndGet()
                     parseIncomingRelayLine(JSONObject().put("event", "message").put("message", obj.optString("envelope")).toString())
                 }
-            }
+            }.onFailure { ConnectionDoctor.logFailure("RELAY_RECEIVE_FAILED", it) }
         },
         onBinaryMessage = { }
     )
@@ -315,7 +315,7 @@ class LiveMeshNetworkService(
                 generalInternetCallback = netCb
                 cm.registerNetworkCallback(netReq, netCb)
             }
-        }
+        }.onFailure { ConnectionDoctor.logFailure("RELAY_BIND_FAILED", it) }
     }
 
     private fun releaseCellularNetworkBinding() {
@@ -338,7 +338,8 @@ class LiveMeshNetworkService(
             val cellNet = cellularNetwork
             if (cellNet != null) {
                 com.kostadinosk.pulsemesh.util.NetworkGuard.requireNonLoopback(url.host)
-                val bound = runCatching { cellNet.openConnection(url) as? HttpURLConnection }.getOrNull()
+                val bound = runCatching { cellNet.openConnection(url) as? HttpURLConnection }
+                    .onFailure { ConnectionDoctor.logFailure("RELAY_BIND_FAILED", it) }.getOrNull()
                 if (bound != null) return bound
             }
         }
@@ -618,7 +619,8 @@ class LiveMeshNetworkService(
                         .toString()
                     if (runCatching { channelClient.sendText(wsFrame) }.getOrDefault(false)) channelTx.incrementAndGet()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_SEND_FAILED", e)
                 // Silent catch for offline / pure RF environments
             }
         }
@@ -667,7 +669,8 @@ class LiveMeshNetworkService(
                         .toString()
                     if (runCatching { channelClient.sendText(wsFrame) }.getOrDefault(false)) channelTx.incrementAndGet()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_SEND_FAILED", e)
                 // Ignore transient frame drop
             }
         }
@@ -834,7 +837,8 @@ class LiveMeshNetworkService(
             )
 
             _incomingPackets.emit(packet)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_RECEIVE_FAILED", e)
             // Ignore malformed line
         }
     }
@@ -876,7 +880,7 @@ class LiveMeshNetworkService(
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 JSONObject(body).optString("nonce", "").ifBlank { null }
             }
-        }.getOrNull()
+        }.onFailure { ConnectionDoctor.logFailure("RELAY_NONCE_FAILED", it) }.getOrNull()
     }
 
     suspend fun fetchVaultWithUnlockProof(
@@ -917,7 +921,7 @@ class LiveMeshNetworkService(
                     recoveryVault = respObj.optString("recoveryVault", publicClaim.recoveryVault)
                 )
             }
-        }.getOrNull()
+        }.onFailure { ConnectionDoctor.logFailure("RELAY_VAULT_FAILED", it) }.getOrNull()
     }
 
     suspend fun fetchTurnCredentials(allowDirectLookup: Boolean = false): List<TurnIceServer> =
@@ -967,6 +971,7 @@ class LiveMeshNetworkService(
                     servers
                 }
             }.getOrElse {
+                ConnectionDoctor.logFailure("RELAY_TURN_FAILED", it)
                 listOf(TurnIceServer(listOf("stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302")))
             }
         }
@@ -1050,7 +1055,8 @@ class LiveMeshNetworkService(
                             else -> UsernameClaimLookupResult(false, null)
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_LOOKUP_FAILED", e)
                     UsernameClaimLookupResult(false, null)
                 }
             }
@@ -1104,7 +1110,8 @@ class LiveMeshNetworkService(
                         else -> UsernameClaimPublishResult(false, false, false)
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_PUBLISH_FAILED", e)
                 UsernameClaimPublishResult(false, false, false)
             }
         }
@@ -1152,7 +1159,7 @@ class LiveMeshNetworkService(
                 }
                 conn.responseCode in 200..299
             }
-        }.getOrDefault(false)
+        }.onFailure { ConnectionDoctor.logFailure("RELAY_DELETE_FAILED", it) }.getOrDefault(false)
     }
 
     /**
@@ -1194,7 +1201,8 @@ class LiveMeshNetworkService(
                     }
                     conn.responseCode in 200..299
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_BACKUP_SEND_FAILED", e)
                 false
             }
         }
@@ -1242,7 +1250,8 @@ class LiveMeshNetworkService(
                     val blob = JSONObject(body).optString("backupBlob", "").trim()
                     blob.takeIf { it.startsWith("PMB1:") }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_BACKUP_FETCH_FAILED", e)
                 null
             }
         }
@@ -1311,11 +1320,14 @@ class LiveMeshNetworkService(
                         }
                         conn.responseCode
                     }
-                }.getOrNull()
+                }.onFailure { ConnectionDoctor.logFailure("RELAY_SEND_FAILED", it) }.getOrNull()
                 if (storedCode != null && storedCode in 200..299) {
                     runCatching { onDirectPacketStored(packet.packetId) }
+                } else if (storedCode != null) {
+                    ConnectionDoctor.logRepeating("RELAY_SEND_FAILED", "http=$storedCode")
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_SEND_FAILED", e)
                 // Silent catch for offline environments
             }
         }
@@ -1390,7 +1402,8 @@ class LiveMeshNetworkService(
                 val ackUpTo = if (heldFrom > 0L && heldRows <= MAX_HELD_INBOX_ROWS) minOf(maxId, heldFrom - 1) else maxId
                 if (ackUpTo > 0L) ackCustomRelayInbox(customBase, myUsername, ackUpTo)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_POLL_FAILED", e)
         } finally {
             runCatching { conn?.disconnect() }
             if (activeInboxHttpConnection === conn) {
@@ -1429,7 +1442,8 @@ class LiveMeshNetworkService(
                 it.flush()
             }
             conn.responseCode
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_ACK_FAILED", e)
         } finally {
             runCatching { conn?.disconnect() }
         }
@@ -1443,7 +1457,8 @@ class LiveMeshNetworkService(
             val rawMessageStr = outer.optString("message", "")
             if (rawMessageStr.isBlank()) return
             processDecryptedUsernameEnvelope(rawMessageStr, myUsername)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_RECEIVE_FAILED", e)
         }
     }
 
@@ -1505,7 +1520,8 @@ class LiveMeshNetworkService(
                 headerSig = inner.optString("sig", "")
             )
             _incomingPackets.emit(packet)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+                ConnectionDoctor.logFailure("RELAY_RECEIVE_FAILED", e)
         }
     }
 }

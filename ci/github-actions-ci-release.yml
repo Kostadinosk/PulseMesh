@@ -53,6 +53,10 @@ jobs:
       - name: Docs check
         run: if [ -f ci/check-docs.mjs ]; then node ci/check-docs.mjs; fi
 
+      # Fails when MeshViewModel grows or there are more runCatching, silent catches or untranslated texts.
+      - name: Maintainability ratchet
+        run: node ci/ratchet.mjs
+
       - name: Grant Gradle wrapper execute permission
         run: chmod +x gradlew
 

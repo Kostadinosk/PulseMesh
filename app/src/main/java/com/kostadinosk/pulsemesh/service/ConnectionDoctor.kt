@@ -48,6 +48,27 @@ object ConnectionDoctor {
         record(transport.name, code, detail, nowMs)
     }
 
+    private const val FAILURE_REPEAT_MS = 30_000L
+    private val lastFailureMs = HashMap<String, Long>()
+
+    /**
+     * A relay step that threw. Only the code and the exception class are kept: messages can name a user or a URL.
+     * A repeat within [FAILURE_REPEAT_MS] is dropped, so that a dead network does not push everything else out.
+     */
+    fun logFailure(code: String, error: Throwable, nowMs: Long = System.currentTimeMillis()) {
+        if (error is java.util.concurrent.CancellationException) return
+        logRepeating(code, error.javaClass.simpleName, nowMs)
+    }
+
+    fun logRepeating(code: String, detail: String, nowMs: Long = System.currentTimeMillis()) {
+        synchronized(lock) {
+            val last = lastFailureMs["$code $detail"]
+            if (last != null && nowMs - last in 0 until FAILURE_REPEAT_MS) return
+            lastFailureMs["$code $detail"] = nowMs
+        }
+        logEvent(Transport.RELAY, code, detail, nowMs)
+    }
+
     fun record(transport: String, code: String, detail: String = "", nowMs: Long = System.currentTimeMillis()) {
         val safeDetail = detail
             .replace(Regex("PV[23]:\\S+"), "[REDACTED_VAULT]")
@@ -197,6 +218,7 @@ object ConnectionDoctor {
             v2Scans.clear()
             legacyScans.clear()
             unresolvedScans.clear()
+            lastFailureMs.clear()
             _snapshot.value = ConnectionDoctorSnapshot()
         }
     }

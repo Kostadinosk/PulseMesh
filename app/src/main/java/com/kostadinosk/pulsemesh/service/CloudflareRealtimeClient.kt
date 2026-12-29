@@ -8,6 +8,7 @@ import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -143,6 +144,7 @@ class CloudflareRealtimeClient(
             val net = boundNetwork()
             if (net != null) {
                 runCatching { net.bindSocket(rawSocket) }
+                    .onFailure { ConnectionDoctor.logFailure("RELAY_BIND_FAILED", it) }
             }
             rawSocket.connect(InetSocketAddress(host, port), 8_000)
             rawSocket.soTimeout = RealtimeBackoffPolicy.KEEPALIVE_IDLE_MS.toInt()
@@ -246,8 +248,11 @@ class CloudflareRealtimeClient(
                     0x9 -> writeFrame(0xA, payload) // Pong
                 }
             }
-        } catch (_: Exception) {
-            // Connection dropped or unreachable; outer loop applies backoff
+        } catch (e: Exception) {
+            // Connection dropped or unreachable; outer loop applies backoff. Not logged when stop() closed it.
+            if (currentCoroutineContext().isActive) {
+                ConnectionDoctor.logFailure(if (connectedOnce) "RELAY_SOCKET_LOST" else "RELAY_CONNECT_FAILED", e)
+            }
         } finally {
             closeActiveSocket()
         }
@@ -297,7 +302,8 @@ class CloudflareRealtimeClient(
                 out.flush()
             }
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            ConnectionDoctor.logFailure("RELAY_SEND_FAILED", e)
             false
         }
     }

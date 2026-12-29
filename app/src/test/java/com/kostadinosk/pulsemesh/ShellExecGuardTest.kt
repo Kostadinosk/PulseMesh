@@ -15,6 +15,6 @@ class ShellExecGuardTest {
         val users = File("src/main/java").walkTopDown()
             .filter { it.extension == "kt" && pattern.containsMatchIn(it.readText()) }
             .map { it.name }.toSet()
-        assertEquals(setOf("RootDetector.kt", "MeshViewModel.kt"), users)
+        assertEquals(setOf("RootDetector.kt", "VmHotspotOps.kt"), users)
     }
 }
