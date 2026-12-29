@@ -28,6 +28,20 @@ All notable changes to PulseMesh are documented in this file.
 - **Web app:** you can cancel your SOS, and it follows when someone cancels theirs. An SOS no longer covers the buttons of a call, and a copy of one does not alert twice. An unsigned SOS cannot replace a signed one, only the sender can cancel their SOS, and a cancelled one does not return.
 - **Web app:** the walkie-talkie goes quiet when a private call starts, plays a voice once when it arrives both ways, and a clip being sent can be stopped.
 
+### Also in this release
+- **New look** for the chat screens in five styles, a new app icon, plainer words, and a new website. The "Voice" tab is now "Calls".
+- **Greek** on the main screens, settings and the web app.
+- **Files and photos** in private and group chats are encrypted. They go only between phones that reach each other directly (Bluetooth up to 2 MB, Wi-Fi up to 32 MB), not over the internet. They are refused in the #TacNet-Encrypted channel.
+- **Contacts:** a changed key is shown, sending to a verified contact pauses until you check it, and safety numbers now match on both phones.
+- **Groups:** changes are checked against members' keys. An invitation from an older version waits for you to accept it.
+- **Messages:** edits, unsends and read receipts are proven. Older versions ignore edits and unsends from 2.5.0, and their messages do not show as read. Older messages can be loaded in a long chat.
+- **SOS:** the signed position is used, clearing needs the sender, and the web app and hotspot page show and clear alerts.
+- **Location** stays out of the public relay room, except in what you send on purpose.
+- **Accounts:** a Recovery Key signs in a new device, and a phone with a replaced key no longer overwrites the account backup.
+- **Duress PIN:** it wipes from the lock screen when App Lock has a PIN. A duress PIN set in an older version may be turned off and must then be set again.
+- **Removed:** decoy mode.
+- **Relay:** stricter checks on account changes, limits per network, no stored IP addresses.
+
 ## [2.4.9] - 2026-12-15
 
 ### Added

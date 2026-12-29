@@ -1,0 +1,5 @@
+• Calls with one contact are encrypted. Both sides need 2.5.0.
+• Files and photos in private and group chats are encrypted and go only to phones nearby (2 MB Bluetooth, 32 MB Wi-Fi).
+• Safer contacts, groups, edits and unsends.
+• New look in five styles, more Greek.
+• Decoy mode is removed. If you use a duress PIN, check it in Settings.

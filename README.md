@@ -6,8 +6,8 @@
 
 **Off-Grid Peer-to-Peer Android Mesh Messenger, Full-Duplex Voice Communicator & Tactical Offline Map**
 
-[![Release](https://img.shields.io/github/v/release/Kostadinosk/PulseMesh?style=flat-square&logo=github&label=Release&color=19E68C)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.4.9)
-[![Platform](https://img.shields.io/badge/Android%20%2B%20iPhone%20PWA-API%2024--36%20%7C%20iOS%20Safari-38CFFF?style=flat-square&logo=android&logoColor=white)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.4.9)
+[![Release](https://img.shields.io/github/v/release/Kostadinosk/PulseMesh?style=flat-square&logo=github&label=Release&color=19E68C)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.5.0)
+[![Platform](https://img.shields.io/badge/Android%20%2B%20iPhone%20PWA-API%2024--36%20%7C%20iOS%20Safari-38CFFF?style=flat-square&logo=android&logoColor=white)](https://github.com/Kostadinosk/PulseMesh/releases/tag/v2.5.0)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://github.com/Kostadinosk/PulseMesh)
 [![Encryption](https://img.shields.io/badge/Crypto-PMDR3%20Double%20Ratchet%20%2B%20AES--256--GCM-FFB02E?style=flat-square)](docs/PROTOCOL.md)
 [![Audit Status](https://img.shields.io/badge/Audit-Not%20Independently%20Audited-E67E22?style=flat-square)](docs/THREAT_MODEL.md)
@@ -17,8 +17,8 @@
 
 [**Live Website**](https://kostadinosk.github.io/PulseMesh/) &bull;
 [**iPhone PWA & Web Node**](https://kostadinosk.github.io/PulseMesh/web/) &bull;
-[**Download Full APK (v2.4.9)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.4.9/app-full-release.apk) &bull;
-[**Download Lite APK (v2.4.9)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.4.9/app-lite-release.apk) &bull;
+[**Download Full APK (v2.5.0)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.5.0/app-full-release.apk) &bull;
+[**Download Lite APK (v2.5.0)**](https://github.com/Kostadinosk/PulseMesh/releases/download/v2.5.0/app-lite-release.apk) &bull;
 [**Protocol Spec**](docs/PROTOCOL.md) &bull;
 [**Threat Model**](docs/THREAT_MODEL.md) &bull;
 [**Security Policy**](SECURITY.md)
@@ -40,7 +40,7 @@
 
 ---
 
-## What's new in 2.5.0 (not released yet)
+## What's new in 2.5.0
 
 - **Calls with one contact are encrypted**, or they do not connect. Both sides need 2.5.0. Group calls and the walkie-talkie are open to whoever receives them.
 - **Files and photos in private and group chats are encrypted.** They go only between phones that reach each other over Bluetooth or Wi-Fi.
@@ -80,7 +80,7 @@
 
 Full list: [CHANGELOG.md](CHANGELOG.md).
 
-## Key Features (v2.4.9)
+## Key Features (v2.5.0)
 
 | Module | Highlights |
 | :--- | :--- |
