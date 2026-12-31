@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
@@ -81,7 +83,7 @@ import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
 import com.kostadinosk.pulsemesh.ui.theme.ChatLook
 import com.kostadinosk.pulsemesh.ui.theme.chatLook
-import com.kostadinosk.pulsemesh.ui.theme.sheen
+import com.kostadinosk.pulsemesh.ui.theme.danger
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -96,9 +98,9 @@ import kotlin.math.sin
 enum class TopBarMode {
     /** Status pill, connect hub and SOS, on the Map, Calls and Settings tabs. */
     STANDARD,
-    /** The title of the chat list with SOS. Connect & Share is under "New chat". */
+    /** The title of the chat list with search and SOS, and who is in reach. Connect & Share is under "New chat". */
     CHAT_LIST,
-    /** Inside a chat, which has its own header: only the SOS warning stays. */
+    /** Where the screen has its own header: only the SOS warning and missing permissions show here. */
     WARNINGS_ONLY
 }
 
@@ -122,7 +124,11 @@ fun PulseMeshTopBar(
     onOpenConnectHub: () -> Unit = onAutoConnectHotspot,
     onOpenSosDrawer: () -> Unit = onToggleSos,
     modifier: Modifier = Modifier,
-    mode: TopBarMode = TopBarMode.STANDARD
+    mode: TopBarMode = TopBarMode.STANDARD,
+    onSearch: (() -> Unit)? = null,
+    isSearchOpen: Boolean = false,
+    bluetoothOff: Boolean = false,
+    onTurnOnBluetooth: () -> Unit = {}
 ) {
     val tokens = LocalPulseTokens.current
     val glass = LocalGlassTokens.current
@@ -276,18 +282,41 @@ fun PulseMeshTopBar(
             }
         }
 
-        // Inside a chat on a phone only warnings and the link status stay above the chat header.
+        // The connection details stay one tap away in the reach row of the chat list; here they come with a warning.
         if (mode == TopBarMode.WARNINGS_ONLY) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(modifier = Modifier.weight(1f)) { statusLine(chatLook()) }
-                if (!state.hasRequiredPermissions && state.showPermissionsBanner) {
+            if (!state.hasRequiredPermissions && state.showPermissionsBanner) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) { statusLine(chatLook()) }
                     GrantButton(state, onRequestPermissions)
                 }
             }
+            return@Column
+        }
+
+        if (mode == TopBarMode.CHAT_LIST) {
+            ScreenHeader(tr(state.appLanguage, "Chats", "Συνομιλίες"), state, onOpenSosDrawer) {
+                if (onSearch != null) {
+                    RoundButton(
+                        icon = if (isSearchOpen) Icons.Default.Close else Icons.Default.Search,
+                        label = if (isSearchOpen) tr(state.appLanguage, "Close search", "Κλείσιμο αναζήτησης")
+                        else tr(state.appLanguage, "Search chats and people", "Αναζήτηση συνομιλιών και ατόμων"),
+                        onClick = onSearch,
+                        modifier = Modifier.testTag("chat_open_search")
+                    )
+                }
+            }
+            ReachRow(
+                state = state,
+                onOpen = onOpenTelemetryDrawer,
+                modifier = Modifier.padding(start = PanelMargin, end = PanelMargin, bottom = PanelGap),
+                bluetoothOff = bluetoothOff,
+                onTurnOnBluetooth = onTurnOnBluetooth,
+                onRequestPermissions = onRequestPermissions
+            )
             return@Column
         }
 
@@ -300,28 +329,6 @@ fun PulseMeshTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            if (mode == TopBarMode.CHAT_LIST) {
-                val look = chatLook()
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = AppStrings.tr(state.appLanguage, "Chats", "Συνομιλίες"),
-                        color = look.ink,
-                        fontFamily = FontFamily.SansSerif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 26.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    statusLine(look)
-                }
-                if (!state.hasRequiredPermissions && state.showPermissionsBanner) {
-                    GrantButton(state, onRequestPermissions)
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                SosButton(state, onOpenSosDrawer, shape = look.shape)
-                return@Row
-            }
-
             Surface(
                 color = p.surface,
                 shape = tokens.pillShape,
@@ -412,8 +419,6 @@ fun PulseMeshTopBar(
             }
         }
 
-        if (mode == TopBarMode.CHAT_LIST) return@Column
-
         // Subtle live RF Mesh Heartbeat Ribbon
         val packetEnergy = remember { Animatable(0.2f) }
         val totalPackets = state.txFramesCount + state.rxFramesCount
@@ -480,31 +485,23 @@ fun PulseMeshTopBar(
     }
 }
 
-/** The always-visible SOS trigger: fixed high-contrast red (>= 7:1) and a 1.5 s hold guard. */
+/** The always-visible SOS trigger, in the red of the chosen style, with a 1.5 s hold guard: 44 dp to see, 48 dp to touch. */
 @Composable
 internal fun SosButton(
     state: MeshUiState,
     onOpenSosDrawer: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = LocalPulseTokens.current.pillShape,
+    shape: Shape = chatLook().buttonShape,
     horizontalPadding: Dp = 16.dp
 ) {
-    val tokens = LocalPulseTokens.current
-    val glass = LocalGlassTokens.current
-    // Single always-visible SOS trigger: fixed high-contrast red (>= 7:1) + 1.5s hold guard
     val holdProgress = remember { Animatable(0f) }
     val holdScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val sosSolidRed = glass.emergencySolidRed
-    Surface(
-        color = sosSolidRed,
-        shape = shape,
-        border = BorderStroke(1.5.dp, glass.emergencyOnRed.copy(alpha = 0.85f)),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
-            .sheen(chatLook(), shape)
-            .clip(shape)
             .semantics {
                 contentDescription = if (state.isSosActive) {
                     tr(state.appLanguage, "SOS active. Tap to manage or stop SOS.", "Το SOS είναι ενεργό. Πατήστε για διαχείριση ή διακοπή.")
@@ -546,7 +543,10 @@ internal fun SosButton(
             .testTag("top_bar_sos_btn")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 12.dp),
+            modifier = Modifier
+                .heightIn(min = 44.dp)
+                .danger(chatLook(), shape)
+                .padding(horizontal = horizontalPadding, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -561,10 +561,12 @@ internal fun SosButton(
             }
             Text(
                 text = "SOS",
-                color = glass.emergencyOnRed,
-                fontFamily = tokens.labelFontFamily,
+                color = Color.White,
+                fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 12.sp
+                fontSize = 15.sp,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.settings
 
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.theme.DepthButton as Button
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -78,6 +79,7 @@ fun UpdatesDataSettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalBarInset.current)
             .padding(16.dp)
             .testTag("updates_data_settings_screen"),
         verticalArrangement = Arrangement.spacedBy(16.dp)

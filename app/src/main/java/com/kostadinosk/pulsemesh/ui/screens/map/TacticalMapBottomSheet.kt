@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.map
 
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.theme.raised
 import com.kostadinosk.pulsemesh.ui.theme.glossy
 import com.kostadinosk.pulsemesh.ui.theme.glassBar
@@ -156,6 +157,7 @@ fun MapBottomSheet(
         modifier = modifier
             .fillMaxWidth()
             .glassBar(look, look.sheetShape)
+            .padding(bottom = LocalBarInset.current)
             .then(if (collapsible) Modifier.heightIn(max = openMaxHeight).verticalScroll(rememberScrollState()) else Modifier)
             .testTag("map_3state_bottom_sheet")
     ) {

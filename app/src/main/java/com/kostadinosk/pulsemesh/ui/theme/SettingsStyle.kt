@@ -7,7 +7,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 
@@ -26,17 +25,17 @@ fun SettingsStyle(content: @Composable () -> Unit) {
     val tokens = LocalPulseTokens.current
     val palette = tokens.palette.copy(
         background = look.base.last(), card = look.panel, surface = look.panel, surfaceVariant = look.field,
-        border = look.line, textPrimary = look.ink, textSecondary = look.muted, textMuted = look.muted,
+        border = look.hairline, textPrimary = look.ink, textSecondary = look.muted, textMuted = look.muted,
         topBarBg = look.nav
     )
     val scheme = MaterialTheme.colorScheme.copy(
-        primary = look.accent, onPrimary = if (look.accent.luminance() > 0.35f) Color.Black else Color.White,
+        primary = look.accent, onPrimary = look.onAccent,
         background = look.base.last(), onBackground = look.ink, surface = look.panel, onSurface = look.ink,
-        surfaceVariant = look.field, onSurfaceVariant = look.muted, outline = look.muted, outlineVariant = look.line
+        surfaceVariant = look.field, onSurfaceVariant = look.muted, outline = look.muted, outlineVariant = look.hairline
     )
     CompositionLocalProvider(
         LocalPulseTokens provides tokens.copy(
-            palette = palette, accentPrimary = look.accent, cardShape = look.shape, buttonShape = look.shape,
+            palette = palette, accentPrimary = look.accent, cardShape = look.panelShape, buttonShape = look.shape,
             sheetShape = look.sheetShape, borderWidth = max(look.borderWidth, 0.75.dp), useMonospaceLabels = false
         ),
         LocalPulsePalette provides palette

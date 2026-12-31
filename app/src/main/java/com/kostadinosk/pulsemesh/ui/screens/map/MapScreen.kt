@@ -61,6 +61,7 @@ import com.kostadinosk.pulsemesh.map.MapLayerStyle
 import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.model.MeshNode
 import com.kostadinosk.pulsemesh.model.WaypointType
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.components.SosButton
 import com.kostadinosk.pulsemesh.ui.components.TacticalMap
 import com.kostadinosk.pulsemesh.ui.components.TacticalMapController
@@ -106,7 +107,7 @@ fun MapTopBar(state: MeshUiState, onOpenSosDrawer: () -> Unit, modifier: Modifie
             color = look.ink, fontWeight = FontWeight.Bold, fontSize = 26.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
         )
-        SosButton(state, onOpenSosDrawer, shape = look.shape)
+        SosButton(state, onOpenSosDrawer)
     }
 }
 
@@ -135,10 +136,13 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
     BoxWithConstraints(modifier = modifier.fillMaxSize().testTag("map_screen")) {
         // The sheet never takes so much that the map is gone. When there is little height (a phone on its
         // side, or warnings above), it goes beside a wide map, and under a narrow one it starts closed.
-        val sheetBeside = maxWidth >= 600.dp && maxHeight < 480.dp
-        val sheetCollapsible = !sheetBeside && maxHeight < 440.dp
-        val listMax = if (sheetBeside || sheetCollapsible) 150.dp else minOf(150.dp, maxHeight * 0.2f)
-        val openMax = maxHeight * 0.7f
+        // What the floating tab bar covers does not count as height.
+        val barInset = LocalBarInset.current
+        val height = maxHeight - barInset
+        val sheetBeside = maxWidth >= 600.dp && height < 480.dp
+        val sheetCollapsible = !sheetBeside && height < 440.dp
+        val listMax = if (sheetBeside || sheetCollapsible) 150.dp else minOf(150.dp, height * 0.2f)
+        val openMax = height * 0.7f
         val sheet: @Composable (Modifier) -> Unit = { sheetModifier ->
             MapBottomSheet(
                 state = state,
@@ -159,7 +163,8 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
         }
         // The map keeps its place in this tree in both layouts, so it is not rebuilt when the height changes.
         Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        // Beside the sheet nothing keeps the map's buttons and its attribution clear of the bar, so it ends above it.
+        Column(Modifier.weight(1f).fillMaxHeight().padding(bottom = if (sheetBeside) barInset else 0.dp)) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().testTag("map_area")) {
                 // Three buttons on top of each other need this much; otherwise they go side by side.
                 val buttonsInRow = maxHeight < 190.dp

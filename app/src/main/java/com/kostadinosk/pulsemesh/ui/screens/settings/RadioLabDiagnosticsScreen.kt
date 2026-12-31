@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.components.LiveBleDiagnosticPanel
 import com.kostadinosk.pulsemesh.ui.components.ProMeshRssiChartCard
 import com.kostadinosk.pulsemesh.ui.onboarding.HardwareSummaryCard
@@ -92,6 +93,7 @@ fun RadioLabDiagnosticsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalBarInset.current)
             .padding(16.dp)
             .testTag("radio_lab_diagnostics_screen"),
         verticalArrangement = Arrangement.spacedBy(12.dp)

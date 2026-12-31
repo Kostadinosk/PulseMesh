@@ -37,17 +37,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.util.AppStrings
 
-/**
- * Shown on every tab while Bluetooth is off. Finding nearby phones, calls, off-grid mode and the
- * Wi-Fi Direct invite all start from Bluetooth, and without this banner they just look broken.
- */
+/** Whether Bluetooth is off, and the system question that turns it on. */
+class BluetoothSwitch(val isOff: Boolean, val turnOn: () -> Unit)
+
 @Composable
-fun BluetoothOffBanner(lang: String, modifier: Modifier = Modifier) {
+fun rememberBluetoothSwitch(): BluetoothSwitch {
     val context = LocalContext.current
     val adapter = remember {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     }
-    if (adapter == null) return // no Bluetooth hardware: nothing to switch on
+    if (adapter == null) return remember { BluetoothSwitch(false) {} } // no Bluetooth hardware: nothing to switch on
 
     var isOn by remember { mutableStateOf(runCatching { adapter.isEnabled }.getOrDefault(true)) }
     DisposableEffect(context) {
@@ -64,7 +63,16 @@ fun BluetoothOffBanner(lang: String, modifier: Modifier = Modifier) {
     val enableLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isOn = runCatching { adapter.isEnabled }.getOrDefault(isOn)
     }
-    if (isOn) return
+    return BluetoothSwitch(!isOn) { runCatching { enableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } }
+}
+
+/**
+ * Shown while Bluetooth is off on every tab but the chat list, whose [ReachRow] says it. Finding nearby phones, calls,
+ * off-grid mode and the Wi-Fi Direct invite all start from Bluetooth, and without this banner they just look broken.
+ */
+@Composable
+fun BluetoothOffBanner(bluetooth: BluetoothSwitch, lang: String, modifier: Modifier = Modifier) {
+    if (!bluetooth.isOff) return
 
     Surface(color = Color(0xFFFF9A00), modifier = modifier.fillMaxWidth().testTag("bluetooth_off_banner")) {
         Row(
@@ -84,7 +92,7 @@ fun BluetoothOffBanner(lang: String, modifier: Modifier = Modifier) {
                 modifier = Modifier.weight(1f)
             )
             Button(
-                onClick = { runCatching { enableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } },
+                onClick = bluetooth.turnOn,
                 colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 modifier = Modifier.height(30.dp).padding(start = 8.dp).testTag("bluetooth_turn_on")
