@@ -79,7 +79,10 @@ import androidx.compose.ui.window.Dialog
 import com.kostadinosk.pulsemesh.ui.theme.*
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
+import com.kostadinosk.pulsemesh.viewmodel.BackupPlace
 import com.kostadinosk.pulsemesh.viewmodel.dismissDuressPinRemovedNotice
+import com.kostadinosk.pulsemesh.viewmodel.exportBackupFile
+import com.kostadinosk.pulsemesh.viewmodel.importBackupFile
 import com.kostadinosk.pulsemesh.viewmodel.endPortalSos
 import com.kostadinosk.pulsemesh.viewmodel.acceptGroupRequest
 import com.kostadinosk.pulsemesh.viewmodel.declineGroupRequest
@@ -153,16 +156,11 @@ class MainActivity : FragmentActivity() {
                 val backupExportLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.CreateDocument("application/octet-stream")
                 ) { uri ->
-                    if (uri != null && pendingBackupPassphrase.length >= 8) {
-                        val res = viewModel.exportEncryptedBackupEnvelope(pendingBackupPassphrase)
+                    if (uri != null) {
+                        val passphrase = pendingBackupPassphrase
                         pendingBackupPassphrase = ""
-                        res.onSuccess { envelope ->
-                            runCatching {
-                                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(envelope) }
-                            }
-                            android.widget.Toast.makeText(this@MainActivity, tr(state.appLanguage, "Exported encrypted .pmbackup", "Το κρυπτογραφημένο .pmbackup εξήχθη"), android.widget.Toast.LENGTH_SHORT).show()
-                        }.onFailure { err ->
-                            android.widget.Toast.makeText(this@MainActivity, err.message ?: tr(state.appLanguage, "Backup export failed", "Η εξαγωγή αντιγράφου ασφαλείας απέτυχε"), android.widget.Toast.LENGTH_SHORT).show()
+                        viewModel.exportBackupFile(BackupPlace.of(this@MainActivity, uri), passphrase) { _, message ->
+                            android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -170,17 +168,12 @@ class MainActivity : FragmentActivity() {
                 val backupImportLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri ->
-                    if (uri != null && pendingBackupPassphrase.length >= 8) {
-                        val raw = runCatching {
-                            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                        }.getOrNull().orEmpty()
-                        val res = viewModel.importEncryptedBackupEnvelope(raw, pendingBackupPassphrase)
+                    if (uri != null) {
+                        val passphrase = pendingBackupPassphrase
                         pendingBackupPassphrase = ""
-                        android.widget.Toast.makeText(
-                            this@MainActivity,
-                            res.getOrElse { it.message ?: tr(state.appLanguage, "Backup restore failed", "Η επαναφορά αντιγράφου ασφαλείας απέτυχε") },
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
+                        viewModel.importBackupFile(BackupPlace.of(this@MainActivity, uri), passphrase) { _, message ->
+                            android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
 

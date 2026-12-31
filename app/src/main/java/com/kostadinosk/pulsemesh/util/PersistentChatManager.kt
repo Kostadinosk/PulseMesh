@@ -458,6 +458,24 @@ class PersistentChatManager(context: Context) {
         }
     }
 
+    /** Every chat with messages, also one whose messages cannot be read now. */
+    @Synchronized
+    fun storedThreadIds(): Set<String> = memoryCache.keys + messageDao.getAllThreadIds()
+
+    /** The ID of every message of a chat. */
+    fun idsOf(threadId: String): List<String> = messageDao.getIdsLike(threadId, "%")
+
+    /**
+     * Gives a restored message the photo, recording or file that a backup keeps apart from it. [isIt] knows the
+     * message, which can have another ID here. False if there is none that lacks it.
+     */
+    @Synchronized
+    fun restoreMedia(threadId: String, id: String, isIt: (MeshPacket) -> Boolean, change: (MeshPacket) -> MeshPacket): Boolean {
+        val entry = getPacket(threadId, id)?.takeIf { !it.isUnsent && isIt(it) }
+            ?: familyOf(threadId, id).firstOrNull { !it.isUnsent && isIt(it) } ?: return false
+        return changePacket(entry.id, threadId, change)
+    }
+
     /** Every ID that this phone wrote messages under. */
     fun ownSourceIds(): List<String> = messageDao.getOwnSourceIds()
 
@@ -471,12 +489,12 @@ class PersistentChatManager(context: Context) {
      * ID. An own message keeps its ID, because its receipts name it. Returns how many were added.
      */
     private fun addEntries(threadId: String, entries: List<MeshPacket>, isMessage: (MeshPacket) -> Boolean): Int {
-        val all = allEntries(threadId).associateByTo(LinkedHashMap()) { it.id }
+        // Only what has the same ID is read: a long chat with its photos would not fit in memory.
         val cached = memoryCache.getOrPut(threadId) { mutableListOf() }
         val changed = LinkedHashMap<String, MeshPacket>()
         var added = 0
+        fun at(id: String): MeshPacket? = changed[id] ?: getPacket(threadId, id)
         fun put(p: MeshPacket) {
-            all[p.id] = p
             changed[p.id] = p
         }
         fun isKept(here: MeshPacket, p: MeshPacket): Boolean {
@@ -485,11 +503,11 @@ class PersistentChatManager(context: Context) {
             return here.content == p.content || isChangedLater || p.content == OMITTED_MEDIA
         }
         for (p in entries) {
-            val here = all[p.id]
+            val here = at(p.id)
             if (here != null && isKept(here, p)) continue
             val copies = generateSequence(1) { it + 1 }.map { "${p.id}~$it" }
-            if (here != null && copies.map { all[it] }.takeWhile { it != null }.any { isKept(it!!, p) }) continue
-            val freeId = copies.first { it !in all }
+            if (here != null && copies.map { at(it) }.takeWhile { it != null }.any { isKept(it!!, p) }) continue
+            val freeId by lazy(LazyThreadSafetyMode.NONE) { copies.first { at(it) == null } }
             when {
                 here == null || (here.isIncoming && !isMessage(here)) -> put(p)
                 here.isIncoming && !p.isIncoming -> {

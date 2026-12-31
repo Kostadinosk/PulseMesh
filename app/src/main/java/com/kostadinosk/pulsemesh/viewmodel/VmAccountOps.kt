@@ -491,166 +491,172 @@ internal fun MeshViewModel.claimOrRecoverUsernameImpl(
     }
 }
 
+/** What a restore brought back, counted while it runs, so that an error does not hide what is done. */
+internal class RestoreCounts {
+    var messages = 0
+    var threads = 0
+    var contacts = 0
+    var groups = 0
+}
+
 internal fun MeshViewModel.restoreAccountSnapshotFromJsonImpl(
     snapshotJson: String
 ) : MeshViewModel.RestoredBackupSummary {
-    var restoredMsgs = 0
-    var restoredThreads = 0
-    var restoredContacts = 0
-    var restoredGroups = 0
-
+    val done = RestoreCounts()
     runCatching {
-        val root = org.json.JSONObject(snapshotJson)
-        val backupIds = BackupIds(this, root)
-        noteOwnIdsOfBackup(root)
+        val saved = SavedAccount.parse(snapshotJson)
+        val backupIds = restoreContactsAndSettings(saved, done)
+        done.messages = importEntries(entriesHere(saved, backupIds, done))
+    }
+    bindSavedContacts()
+    refreshConversationsList()
+    return MeshViewModel.RestoredBackupSummary(
+        restoredMessages = done.messages,
+        restoredThreads = done.threads,
+        restoredContacts = done.contacts,
+        restoredGroups = done.groups
+    )
+}
 
-        // 1. Settings & Preferences
-        val settings = root.optJSONObject("settings")
-        if (settings != null) {
-            val restoredTheme = runCatching {
-                com.kostadinosk.pulsemesh.util.AppTheme.valueOf(settings.optString("appTheme", prefs.appTheme.name))
-            }.getOrDefault(prefs.appTheme)
-            val restoredChannel = settings.optString("meshChannel", prefs.meshChannel)
-                .ifBlank { prefs.meshChannel }
-            val restoredPass = settings.optString("meshPassphrase", prefs.meshPassphrase)
-                .ifBlank { prefs.meshPassphrase }
-            val restoredSimple = settings.optBoolean("isSimpleMode", prefs.isSimpleMode)
-            val restoredHotspotPopup = settings.optBoolean("isHotspotAutoPopupEnabled", prefs.isHotspotAutoPopupEnabled)
-            val restoredCheckIn = settings.optInt("autoCheckInIntervalMin", prefs.autoCheckInIntervalMin)
-            val restoredSpokenId = settings.optBoolean("isSpokenCallerIdEnabled", prefs.isSpokenCallerIdEnabled)
-            val restoredLocMode = runCatching {
-                LocationShareMode.valueOf(settings.optString("locationShareMode", prefs.locationShareMode.name))
-            }.getOrDefault(prefs.locationShareMode)
-            val restoredCoarse = settings.optBoolean("broadcastCoarseLocationInBle", prefs.broadcastCoarseLocationInBle)
-            val restoredRelayUrl = settings.optString("usernameRelayUrl", "").trim()
-            val restoredCursor = settings.optLong("lastUsernameInboxCursor", prefs.lastUsernameInboxCursor)
-            val restoredEpoch = settings.optInt("encryptionKeyEpoch", prefs.encryptionKeyEpoch).coerceAtLeast(1)
+/** The entries of a backup under the chats they belong to on this phone. */
+internal fun entriesHere(saved: SavedAccount, backupIds: BackupIds, done: RestoreCounts): Map<String, List<MeshPacket>> {
+    val threadsMap = LinkedHashMap<String, List<MeshPacket>>()
+    for ((tid, list) in saved.threads) {
+        if (list.isEmpty()) continue
+        threadsMap.merge(backupIds.threadHere(tid), list) { a, b -> a + b }
+        done.threads++
+    }
+    return threadsMap
+}
 
-            prefs.appTheme = restoredTheme
-            prefs.meshChannel = restoredChannel
-            prefs.meshPassphrase = restoredPass
-            prefs.isSimpleMode = restoredSimple
-            prefs.isHotspotAutoPopupEnabled = restoredHotspotPopup
-            prefs.autoCheckInIntervalMin = restoredCheckIn
-            prefs.isSpokenCallerIdEnabled = restoredSpokenId
-            prefs.locationShareMode = restoredLocMode
-            prefs.broadcastCoarseLocationInBle = restoredCoarse
-            if (restoredRelayUrl.isNotBlank() && prefs.usernameRelayUrl.isBlank()) {
-                prefs.usernameRelayUrl = restoredRelayUrl
-            }
-            if (restoredCursor > prefs.lastUsernameInboxCursor) {
-                prefs.lastUsernameInboxCursor = restoredCursor
-            }
-            if (restoredEpoch > prefs.encryptionKeyEpoch) {
-                prefs.encryptionKeyEpoch = restoredEpoch
-            }
+internal fun MeshViewModel.importEntries(threads: Map<String, List<MeshPacket>>): Int =
+    persistentChatManager.importThreadsMap(threads) { threadId, entry ->
+        entry.showsChatIsWithSomeone(threadId.removePrefix("dm_"))
+    }
 
-            _uiState.update { cur ->
-                cur.copy(
-                    appTheme = restoredTheme,
-                    meshChannel = restoredChannel,
-                    meshPassphrase = restoredPass,
-                    isSimpleMode = restoredSimple,
-                    isHotspotAutoPopupEnabled = restoredHotspotPopup,
-                    autoCheckInIntervalMin = restoredCheckIn,
-                    isSpokenCallerIdEnabled = restoredSpokenId,
-                    locationShareMode = restoredLocMode,
-                    broadcastCoarseLocationInBle = restoredLocMode == LocationShareMode.COARSE || restoredCoarse,
-                    encryptionKeyEpoch = prefs.encryptionKeyEpoch,
-                    usernameRelayUrl = prefs.usernameRelayUrl
-                )
-            }
+/** Everything of a backup but the messages. It comes first, because it decides which chat a message belongs to. */
+internal fun MeshViewModel.restoreContactsAndSettings(saved: SavedAccount, done: RestoreCounts): BackupIds {
+    val root = saved.root
+    val backupIds = BackupIds(this, saved)
+    noteOwnIdsOfBackup(saved)
+
+    // 1. Settings & Preferences
+    val settings = root.optJSONObject("settings")
+    if (settings != null) {
+        val restoredTheme = runCatching {
+            com.kostadinosk.pulsemesh.util.AppTheme.valueOf(settings.optString("appTheme", prefs.appTheme.name))
+        }.getOrDefault(prefs.appTheme)
+        val restoredChannel = settings.optString("meshChannel", prefs.meshChannel)
+            .ifBlank { prefs.meshChannel }
+        val restoredPass = settings.optString("meshPassphrase", prefs.meshPassphrase)
+            .ifBlank { prefs.meshPassphrase }
+        val restoredSimple = settings.optBoolean("isSimpleMode", prefs.isSimpleMode)
+        val restoredHotspotPopup = settings.optBoolean("isHotspotAutoPopupEnabled", prefs.isHotspotAutoPopupEnabled)
+        val restoredCheckIn = settings.optInt("autoCheckInIntervalMin", prefs.autoCheckInIntervalMin)
+        val restoredSpokenId = settings.optBoolean("isSpokenCallerIdEnabled", prefs.isSpokenCallerIdEnabled)
+        val restoredLocMode = runCatching {
+            LocationShareMode.valueOf(settings.optString("locationShareMode", prefs.locationShareMode.name))
+        }.getOrDefault(prefs.locationShareMode)
+        val restoredCoarse = settings.optBoolean("broadcastCoarseLocationInBle", prefs.broadcastCoarseLocationInBle)
+        val restoredRelayUrl = settings.optString("usernameRelayUrl", "").trim()
+        val restoredCursor = settings.optLong("lastUsernameInboxCursor", prefs.lastUsernameInboxCursor)
+        val restoredEpoch = settings.optInt("encryptionKeyEpoch", prefs.encryptionKeyEpoch).coerceAtLeast(1)
+
+        prefs.appTheme = restoredTheme
+        prefs.meshChannel = restoredChannel
+        prefs.meshPassphrase = restoredPass
+        prefs.isSimpleMode = restoredSimple
+        prefs.isHotspotAutoPopupEnabled = restoredHotspotPopup
+        prefs.autoCheckInIntervalMin = restoredCheckIn
+        prefs.isSpokenCallerIdEnabled = restoredSpokenId
+        prefs.locationShareMode = restoredLocMode
+        prefs.broadcastCoarseLocationInBle = restoredCoarse
+        if (restoredRelayUrl.isNotBlank() && prefs.usernameRelayUrl.isBlank()) {
+            prefs.usernameRelayUrl = restoredRelayUrl
+        }
+        if (restoredCursor > prefs.lastUsernameInboxCursor) {
+            prefs.lastUsernameInboxCursor = restoredCursor
+        }
+        if (restoredEpoch > prefs.encryptionKeyEpoch) {
+            prefs.encryptionKeyEpoch = restoredEpoch
         }
 
-        // 2. Trusted Peer Public Keys (TOFU)
-        backupIds.restoreContacts()
-
-        // 3. Known @Username Contacts
-        val claimsArr = root.optJSONArray("knownClaims")
-        if (claimsArr != null) {
-            for (i in 0 until claimsArr.length()) {
-                val obj = claimsArr.optJSONObject(i) ?: continue
-                val rec = com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(obj) ?: continue
-                prefs.saveUsernameClaim(backupIds.claimHere(rec))
-                if (rec.username != prefs.claimedUsername) {
-                    restoredContacts++
-                }
-            }
+        _uiState.update { cur ->
+            cur.copy(
+                appTheme = restoredTheme,
+                meshChannel = restoredChannel,
+                meshPassphrase = restoredPass,
+                isSimpleMode = restoredSimple,
+                isHotspotAutoPopupEnabled = restoredHotspotPopup,
+                autoCheckInIntervalMin = restoredCheckIn,
+                isSpokenCallerIdEnabled = restoredSpokenId,
+                locationShareMode = restoredLocMode,
+                broadcastCoarseLocationInBle = restoredLocMode == LocationShareMode.COARSE || restoredCoarse,
+                encryptionKeyEpoch = prefs.encryptionKeyEpoch,
+                usernameRelayUrl = prefs.usernameRelayUrl
+            )
         }
+    }
 
-        // 4. Mesh Groups & AES-256 Keys
-        val groupsArr = root.optJSONArray("groups")
-        if (groupsArr != null) {
-            val restoredList = mutableListOf<MeshGroup>()
-            for (i in 0 until groupsArr.length()) {
-                val obj = groupsArr.optJSONObject(i) ?: continue
-                val gid = obj.optString("groupId").trim()
-                val gname = obj.optString("groupName").trim()
-                val members = obj.optString("memberIdsCsv")
-                    .split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .map { backupIds.memberHere(it) }
-                    .distinct()
-                val gKey = obj.optString("groupKeyBase64", "").trim()
-                if (gid.isNotBlank() && gname.isNotBlank()) {
-                    restoredList.add(
-                        MeshGroup(
-                            groupId = gid,
-                            groupName = gname,
-                            memberIds = members,
-                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                            groupKeyBase64 = gKey,
-                            state = com.kostadinosk.pulsemesh.model.GroupState.fromJson(obj.optString("state")),
-                            log = com.kostadinosk.pulsemesh.model.GroupLog.fromJson(obj.optJSONObject("log"))
-                        )
-                    )
-                }
-            }
-            if (restoredList.isNotEmpty()) {
-                restoreGroups(restoredList)
-                restoredGroups = restoredList.size
-            }
-        }
+    // 2. Trusted Peer Public Keys (TOFU)
+    backupIds.restoreContacts()
 
-        // 5. All Chat Threads & Messages
-        val threadsObj = root.optJSONObject("threads")
-        if (threadsObj != null) {
-            val threadsMap = LinkedHashMap<String, List<MeshPacket>>()
-            val tKeys = threadsObj.keys()
-            while (tKeys.hasNext()) {
-                val tid = tKeys.next()
-                val list = entriesInBackup(root, tid)
-                if (list.isNotEmpty()) {
-                    threadsMap.merge(backupIds.threadHere(tid), list) { a, b -> a + b }
-                    restoredThreads++
-                }
-            }
-            if (threadsMap.isNotEmpty()) {
-                restoredMsgs = persistentChatManager.importThreadsMap(threadsMap) { threadId, entry ->
-                    entry.showsChatIsWithSomeone(threadId.removePrefix("dm_"))
-                }
+    // 3. Known @Username Contacts
+    val claimsArr = root.optJSONArray("knownClaims")
+    if (claimsArr != null) {
+        for (i in 0 until claimsArr.length()) {
+            val obj = claimsArr.optJSONObject(i) ?: continue
+            val rec = com.kostadinosk.pulsemesh.crypto.UsernameClaimRecord.fromJson(obj) ?: continue
+            prefs.saveUsernameClaim(backupIds.claimHere(rec))
+            if (rec.username != prefs.claimedUsername) {
+                done.contacts++
             }
         }
     }
 
-    bindSavedContacts()
-    refreshConversationsList()
-    return MeshViewModel.RestoredBackupSummary(
-        restoredMessages = restoredMsgs,
-        restoredThreads = restoredThreads,
-        restoredContacts = restoredContacts,
-        restoredGroups = restoredGroups
-    )
+    // 4. Mesh Groups & AES-256 Keys
+    val groupsArr = root.optJSONArray("groups")
+    if (groupsArr != null) {
+        val restoredList = mutableListOf<MeshGroup>()
+        for (i in 0 until groupsArr.length()) {
+            val obj = groupsArr.optJSONObject(i) ?: continue
+            val gid = obj.optString("groupId").trim()
+            val gname = obj.optString("groupName").trim()
+            val members = obj.optString("memberIdsCsv")
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .map { backupIds.memberHere(it) }
+                .distinct()
+            val gKey = obj.optString("groupKeyBase64", "").trim()
+            if (gid.isNotBlank() && gname.isNotBlank()) {
+                restoredList.add(
+                    MeshGroup(
+                        groupId = gid,
+                        groupName = gname,
+                        memberIds = members,
+                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                        groupKeyBase64 = gKey,
+                        state = com.kostadinosk.pulsemesh.model.GroupState.fromJson(obj.optString("state")),
+                        log = com.kostadinosk.pulsemesh.model.GroupLog.fromJson(obj.optJSONObject("log"))
+                    )
+                )
+            }
+        }
+        if (restoredList.isNotEmpty()) {
+            restoreGroups(restoredList)
+            done.groups = restoredList.size
+        }
+    }
+    return backupIds
 }
 
 /** The IDs this account wrote under, as the backup shows them. Without them, erasing the account misses its messages. */
-private fun MeshViewModel.noteOwnIdsOfBackup(root: org.json.JSONObject) {
+private fun MeshViewModel.noteOwnIdsOfBackup(saved: SavedAccount) {
     val name = TacticalE2eeManager.normalizeUsername(prefs.claimedUsername)
-    val threads = root.optJSONObject("threads")
-    if (name.isBlank() || threads == null) return
+    if (name.isBlank() || saved.threads.isEmpty()) return
     val others = (prefs.localAccounts() - name).values.flatten().toSet()
-    val own = threads.keys().asSequence().flatMap { entriesInBackup(root, it).asSequence() }
+    val own = saved.threads.values.asSequence().flatten()
         .filter { !it.isIncoming }.map { PeerKeyPolicy.idHex(it.sourceId) }
         .filter { it.length == 16 && it !in others }.toSet()
     prefs.addLocalAccount(name, own)
@@ -889,6 +895,15 @@ internal fun MeshViewModel.connectByUsernameImpl(
 
 /** Builds the backup in at most [maxJsonChars] characters, if contacts, groups and settings leave room for that. */
 internal fun MeshViewModel.buildAccountSnapshot(maxJsonChars: Int): AccountSnapshot {
+    val root = accountSnapshotWithoutChats()
+    root.put("threads", org.json.JSONObject())
+    val threads = threadsForBackup(maxJsonChars - root.toString().length)
+    root.put("threads", threads.json)
+    return AccountSnapshot(root.toString(), threads.leftOut, threads.mediaLeftOut)
+}
+
+/** Settings, contacts and groups. */
+internal fun MeshViewModel.accountSnapshotWithoutChats(): org.json.JSONObject {
     val state = _uiState.value
     val root = org.json.JSONObject()
     root.put("v", 1)
@@ -940,11 +955,7 @@ internal fun MeshViewModel.buildAccountSnapshot(maxJsonChars: Int): AccountSnaps
         )
     }
     root.put("groups", groupsArr)
-
-    root.put("threads", org.json.JSONObject())
-    val threads = threadsForBackup(maxJsonChars - root.toString().length)
-    root.put("threads", threads.json)
-    return AccountSnapshot(root.toString(), threads.leftOut, threads.mediaLeftOut)
+    return root
 }
 
 internal fun MeshViewModel.deleteAllAccountInformationImpl(

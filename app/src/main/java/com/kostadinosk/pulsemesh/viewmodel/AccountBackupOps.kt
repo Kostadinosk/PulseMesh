@@ -10,6 +10,7 @@ import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.util.OMITTED_MEDIA
 import com.kostadinosk.pulsemesh.util.encodeReactionsJson
 import com.kostadinosk.pulsemesh.util.parseReactionsJson
+import java.security.MessageDigest
 import java.util.PriorityQueue
 import org.json.JSONArray
 import org.json.JSONObject
@@ -109,7 +110,7 @@ internal fun MeshViewModel.threadsForBackup(maxChars: Int): BackupThreads {
             val queue = open.poll()!!
             if (!queue.entries.hasNext()) continue
             val packet = queue.entries.next()
-            val isLargeMedia = packet.content.length > LARGE_MEDIA_CHARS && LARGE_MEDIA.any { packet.content.startsWith(it) }
+            val isLargeMedia = packet.isLargeMedia()
             val entry = backupEntryJson(if (isLargeMedia) packet.copy(content = OMITTED_MEDIA) else packet)
             val size = entry.toString().length + 1
             if (size > LONG_ENTRY_CHARS && !isLongTurn) {
@@ -164,15 +165,43 @@ internal fun MeshViewModel.threadsForBackup(maxChars: Int): BackupThreads {
     return BackupThreads(threads, leftOut, mediaLeftOut)
 }
 
-/** The entries of a chat in a backup, without those whose time is over. */
-internal fun entriesInBackup(root: JSONObject, threadId: String): List<MeshPacket> {
-    val saved = root.optJSONObject("threads")?.optJSONArray(threadId) ?: return emptyList()
-    val now = System.currentTimeMillis()
-    return (0 until saved.length()).mapNotNull { saved.optJSONObject(it) }.map { backupEntry(it) }
-        .filter { it.expiresAtMs <= 0L || it.expiresAtMs > now }
+/**
+ * An account backup that was read. [threads]: the entries of each chat, without those whose time is over.
+ * [mediaHashes]: of the photos and recordings that a backup file keeps apart from their messages, see [mediaKey].
+ */
+internal class SavedAccount(
+    val root: JSONObject,
+    val threads: Map<String, List<MeshPacket>>,
+    val mediaHashes: Map<String, String> = emptyMap()
+) {
+    fun entries(threadId: String): List<MeshPacket> = threads[threadId].orEmpty()
+
+    companion object {
+        fun parse(json: String): SavedAccount {
+            val root = JSONObject(json)
+            val saved = root.optJSONObject("threads") ?: JSONObject()
+            val now = System.currentTimeMillis()
+            return SavedAccount(root, saved.keys().asSequence().associateWith { threadId ->
+                val entries = saved.optJSONArray(threadId) ?: JSONArray()
+                (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }.map { backupEntry(it) }.filterNot { it.isOver(now) }
+            })
+        }
+    }
 }
 
-private fun backupEntryJson(pkt: MeshPacket) = JSONObject().apply {
+internal fun mediaKey(threadId: String, id: String) = "$threadId\n$id"
+
+internal fun mediaHash(content: String): String =
+    MessageDigest.getInstance("SHA-256").digest(content.toByteArray()).joinToString("") { "%02x".format(it) }
+
+internal fun MeshPacket.isOver(now: Long) = expiresAtMs in 1..now
+
+internal fun MeshPacket.isLargeMedia() = content.length > LARGE_MEDIA_CHARS && isInlineMedia(content)
+
+internal fun isInlineMedia(content: String) = LARGE_MEDIA.any { content.startsWith(it) }
+
+/** [isFull]: also what the relay backup leaves out to save room. */
+internal fun backupEntryJson(pkt: MeshPacket, isFull: Boolean = false) = JSONObject().apply {
     put("id", pkt.id)
     put("sourceId", pkt.sourceId)
     put("destId", pkt.destId)
@@ -192,9 +221,19 @@ private fun backupEntryJson(pkt: MeshPacket) = JSONObject().apply {
     if (pkt.isUnsent) put("isUnsent", true)
     if (pkt.isPinned) put("isPinned", true)
     if (pkt.reactions.isNotEmpty()) put("reactions", JSONObject(encodeReactionsJson(pkt.reactions)))
+    if (!isFull) return@apply
+    put("deliveryStatus", pkt.deliveryStatus)
+    put("maxHops", pkt.maxHops)
+    if (pkt.replyToId.isNotEmpty()) put("replyToId", pkt.replyToId)
+    if (pkt.replyToSender.isNotEmpty()) put("replyToSender", pkt.replyToSender)
+    if (pkt.replyToPreview.isNotEmpty()) put("replyToPreview", pkt.replyToPreview)
+    if (pkt.attachmentName.isNotEmpty()) put("attachmentName", pkt.attachmentName)
+    if (pkt.attachmentMime.isNotEmpty()) put("attachmentMime", pkt.attachmentMime)
+    if (pkt.attachmentSizeBytes > 0L) put("attachmentSizeBytes", pkt.attachmentSizeBytes)
+    if (pkt.voiceDurationMs > 0L) put("voiceDurationMs", pkt.voiceDurationMs)
 }
 
-/** Reads what [backupEntryJson] wrote, also from older versions. */
+/** Reads what [backupEntryJson] wrote, also from older versions. A path in it would mean nothing on this phone. */
 internal fun backupEntry(item: JSONObject) = MeshPacket(
     id = item.optString("id", "PKT#000"),
     sourceId = item.optString("sourceId", "0x0000"),
@@ -214,5 +253,14 @@ internal fun backupEntry(item: JSONObject) = MeshPacket(
     editedAtMs = item.optLong("editedAtMs", 0L),
     isUnsent = item.optBoolean("isUnsent", false),
     isPinned = item.optBoolean("isPinned", false),
-    reactions = parseReactionsJson(item.optJSONObject("reactions")?.toString().orEmpty())
+    reactions = parseReactionsJson(item.optJSONObject("reactions")?.toString().orEmpty()),
+    deliveryStatus = item.optString("deliveryStatus").ifBlank { if (item.optBoolean("isDelivered", false)) "DELIVERED" else "SENT" },
+    maxHops = item.optInt("maxHops", 5),
+    replyToId = item.optString("replyToId", ""),
+    replyToSender = item.optString("replyToSender", ""),
+    replyToPreview = item.optString("replyToPreview", ""),
+    attachmentName = item.optString("attachmentName", ""),
+    attachmentMime = item.optString("attachmentMime", ""),
+    attachmentSizeBytes = item.optLong("attachmentSizeBytes", 0L),
+    voiceDurationMs = item.optLong("voiceDurationMs", 0L)
 )
