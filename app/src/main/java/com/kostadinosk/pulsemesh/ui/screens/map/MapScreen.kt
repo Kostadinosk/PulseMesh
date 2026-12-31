@@ -60,6 +60,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.R
+import com.kostadinosk.pulsemesh.map.MapAvailability
+import com.kostadinosk.pulsemesh.map.MapGap
 import com.kostadinosk.pulsemesh.map.MapLayerStyle
 import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.model.MeshNode
@@ -276,6 +278,15 @@ fun MapScreen(
                     }
                 }
 
+                val hasOwnMap = remember(layerStyle, state.isInternetEnabled) { MapAvailability.hasOwnMap(context) }
+                val gap = MapAvailability.gap(layerStyle, state.isInternetEnabled, hasOwnMap, controller.didStreetMapFail)
+                if (gap != null && !rulerOn) {
+                    MapGapNote(
+                        gap, lang,
+                        onShowSatellite = { actions.onSelectLayerStyle(MapLayerStyle.SATELLITE) }.takeIf { layerStyle != MapLayerStyle.SATELLITE && gap != MapGap.OFFLINE },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 32.dp)
+                    )
+                }
                 if (rulerOn) {
                     Text(
                         text = tr(lang, "Ruler on: long-press the map. Tap here to stop.", "Χάρακας: πατήστε παρατεταμένα τον χάρτη. Πατήστε εδώ για τέλος."),
@@ -308,6 +319,39 @@ fun MapScreen(
                 TextButton(onClick = { showExternalMap = false }) { Text(tr(lang, "Close", "Κλείσιμο")) }
             }
         )
+    }
+}
+
+/** Says why the map is empty and what helps. */
+@Composable
+private fun MapGapNote(gap: MapGap, lang: String, onShowSatellite: (() -> Unit)?, modifier: Modifier) {
+    val look = chatLook()
+    Column(
+        modifier.clip(look.shape).background(look.opaque().nav).padding(horizontal = 16.dp, vertical = 12.dp).testTag("map_gap_note"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = when (gap) {
+                MapGap.OFFLINE -> tr(
+                    lang, "No internet, so only places you have already looked at show here. People and pins still work.",
+                    "Χωρίς internet εμφανίζονται μόνο μέρη που έχετε ήδη δει. Τα άτομα και τα σημεία λειτουργούν."
+                )
+                MapGap.NO_STREET_MAP_IN_LITE -> tr(
+                    lang, "The Lite app has no street map. Satellite works here.",
+                    "Η έκδοση Lite δεν έχει χάρτη δρόμων. Ο δορυφορικός λειτουργεί εδώ."
+                )
+                MapGap.DID_NOT_LOAD -> tr(
+                    lang, "The street map did not load. Check your internet, or use satellite.",
+                    "Ο χάρτης δρόμων δεν φορτώθηκε. Ελέγξτε το internet ή δείτε τον δορυφορικό."
+                )
+            },
+            color = look.ink, fontSize = 14.sp
+        )
+        if (onShowSatellite != null) {
+            TextButton(onClick = onShowSatellite, modifier = Modifier.testTag("map_gap_satellite")) {
+                Text(tr(lang, "Show satellite", "Δορυφορικός χάρτης"), color = look.accent)
+            }
+        }
     }
 }
 

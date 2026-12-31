@@ -54,6 +54,8 @@ All notable changes to PulseMesh are documented in this file.
 - **Duress PIN:** it wipes from the lock screen when App Lock has a PIN. A duress PIN set in an older version may be turned off and must then be set again.
 - **Removed:** decoy mode.
 - **Relay:** stricter checks on account changes, limits per network, no stored IP addresses.
+- **The map is never an unexplained grid.** Lite has no street map, so it now opens on satellite. Satellite stays visible when you zoom in or tap "Center on me"; before, it ended at zoom 14 and left a grid. When a map cannot show, a note says why and offers satellite.
+- **Call sound button:** one tap switches between earpiece and speaker. With headphones or a Bluetooth device connected it opens a short list of what can play now; devices that are only paired are no longer listed.
 
 ## [2.4.9] - 2026-12-15
 

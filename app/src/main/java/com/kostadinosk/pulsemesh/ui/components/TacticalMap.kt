@@ -62,6 +62,9 @@ class TacticalMapController {
     var dropPinAtCenter: () -> Unit = {}
     var openOfflineDownload: () -> Unit = {}
     var showPlace: (Double, Double) -> Unit = { _, _ -> }
+
+    /** True when the online street map did not arrive. */
+    var didStreetMapFail by mutableStateOf(false)
 }
 
 /**
@@ -142,6 +145,7 @@ fun TacticalMap(
     // True once the MapLibre basemap is drawing the location point itself (Standard and Topo in Full).
     var selfPointDrawnByMap by remember { mutableStateOf(false) }
     var tileRefreshCounter by remember { mutableIntStateOf(0) }
+    val hasOwnMap = remember(externalLayerStyle) { com.kostadinosk.pulsemesh.map.MapAvailability.hasOwnMap(context) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     LaunchedEffect(openDownloadDialogTrigger) {
         if (openDownloadDialogTrigger > 0) {
@@ -229,6 +233,7 @@ fun TacticalMap(
             selfLat = nodes.firstOrNull { it.isSelf && (it.latitude != 0.0 || it.longitude != 0.0) }?.latitude,
             selfLon = nodes.firstOrNull { it.isSelf && (it.latitude != 0.0 || it.longitude != 0.0) }?.longitude,
             onSelfPointDrawnByMap = { selfPointDrawnByMap = it },
+            onStreetMapFailed = { controller?.didStreetMapFail = it },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -374,7 +379,7 @@ fun TacticalMap(
             val viewCenterX = canvasWidth / 2f
             val viewCenterY = canvasHeight / 2f
 
-            val intZoom = zoomLevel.toInt()
+            val intZoom = com.kostadinosk.pulsemesh.map.MapAvailability.tileZoom(selectedLayerStyle, zoomLevel, hasOwnMap)
             val subScale = 2.0.pow((zoomLevel - intZoom).toDouble()).toFloat()
             val tileSizePx = 256f * subScale
 

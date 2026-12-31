@@ -155,7 +155,7 @@ object TileSourceRegistry {
         androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { revision += 1 }
     }
 
-    private fun hasUsableCustomSource(): Boolean {
+    internal fun hasUsableCustomSource(): Boolean {
         val c = customTileSource ?: return false
         return c.termsAccepted && (c.buildTileUrl(0, 0, 0) != null || c.styleUrl() != null)
     }

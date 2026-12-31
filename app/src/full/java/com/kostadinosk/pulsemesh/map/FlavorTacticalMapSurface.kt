@@ -55,6 +55,7 @@ fun FlavorTacticalMapSurface(
     selfLat: Double? = null,
     selfLon: Double? = null,
     onSelfPointDrawnByMap: (Boolean) -> Unit = {},
+    onStreetMapFailed: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -133,6 +134,16 @@ fun FlavorTacticalMapSurface(
             }
         }
         val onlineVectorStyleUrl = TileSourceRegistry.vectorBasemapStyleUrl(layerStyle, isInternetEnabled)
+        // Says so when the online street map does not arrive, instead of leaving an empty background.
+        var isStreetMapLoaded by remember(onlineVectorStyleUrl, layerStyle) { mutableStateOf(false) }
+        val latestFailed by androidx.compose.runtime.rememberUpdatedState(onStreetMapFailed)
+        LaunchedEffect(onlineVectorStyleUrl, layerStyle, isStreetMapLoaded) {
+            latestFailed(false)
+            if (onlineVectorStyleUrl != null && !isStreetMapLoaded) {
+                delay(STREET_MAP_WAIT_MS)
+                latestFailed(true)
+            }
+        }
         if (mapLibreReady && (hasVectorPacks || onlineVectorStyleUrl != null) && layerStyle != MapLayerStyle.RADAR) {
             val lifecycleOwner = LocalLifecycleOwner.current
             var mapController by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -261,7 +272,10 @@ fun FlavorTacticalMapSurface(
                             }
                         }
                     }
-                    val styleListener = MapView.OnDidFinishLoadingStyleListener { ensureSelfLayers() }
+                    val styleListener = MapView.OnDidFinishLoadingStyleListener {
+                        isStreetMapLoaded = true
+                        ensureSelfLayers()
+                    }
                     mapView.addOnDidFinishLoadingStyleListener(styleListener)
                     ensureSelfLayers()
                     onDispose {
@@ -297,6 +311,7 @@ fun FlavorTacticalMapSurface(
     }
 }
 
+private const val STREET_MAP_WAIT_MS = 12_000L
 private const val SELF_SOURCE_ID = "pm-self-source"
 
 private fun pushSelfPoint(style: Style, pos: Pair<Double, Double>?) {

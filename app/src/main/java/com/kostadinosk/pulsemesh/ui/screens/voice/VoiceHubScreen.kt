@@ -7,6 +7,9 @@ import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.theme.raised
 import com.kostadinosk.pulsemesh.ui.theme.glossy
 import com.kostadinosk.pulsemesh.util.AppStrings.tr
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
@@ -339,7 +342,6 @@ fun PulseVoiceHubScreen(
                 onSelectBluetoothDevice(route, devId)
                 showAudioDevicePicker = false
             },
-            onSearchBluetooth = onSearchBluetoothAudio,
             onDismiss = { showAudioDevicePicker = false }
         )
     }
@@ -353,7 +355,6 @@ fun PulseVoiceHubScreen(
             onEndCall = onEndCall, onToggleMute = onToggleMute, onAcceptCall = onAcceptCall, onDeclineCall = onDeclineCall,
             onSelectAudioRoute = onSelectAudioRoute, onSelectBluetoothDevice = onSelectBluetoothDevice,
             onSearchBluetoothAudio = onSearchBluetoothAudio, onOpenAudioPicker = openAudioPicker,
-            onShowAudioPicker = { showAudioDevicePicker = true },
             onOpenSos = onOpenSos, onBack = onBack, modifier = modifier
         )
         return@ChatTypography
@@ -1015,7 +1016,6 @@ private fun CallPage(
     onSelectBluetoothDevice: (AudioRoute, Int?) -> Unit,
     onSearchBluetoothAudio: () -> Unit,
     onOpenAudioPicker: () -> Unit,
-    onShowAudioPicker: () -> Unit,
     onOpenSos: (() -> Unit)?,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier
@@ -1170,8 +1170,7 @@ private fun CallPage(
                             state = state,
                             onSelectAudioRoute = onSelectAudioRoute,
                             onSelectBluetoothDevice = onSelectBluetoothDevice,
-                            onSearchBluetoothAudio = onSearchBluetoothAudio,
-                            onShowAudioPicker = onShowAudioPicker
+                            onSearchBluetoothAudio = onSearchBluetoothAudio
                         )
                         CallControl(
                             Icons.Default.CallEnd, AppStrings.tr(lang, "End", "Τέλος"), CallControlKind.END, onEndCall, "phone_call_end_btn"
@@ -1183,20 +1182,43 @@ private fun CallPage(
     }
 }
 
-/** The speaker button: shows where the sound goes and opens the list of outputs. */
+/** Where the sound of a call can go right now. Paired but switched off devices are not here. */
+private class SoundOutput(val route: AudioRoute, val deviceId: Int?, val name: String, val isActive: Boolean)
+
+/** One entry for each connected Bluetooth device, also when Android lists it once for music and once for calls. */
+private fun connectedBluetooth(state: MeshUiState): List<BluetoothAudioDeviceInfo> =
+    state.bluetoothAudioDevices.filter { it.isConnected }.sortedByDescending { it.isActive }.distinctBy { it.name.lowercase() }
+
+private fun soundOutputs(state: MeshUiState, lang: String): List<SoundOutput> = buildList {
+    fun plain(route: AudioRoute) = add(SoundOutput(route, null, routeName(route, lang), state.activeAudioRoute == route))
+    plain(AudioRoute.EARPIECE)
+    plain(AudioRoute.SPEAKER)
+    if (AudioRoute.WIRED_HEADSET in state.availableAudioRoutes) plain(AudioRoute.WIRED_HEADSET)
+    val devices = connectedBluetooth(state)
+    val onBluetooth = state.activeAudioRoute == AudioRoute.BLUETOOTH_SCO || state.activeAudioRoute == AudioRoute.BLE_AUDIO
+    devices.forEach { add(SoundOutput(it.route, it.deviceId.takeIf { id -> id > 0 }, it.name, it.isActive || (onBluetooth && devices.size == 1))) }
+    if (devices.isEmpty()) listOf(AudioRoute.BLE_AUDIO, AudioRoute.BLUETOOTH_SCO).firstOrNull { it in state.availableAudioRoutes }?.let {
+        add(SoundOutput(it, null, "Bluetooth", state.activeAudioRoute == it))
+    }
+}
+
+/**
+ * The speaker button. With nothing connected one tap switches between earpiece and speaker; with headphones
+ * or a Bluetooth device connected it opens a short list of what can play now.
+ */
 @Composable
 private fun RowScope.AudioRouteButton(
     state: MeshUiState,
     onSelectAudioRoute: (AudioRoute) -> Unit,
     onSelectBluetoothDevice: (AudioRoute, Int?) -> Unit,
-    onSearchBluetoothAudio: () -> Unit,
-    onShowAudioPicker: () -> Unit
+    onSearchBluetoothAudio: () -> Unit
 ) {
-    val tokens = LocalPulseTokens.current
     val look = chatLook()
     val lang = state.appLanguage
-    var showCallRouteMenu by remember { mutableStateOf(false) }
+    var isMenuOpen by remember { mutableStateOf(false) }
+    val outputs = soundOutputs(state, lang)
     val isLoud = state.activeAudioRoute != AudioRoute.EARPIECE && state.activeAudioRoute != AudioRoute.WIRED_HEADSET
+    LaunchedEffect(Unit) { onSearchBluetoothAudio() }
     Row(Modifier.weight(1f)) {
         CallControl(
             icon = iconForRoute(state.activeAudioRoute),
@@ -1206,111 +1228,26 @@ private fun RowScope.AudioRouteButton(
             },
             kind = if (isLoud) CallControlKind.ON else CallControlKind.PLAIN,
             onClick = {
-                onSearchBluetoothAudio()
-                showCallRouteMenu = true
+                if (outputs.size > 2) isMenuOpen = true
+                else onSelectAudioRoute(if (state.activeAudioRoute == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
             },
             tag = "phone_call_speaker_btn"
         )
-        DropdownMenu(
-            expanded = showCallRouteMenu,
-            onDismissRequest = { showCallRouteMenu = false },
-            modifier = Modifier.testTag("call_audio_route_dropdown")
-        ) {
-            DropdownMenuItem(
-                text = { Text(AppStrings.tr(lang, "Earpiece", "Ακουστικό τηλεφώνου")) },
-                leadingIcon = { Icon(Icons.Default.Hearing, contentDescription = null) },
-                trailingIcon = {
-                    if (state.activeAudioRoute == AudioRoute.EARPIECE) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                    }
-                },
-                modifier = Modifier.testTag("dropdown_route_earpiece"),
-                onClick = {
-                    showCallRouteMenu = false
-                    onSelectAudioRoute(AudioRoute.EARPIECE)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text(AppStrings.tr(lang, "Speaker", "Ανοιχτή ακρόαση")) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null) },
-                trailingIcon = {
-                    if (state.activeAudioRoute == AudioRoute.SPEAKER) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                    }
-                },
-                modifier = Modifier.testTag("dropdown_route_speaker"),
-                onClick = {
-                    showCallRouteMenu = false
-                    onSelectAudioRoute(AudioRoute.SPEAKER)
-                }
-            )
-            if (AudioRoute.WIRED_HEADSET in state.availableAudioRoutes) {
+        DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }, modifier = Modifier.testTag("call_audio_route_dropdown")) {
+            outputs.forEach { output ->
                 DropdownMenuItem(
-                    text = { Text(AppStrings.tr(lang, "Wired Headphones", "Ενσύρματα Ακουστικά")) },
-                    leadingIcon = { Icon(Icons.Default.HeadsetMic, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.activeAudioRoute == AudioRoute.WIRED_HEADSET) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                        }
-                    },
-                    modifier = Modifier.testTag("dropdown_route_wired"),
+                    text = { Text(output.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(iconForRoute(output.route), contentDescription = null) },
+                    trailingIcon = if (output.isActive) {
+                        { Icon(Icons.Default.Check, contentDescription = AppStrings.tr(lang, "In use", "Σε χρήση"), tint = look.accent) }
+                    } else null,
+                    modifier = Modifier.testTag("dropdown_route_${output.deviceId ?: output.route.name.lowercase()}"),
                     onClick = {
-                        showCallRouteMenu = false
-                        onSelectAudioRoute(AudioRoute.WIRED_HEADSET)
+                        isMenuOpen = false
+                        if (output.deviceId != null) onSelectBluetoothDevice(output.route, output.deviceId) else onSelectAudioRoute(output.route)
                     }
                 )
             }
-            val btDevs = state.bluetoothAudioDevices
-            if (btDevs.isNotEmpty()) {
-                HorizontalDivider()
-                btDevs.forEach { bt ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = bt.name + if (bt.isConnected) "" else " (${AppStrings.tr(lang, "Paired", "Συζευγμένο")})"
-                            )
-                        },
-                        leadingIcon = { Icon(Icons.Default.BluetoothConnected, contentDescription = null) },
-                        trailingIcon = {
-                            if (bt.isActive) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                            }
-                        },
-                        modifier = Modifier.testTag("dropdown_route_bt_${bt.deviceId}"),
-                        onClick = {
-                            showCallRouteMenu = false
-                            onSelectBluetoothDevice(bt.route, bt.deviceId)
-                        }
-                    )
-                }
-            } else if (AudioRoute.BLUETOOTH_SCO in state.availableAudioRoutes || AudioRoute.BLE_AUDIO in state.availableAudioRoutes) {
-                val btRoute = if (AudioRoute.BLE_AUDIO in state.availableAudioRoutes) AudioRoute.BLE_AUDIO else AudioRoute.BLUETOOTH_SCO
-                DropdownMenuItem(
-                    text = { Text(AppStrings.tr(lang, "Bluetooth Headset", "Ακουστικό Bluetooth")) },
-                    leadingIcon = { Icon(Icons.Default.BluetoothAudio, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.activeAudioRoute == btRoute) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(16.dp))
-                        }
-                    },
-                    modifier = Modifier.testTag("dropdown_route_bluetooth"),
-                    onClick = {
-                        showCallRouteMenu = false
-                        onSelectAudioRoute(btRoute)
-                    }
-                )
-            }
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(AppStrings.tr(lang, "Scan Bluetooth Devices...", "Σάρωση συσκευών Bluetooth...")) },
-                leadingIcon = { Icon(Icons.Default.BluetoothSearching, contentDescription = null) },
-                modifier = Modifier.testTag("dropdown_scan_bluetooth"),
-                onClick = {
-                    showCallRouteMenu = false
-                    onSearchBluetoothAudio()
-                    onShowAudioPicker()
-                }
-            )
         }
     }
 }
@@ -1320,10 +1257,11 @@ private fun AudioOutputPickerDialog(
     state: MeshUiState,
     lang: String,
     onSelectRoute: (AudioRoute, Int?) -> Unit,
-    onSearchBluetooth: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val look = chatLook()
+    val context = LocalContext.current
+    val devices = connectedBluetooth(state)
     val coreRoutes = listOf(AudioRoute.SPEAKER, AudioRoute.EARPIECE, AudioRoute.WIRED_HEADSET)
         .filter { it == AudioRoute.SPEAKER || it == AudioRoute.EARPIECE || it in state.availableAudioRoutes }
 
@@ -1348,22 +1286,19 @@ private fun AudioOutputPickerDialog(
                     AppStrings.tr(lang, "Bluetooth devices", "Συσκευές Bluetooth"), color = look.muted, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() }
                 )
-                if (state.bluetoothAudioDevices.isEmpty()) {
+                if (devices.isEmpty()) {
                     Text(
                         AppStrings.tr(
-                            lang, "No Bluetooth headset found yet. Turn it on and tap Scan.",
-                            "Δεν βρέθηκε ακουστικό Bluetooth. Ενεργοποιήστε το και πατήστε Αναζήτηση."
+                            lang, "Nothing connected. Turn your headset on, or connect it in the Bluetooth settings.",
+                            "Καμία συνδεδεμένη συσκευή. Ανοίξτε το ακουστικό σας ή συνδέστε το από τις ρυθμίσεις Bluetooth."
                         ),
                         color = look.muted, fontSize = 14.sp
                     )
                 }
-                state.bluetoothAudioDevices.forEachIndexed { index, bt ->
+                devices.forEachIndexed { index, bt ->
                     if (index > 0) Hairline(startInset = 38.dp)
                     OutputRow(
-                        iconForRoute(bt.route), bt.name,
-                        if (bt.isConnected) AppStrings.tr(lang, "Connected", "Συνδεδεμένο")
-                        else AppStrings.tr(lang, "Paired, connect it in Bluetooth settings", "Σε ζεύξη, συνδέστε το από το Bluetooth"),
-                        bt.isActive, "voice_bt_device_${bt.deviceId}"
+                        iconForRoute(bt.route), bt.name, "", bt.isActive, "voice_bt_device_${bt.deviceId}"
                     ) { onSelectRoute(bt.route, bt.deviceId.takeIf { it > 0 }) }
                 }
             }
@@ -1374,8 +1309,11 @@ private fun AudioOutputPickerDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onSearchBluetooth, modifier = Modifier.testTag("voice_bt_search_btn")) {
-                Text(AppStrings.tr(lang, "Scan", "Αναζήτηση"), color = look.accent)
+            TextButton(
+                onClick = { runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } },
+                modifier = Modifier.testTag("voice_bt_settings_btn")
+            ) {
+                Text(AppStrings.tr(lang, "Bluetooth settings", "Ρυθμίσεις Bluetooth"), color = look.accent)
             }
         }
     )

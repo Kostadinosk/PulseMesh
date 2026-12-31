@@ -31,6 +31,7 @@ fun FlavorTacticalMapSurface(
     selfLat: Double? = null,
     selfLon: Double? = null,
     onSelfPointDrawnByMap: (Boolean) -> Unit = {},
+    onStreetMapFailed: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
