@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.update
 /** The emergency wipe: chats, contacts, keys, files, notifications and what the screens hold. */
 internal fun MeshViewModel.wipeForDuress() {
     val app = getApplication<Application>()
+    // First: a backup or a restore that is running must neither save the real chats nor bring them back.
+    fileBackup.stop()
     backupSyncJob?.cancel()
     relayIdentityCheck?.cancel()
     isRelayIdentityChecked = false
@@ -63,6 +65,7 @@ internal fun MeshViewModel.wipeForDuress() {
             showUsernamePopup = false,
             lastAccountBackupSyncStatus = "",
             backupStatusMessage = "",
+            meshChannel = prefs.meshChannel,
             meshPassphrase = prefs.meshPassphrase,
             nodes = cur.nodes.filter { it.isSelf },
             activePeerCount = 0,

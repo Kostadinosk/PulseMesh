@@ -22,7 +22,8 @@ import org.json.JSONObject
  *
  * Everything is decided when this is created, before the restore changes anything.
  */
-internal class BackupIds(private val vm: MeshViewModel, private val root: JSONObject) {
+internal class BackupIds(private val vm: MeshViewModel, private val saved: SavedAccount) {
+    private val root: JSONObject = saved.root
     private val book = vm.prefs.peerIds
 
     /** A login has set the account's ID already. The one on the screen follows after the restore. */
@@ -64,7 +65,7 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
     }
 
     private fun threadIds(): List<String> =
-        root.optJSONObject("threads")?.keys()?.asSequence()?.filter { it.startsWith("dm_") }?.toList().orEmpty()
+        saved.threads.keys.filter { it.startsWith("dm_") }
 
     private fun groupMembers(): List<String> {
         val groups = root.optJSONArray("groups") ?: return emptyList()
@@ -126,12 +127,17 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
      * about the contact: then everything in it must be here already.
      */
     private fun isSameChat(thread: String, hasKey: Boolean): Boolean {
-        val allSaved = entriesInBackup(root, thread)
+        val allSaved = saved.entries(thread)
         val allHere = vm.persistentChatManager.allEntries(thread)
+        // A photo in a backup file is compared by its hash.
+        fun textOf(p: MeshPacket): String {
+            val hash = saved.mediaHashes[mediaKey(thread, p.id)] ?: return p.content
+            return if (p.content == OMITTED_MEDIA) hash else mediaHash(p.content)
+        }
         fun messages(entries: List<MeshPacket>) = entries.filter { it.showsChatIsWithSomeone(thread.removePrefix("dm_")) }
-            .map { listOf(it.id, it.isIncoming, it.timestamp, it.content) }.toSet()
-        val saved = messages(allSaved)
-        if (saved.isEmpty()) {
+            .map { listOf(it.id, it.isIncoming, it.timestamp, textOf(it)) }.toSet()
+        val inBackup = messages(allSaved)
+        if (inBackup.isEmpty()) {
             val byId = allHere.associateBy { it.id }
             return allSaved.isNotEmpty() && allSaved.all { p ->
                 val here = byId[p.id]
@@ -140,7 +146,7 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
             }
         }
         val here = messages(allHere)
-        return saved.containsAll(here) || (!hasKey && here.containsAll(saved))
+        return inBackup.containsAll(here) || (!hasKey && here.containsAll(inBackup))
     }
 
     /**
@@ -148,7 +154,7 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
      * would be sent to whoever is in that chat.
      */
     private fun bringsWaiting(inBackup: String, here: String): Boolean {
-        val waiting = entriesInBackup(root, inBackup).filter { !it.isIncoming && it.waitsForKey() }.mapTo(HashSet()) { it.id }
+        val waiting = saved.entries(inBackup).filter { !it.isIncoming && it.waitsForKey() }.mapTo(HashSet()) { it.id }
         if (waiting.isEmpty() || !vm.persistentChatManager.hasPacket(here) { true }) return false
         vm.persistentChatManager.hasPacket(here) { p ->
             if (!p.isIncoming) waiting -= p.id
@@ -161,7 +167,7 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
 
     /** True if both chats hold a message that this phone's user wrote. Nobody else can cause that. */
     private fun sharesOwnMessages(inBackup: String, here: String): Boolean {
-        val ids = entriesInBackup(root, inBackup).filter { !it.isIncoming }.mapTo(HashSet()) { it.id }
+        val ids = saved.entries(inBackup).filter { !it.isIncoming }.mapTo(HashSet()) { it.id }
         return vm.persistentChatManager.hasPacket(here) { !it.isIncoming && it.id in ids }
     }
 
@@ -195,18 +201,18 @@ internal class BackupIds(private val vm: MeshViewModel, private val root: JSONOb
             val place = if (id.length <= 4) book.strangerId(id) else book.unknownContactId(id.takeLast(4))
             vm.moveChatOf("dm_0x$id", "dm_$place")
         }
-        val saved = LinkedHashMap<String, String>()
-        keys.forEach { (id, key) -> if (id.length > 4) saved[id] = key }
+        val savedKeys = LinkedHashMap<String, String>()
+        keys.forEach { (id, key) -> if (id.length > 4) savedKeys[id] = key }
         keys.filterKeys { it.length <= 4 }.forEach { (short, key) ->
             val owner = PeerKeyPolicy.idHex(book.resolve(short)).takeIf { it.length > 4 }
             when {
-                short in moved -> saved.putIfAbsent(moved.getValue(short), key)
-                owner == null -> saved[short] = key
-                owner == ownerInBackup(short) -> saved.putIfAbsent(owner, key)
+                short in moved -> savedKeys.putIfAbsent(moved.getValue(short), key)
+                owner == null -> savedKeys[short] = key
+                owner == ownerInBackup(short) -> savedKeys.putIfAbsent(owner, key)
             }
         }
-        saved.forEach { (id, key) -> if (id.length > 4) makeRoom(id, key) }
-        vm.prefs.restorePeerPublicKeys(saved)
+        savedKeys.forEach { (id, key) -> if (id.length > 4) makeRoom(id, key) }
+        vm.prefs.restorePeerPublicKeys(savedKeys)
         book.restoreOwners(owners)
         if (hasOwners) keys.keys.filter { it.length == 16 && it.takeLast(4) !in owners }.forEach { book.noteNewcomer(it) }
         val restored = threadIds().map { threadHere(it) }.toSet()

@@ -4,13 +4,19 @@
 package com.kostadinosk.pulsemesh.data.db
 
 import android.content.Context
+import com.kostadinosk.pulsemesh.crypto.GcmInputStream
+import com.kostadinosk.pulsemesh.crypto.GcmOutputStream
+import java.io.DataInputStream
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+
+private const val IV_BYTES = 12
 
 /**
  * Encrypts binary media attachments (HD photos, voice notes, shared PDF/GPX/APK/ZIP files)
@@ -77,6 +83,47 @@ class MediaBlobStore(context: Context) {
             cipher.updateAAD(expectedHash.toByteArray(Charsets.UTF_8))
             cipher.doFinal(combined, 12, combined.size - 12)
         }.getOrNull()
+    }
+
+    /** The content of a blob in small pieces, or null if it is not here. See [GcmInputStream] for when it is checked. */
+    fun openBlob(relativePath: String): InputStream? {
+        val file = File(appContext.filesDir, relativePath)
+        if (relativePath.isBlank() || !file.isFile || file.length() <= IV_BYTES) return null
+        val source = file.inputStream()
+        val iv = ByteArray(IV_BYTES)
+        DataInputStream(source).readFully(iv)
+        return GcmInputStream(source, deriveMediaAesKey(), iv, file.nameWithoutExtension.toByteArray(Charsets.UTF_8))
+    }
+
+    /** Encrypts the pieces that [next] gives into a file that is no blob yet, see [keep]. Null if their hash is not [digestHex]. */
+    fun receive(digestHex: String, next: () -> ByteArray?): File? {
+        val file = File.createTempFile("restore", ".tmp", blobDir.apply { mkdirs() })
+        var isWhole = false
+        try {
+            val iv = ByteArray(IV_BYTES).also { secureRandom.nextBytes(it) }
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.outputStream().use { out ->
+                out.write(iv)
+                val gcm = GcmOutputStream(out, deriveMediaAesKey(), iv, digestHex.toByteArray(Charsets.UTF_8))
+                while (true) {
+                    val piece = next() ?: break
+                    digest.update(piece)
+                    gcm.write(piece)
+                }
+                gcm.finish()
+                out.fd.sync()
+            }
+            isWhole = digest.digest().joinToString("") { "%02x".format(it) } == digestHex
+        } finally {
+            if (!isWhole) file.delete()
+        }
+        return file.takeIf { isWhole }
+    }
+
+    /** Makes [received] the blob [digestHex] and returns its path. */
+    fun keep(received: File, digestHex: String): String? {
+        val relPath = "media_blobs/$digestHex.enc"
+        return relPath.takeIf { received.renameTo(File(appContext.filesDir, relPath)) }
     }
 
     fun deleteBlob(relativePath: String): Boolean {

@@ -154,20 +154,26 @@ class V200UiAndFeaturesTest {
             meshChannel = "pulsemesh_live_primary"
         )
         // Use reduced iterations for fast unit test execution while verifying real PBKDF2 + AES-256-GCM AAD
-        val encoded = EncryptedBackupManager.exportEncryptedBackup(payload, "correct-horse-battery", iterations = 10_000)
+        val out = java.io.ByteArrayOutputStream()
+        EncryptedBackupManager.write(out, "correct-horse-battery", iterations = 10_000) { it.write(payload.toJson().toString()) }
+        val encoded = out.toString("UTF-8")
         assertTrue(encoded.startsWith(EncryptedBackupManager.MAGIC_PREFIX))
+        fun open(file: String, passphrase: String) = runCatching {
+            val text = EncryptedBackupManager.open(file.byteInputStream(), passphrase, iterations = 10_000).readBytes().toString(Charsets.UTF_8)
+            PulseMeshBackupPayload.fromJson(org.json.JSONObject(text))
+        }
 
-        val restored = EncryptedBackupManager.importEncryptedBackup(encoded, "correct-horse-battery", iterations = 10_000)
+        val restored = open(encoded, "correct-horse-battery")
         assertTrue(restored.isSuccess)
         assertEquals("Ranger-42", restored.getOrThrow().operatorCallsign)
         assertEquals("ranger42", restored.getOrThrow().claimedUsername)
         assertEquals("O+ • No Allergies", restored.getOrThrow().iceMedicalInfo)
 
-        val wrongPass = EncryptedBackupManager.importEncryptedBackup(encoded, "wrong-passphrase", iterations = 10_000)
+        val wrongPass = open(encoded, "wrong-passphrase")
         assertTrue("Wrong passphrase must fail closed", wrongPass.isFailure)
 
         val tampered = encoded.dropLast(2) + if (encoded.endsWith("AA")) "BB" else "AA"
-        val tamperRes = EncryptedBackupManager.importEncryptedBackup(tampered, "correct-horse-battery", iterations = 10_000)
+        val tamperRes = open(tampered, "correct-horse-battery")
         assertTrue("Tampered ciphertext must fail GCM auth tag", tamperRes.isFailure)
     }
 

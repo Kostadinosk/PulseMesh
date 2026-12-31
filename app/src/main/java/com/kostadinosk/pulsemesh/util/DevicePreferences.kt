@@ -2195,6 +2195,9 @@ class DevicePreferences(context: Context) {
         return isDeletingActive
     }
 
+    /** Waits until everything that was set is on disk. */
+    fun flush(): Boolean = prefs.edit().commit()
+
     /** Everything goes except how the app looks and locks: a list of what to keep cannot miss a new secret. */
     fun wipeSensitiveVaultForDuress() {
         val kp = TacticalE2eeManager.generateKeyPair()

@@ -523,7 +523,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
     val dtnCourierEngine = DtnCourierEngine(application)
     val dtnController = DtnController(dtnCourierEngine)
     val securityController = SecurityController(application, prefs)
-    val offlineBackupController = com.kostadinosk.pulsemesh.viewmodel.controllers.OfflineBackupController(prefs, securityController)
+    internal val fileBackup = FileBackupRun()
     val qrPairingController = com.kostadinosk.pulsemesh.viewmodel.controllers.QrPairingController(
         prefs = prefs,
         securityController = securityController,
@@ -4333,55 +4333,6 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         emergencyToolkit.stopSiren()
         sendMessageInThread("channel_primary", msg)
         triggerHaptic(50)
-    }
-
-
-    fun exportEncryptedBackupEnvelope(passphrase: String): Result<String> {
-        return offlineBackupController.exportEncryptedBackupEnvelope(_uiState.value, passphrase)
-            .onSuccess { env ->
-                _uiState.update { it.copy(backupStatusMessage = say("Encrypted .pmbackup ready (${env.length} chars, AES-256-GCM).", "Το κρυπτογραφημένο .pmbackup είναι έτοιμο (${env.length} χαρακτήρες, AES-256-GCM).")) }
-            }
-            .onFailure { err ->
-                _uiState.update { it.copy(backupStatusMessage = say("Backup export failed: ${err.message}", "Η εξαγωγή αντιγράφου απέτυχε: ${err.message}")) }
-            }
-    }
-
-    fun importEncryptedBackupEnvelope(envelope: String, passphrase: String): Result<String> {
-        val previousNodeId = _uiState.value.localNodeId.ifBlank { prefs.nodeId }
-        return offlineBackupController.importEncryptedBackupPayload(envelope, passphrase)
-            .map {
-                val prevNorm = normalizeId(previousNodeId)
-                val newNorm = normalizeId(prefs.nodeId)
-                val activeSpk = prefs.getActiveSignedPreKey()
-                _uiState.update { cur ->
-                    val updatedNodes = cur.nodes
-                        .filterNot { !it.isSelf && prevNorm.isNotBlank() && prevNorm != newNorm && normalizeId(it.id) == prevNorm }
-                        .map { n ->
-                            if (n.isSelf) n.copy(id = prefs.nodeId, callsign = "${prefs.operatorCallsign} (Self)") else n
-                        }
-                    cur.copy(
-                        operatorCallsign = prefs.operatorCallsign,
-                        localNodeId = prefs.nodeId,
-                        claimedUsername = prefs.claimedUsername,
-                        ecPublicKey = prefs.ecPublicKey,
-                        ecFingerprint = prefs.fingerprint,
-                        signedPreKeyId = activeSpk?.spkId.orEmpty(),
-                        signedPreKeyPublicKey = activeSpk?.publicKeyBase64.orEmpty(),
-                        signedPreKeySignature = activeSpk?.signatureBase64.orEmpty(),
-                        iceNotes = prefs.iceNotes,
-                        iceMedicalInfo = prefs.iceNotes,
-                        meshChannel = prefs.meshChannel,
-                        nodes = updatedNodes,
-                        activePeerCount = updatedNodes.count { !it.isSelf },
-                        backupStatusMessage = say("Restored identity ${prefs.operatorCallsign} (${prefs.nodeId}) from .pmbackup.", "Η ταυτότητα ${prefs.operatorCallsign} (${prefs.nodeId}) επαναφέρθηκε από το .pmbackup.")
-                    )
-                }
-                transitionLocalNodeIdentity(previousNodeId, prefs.nodeId, prefs.operatorCallsign)
-                "Restored ${prefs.operatorCallsign} (${prefs.nodeId})"
-            }
-            .onFailure { err ->
-                _uiState.update { it.copy(backupStatusMessage = say("Backup import failed: ${err.message}", "Η εισαγωγή αντιγράφου απέτυχε: ${err.message}")) }
-            }
     }
 
     override fun onCleared() {
