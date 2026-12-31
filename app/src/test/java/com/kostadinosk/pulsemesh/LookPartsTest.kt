@@ -39,6 +39,9 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -380,5 +383,32 @@ class LookPartsTest {
             val colors = (0 until pixels.height step 7).flatMap { y -> (3 until pixels.width step 11).map { pixels[it, y] } }.toSet()
             assertTrue("$p dark=$d solid=$s", colors.size > 10)
         }
+    }
+
+    // The map under the bar
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w720dp-h360dp-land")
+    fun onItsSideTheMapEndsAboveTheBarAndSharingIsReachable() {
+        compose.setContent {
+            PulseMeshTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalBarInset provides 88.dp) {
+                    com.kostadinosk.pulsemesh.ui.screens.map.MapScreen(
+                        com.kostadinosk.pulsemesh.viewmodel.MeshUiState(),
+                        com.kostadinosk.pulsemesh.map.MapLayerStyle.STANDARD,
+                        com.kostadinosk.pulsemesh.ui.screens.map.MapActions()
+                    )
+                }
+            }
+        }
+        val screen = compose.onNodeWithTag("map_screen").fetchSemanticsNode().boundsInRoot
+        val barTop = screen.bottom - with(compose.density) { 88.dp.toPx() }
+        assertTrue(compose.onNodeWithTag("map_area").fetchSemanticsNode().boundsInRoot.bottom <= barTop + 1)
+        assertTrue(compose.onNodeWithTag("map_more_button").fetchSemanticsNode().boundsInRoot.bottom <= barTop + 1)
+        val share = compose.onNodeWithTag("map_share_location_button")
+        share.performScrollTo()
+        compose.onNodeWithTag("map_3state_bottom_sheet").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertTrue(share.fetchSemanticsNode().boundsInRoot.bottom <= barTop + 1)
     }
 }
