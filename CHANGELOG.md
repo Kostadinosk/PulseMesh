@@ -4,6 +4,9 @@ All notable changes to PulseMesh are documented in this file.
 
 ## [2.5.0] - Unreleased
 
+### Read this first
+- **2.5.0 is a fresh install.** It is signed with a new key, so Android cannot install it over 2.4.9 or older. Uninstall the old app first. That deletes its chats, and a `.pmbackup` file made by 2.4.9 contains only your identity, emergency card and channel, not your chats, contacts or groups.
+
 ### Security
 - **Calls with a contact are encrypted.** Until now the sound of a call between two phones was sent in the clear although the call page said "End-to-end encrypted". Now every call gets its own keys, each piece of sound is sealed with them, and only the two phones in the call can play it. Without keys there is no call: nothing is sent in the clear instead.
 - **Only the contact can answer or end your call.** Accept, decline, busy, hang-up and the WebRTC set-up count only with the contact's signature and for this call. A sound packet no longer answers a call.

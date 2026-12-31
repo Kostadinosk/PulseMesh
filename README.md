@@ -162,11 +162,13 @@ PulseMesh requests runtime permissions strictly per active capability and gates 
 
 ## Install & verify
 
-Download the APK from the [latest release](https://github.com/Kostadinosk/PulseMesh/releases/latest) (**Full** has camera QR, maps and calls; **Lite** is small). Every release is signed with the same key, whose SHA-256 is:
+Download the APK from the [latest release](https://github.com/Kostadinosk/PulseMesh/releases/latest) (**Full** has camera QR, maps and calls; **Lite** is small). Releases from 2.5.0 on are signed with a new key, whose SHA-256 is:
 
 ```text
-d50c0a5f22027b7e44f79f53f7775f38887e4b531de58a078d174aae0845e0f6
+01c222644c9e243b42dcd3d2e2e3f8a5530a7ad9e7f5986fb40440bc295de8c6
 ```
+
+**Coming from 2.4.9 or older?** Those versions were signed with another key (`d50c0a5f22027b7e44f79f53f7775f38887e4b531de58a078d174aae0845e0f6`), so Android cannot update them. Uninstall the old app, then install the new one. Uninstalling deletes your chats, and the `.pmbackup` file of the old app does **not** contain chats, contacts or groups. It keeps only your identity, emergency card and channel. An account with an @username also keeps an online backup of recent chats, which you get back by logging in.
 
 Check it with `apksigner verify --print-certs app-full-release.apk`. For maintainers: build and distribution notes are in [docs/dev/DISTRIBUTION.md](docs/dev/DISTRIBUTION.md).
 
