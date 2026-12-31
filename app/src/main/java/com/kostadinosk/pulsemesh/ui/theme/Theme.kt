@@ -350,13 +350,13 @@ val LiquidGlassLightColorScheme = lightColorScheme(
 )
 
 val Material3FallbackDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF7AD9C1),
+    primary = Color(0xFF6FDCBF),
     onPrimary = Color(0xFF00382C),
-    primaryContainer = Color(0xFF005141),
-    onPrimaryContainer = Color(0xFF9DF2DA),
+    primaryContainer = Color(0xFF0C5F4D),
+    onPrimaryContainer = Color(0xFFEAFFF8),
     secondary = Color(0xFFB1CCC3),
     onSecondary = Color(0xFF1C352E),
-    secondaryContainer = Color(0xFF334B44),
+    secondaryContainer = Color(0xFF27433B),
     onSecondaryContainer = Color(0xFFCDE8DE),
     tertiary = Color(0xFFA9CBE3),
     onTertiary = Color(0xFF0F3447),
@@ -366,24 +366,29 @@ val Material3FallbackDarkColorScheme = darkColorScheme(
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF111418),
-    onBackground = Color(0xFFE1E3E8),
-    surface = Color(0xFF191D23),
-    onSurface = Color(0xFFE1E3E8),
-    surfaceVariant = Color(0xFF252A32),
-    onSurfaceVariant = Color(0xFFC1C7CE),
-    outline = Color(0xFF8B9198),
-    outlineVariant = Color(0xFF41474E)
+    background = Color(0xFF0F1412),
+    onBackground = Color(0xFFE6ECE9),
+    surface = Color(0xFF0F1412),
+    onSurface = Color(0xFFE6ECE9),
+    surfaceVariant = Color(0xFF27312D),
+    onSurfaceVariant = Color(0xFFA3B0AA),
+    outline = Color(0xFF8A9690),
+    outlineVariant = Color(0xFF36413C),
+    surfaceContainerLowest = Color(0xFF0A0E0C),
+    surfaceContainerLow = Color(0xFF1B2320),
+    surfaceContainer = Color(0xFF232D29),
+    surfaceContainerHigh = Color(0xFF27312D),
+    surfaceContainerHighest = Color(0xFF2A3531)
 )
 
 val Material3FallbackLightColorScheme = lightColorScheme(
-    primary = Color(0xFF006B58),
+    primary = Color(0xFF00705B),
     onPrimary = Color.White,
     primaryContainer = Color(0xFF96F4DC),
     onPrimaryContainer = Color(0xFF002019),
     secondary = Color(0xFF4A635B),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCDE8DF),
+    secondaryContainer = Color(0xFFD3EBE2),
     onSecondaryContainer = Color(0xFF062019),
     tertiary = Color(0xFF416278),
     onTertiary = Color.White,
@@ -393,14 +398,19 @@ val Material3FallbackLightColorScheme = lightColorScheme(
     onError = Color.White,
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF6FAF8),
-    onBackground = Color(0xFF171D1B),
+    background = Color(0xFFEEF3F0),
+    onBackground = Color(0xFF15201C),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF171D1B),
-    surfaceVariant = Color(0xFFE6EEEA),
-    onSurfaceVariant = Color(0xFF3F4945),
+    onSurface = Color(0xFF15201C),
+    surfaceVariant = Color(0xFFE3ECE7),
+    onSurfaceVariant = Color(0xFF52605A),
     outline = Color(0xFF6F7975),
-    outlineVariant = Color(0xFFBFC9C4)
+    outlineVariant = Color(0xFFBFC9C4),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7FAF8),
+    surfaceContainer = Color(0xFFEEF3F0),
+    surfaceContainerHigh = Color(0xFFE3ECE7),
+    surfaceContainerHighest = Color(0xFFDFEAE5)
 )
 
 fun paletteFromMaterial3Scheme(
@@ -412,7 +422,7 @@ fun paletteFromMaterial3Scheme(
     isAero = false,
     isDarkAero = false,
     background = scheme.background,
-    card = scheme.surface,
+    card = if (isDark) scheme.surfaceContainerLow else scheme.surface,
     surface = scheme.surface,
     surfaceVariant = scheme.surfaceVariant,
     border = scheme.outlineVariant,
@@ -476,10 +486,14 @@ fun PulseMeshTheme(
             if (isDark) TacticalColorScheme else LightTacticalColorScheme
     }
 
-    val effectiveTokens = if (resolvedPreset == ThemePreset.CLEAN_MESSENGER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        tokens.copy(palette = paletteFromMaterial3Scheme(colorScheme, isDark = isDark))
-    } else {
+    val effectiveTokens = if (resolvedPreset != ThemePreset.CLEAN_MESSENGER) {
         tokens
+    } else {
+        val fromScheme = paletteFromMaterial3Scheme(colorScheme, isDark = isDark)
+        // The green colours of older phones have no warning colour of their own.
+        val palette = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) fromScheme
+        else fromScheme.copy(amber = tokens.palette.amber, amberDim = tokens.palette.amberDim)
+        tokens.copy(palette = palette)
     }
 
     val prefs = runCatching { com.kostadinosk.pulsemesh.util.DevicePreferences(context) }.getOrNull()

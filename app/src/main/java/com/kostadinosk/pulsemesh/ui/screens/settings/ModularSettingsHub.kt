@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.settings
 
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.theme.raised
 import com.kostadinosk.pulsemesh.ui.theme.sheen
 import androidx.compose.foundation.background
@@ -134,7 +135,7 @@ fun ModularSettingsHub(
         .fillMaxSize()
         .then(if (drawBackground) Modifier.chatBackground(look) else Modifier)
     val sos: @Composable () -> Unit = {
-        if (onOpenSos != null) SosButton(state = state, onOpenSosDrawer = onOpenSos, shape = look.shape)
+        if (onOpenSos != null) SosButton(state = state, onOpenSosDrawer = onOpenSos)
     }
 
     if (activeDestination != null) {
@@ -249,6 +250,7 @@ fun ModularSettingsHub(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .padding(bottom = LocalBarInset.current)
                     .padding(vertical = 4.dp)
             ) {
                 if (q.isBlank()) {

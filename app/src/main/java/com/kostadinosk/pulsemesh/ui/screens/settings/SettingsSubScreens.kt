@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.settings
 
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.theme.DepthButton as Button
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -102,6 +103,7 @@ fun ProfileSettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalBarInset.current)
             .padding(16.dp)
             .testTag("profile_settings_screen"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -324,6 +326,7 @@ fun RadiosSettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalBarInset.current)
             .padding(16.dp)
             .testTag("radios_settings_screen"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -690,6 +693,7 @@ fun SecuritySettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalBarInset.current)
             .padding(16.dp)
             .testTag("security_settings_screen"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -873,6 +877,7 @@ fun SafetySettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalBarInset.current)
             .padding(16.dp)
             .testTag("safety_settings_screen"),
         verticalArrangement = Arrangement.spacedBy(16.dp)

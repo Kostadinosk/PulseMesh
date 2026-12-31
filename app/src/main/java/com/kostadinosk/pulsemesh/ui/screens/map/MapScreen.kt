@@ -106,7 +106,7 @@ fun MapTopBar(state: MeshUiState, onOpenSosDrawer: () -> Unit, modifier: Modifie
             color = look.ink, fontWeight = FontWeight.Bold, fontSize = 26.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
         )
-        SosButton(state, onOpenSosDrawer, shape = look.shape)
+        SosButton(state, onOpenSosDrawer)
     }
 }
 

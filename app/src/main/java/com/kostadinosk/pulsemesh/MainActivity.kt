@@ -58,6 +58,8 @@ import com.kostadinosk.pulsemesh.ui.components.PersistentMiniCallBar
 import com.kostadinosk.pulsemesh.ui.components.PulseMeshTopBar
 import com.kostadinosk.pulsemesh.ui.components.ChatTab
 import com.kostadinosk.pulsemesh.ui.components.ChatTabBar
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
+import com.kostadinosk.pulsemesh.ui.components.tabBarInset
 import com.kostadinosk.pulsemesh.ui.components.TopBarMode
 import com.kostadinosk.pulsemesh.ui.theme.chatBackground
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -383,11 +385,15 @@ class MainActivity : FragmentActivity() {
                 }
 
                 // BackHandler navigation behavior (start tab is Chats = 1)
-                BackHandler(enabled = (activeSettingsDest != null) || (state.selectedNode != null) || (state.selectedTabIndex != 1)) {
+                val chatList = remember { com.kostadinosk.pulsemesh.ui.screens.chat.ChatListState() }
+                val isChatSearchShown = state.selectedTabIndex == 1 && state.selectedThreadId.isNullOrBlank() && chatList.isSearchShown(state.searchQuery)
+                val toggleChatSearch = { chatList.toggleSearch(state.searchQuery) { viewModel.setSearchQuery("") } }
+                BackHandler(enabled = isChatSearchShown || (activeSettingsDest != null) || (state.selectedNode != null) || (state.selectedTabIndex != 1)) {
                     when {
                         activeSettingsDest != null -> activeSettingsDest = null
                         state.selectedNode != null -> viewModel.selectNode(null)
                         state.selectedTabIndex != 1 -> viewModel.setTab(1)
+                        isChatSearchShown -> toggleChatSearch()
                     }
                 }
 
@@ -422,7 +428,16 @@ class MainActivity : FragmentActivity() {
                 val isCallsTab = BuildConfig.IS_FULL_FLAVOR && state.selectedTabIndex == 2
                 val isOnCallPage = isCallsTab && com.kostadinosk.pulsemesh.ui.screens.voice.isCallPage(state.duplexCallState)
                 val hasChatLook = isChatsTab || isMapTab || isSettingsTab || isCallsTab
+                val showsTabBar = !isWideTablet && !isImeVisible && !isInsideChatThread && !isOnCallPage
+                val topBarMode = when {
+                    isMapTab || isSettingsTab || isCallsTab -> TopBarMode.WARNINGS_ONLY
+                    !isChatsTab -> TopBarMode.STANDARD
+                    isInsideChatThread && !isWideTablet -> TopBarMode.WARNINGS_ONLY
+                    else -> TopBarMode.CHAT_LIST
+                }
+                val bluetooth = com.kostadinosk.pulsemesh.ui.components.rememberBluetoothSwitch()
 
+                CompositionLocalProvider(LocalBarInset provides if (showsTabBar) tabBarInset() else 0.dp) {
                 Scaffold(
                     containerColor = if (hasChatLook || p.isAero || p.isLiquidGlass) Color.Transparent else p.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -443,12 +458,11 @@ class MainActivity : FragmentActivity() {
                                 onOpenTelemetryDrawer = { showTelemetryDrawer = true },
                                 onOpenConnectHub = { showConnectHub = true },
                                 onOpenSosDrawer = openSos,
-                                mode = when {
-                                    isMapTab || isSettingsTab || isCallsTab -> TopBarMode.WARNINGS_ONLY
-                                    !isChatsTab -> TopBarMode.STANDARD
-                                    isInsideChatThread && !isWideTablet -> TopBarMode.WARNINGS_ONLY
-                                    else -> TopBarMode.CHAT_LIST
-                                }
+                                mode = topBarMode,
+                                onSearch = toggleChatSearch,
+                                isSearchOpen = isChatSearchShown,
+                                bluetoothOff = bluetooth.isOff,
+                                onTurnOnBluetooth = bluetooth.turnOn
                             )
                             state.availableUpdate?.let { upd ->
                                 Surface(
@@ -551,7 +565,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
                             }
-                            com.kostadinosk.pulsemesh.ui.components.BluetoothOffBanner(lang = state.appLanguage)
+                            if (topBarMode != TopBarMode.CHAT_LIST) com.kostadinosk.pulsemesh.ui.components.BluetoothOffBanner(bluetooth, lang = state.appLanguage)
                             if (BuildConfig.IS_FULL_FLAVOR) {
                                 PersistentMiniCallBar(
                                     state = state,
@@ -565,28 +579,17 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     },
-                    bottomBar = {
-                        if (!isWideTablet && !isImeVisible && !isInsideChatThread && !isOnCallPage) {
-                            ChatTabBar(
-                                tabs = tabs.map { (tabId, item) -> ChatTab(tabId, item.title, item.icon) },
-                                selected = state.selectedTabIndex,
-                                unreadChats = state.conversations.sumOf { it.unreadCount },
-                                onSelect = { tabId ->
-                                    if (tabId == 3) activeSettingsDest = null
-                                    viewModel.setTab(tabId)
-                                }
-                            )
-                        }
-                    },
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (hasChatLook) Modifier.chatBackground(look) else Modifier.aeroCanvasBackground(p)),
+                        .then(if (hasChatLook) Modifier.chatBackground(look, calm = isInsideChatThread || isCallsTab) else Modifier.aeroCanvasBackground(p)),
                 ) { innerPadding ->
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
                             .consumeWindowInsets(innerPadding)
+                            // Under the floating tab bar the content goes on to the bottom of the screen; see LocalBarInset.
+                            .then(if (showsTabBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier)
                             .windowInsetsPadding(WindowInsets.safeDrawing),
                     ) {
                         if (isWideTablet) {
@@ -656,7 +659,7 @@ class MainActivity : FragmentActivity() {
                                         },
                                         onMessage = { viewModel.setTab(1) },
                                         onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
-                                        modifier = Modifier.align(Alignment.BottomCenter),
+                                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBarInset.current),
                                         lang = state.appLanguage
                                     )
                                 }
@@ -668,6 +671,7 @@ class MainActivity : FragmentActivity() {
                                         .testTag("tablet_two_pane_chats")
                                 ) {
                                     MeshChatScreen(
+                                        chatList = chatList,
                                         onOpenConnectHub = openConnectHub,
                                         drawBackground = false,
                                         state = state.copy(selectedThreadId = null),
@@ -776,6 +780,8 @@ class MainActivity : FragmentActivity() {
                                 }
                             } else {
                                 MeshChatScreen(
+                                    chatList = chatList,
+                                    showNewChatButton = false,
                                     onOpenSos = openSos,
                                     onOpenConnectHub = openConnectHub,
                                     drawBackground = false,
@@ -1111,6 +1117,22 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     }
+                }
+                }
+                if (showsTabBar) {
+                    ChatTabBar(
+                        tabs = tabs.map { (tabId, item) -> ChatTab(tabId, item.title, item.icon) },
+                        selected = state.selectedTabIndex,
+                        unreadChats = state.conversations.sumOf { it.unreadCount },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        action = if (isChatsTab) {
+                            { com.kostadinosk.pulsemesh.ui.screens.chat.NewChatButton(chatList, state.appLanguage, openConnectHub) }
+                        } else null,
+                        onSelect = { tabId ->
+                            if (tabId == 3) activeSettingsDest = null
+                            viewModel.setTab(tabId)
+                        }
+                    )
                 }
                 }
 

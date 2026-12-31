@@ -10,145 +10,208 @@ import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.translate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /*
- * Depth for all five styles, in one place: raised cards, glossy buttons and icons, and glass bars.
- * Everything is drawn with gradients. Nothing here blurs, so long lists stay smooth.
+ * The materials of all five styles, in one place: panels, buttons, bubbles and bars.
+ * Everything is drawn with plain shapes and gradients prepared once. Nothing here blurs, so long lists stay smooth.
  */
 
-/** A soft shadow drawn only outside [outline], so it does not show through see-through cards. */
-private fun DrawScope.softShadow(outline: Outline, path: Path, drop: Color) {
-    val radius = when (outline) {
-        is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
-        else -> 0f
-    }
-    clipPath(path, ClipOp.Difference) {
-        for (step in 1..3) {
-            val grow = step * 1.5.dp.toPx()
-            drawRoundRect(
-                color = drop.copy(alpha = drop.alpha / 3.6f),
-                topLeft = Offset(-grow, -grow + 3.dp.toPx()),
-                size = Size(size.width + grow * 2, size.height + grow * 2),
-                cornerRadius = CornerRadius(radius + grow)
-            )
-        }
-    }
+/**
+ * A soft shadow is a few outlines of growing size on top of each other: how far each grows, as a part of the blur, and
+ * how much of the shadow it carries (a bell curve). The smaller ones show where the shadow is moved down.
+ */
+private val SHADOW_STEPS = listOf(
+    -0.72f to 0.05f, -0.54f to 0.09f, -0.36f to 0.13f, -0.18f to 0.16f, 0f to 0.17f, 0.18f to 0.15f, 0.36f to 0.11f, 0.54f to 0.08f, 0.76f to 0.05f
+)
+
+/** Far enough past an open side of a panel slice that no corner or shadow end comes back into the row. */
+private val BEYOND = 72.dp
+
+private fun Outline.moved(x: Float, y: Float): Outline = when (this) {
+    is Outline.Rectangle -> Outline.Rectangle(rect.translate(x, y))
+    is Outline.Rounded -> Outline.Rounded(roundRect.translate(Offset(x, y)))
+    is Outline.Generic -> Outline.Generic(Path().apply { addPath(path, Offset(x, y)) })
 }
 
-/** The light top edge. */
-private fun DrawScope.rimLight(outline: Outline, rim: Color) {
-    drawOutline(
-        outline,
-        Brush.verticalGradient(listOf(rim, rim.copy(alpha = 0f)), endY = size.height * 0.5f),
-        style = Stroke(width = 2.dp.toPx())
+private fun Outline.asPath() = Path().apply { addOutline(this@asPath) }
+
+/** Everything drawn for one surface: [behind] goes under the content, [body] is the surface itself. */
+private class Slab(val behind: DrawScope.() -> Unit, val body: DrawScope.() -> Unit)
+
+/**
+ * Prepares one surface. A surface that is not [first] or not [last] is a slice of a taller one: that side has
+ * no corners, edge or shadow end, so slices on top of each other look like one piece.
+ */
+private fun CacheDrawScope.slab(
+    shape: Shape, fill: Fill?, edge: Color, edgeWidth: Dp, lift: Lift, first: Boolean = true, last: Boolean = true
+): Slab {
+    val beyond = BEYOND.toPx()
+    val top = if (first) 0f else -beyond
+    val full = Size(size.width, size.height - top + if (last) 0f else beyond)
+    val outline = shape.createOutline(full, layoutDirection, this).moved(0f, top)
+    val path = outline.asPath()
+    val brush = fill?.slice(first, last)?.brush(size.height)
+    val width = edgeWidth.toPx()
+    val edgePath = if (edge.alpha > 0f && width > 0f && full.width > width && full.height > width) {
+        shape.createOutline(Size(full.width - width, full.height - width), layoutDirection, this).moved(width / 2, top + width / 2).asPath()
+    } else null
+    val edgeStroke = Stroke(width)
+
+    // The part of the surface that is not covered by the same surface moved by [by].
+    fun rim(by: Float): Path = Path.combine(PathOperation.Difference, path, Path().apply { addPath(path, Offset(0f, by)) })
+    val shine = if (lift.shine.alpha > 0f && first) rim(width + 1.dp.toPx()) else null
+    val press = if (lift.press.alpha > 0f && first) listOf(0.25f, 0.5f, 0.75f, 1f).map { rim(width + lift.pressDepth.toPx() * it) } else emptyList()
+    val underline = if (lift.underline.alpha > 0f && last) rim(-(width + 2.dp.toPx())) else null
+    val pressColor = lift.press.copy(alpha = lift.press.alpha * 0.3f)
+
+    val corner = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x?.coerceAtMost(minOf(full.width, full.height) / 2) ?: 0f
+    val blur = lift.blur.toPx()
+    val dy = lift.dy.toPx()
+    // Outlines that stay hidden under the surface are not drawn.
+    val shadowSteps = SHADOW_STEPS.filter { (part, _) -> blur * part + dy > 0f && full.minDimension + blur * part * 2 > 0f }
+    val solidEdge = lift.shadow.alpha > 0f && blur == 0f && dy > 0f
+    val soft = lift.shadow.alpha > 0f && blur > 0f
+    val seeThrough = fill != null && !fill.isOpaque
+    val one = 1.dp.toPx()
+
+    fun DrawScope.grown(by: Float, down: Float, color: Color) = drawRoundRect(
+        color = color,
+        topLeft = Offset(-by, top - by + down),
+        size = Size(full.width + by * 2, full.height + by * 2),
+        cornerRadius = CornerRadius((corner + by).coerceAtLeast(0f))
+    )
+    val drawShadow: DrawScope.() -> Unit = {
+        if (soft) {
+            shadowSteps.forEach { (part, weight) ->
+                grown(blur * part, dy, lift.shadow.copy(alpha = lift.shadow.alpha * weight))
+            }
+        }
+        if (lift.contact.alpha > 0f) grown(one * 0.5f, one, lift.contact)
+    }
+    val slice = !first || !last
+    val clip = Rect(-beyond, if (first) -beyond else 0f, size.width + beyond, if (last) size.height + beyond else size.height)
+    fun inSlice(draw: DrawScope.() -> Unit): DrawScope.() -> Unit =
+        if (slice) ({ clipRect(clip.left, clip.top, clip.right, clip.bottom) { draw() } }) else draw
+
+    return Slab(
+        behind = inSlice {
+            if (solidEdge) translate(0f, dy) { drawPath(path, lift.shadow) }
+            if (soft || lift.contact.alpha > 0f) {
+                // Kept outside the surface, so it does not show through a see-through one.
+                if (seeThrough) clipPath(path, ClipOp.Difference) { drawShadow() } else drawShadow()
+            }
+        },
+        body = inSlice {
+            if (brush != null) drawPath(path, brush)
+            if (shine != null) drawPath(shine, lift.shine)
+            press.forEach { drawPath(it, pressColor) }
+            if (underline != null) drawPath(underline, lift.underline)
+            if (edgePath != null) drawPath(edgePath, edge, style = edgeStroke)
+        }
     )
 }
 
-private fun Modifier.surface(
-    look: ChatLook,
-    shape: Shape,
-    top: Color,
-    bottom: Color,
-    border: Color?,
-    dome: Boolean
-): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val path = Path().apply { addOutline(outline) }
-    val body = Brush.verticalGradient(listOf(top, bottom))
-    val shine = if (dome && look.gloss > 0f) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.34f * look.gloss),
-            0.36f to Color.White.copy(alpha = 0.04f * look.gloss),
-            0.37f to Color.Transparent,
-            0.72f to Color.Transparent,
-            1f to Color.Black.copy(alpha = 0.16f * look.gloss)
-        )
-    } else null
-    val width = look.borderWidth.toPx()
+private fun Modifier.surface(shape: Shape, fill: Fill, edge: Color, edgeWidth: Dp, lift: Lift): Modifier = drawWithCache {
+    val slab = slab(shape, fill, edge, edgeWidth, lift)
     onDrawBehind {
-        softShadow(outline, path, look.drop)
-        drawOutline(outline, body)
-        if (shine != null) drawOutline(outline, shine)
-        if (border != null && width > 0f) drawOutline(outline, border, style = Stroke(width))
-        rimLight(outline, look.rim)
+        slab.behind(this)
+        slab.body(this)
     }
 }.clip(shape)
 
-/** A card of its own for one chat, person or setting. [tint] colours a bubble or a field. */
-fun Modifier.raised(
-    look: ChatLook,
-    shape: Shape = look.shape,
-    tint: Color? = null,
-    border: Color? = look.line
-): Modifier = surface(
-    look, shape,
-    top = tint?.let { lerp(it, Color.White, 0.06f * look.depth).copy(alpha = it.alpha) } ?: look.cardTop,
-    bottom = tint?.let { lerp(it, Color.Black, 0.07f * look.depth).copy(alpha = it.alpha) } ?: look.cardBottom,
-    border = border, dome = false
-)
+/** The material of panels, pills and fields. [tint] gives it a plain colour instead. */
+fun Modifier.raised(look: ChatLook, shape: Shape = look.shape, tint: Color? = null, border: Color? = look.edge): Modifier =
+    surface(shape, tint?.let { Fill(it) } ?: look.material, border ?: Color.Transparent, look.borderWidth, look.lift)
 
-/** A glossy button. Without a [color] it takes the style's primary fill. */
-fun Modifier.glossy(look: ChatLook, shape: Shape = look.shape, color: Color? = null): Modifier = surface(
-    look, shape,
-    top = color?.let { lerp(it, Color.White, 0.10f * look.depth) } ?: look.fillTop,
-    bottom = color?.let { lerp(it, Color.Black, 0.18f * look.depth) } ?: look.fillBottom,
-    border = look.outLine ?: Color.White.copy(alpha = 0.3f * look.gloss), dome = true
-)
+/**
+ * One row of a panel whose rows are separate items of a LazyColumn. Give every item of the panel this modifier,
+ * after the side margin, and the rows look like one panel:
+ * `Modifier.padding(horizontal = PanelMargin).panelRow(look, first = i == 0, last = i == rows.lastIndex)`.
+ * Put a [com.kostadinosk.pulsemesh.ui.components.Hairline] on top of every row but the first, and no space between items.
+ */
+fun Modifier.panelRow(look: ChatLook, first: Boolean, last: Boolean): Modifier = drawWithCache {
+    val slab = slab(look.panelShape, look.material, look.edge, look.borderWidth, look.lift, first, last)
+    onDrawBehind {
+        slab.behind(this)
+        slab.body(this)
+    }
+}.clip(if (first && last) look.panelShape else PanelSliceShape(look.panelShape, first, last))
 
-/** The same shine laid over something that has its own colour: avatars, icons, the SOS button. */
-fun Modifier.sheen(look: ChatLook, shape: Shape): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val path = Path().apply { addOutline(outline) }
-    // Kept strong enough to show even with reduce transparency, where the white shine is off.
-    val shine = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.30f * look.gloss),
-        0.44f to Color.White.copy(alpha = 0.06f * look.gloss),
-        0.45f to Color.Transparent,
-        0.6f to Color.Transparent,
-        1f to Color.Black.copy(alpha = 0.10f + 0.14f * look.gloss)
-    )
-    onDrawWithContent {
-        softShadow(outline, path, look.drop)
-        drawContent()
-        drawOutline(outline, shine)
-        rimLight(outline, look.rim.copy(alpha = look.rim.alpha * 0.7f))
+/** The outline of one row of a panel: only the first and the last row have corners. */
+private data class PanelSliceShape(val panel: Shape, val first: Boolean, val last: Boolean) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        if (!first && !last) return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
+        val beyond = with(density) { BEYOND.toPx() }
+        return panel.createOutline(Size(size.width, size.height + beyond), layoutDirection, density).moved(0f, if (first) 0f else -beyond)
     }
 }
 
-/** A glass bar or sheet, built on the shared [glass] modifier. */
-fun Modifier.glassBar(look: ChatLook, shape: Shape, tint: Color = look.nav): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val path = Path().apply { addOutline(outline) }
-    onDrawBehind {
-        clipPath(path, ClipOp.Difference) {
-            for (step in 1..3) {
-                drawRect(look.drop.copy(alpha = look.drop.alpha / 4f), Offset(0f, -step * 2.dp.toPx()), size)
-            }
-        }
+/** A neutral button: the round icon buttons and the grey call controls. */
+fun Modifier.pressable(look: ChatLook, shape: Shape = look.buttonShape): Modifier =
+    surface(shape, look.button, look.edge, look.borderWidth, look.buttonLift)
+
+/** The one main button of a screen. [color] gives another colour, shaded the way this style shades buttons. */
+fun Modifier.glossy(look: ChatLook, shape: Shape = look.shape, color: Color? = null): Modifier =
+    if (color == null) surface(shape, look.primary, look.primaryEdge, 1.dp, look.primaryLift)
+    else surface(shape, look.shade(color), Color.Transparent, 0.dp, look.buttonLift)
+
+/** SOS and "End call". */
+fun Modifier.danger(look: ChatLook, shape: Shape = look.buttonShape): Modifier =
+    surface(shape, look.red, look.redEdge, 1.dp, look.redLift)
+
+/** The chosen tab or segment inside a bar. */
+fun Modifier.chosen(look: ChatLook, shape: Shape): Modifier =
+    surface(shape, look.selected, Color.Transparent, 0.dp, look.selectedLift)
+
+/** The round hollow the talk button sits in. */
+fun Modifier.hollow(look: ChatLook, shape: Shape): Modifier =
+    surface(shape, look.well, if (look.cut > 0.dp) look.edge else Color.Transparent, 1.dp, look.wellLift)
+
+/** A message. */
+fun Modifier.bubble(look: ChatLook, outgoing: Boolean, shape: Shape = look.bubbleShape): Modifier = surface(
+    shape, if (outgoing) look.outFill else look.inFill, if (outgoing) look.outEdge else look.edge, look.borderWidth, look.bubbleLift
+)
+
+/** A bar or sheet that content passes under: nearly solid, so what is beneath does not mix with its text. */
+fun Modifier.glassBar(look: ChatLook, shape: Shape): Modifier =
+    surface(shape, look.bar, look.edge, look.borderWidth, look.lift)
+
+/** The shine and shadow of an avatar, laid over something that has its own colour. */
+fun Modifier.sheen(look: ChatLook, shape: Shape): Modifier = overlay(look, shape, look.avatarLift)
+
+private fun Modifier.overlay(look: ChatLook, shape: Shape, lift: Lift): Modifier = drawWithCache {
+    val under = slab(shape, null, Color.Transparent, 0.dp, lift.copy(shine = Color.Transparent))
+    val over = slab(shape, look.avatarShine, Color.Transparent, 0.dp, Lift(shine = lift.shine))
+    onDrawWithContent {
+        under.behind(this)
+        drawContent()
+        over.body(this)
     }
-}.glass(shape = shape, cornerRadius = 0.dp, accentTint = tint)
-    .drawWithCache {
-        onDrawBehind { drawLine(look.rim, Offset.Zero, Offset(size.width, 0f), 1.5.dp.toPx()) }
-    }
+}
 
 /** The Material button with the shine of the chosen style. Screens import it in place of `Button`. */
 @Composable
@@ -164,7 +227,7 @@ fun DepthButton(
     val look = chatLook()
     Button(
         onClick = onClick,
-        modifier = if (enabled) modifier.sheen(look, InsetShape(shape)) else modifier,
+        modifier = if (enabled) modifier.overlay(look, InsetShape(shape), look.buttonLift) else modifier,
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -177,8 +240,8 @@ fun DepthButton(
 private class InsetShape(private val shape: Shape) : Shape {
     override fun createOutline(
         size: Size,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density
+        layoutDirection: LayoutDirection,
+        density: Density
     ): Outline {
         val height = with(density) { size.height.toDp() }
         val inset = if (height > 47.5.dp && height < 48.5.dp) with(density) { 4.dp.toPx() } else 0f

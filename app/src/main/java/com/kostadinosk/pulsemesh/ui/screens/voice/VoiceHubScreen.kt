@@ -3,6 +3,7 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.voice
 
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.theme.raised
 import com.kostadinosk.pulsemesh.ui.theme.glossy
 import com.kostadinosk.pulsemesh.ui.theme.sheen
@@ -346,6 +347,7 @@ fun PulseVoiceHubScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .padding(bottom = LocalBarInset.current)
             .testTag("voice_hub_screen"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -411,7 +413,7 @@ fun PulseVoiceHubScreen(
                 }
             }
             if (onOpenSos != null) {
-                SosButton(state, onOpenSos, shape = look.shape)
+                SosButton(state, onOpenSos)
             }
         }
 

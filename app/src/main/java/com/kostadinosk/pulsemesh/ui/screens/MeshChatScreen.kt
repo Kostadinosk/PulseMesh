@@ -6,6 +6,11 @@ package com.kostadinosk.pulsemesh.ui.screens
 import com.kostadinosk.pulsemesh.ui.theme.DepthButton as Button
 import com.kostadinosk.pulsemesh.ui.theme.raised
 import com.kostadinosk.pulsemesh.ui.theme.glossy
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
+import com.kostadinosk.pulsemesh.ui.screens.chat.ChatListState
+import com.kostadinosk.pulsemesh.ui.screens.chat.NewChatButton
 import com.kostadinosk.pulsemesh.ui.theme.glassBar
 import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.graphics.Bitmap
@@ -135,6 +140,10 @@ fun MeshChatScreen(
     onDeclineGroupRequest: (GroupRequest, Boolean) -> Unit = { _, _ -> },
     onKeepGroupMember: (String, String) -> Unit = { _, _ -> },
     onGroupCodeShown: (String) -> Unit = {},
+    /** Search, filter and "New chat" of the list, held by the caller when its buttons are outside the list. */
+    chatList: ChatListState = remember { ChatListState(isSearchOpen = true) },
+    /** False when the caller shows [NewChatButton] itself. */
+    showNewChatButton: Boolean = true,
     modifier: Modifier = Modifier,
     /** SOS in the header of an open chat; null where the chat list with its SOS is also on screen. */
     onOpenSos: (() -> Unit)? = null,
@@ -162,6 +171,8 @@ fun MeshChatScreen(
             onKeepGroupMember = onKeepGroupMember,
             onOpenConnectHub = onOpenConnectHub,
             drawBackground = drawBackground,
+            chatList = chatList,
+            showNewChatButton = showNewChatButton,
             modifier = modifier
         )
     } else {
@@ -240,6 +251,8 @@ private fun ConversationListView(
     onKeepGroupMember: (String, String) -> Unit = { _, _ -> },
     onOpenConnectHub: (() -> Unit)? = null,
     drawBackground: Boolean = true,
+    chatList: ChatListState,
+    showNewChatButton: Boolean,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPulsePalette.current
@@ -247,25 +260,46 @@ private fun ConversationListView(
     val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
     val btnShape = tacticalButtonShape(state.isSimpleMode, p.isOriginal, p.isAero)
 
-    var showCreateGroupDialog by remember { mutableStateOf(false) }
     var newGroupName by remember { mutableStateOf("") }
     var manualMemberNodeId by remember { mutableStateOf("") }
     val selectedMemberIds = remember { mutableStateMapOf<String, Boolean>() }
 
-    var showConnectUsernameDialog by remember { mutableStateOf(false) }
     var connectUsernameInput by remember { mutableStateOf("") }
     var connectFeedbackText by remember { mutableStateOf("") }
     var connectFeedbackSuccess by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
-    var showNewChatMenu by remember { mutableStateOf(false) }
     var isQuickStatusExpanded by remember { mutableStateOf(false) }
     var pendingDeleteConversation by remember { mutableStateOf<ChatConversation?>(null) }
 
     val discoveredPeers = remember(state.nodes) {
         state.nodes.filter { !it.isSelf }
     }
+    // Both dialogs start empty, wherever they were opened from.
+    LaunchedEffect(chatList.isAddingByUsername) {
+        if (chatList.isAddingByUsername) {
+            connectUsernameInput = ""
+            connectFeedbackText = ""
+        }
+    }
+    LaunchedEffect(chatList.isCreatingGroup) {
+        if (chatList.isCreatingGroup) {
+            newGroupName = ""
+            manualMemberNodeId = ""
+            selectedMemberIds.clear()
+            discoveredPeers.forEach { peer -> selectedMemberIds[peer.id] = true }
+        }
+    }
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(chatList.wantsKeyboard) {
+        if (chatList.wantsKeyboard) {
+            searchFocus.requestFocus()
+            chatList.wantsKeyboard = false
+        }
+    }
+    // A search or filter that hides chats is never without its field.
+    val showSearch = chatList.isSearchOpen || state.searchQuery.isNotBlank() || chatList.filter != ChatListFilter.ALL
+    val barInset = LocalBarInset.current
 
-    var selectedFilter by remember { mutableStateOf(ChatListFilter.ALL) }
     val nearbyNodeIds = remember(state.nodes) {
         state.nodes.filter { !it.isSelf }.map { it.id }.toSet()
     }
@@ -278,7 +312,7 @@ private fun ConversationListView(
             listOf("channel_primary", "dm_${pkt.sourceId}", "dm_${pkt.destId}", pkt.destId)
         }.toSet()
     }
-    val filteredConversations = remember(state.conversations, state.searchQuery, selectedFilter, nearbyNodeIds, matchingMessageThreadIds) {
+    val filteredConversations = remember(state.conversations, state.searchQuery, chatList.filter, nearbyNodeIds, matchingMessageThreadIds) {
         val queryFiltered = if (state.searchQuery.isBlank()) {
             state.conversations
         } else {
@@ -291,7 +325,7 @@ private fun ConversationListView(
                     matchingMessageThreadIds.contains(it.threadId)
             }
         }
-        when (selectedFilter) {
+        when (chatList.filter) {
             ChatListFilter.ALL -> queryFiltered
             ChatListFilter.UNREAD -> queryFiltered.filter { it.unreadCount > 0 }
             ChatListFilter.NEARBY_MESH -> queryFiltered.filter { it.isPinned || (it.peerNodeId != null && nearbyNodeIds.contains(it.peerNodeId)) }
@@ -302,7 +336,7 @@ private fun ConversationListView(
     val pinnedChannels = filteredConversations.filter { it.isPinned && !it.isGroup }
     val groupConversations = filteredConversations.filter { it.isGroup }
     val directMessages = filteredConversations.filter { !it.isPinned && !it.isGroup }
-    val showSearchControls = showFilters || selectedFilter != ChatListFilter.ALL
+    val showSearchControls = showFilters || chatList.filter != ChatListFilter.ALL
     val everyoneFirst = filteredConversations.sortedByDescending { it.threadId == EVERYONE_THREAD }
 
     Box(
@@ -314,7 +348,7 @@ private fun ConversationListView(
             .testTag("conversation_list_view")
     ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Column(
+        if (showSearch) Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -344,7 +378,7 @@ private fun ConversationListView(
                             onClick = {
                                 if (showSearchControls) {
                                     showFilters = false
-                                    selectedFilter = ChatListFilter.ALL
+                                    chatList.filter = ChatListFilter.ALL
                                 } else {
                                     showFilters = true
                                 }
@@ -372,6 +406,7 @@ private fun ConversationListView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .raised(look, border = null)
+                    .focusRequester(searchFocus)
                     .testTag("chat_search_bar")
             )
 
@@ -385,7 +420,7 @@ private fun ConversationListView(
                     val unreadTotal = state.conversations.count { it.unreadCount > 0 }
                     val nearbyTotal = state.conversations.count { it.isPinned || (it.peerNodeId != null && nearbyNodeIds.contains(it.peerNodeId)) }
                     ChatListFilter.entries.forEach { filter ->
-                        val isSel = selectedFilter == filter
+                        val isSel = chatList.filter == filter
                         val suffix = when (filter) {
                             ChatListFilter.UNREAD -> if (unreadTotal > 0) " ($unreadTotal)" else ""
                             ChatListFilter.NEARBY_MESH -> if (nearbyTotal > 0) " ($nearbyTotal)" else ""
@@ -397,7 +432,7 @@ private fun ConversationListView(
                             border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) p.emerald else p.border),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .clickable { selectedFilter = filter }
+                                .clickable { chatList.filter = filter }
                                 .testTag("chat_filter_${filter.name.lowercase()}")
                         ) {
                             Text(
@@ -417,7 +452,7 @@ private fun ConversationListView(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("conversation_list_lazy"),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)
+            contentPadding = PaddingValues(top = 4.dp, bottom = if (showNewChatButton) 96.dp else maxOf(barInset, 16.dp))
         ) {
             items(state.groupRequests, key = { "request_${it.group.groupId}_${it.senderId}" }) { request ->
                 Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -461,7 +496,7 @@ private fun ConversationListView(
                         callsign = state.operatorCallsign,
                         hasContact = hasContact,
                         hasSentMessage = hasSentMessage,
-                        onAddContact = { showConnectUsernameDialog = true },
+                        onAddContact = { chatList.isAddingByUsername = true },
                         onDismiss = onDismissFirstRunGuide
                     ) }
                 }
@@ -640,70 +675,18 @@ private fun ConversationListView(
         }
     }
 
-        Box(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-            val fabShape = look.shape
-            Row(
-                modifier = Modifier
-                    .testTag("chat_new_button")
-                    .glossy(look, fabShape)
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { showNewChatMenu = true }
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = look.onFill)
-                Text(
-                    text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "New chat", "Νέα συνομιλία"),
-                    color = look.onFill,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
-            }
-            DropdownMenu(expanded = showNewChatMenu, onDismissRequest = { showNewChatMenu = false }) {
-                DropdownMenuItem(
-                    text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Message by @username", "Μήνυμα με @username")) },
-                    leadingIcon = { Icon(Icons.Default.AlternateEmail, contentDescription = null) },
-                    modifier = Modifier.testTag("chat_connect_username_button"),
-                    onClick = {
-                        showNewChatMenu = false
-                        connectUsernameInput = ""
-                        connectFeedbackText = ""
-                        showConnectUsernameDialog = true
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "New group", "Νέα ομάδα")) },
-                    leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null) },
-                    modifier = Modifier.testTag("create_new_group_button"),
-                    onClick = {
-                        showNewChatMenu = false
-                        newGroupName = ""
-                        manualMemberNodeId = ""
-                        selectedMemberIds.clear()
-                        discoveredPeers.forEach { peer -> selectedMemberIds[peer.id] = true }
-                        showCreateGroupDialog = true
-                    }
-                )
-                if (onOpenConnectHub != null) {
-                    DropdownMenuItem(
-                        text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Connect & Share (QR)", "Σύνδεση & Κοινοποίηση (QR)")) },
-                        leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null) },
-                        modifier = Modifier.testTag("top_bar_connect_hub_btn"),
-                        onClick = {
-                            showNewChatMenu = false
-                            onOpenConnectHub()
-                        }
-                    )
-                }
-            }
+        if (showNewChatButton) {
+            NewChatButton(
+                chatList, state.appLanguage, onOpenConnectHub,
+                Modifier.align(Alignment.BottomEnd).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + barInset), wide = true
+            )
         }
     }
 
     // Create Multi-Mesh Group Dialog
-    if (showCreateGroupDialog) {
+    if (chatList.isCreatingGroup) {
         AlertDialog(
-            onDismissRequest = { showCreateGroupDialog = false },
+            onDismissRequest = { chatList.isCreatingGroup = false },
             containerColor = p.card,
             shape = RoundedCornerShape(16.dp),
             title = {
@@ -861,7 +844,7 @@ private fun ConversationListView(
                         }
                         val finalName = newGroupName.trim().ifBlank { com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Mesh Group", "Ομάδα Mesh") }
                         onCreateGroup(finalName, chosenPeers.distinct())
-                        showCreateGroupDialog = false
+                        chatList.isCreatingGroup = false
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = p.cyan,
@@ -879,7 +862,7 @@ private fun ConversationListView(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateGroupDialog = false }) {
+                TextButton(onClick = { chatList.isCreatingGroup = false }) {
                     Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CANCEL", "ΑΚΥΡΩΣΗ"), color = p.textSecondary)
                 }
             }
@@ -887,9 +870,9 @@ private fun ConversationListView(
     }
 
     // Connect by @Username Dialog for Distant Friends
-    if (showConnectUsernameDialog) {
+    if (chatList.isAddingByUsername) {
         AlertDialog(
-            onDismissRequest = { showConnectUsernameDialog = false },
+            onDismissRequest = { chatList.isAddingByUsername = false },
             containerColor = p.card,
             shape = RoundedCornerShape(16.dp),
             title = {
@@ -974,7 +957,7 @@ private fun ConversationListView(
                             connectFeedbackSuccess = ok
                             connectFeedbackText = msg
                             if (ok) {
-                                showConnectUsernameDialog = false
+                                chatList.isAddingByUsername = false
                             }
                         }
                     },
@@ -999,7 +982,7 @@ private fun ConversationListView(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConnectUsernameDialog = false }) {
+                TextButton(onClick = { chatList.isAddingByUsername = false }) {
                     Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CANCEL", "ΑΚΥΡΩΣΗ"), color = p.textSecondary)
                 }
             }
