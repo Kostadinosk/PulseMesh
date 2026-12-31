@@ -2,7 +2,7 @@
 
 All notable changes to PulseMesh are documented in this file.
 
-## [2.5.0] - Unreleased
+## [2.5.0] - 2026-12-31
 
 ### Read this first
 - **2.5.0 is a fresh install.** It is signed with a new key, so Android cannot install it over 2.4.9 or older. Uninstall the old app first. That deletes its chats, and a `.pmbackup` file made by 2.4.9 contains only your identity, emergency card and channel, not your chats, contacts or groups.
@@ -19,6 +19,11 @@ All notable changes to PulseMesh are documented in this file.
 - Guests of the hotspot page can use the walkie-talkie, but cannot make private calls.
 - If the security key of a contact changed, check it in the chat before you call.
 - The walkie-talkie cannot be used during a call.
+- "Send my location" in a chat really sends it, only into that chat, and asks first. Before, "Share GPS Pin" sent nothing to that person and told everyone nearby that you are there, with your location if sharing was on.
+- "iPhone / Web" on the chat list opens the two QR codes.
+- The setup starts by asking for the language: English or Greek.
+- "New ID" and "Rotate keys" ask before they change anything.
+- A locked walkie-talkie microphone closes when you leave its page. Before, it kept sending with nothing on the screen saying so.
 - Removed the unused Android push (UnifiedPush) receiver, which any app on the phone could call.
 - **Web push now works** once the relay has its keys: a browser that enabled it is told that a message arrived. The push carries no message, name or key.
 - **Web app:** voice notes, photos and files no longer look sent. It cannot send them, so it says they work only in the Android app, and earlier ones in your chats are marked as not sent.
@@ -32,7 +37,7 @@ All notable changes to PulseMesh are documented in this file.
 - **Web app:** the walkie-talkie goes quiet when a private call starts, plays a voice once when it arrives both ways, and a clip being sent can be stopped.
 
 ### Also in this release
-- **New look** for the chat screens in five styles, a new app icon, plainer words, and a new website. The "Voice" tab is now "Calls".
+- **New look** for the whole app in five styles, a new app icon, plainer words, and a new website. The "Voice" tab is now "Calls".
 - **Greek** on the main screens, settings and the web app.
 - **Files and photos** in private and group chats are encrypted. They go only between phones that reach each other directly (Bluetooth up to 2 MB, Wi-Fi up to 32 MB), not over the internet. They are refused in the #TacNet-Encrypted channel.
 - **Contacts:** a changed key is shown, sending to a verified contact pauses until you check it, and safety numbers now match on both phones.
@@ -40,6 +45,11 @@ All notable changes to PulseMesh are documented in this file.
 - **Messages:** edits, unsends and read receipts are proven. Older versions ignore edits and unsends from 2.5.0, and their messages do not show as read. Older messages can be loaded in a long chat.
 - **SOS:** the signed position is used, clearing needs the sender, and the web app and hotspot page show and clear alerts.
 - **Location** stays out of the public relay room, except in what you send on purpose.
+- **Restoring a backup asks first** when the file is of another account, or has other keys, than the phone in use. It never changes location sharing, and never replaces the team passphrase of the phone.
+- **Independent servers (experimental, off by default):** private messages between two people who scanned each other's code can travel over servers that PulseMesh does not run. Those servers cannot read them, but see your IP address and when you send.
+- **Backup files hold everything:** chats, contacts, groups and photos, not only your identity. The file is read back before the app says it is saved.
+- **Forgot passphrase:** set a new one with your Recovery Key when you log in, or in Settings, Profile on a phone that is still logged in. There it asks for the phone's own lock and gives you a new Recovery Key. "Change passphrase" is in the same place.
+- **iPhones join the hotspot by camera:** the hotspot switch now also starts the Wi-Fi, and shows one code to join it and one to open the page. Before, it only opened the page, which an iPhone could not reach.
 - **Accounts:** a Recovery Key signs in a new device, and a phone with a replaced key no longer overwrites the account backup.
 - **Duress PIN:** it wipes from the lock screen when App Lock has a PIN. A duress PIN set in an older version may be turned off and must then be set again.
 - **Removed:** decoy mode.

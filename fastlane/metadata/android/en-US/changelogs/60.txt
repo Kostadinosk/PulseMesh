@@ -1,5 +1,7 @@
-• Calls with one contact are encrypted. Both sides need 2.5.0.
-• Files and photos in private and group chats are encrypted and go only to phones nearby (2 MB Bluetooth, 32 MB Wi-Fi).
-• Safer contacts, groups, edits and unsends.
+• Fresh install: new signing key. Uninstall the old app first.
 • New look in five styles, more Greek.
-• Decoy mode is removed. If you use a duress PIN, check it in Settings.
+• Calls with one contact, files and photos are encrypted. Both sides need 2.5.0.
+• Backups hold chats, contacts, groups and photos.
+• Forgot passphrase: set a new one with your Recovery Key.
+• iPhones join the hotspot by camera.
+• Decoy mode is removed. Check your duress PIN in Settings.

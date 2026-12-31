@@ -11,30 +11,27 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.kostadinosk.pulsemesh.ui.theme.ChatTypography
+import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import com.kostadinosk.pulsemesh.ui.theme.raised
 import com.kostadinosk.pulsemesh.util.AppStrings
 
 /** Whether Bluetooth is off, and the system question that turns it on. */
@@ -74,31 +71,21 @@ fun rememberBluetoothSwitch(): BluetoothSwitch {
 fun BluetoothOffBanner(bluetooth: BluetoothSwitch, lang: String, modifier: Modifier = Modifier) {
     if (!bluetooth.isOff) return
 
-    Surface(color = Color(0xFFFF9A00), modifier = modifier.fillMaxWidth().testTag("bluetooth_off_banner")) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = AppStrings.tr(
-                    lang,
-                    "Bluetooth is off. Nearby phones, calls and Wi-Fi invites need it.",
-                    "Το Bluetooth είναι κλειστό. Χρειάζεται για κοντινές συσκευές, κλήσεις και προσκλήσεις Wi-Fi."
-                ),
-                color = Color.Black,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            Button(
-                onClick = bluetooth.turnOn,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                modifier = Modifier.height(30.dp).padding(start = 8.dp).testTag("bluetooth_turn_on")
-            ) {
-                Text(AppStrings.tr(lang, "Turn on", "Άνοιγμα"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
+    val look = chatLook()
+    val turnOn = @Composable { LinkButton(AppStrings.tr(lang, "Turn on", "Άνοιγμα"), bluetooth.turnOn, Modifier.testTag("bluetooth_turn_on")) }
+    // With large text the button goes under the words.
+    val isLarge = LocalDensity.current.fontScale > 1.3f
+    ChatTypography {
+        Column(modifier.padding(horizontal = PanelMargin, vertical = 6.dp).fillMaxWidth().raised(look, look.rowShape).testTag("bluetooth_off_banner")) {
+            SheetRow(
+                Icons.Outlined.BluetoothDisabled, AppStrings.tr(lang, "Bluetooth is off", "Το Bluetooth είναι κλειστό"),
+                note = AppStrings.tr(lang, "Needed for calls and phones near you", "Χρειάζεται για κλήσεις και κοντινά κινητά"), tint = look.amber
+            ) { if (!isLarge) turnOn() }
+            if (isLarge) turnOn()
         }
     }
 }
+
+@Preview(name = "Bluetooth off")
+@Composable
+private fun PreviewBluetoothOff() = PulseMeshTheme { BluetoothOffBanner(BluetoothSwitch(true) {}, "en") }

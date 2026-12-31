@@ -94,3 +94,14 @@ val DarkAeroRedDim = Color(0x66590A1D)
 val DarkAeroTextPrimary = Color(0xFFF0F9FF)
 val DarkAeroTextSecondary = Color(0xFF9AD4F5)
 val DarkAeroTextMuted = Color(0xFF6BA3C7)
+
+/** You, on the map. */
+internal val MapSelf = Color(0xFF0A84FF)
+internal val MapPinShadow = Color(0x22000000)
+
+/** Answers a call, in every style. */
+internal val AcceptGreen = Color(0xFF15803D)
+
+/** What could not be sent. */
+internal val FailureOnDark = Color(0xFFFF9AA2)
+internal val FailureOnLight = Color(0xFFB3172A)

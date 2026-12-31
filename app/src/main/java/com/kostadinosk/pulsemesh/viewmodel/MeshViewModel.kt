@@ -228,6 +228,7 @@ data class MeshUiState(
     val needsSignInAgain: Boolean = false,
     val unsavedRecoveryKey: String = "",
     val usernameRelayUrl: String = "",
+    val servers: com.kostadinosk.pulsemesh.service.servers.ServersUiState = com.kostadinosk.pulsemesh.service.servers.ServersUiState(),
     val usernameRelayTestStatus: String = "",
     val lastAccountBackupSyncStatus: String = "",
 
@@ -327,6 +328,7 @@ data class MeshUiState(
     val acousticV2EncryptedEnabled: Boolean = true,
 
     val backupStatusMessage: String = "",
+    val backupQuestion: BackupQuestion? = null,
     val dmSecurityErrorBanner: String = "",
     /** Asked after a scanned code: is an old chat without a key with this person? */
     val oldChatQuestion: OldChatQuestion? = null,
@@ -683,7 +685,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         context = application,
         meshPassphrase = { _uiState.value.meshPassphrase },
         localUsername = { _uiState.value.claimedUsername },
-        usernameRelayBaseUrl = { _uiState.value.usernameRelayUrl },
+        usernameRelayBaseUrl = { _uiState.value.usernameRelayUrl.takeUnless { prefs.isPulseMeshServerOff }.orEmpty() },
         myPrivateKeyBase64 = { prefs.ecPrivateKey },
         resolvePeerPublicKeyByNodeId = { id -> contactKeyOf(id).orEmpty() },
         myAuthToken = { prefs.accountAuthToken },
@@ -707,6 +709,10 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     )
+
+    /** Independent servers, see IndependentServersOps. */
+    val independentServers = com.kostadinosk.pulsemesh.service.servers.IndependentServers(application, serversApp())
+    internal val viewModelScopeForServers get() = viewModelScope
 
     private var hybridRecheckJob: Job? = null
 
@@ -4362,6 +4368,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
         offGridBleEngine.stop()
         autoHotspotNegotiator.release()
         meshNetworkService.stop()
+        independentServers.close()
         hotspotManager.stopLocalHotspot()
         bleRadioService.stopLiveTx()
         bleRadioService.stopRawRxSniffer()
@@ -4921,6 +4928,7 @@ class MeshViewModel(application: Application) : AndroidViewModel(application) {
 
         // Start live cross-device hybrid mesh packet pub/sub
         meshNetworkService.start()
+        startIndependentServers()
 
         // Listen for real-time incoming mesh packets from hybrid relay
         viewModelScope.launch {

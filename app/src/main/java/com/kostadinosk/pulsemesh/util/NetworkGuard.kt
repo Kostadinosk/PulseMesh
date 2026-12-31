@@ -29,6 +29,10 @@ object NetworkGuard {
     val blockedAttempts: Int
         get() = blockedCount.get()
 
+    /** A host the user wants no connection to, see `ServerSettings.isPulseMeshServerOff`. Empty: none. */
+    @Volatile
+    var refusedHost: String = ""
+
     class RealNetworkBlockedException(what: String) :
         IOException("Real network blocked in unit tests: $what")
 
@@ -44,6 +48,7 @@ object NetworkGuard {
     /** Like [require], but lets loopback hosts through so a test can talk to its own local server. */
     fun requireNonLoopback(host: String) {
         val h = host.trim().trim('[', ']').lowercase()
+        if (h == refusedHost && h.isNotEmpty()) throw IOException("The PulseMesh server is switched off in the settings")
         if (h == "localhost" || h == "127.0.0.1" || h == "::1") return
         require("connect $host")
     }

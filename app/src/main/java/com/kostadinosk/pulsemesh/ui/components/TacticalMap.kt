@@ -116,6 +116,8 @@ fun TacticalMap(
     openDownloadDialogTrigger: Int = 0,
     /** When set, the map draws no buttons of its own and takes its commands from here. */
     controller: TacticalMapController? = null,
+    /** Where notes drawn over the map start, under what the caller puts at the top. */
+    overlayTop: androidx.compose.ui.unit.Dp = 12.dp,
     onRulerModeChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -254,6 +256,14 @@ fun TacticalMap(
                 isAntiAlias = true
                 style = Paint.Style.STROKE
                 strokeWidth = 5f
+            }
+        }
+        val paintLetter = remember {
+            Paint().apply {
+                color = android.graphics.Color.WHITE
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                isAntiAlias = true
             }
         }
         val paintSub = remember {
@@ -508,6 +518,28 @@ fun TacticalMap(
                     val isSelf = node.isSelf
                     val isSelected = selectedNode?.id == node.id
 
+                    // The Map tab: a coloured disc with the person's letter, and a blue dot for this phone.
+                    // Names, distances and the rest are in the list and in the card on tap.
+                    if (controller != null) {
+                        val at = Offset(px, py)
+                        if (isSelf) {
+                            if (!selfPointDrawnByMap) {
+                                drawCircle(MapSelf.copy(alpha = 0.18f), radius = 30.dp.toPx(), center = at)
+                                drawCircle(Color.White, radius = 12.dp.toPx(), center = at)
+                                drawCircle(MapSelf, radius = 8.5.dp.toPx(), center = at)
+                            }
+                        } else {
+                            if (isSelected) drawCircle(MapSelf, radius = 24.dp.toPx(), center = at, style = Stroke(width = 3.dp.toPx()))
+                            drawCircle(MapPinShadow, radius = 21.dp.toPx(), center = at.copy(y = py + 3.dp.toPx()))
+                            drawCircle(Color.White, radius = 20.dp.toPx(), center = at)
+                            drawCircle(com.kostadinosk.pulsemesh.ui.screens.map.personColor(node.id), radius = 17.dp.toPx(), center = at)
+                            paintLetter.textSize = 16.dp.toPx()
+                            val letter = node.callsign.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+                            drawContext.canvas.nativeCanvas.drawText(letter, px, py + 5.5.dp.toPx(), paintLetter)
+                        }
+                        return@forEach
+                    }
+
                     // Selection ring
                     if (isSelected) {
                         drawCircle(
@@ -539,16 +571,7 @@ fun TacticalMap(
 
                     // Self marker stays clean on canvas (details shown in collapsible chip);
                     // peer markers draw a high-contrast background pill behind text for legibility.
-                    if (!isSelf && controller != null) {
-                        // The Map tab names the marker only: distance is in the list, the rest in the card on tap.
-                        drawRoundRect(
-                            color = Color(0xCC0B111C),
-                            topLeft = Offset(px + 14f, py - 26f),
-                            size = Size(paintText.measureText(node.callsign) + 16f, 36f),
-                            cornerRadius = CornerRadius(10f, 10f)
-                        )
-                        drawContext.canvas.nativeCanvas.drawText(node.callsign, px + 22f, py, paintText)
-                    } else if (!isSelf) {
+                    if (!isSelf) {
                         val title = node.callsign
                         val distStr = node.distanceMeters?.let { d ->
                             if (d >= 1000) " • %.1fkm".format(d / 1000.0) else " • ${d.toInt()}m"
@@ -638,16 +661,30 @@ fun TacticalMap(
                         center = Offset(px, py)
                     )
 
+                    // The Map tab names the pin only, readable over any map: distance is in the list.
+                    if (controller != null) {
+                        paintLetter.textSize = 13.dp.toPx()
+                        val half = paintLetter.measureText(wp.title) / 2 + 8.dp.toPx()
+                        drawRoundRect(
+                            color = Color(0xE60B111C),
+                            topLeft = Offset(px - half, py + 15.dp.toPx()),
+                            size = Size(half * 2, 20.dp.toPx()),
+                            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                        )
+                        drawContext.canvas.nativeCanvas.drawText(wp.title, px, py + 29.5.dp.toPx(), paintLetter)
+                        return@forEach
+                    }
+
                     val distBearingStr = if (userLat != null && userLon != null) {
                         val distM = LiveMeshNetworkService.calculateDistanceMeters(userLat, userLon, wp.latitude, wp.longitude)
                         val distLabel = if (distM >= 1000) "%.1fkm".format(distM / 1000.0) else "${distM.toInt()}m"
                         val absBrg = TacticalSensorService.calculateBearingDegrees(userLat, userLon, wp.latitude, wp.longitude)
                         val relBrg = TacticalSensorService.calculateRelativeBearingDegrees(absBrg, deviceHeadingDeg)
                         val arrow = TacticalSensorService.bearingToCompassArrow(relBrg)
-                        " • $distLabel • $arrow${relBrg.toInt()}°"
+                        ", $distLabel, $arrow${relBrg.toInt()}°"
                     } else ""
 
-                    val wpHeader = "[${wp.type.name}] ${wp.title}"
+                    val wpHeader = wp.title
                     val wpSub = tr(appLanguage, "by ${wp.creatorCallsign}$distBearingStr", "από ${wp.creatorCallsign}$distBearingStr")
                     drawContext.canvas.nativeCanvas.drawText(
                         wpHeader,
@@ -697,7 +734,8 @@ fun TacticalMap(
                 Text(
                     text = attribution,
                     color = p.textSecondary,
-                    fontSize = 10.sp,
+                    // The credit grows with the text size only a little: it must not cover the map.
+                    fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (10.dp * fontScale.coerceAtMost(1.3f)).toSp() },
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(6.dp)
@@ -888,9 +926,9 @@ fun TacticalMap(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 // A caller with its own buttons has them in the top right corner.
                 .padding(
-                    top = if (compactHudMode && controller == null) 56.dp else 12.dp,
+                    top = if (compactHudMode && controller == null) 56.dp else overlayTop,
                     start = 12.dp,
-                    end = if (controller != null) 72.dp else 12.dp
+                    end = if (controller != null) 76.dp else 12.dp
                 ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -953,14 +991,14 @@ fun TacticalMap(
                         text = if (isStormAlertActive) {
                             com.kostadinosk.pulsemesh.util.AppStrings.tr(
                                 appLanguage,
-                                "⛈️ STORM DROP • %.1f hPa • %s".format(barometricPressureHpa, localizedTrend),
-                                "⛈️ ΠΤΩΣΗ ΚΑΤΑΙΓΙΔΑΣ • %.1f hPa • %s".format(barometricPressureHpa, localizedTrend)
+                                "Storm pressure drop, %.1f hPa, %s".format(barometricPressureHpa, localizedTrend),
+                                "Πτώση πίεσης καταιγίδας, %.1f hPa, %s".format(barometricPressureHpa, localizedTrend)
                             )
                         } else {
                             com.kostadinosk.pulsemesh.util.AppStrings.tr(
                                 appLanguage,
-                                "BARO: %.1f hPa • %s".format(barometricPressureHpa, localizedTrend),
-                                "ΒΑΡΟΜΕΤΡΟ: %.1f hPa • %s".format(barometricPressureHpa, localizedTrend)
+                                "Barometer %.1f hPa, %s".format(barometricPressureHpa, localizedTrend),
+                                "Βαρόμετρο %.1f hPa, %s".format(barometricPressureHpa, localizedTrend)
                             )
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -985,8 +1023,8 @@ fun TacticalMap(
                     Text(
                         text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
                             appLanguage,
-                            "⚠ $geofenceAlertMessage (TAP TO DISMISS)",
-                            "⚠ $geofenceAlertMessage (ΠΑΤΗΣΤΕ ΓΙΑ ΚΛΕΙΣΙΜΟ)"
+                            "$geofenceAlertMessage. Tap to close.",
+                            "$geofenceAlertMessage. Πατήστε για κλείσιμο."
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.5.sp,
@@ -1268,7 +1306,7 @@ fun TacticalMap(
                     modifier = Modifier.testTag("map_ruler_readout")
                 ) {
                     Text(
-                        text = tr(appLanguage, "RULER: $distStr • ${brg.toInt()}° $card", "ΧΑΡΑΚΑΣ: $distStr • ${brg.toInt()}° $card"),
+                        text = tr(appLanguage, "Ruler $distStr, ${brg.toInt()}° $card", "Χάρακας $distStr, ${brg.toInt()}° $card"),
                         color = p.amber,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -1285,15 +1323,7 @@ fun TacticalMap(
         pendingPinCoords?.let { (pinLat, pinLon) ->
             AlertDialog(
                 onDismissRequest = { pendingPinCoords = null },
-                containerColor = p.card,
-                title = {
-                    Text(
-                        text = AppStrings.resolve(context, appLanguage, R.string.map_drop_pin),
-                        color = p.cyan,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                },
+                title = { Text(tr(appLanguage, "Drop a pin", "Νέο σημείο")) },
                 text = {
                     Column(
                         modifier = Modifier
@@ -1303,9 +1333,7 @@ fun TacticalMap(
                     ) {
                         Text(
                             text = tr(appLanguage, "Coords: %.5f, %.5f", "Συντ.: %.5f, %.5f").format(pinLat, pinLon),
-                            color = p.textSecondary,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontSize = 13.sp
                         )
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -1323,14 +1351,14 @@ fun TacticalMap(
                                 FilterChip(
                                     selected = selected,
                                     onClick = { selectedPinType = t },
-                                    label = { Text(t.name, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                    label = { Text(com.kostadinosk.pulsemesh.ui.screens.map.pinTypeName(appLanguage, t)) }
                                 )
                             }
                         }
                         OutlinedTextField(
                             value = customPinTitle,
                             onValueChange = { customPinTitle = it },
-                            label = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Waypoint Label (optional)", "Ετικέτα Σημείου (προαιρετικό)"), fontSize = 11.sp) },
+                            label = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Name (optional)", "Όνομα (προαιρετικό)")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1345,7 +1373,7 @@ fun TacticalMap(
                                 },
                                 modifier = Modifier.weight(1f).testTag("map_set_manual_gps_btn")
                             ) {
-                                Text(AppStrings.resolve(context, appLanguage, R.string.map_set_manual_gps), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                Text(tr(appLanguage, "Set as my location", "Ορισμός ως θέση μου"), fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -1360,7 +1388,7 @@ fun TacticalMap(
                                 },
                                 modifier = Modifier.weight(1f).testTag("map_set_ruler_point_btn")
                             ) {
-                                Text(AppStrings.resolve(context, appLanguage, R.string.map_set_ruler_point), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                Text(tr(appLanguage, "Measure from here", "Μέτρηση από εδώ"), fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                         }
                     }
@@ -1372,18 +1400,14 @@ fun TacticalMap(
                             onDropWaypoint(label, selectedPinType, pinLat, pinLon)
                             customPinTitle = ""
                             pendingPinCoords = null
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = p.emerald,
-                            contentColor = Color.Black
-                        )
+                        }
                     ) {
-                        Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "BROADCAST PIN", "ΑΠΟΣΤΟΛΗ ΣΗΜΕΙΟΥ"), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Send pin", "Αποστολή σημείου"))
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { pendingPinCoords = null }) {
-                        Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "CLOSE", "ΚΛΕΙΣΙΜΟ"), color = p.textSecondary, fontSize = 11.sp)
+                        Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Close", "Κλείσιμο"))
                     }
                 }
             )

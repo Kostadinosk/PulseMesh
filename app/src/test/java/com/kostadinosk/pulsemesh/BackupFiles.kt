@@ -36,10 +36,10 @@ fun waitFor(what: String, seconds: Int = 60, isDone: () -> Boolean) {
     }
 }
 
-private fun result(seconds: Int, start: ((Boolean, String) -> Unit) -> Unit): Pair<Boolean, String> {
+private fun result(seconds: Int, onWait: () -> Unit = {}, start: ((Boolean, String) -> Unit) -> Unit): Pair<Boolean, String> {
     var result: Pair<Boolean, String>? = null
     start { isDone, message -> result = isDone to message }
-    waitFor("the backup", seconds) { result != null }
+    waitFor("the backup", seconds) { onWait(); result != null }
     return result!!
 }
 
@@ -48,7 +48,7 @@ fun MeshViewModel.export(file: MemoryFile, passphrase: String) = export(file.pla
 fun MeshViewModel.export(place: BackupPlace, passphrase: String, seconds: Int = 60) =
     result(seconds) { exportBackupFile(place, passphrase, it) }
 
-fun MeshViewModel.import(file: MemoryFile, passphrase: String) = import(file.place, passphrase)
+fun MeshViewModel.import(file: MemoryFile, passphrase: String, mayReplace: Boolean = true) = import(file.place, passphrase, mayReplace = mayReplace)
 
-fun MeshViewModel.import(place: BackupPlace, passphrase: String, seconds: Int = 60) =
-    result(seconds) { importBackupFile(place, passphrase, it) }
+fun MeshViewModel.import(place: BackupPlace, passphrase: String, seconds: Int = 60, mayReplace: Boolean = true) =
+    result(seconds, { uiState.value.backupQuestion?.answer?.invoke(mayReplace) }) { importBackupFile(place, passphrase, it) }

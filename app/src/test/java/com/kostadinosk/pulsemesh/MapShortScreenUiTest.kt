@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kostadinosk.pulsemesh.map.MapLayerStyle
@@ -56,7 +55,7 @@ class MapShortScreenUiTest {
         }
     }
 
-    private val roundButtons = listOf("map_center_gps_button", "map_quick_layer_pill", "map_more_button")
+    private val roundButtons = listOf("map_center_gps_button", "map_quick_layer_pill", "map_drop_waypoint_button", "map_more_button")
 
     private fun mapIsUsable(minWidth: Dp, minHeight: Dp) {
         compose.onNodeWithTag("map_area").assertWidthIsAtLeast(minWidth).assertHeightIsAtLeast(minHeight)
@@ -64,10 +63,10 @@ class MapShortScreenUiTest {
     }
 
     private fun sheetControlsWork() {
-        compose.onNodeWithTag("map_tab_pins").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("map_person_0xA1B2").performScrollTo().performClick()
-        compose.onNodeWithTag("map_location_share_selector").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("map_share_location_button").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("map_person_0xA1B2").assertIsDisplayed().performClick()
+        // The sharing row never needs scrolling.
+        compose.onNodeWithTag("map_location_share_selector").assertIsDisplayed()
+        compose.onNodeWithTag("map_share_location_button").assertIsDisplayed().performClick()
         assertEquals(listOf("peer", "share"), calls)
     }
 
@@ -91,11 +90,12 @@ class MapShortScreenUiTest {
         show(360.dp, 300.dp)
         mapIsUsable(360.dp, 180.dp)
         compose.onNodeWithTag("map_location_share_selector").assertIsDisplayed()
-        compose.onNodeWithTag("map_share_location_button").assertDoesNotExist()
+        compose.onNodeWithTag("map_share_location_button").assertIsDisplayed()
+        compose.onNodeWithTag("map_sheet_list").assertDoesNotExist()
         compose.onNodeWithTag("map_sheet_toggle_handle").performClick()
         sheetControlsWork()
-        compose.onNodeWithTag("map_sheet_toggle_handle").performScrollTo().performClick()
-        compose.onNodeWithTag("map_share_location_button").assertDoesNotExist()
+        compose.onNodeWithTag("map_sheet_toggle_handle").performClick()
+        compose.onNodeWithTag("map_sheet_list").assertDoesNotExist()
         mapIsUsable(360.dp, 180.dp)
     }
 }

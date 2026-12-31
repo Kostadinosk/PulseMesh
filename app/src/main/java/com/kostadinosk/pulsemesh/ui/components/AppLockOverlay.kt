@@ -3,30 +3,53 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
-import androidx.compose.ui.tooling.preview.Preview
-import com.kostadinosk.pulsemesh.util.AppStrings.tr
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kostadinosk.pulsemesh.ui.theme.LocalPulsePalette
+import com.kostadinosk.pulsemesh.ui.theme.ChatTypography
+import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
+import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
+import com.kostadinosk.pulsemesh.ui.theme.chatBackground
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import com.kostadinosk.pulsemesh.ui.theme.glossy
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 
+/** Covers the whole app until the PIN or the lock of the phone opens it. */
 @Composable
 fun AppLockOverlay(
     hasPinConfigured: Boolean,
@@ -35,8 +58,8 @@ fun AppLockOverlay(
     onRequestBiometric: () -> Unit,
     errorHint: String = "",
     lang: String = "en"
-) {
-    val p = LocalPulsePalette.current
+) = ChatTypography {
+    val look = chatLook()
     var pinInput by remember { mutableStateOf("") }
     var localError by remember(errorHint) { mutableStateOf(errorHint) }
 
@@ -47,124 +70,62 @@ fun AppLockOverlay(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(p.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(24.dp)
-            .testTag("app_lock_overlay"),
+        // A solid colour first: nothing of the app may show through.
+        modifier = Modifier.fillMaxSize().background(look.base.last().copy(alpha = 1f)).chatBackground(look, calm = true).safeDrawingPadding().testTag("app_lock_overlay"),
         contentAlignment = Alignment.Center
     ) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 420.dp),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = p.surface),
-            border = BorderStroke(1.dp, p.border)
+        Column(
+            modifier = Modifier.widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = p.cyan.copy(alpha = 0.14f),
-                    modifier = Modifier.size(64.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = tr(lang, "PulseMesh Locked", "Το PulseMesh είναι κλειδωμένο"),
-                            tint = p.cyan,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = tr(lang, "PulseMesh Vault Locked", "Το θησαυροφυλάκιο του PulseMesh είναι κλειδωμένο"),
-                    color = p.textPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = tr(lang, "Authenticate to unlock keys, messages, and tactical map state.", "Πιστοποιηθείτε για να ξεκλειδώσετε κλειδιά, μηνύματα και τον χάρτη."),
-                    color = p.textSecondary,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
-
-                if (hasPinConfigured) {
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = {
-                            pinInput = it
-                            localError = ""
-                        },
-                        label = { Text(tr(lang, "Enter App Lock PIN / Passphrase", "Εισαγάγετε PIN ή φράση πρόσβασης κλειδώματος")) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("app_lock_pin_input")
-                    )
-
-                    Button(
-                        onClick = {
-                            if (!onUnlockWithPin(pinInput)) {
-                                localError = tr(lang, "Incorrect PIN or passphrase", "Λάθος PIN ή φράση πρόσβασης")
-                                pinInput = ""
-                            }
-                        },
-                        enabled = pinInput.length >= 4,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("app_lock_unlock_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = p.cyan, contentColor = p.background)
-                    ) {
-                        Text(tr(lang, "Unlock with PIN", "Ξεκλείδωμα με PIN"), fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                if (biometricAvailable) {
-                    OutlinedButton(
-                        onClick = onRequestBiometric,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("app_lock_biometric_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, p.cyan)
-                    ) {
-                        Icon(Icons.Default.Fingerprint, contentDescription = null, tint = p.cyan)
-                        Spacer(Modifier.width(8.dp))
-                        Text(tr(lang, "Use Biometrics / Device Lock", "Βιομετρικά / κλείδωμα συσκευής"), color = p.cyan, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-
-                if (localError.isNotBlank()) {
-                    Text(
-                        text = localError,
-                        color = p.red,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center
+            Box(Modifier.size(84.dp).glossy(look, look.shape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = look.onFill, modifier = Modifier.size(40.dp))
+            }
+            Text(
+                tr(lang, "PulseMesh is locked", "Το PulseMesh είναι κλειδωμένο"), color = look.ink, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).semantics { heading() }
+            )
+            if (hasPinConfigured) {
+                Panel {
+                    LookField(
+                        "PIN", pinInput, { pinInput = it; localError = "" }, Modifier.testTag("app_lock_pin_input"),
+                        transformation = PasswordVisualTransformation(), keyboard = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                     )
                 }
+            }
+            if (localError.isNotBlank()) {
+                Text(
+                    localError, color = LocalPulseTokens.current.palette.red, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+            if (hasPinConfigured) {
+                BigButton(
+                    tr(lang, "Unlock", "Ξεκλείδωμα"),
+                    {
+                        if (!onUnlockWithPin(pinInput)) {
+                            localError = tr(lang, "Wrong PIN. Try again.", "Λάθος PIN. Δοκιμάστε ξανά.")
+                            pinInput = ""
+                        }
+                    },
+                    Modifier.fillMaxWidth().testTag("app_lock_unlock_button"), main = true, enabled = pinInput.length >= 4
+                )
+            }
+            if (biometricAvailable) {
+                BigButton(
+                    tr(lang, "Use fingerprint or phone lock", "Δακτυλικό αποτύπωμα ή κλείδωμα κινητού"), onRequestBiometric,
+                    Modifier.fillMaxWidth().testTag("app_lock_biometric_button"), main = !hasPinConfigured, icon = Icons.Default.Fingerprint
+                )
             }
         }
     }
 }
 
+@Preview(name = "App lock")
+@Composable
+private fun PreviewAppLock() = PulseMeshTheme { AppLockOverlay(true, true, { false }, {}) }
+
 @Preview(name = "App lock, Greek")
 @Composable
-private fun PreviewAppLockOverlayGreek() {
-    AppLockOverlay(hasPinConfigured = true, biometricAvailable = false, onUnlockWithPin = { false }, onRequestBiometric = {}, lang = "el")
-}
+private fun PreviewAppLockGreek() = PulseMeshTheme { AppLockOverlay(true, false, { false }, {}, lang = "el") }

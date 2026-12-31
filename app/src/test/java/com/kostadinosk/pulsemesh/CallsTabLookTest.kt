@@ -3,6 +3,9 @@
 
 package com.kostadinosk.pulsemesh
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,6 +19,7 @@ import com.kostadinosk.pulsemesh.model.MeshNode
 import com.kostadinosk.pulsemesh.service.CallQualityMeter
 import com.kostadinosk.pulsemesh.service.CallSignalingState
 import com.kostadinosk.pulsemesh.service.DuplexCallState
+import com.kostadinosk.pulsemesh.ui.components.LockScreenCallCoverOverlay
 import com.kostadinosk.pulsemesh.ui.screens.voice.PulseVoiceHubScreen
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
@@ -49,7 +53,7 @@ class CallsTabLookTest {
                 state = state, duplexCallState = call,
                 onStartCall = { calls += "${it.id} ${it.callsign}" }, onStartGroupCall = { events += "group" },
                 onEndCall = { events += "end" }, onToggleMute = { events += "mute" }, onToggleSpeaker = {},
-                onStartPtt = { events += "ptt on" }, onStopPtt = { events += "ptt off" }, onAcceptCall = {}, onDeclineCall = {},
+                onStartPtt = { events += "ptt on" }, onStopPtt = { events += "ptt off" }, onAcceptCall = { events += "accept" }, onDeclineCall = { events += "decline" },
                 onReplayLastRx = { events += "replay" }, onSelectAudioRoute = {}, onJoinPttChannel = {},
                 onToggleCourtesyBeep = {}, onToggleConferenceMute = {}, onKickConferencePeer = {},
                 onStartSelectiveGroupCall = { chosen -> events += "selected " + chosen.joinToString { it.callsign } },
@@ -76,10 +80,11 @@ class CallsTabLookTest {
         assertEquals("title and segment", 2, compose.onAllNodesWithText("Calls").fetchSemanticsNodes().size)
         compose.onNodeWithTag("top_bar_sos_btn").assertIsDisplayed()
         shown("Call everyone nearby")
-        shown("Group call with 2 people")
-        shown("Nearby")
-        shown("Through 1 other phone")
-        shown("Not nearby")
+        shown("In reach")
+        shown("Not encrypted. Anyone nearby can listen.")
+        shown("Over Bluetooth")
+        shown("Through 1 phone")
+        shown("Not in reach")
         tap("phone_group_call_btn")
         tap("voice_call_btn_0xE1")
         tap("voice_call_btn_0xA1")
@@ -112,12 +117,23 @@ class CallsTabLookTest {
         assertEquals(listOf("hub", "group"), events)
     }
 
+    @Test fun aLockedMicClosesWhenItsPageIsLeft() {
+        show()
+        tap("voice_segment_1")
+        fromMenu("voice_ptt_lock_btn")
+        tap("voice_segment_0")
+        assertEquals(listOf("ptt on", "ptt off"), events)
+        tap("voice_segment_1")
+        assertEquals("no lock is left over", 0, count("voice_ptt_lock_btn"))
+        assertEquals(listOf("ptt on", "ptt off"), events)
+    }
+
     @Test fun walkieTalkieNamesWhoIsNearAndKeepsLockAndReplay() {
         show()
         tap("voice_segment_1")
         compose.onNodeWithTag("call_privacy_label").assertIsDisplayed()
         compose.onNodeWithTag("voice_ptt_hold_button").assertIsDisplayed()
-        shown("2 people nearby")
+        shown("2 people in reach")
         shown("Maria, Alex")
         fromMenu("voice_ptt_replay_btn")
         fromMenu("voice_ptt_lock_btn")
@@ -130,7 +146,7 @@ class CallsTabLookTest {
     @Test fun walkieTalkieWithNobodyNear() {
         show(MeshUiState())
         tap("voice_segment_1")
-        shown("Nobody nearby right now")
+        shown("Nobody in reach yet")
     }
 
     private val inCall = DuplexCallState(
@@ -153,7 +169,8 @@ class CallsTabLookTest {
     @Test fun connectionQualityOnlyFromTheMeter() {
         CallQualityMeter.update(100, 0)
         show(call = inCall)
-        shown("02:14, good connection")
+        shown("02:14")
+        shown("Good connection.")
     }
 
     @Test fun silenceIsSaidInsteadOfGoodConnection() {
@@ -176,8 +193,8 @@ class CallsTabLookTest {
         show(idle.copy(appLanguage = "el"))
         assertEquals(2, compose.onAllNodesWithText("Κλήσεις").fetchSemanticsNodes().size)
         shown("Κλήση όλων των κοντινών")
-        shown("Μέσω 1 άλλου κινητού")
-        shown("Όχι κοντά")
+        shown("Μέσω 1 κινητού")
+        shown("Εκτός εμβέλειας")
     }
 
     @Test fun stoppedVoiceMessageSaysSoAndStillSends() {
@@ -194,4 +211,41 @@ class CallsTabLookTest {
         assertEquals(listOf("end"), events)
     }
 
+    @Test fun encryptedOnlyWithAKey() {
+        show(MeshUiState(nodes = listOf(maria.copy(publicKeyBase64 = "k"), alex.copy(isKeyChangedWarning = true))))
+        shown("Encrypted, over Bluetooth")
+        shown("Security key changed")
+    }
+
+    @Test fun incomingCallCanBeAnsweredOrDeclined() {
+        show(call = DuplexCallState(signalingState = CallSignalingState.RINGING_INCOMING, peerNodeId = "0xA1", peerCallsign = "Maria"))
+        tap("phone_call_accept_btn")
+        tap("phone_call_decline_btn")
+        assertEquals(listOf("accept", "decline"), events)
+    }
+
+    @Test fun lockScreenCoverKeepsItsControls() {
+        var call by mutableStateOf(DuplexCallState(signalingState = CallSignalingState.RINGING_INCOMING, peerCallsign = "Maria"))
+        compose.setContent {
+            PulseMeshTheme {
+                LockScreenCallCoverOverlay(
+                    state = MeshUiState(), duplexCallState = call, onAcceptCall = { events += "accept" },
+                    onDeclineCall = { events += "decline" }, onEndCall = { events += "end" }, onToggleMute = { events += "mute" },
+                    onToggleSpeaker = { events += "speaker" }, onDismissToApp = { events += "open" }, isDeviceLocked = true
+                )
+            }
+        }
+        shown("Maria")
+        tap("lock_call_accept_btn")
+        tap("lock_call_decline_btn")
+        call = inCall
+        compose.waitForIdle()
+        shown("02:14")
+        tap("lock_call_mute_btn")
+        tap("lock_call_speaker_btn")
+        tap("lock_call_end_btn")
+        shown("Unlock to open the app")
+        tap("lock_call_open_app_btn")
+        assertEquals(listOf("accept", "decline", "mute", "speaker", "end", "open"), events)
+    }
 }

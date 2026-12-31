@@ -212,6 +212,37 @@ class FileBackupTest : PeerIdentityTestBase() {
         assertTrue(vm.prefs.isPeerExplicitlyVerified(web.id))
     }
 
+    @Test
+    fun `a file of another account asks before it takes over a phone in use`() {
+        val file = MemoryFile()
+        val old = used()
+        old.prefs.locationShareMode = com.kostadinosk.pulsemesh.model.LocationShareMode.EXACT
+        old.prefs.meshPassphrase = "team of the file"
+        assertTrue(old.export(file, pass).first)
+        val fileKey = old.prefs.ecPublicKey
+
+        emptyPhone()
+        val vm = newViewModel()
+        vm.updateCallsign("Bravo")
+        vm.save("channel_primary", entry("here", "of this phone", start))
+        vm.prefs.meshPassphrase = "team of this phone"
+        val sharing = vm.prefs.locationShareMode
+        assertNotEquals(com.kostadinosk.pulsemesh.model.LocationShareMode.EXACT, sharing)
+        val before = state(vm)
+        val (isDone, message) = vm.import(file, pass, mayReplace = false)
+        assertFalse(isDone)
+        assertEquals("Restore cancelled. Nothing was changed.", message)
+        assertEquals(before, state(vm))
+        assertNull(vm.uiState.value.backupQuestion)
+        assertTrue(leftovers().isEmpty())
+
+        assertTrue(vm.import(file, pass).first)
+        assertEquals(fileKey, vm.prefs.ecPublicKey)
+        assertEquals("team of this phone", vm.prefs.meshPassphrase)
+        assertEquals(sharing, vm.prefs.locationShareMode)
+        assertTrue(vm.persistentChatManager.hasRow("channel_primary", "here"))
+    }
+
     private fun state(vm: MeshViewModel) = saved().all.toString() to comparable(vm.everything())
 
     @Test

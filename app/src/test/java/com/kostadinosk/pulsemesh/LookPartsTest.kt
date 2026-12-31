@@ -394,7 +394,7 @@ class LookPartsTest {
             PulseMeshTheme {
                 androidx.compose.runtime.CompositionLocalProvider(LocalBarInset provides 88.dp) {
                     com.kostadinosk.pulsemesh.ui.screens.map.MapScreen(
-                        com.kostadinosk.pulsemesh.viewmodel.MeshUiState(),
+                        com.kostadinosk.pulsemesh.viewmodel.MeshUiState(locationShareMode = com.kostadinosk.pulsemesh.model.LocationShareMode.EXACT),
                         com.kostadinosk.pulsemesh.map.MapLayerStyle.STANDARD,
                         com.kostadinosk.pulsemesh.ui.screens.map.MapActions()
                     )
@@ -406,9 +406,6 @@ class LookPartsTest {
         assertTrue(compose.onNodeWithTag("map_area").fetchSemanticsNode().boundsInRoot.bottom <= barTop + 1)
         assertTrue(compose.onNodeWithTag("map_more_button").fetchSemanticsNode().boundsInRoot.bottom <= barTop + 1)
         val share = compose.onNodeWithTag("map_share_location_button")
-        share.performScrollTo()
-        compose.onNodeWithTag("map_3state_bottom_sheet").performTouchInput { swipeUp() }
-        compose.waitForIdle()
         assertTrue(share.fetchSemanticsNode().boundsInRoot.bottom <= barTop + 1)
     }
 }

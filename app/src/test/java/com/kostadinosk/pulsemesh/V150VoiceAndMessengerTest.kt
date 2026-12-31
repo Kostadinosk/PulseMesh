@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -348,9 +349,34 @@ class V150VoiceAndMessengerTest {
         composeTestRule.onNodeWithTag("chat_file_attachment_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("chat_voice_note_hold_btn").assertIsDisplayed()
         composeTestRule.onNodeWithTag("voice_note_speed_btn").assertIsDisplayed()
+        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.onNodeWithTag("chat_group_mgmt_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("group_mgmt_sheet").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("group_rotate_key_btn").assertIsDisplayed()
+        // A set number of steps, because waiting for the end would never return.
+        repeat(20) {
+            composeTestRule.mainClock.advanceTimeByFrame()
+            repeat(10) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).runOneTask() }
+        }
+        val sheet = tagsInOpenDialog()
+        assertTrue(sheet.toString(), "group_mgmt_sheet" in sheet && "group_rotate_key_btn" in sheet && "group_add_member_input" in sheet)
+    }
+
+    /**
+     * The tags in the window on top. Under Robolectric a Material AlertDialog with a text field, also a bare one,
+     * never reports idle, so the usual finders would wait forever.
+     */
+    private fun tagsInOpenDialog(): Set<String> {
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        assertTrue("a window is open", dialog != null && dialog.isShowing)
+        val tags = mutableSetOf<String>()
+        fun read(node: androidx.compose.ui.semantics.SemanticsNode) {
+            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.let { tags += it }
+            node.children.forEach(::read)
+        }
+        fun visit(view: android.view.View) {
+            if (view is androidx.compose.ui.node.RootForTest) read(view.semanticsOwner.unmergedRootSemanticsNode)
+            if (view is android.view.ViewGroup) (0 until view.childCount).forEach { visit(view.getChildAt(it)) }
+        }
+        composeTestRule.runOnUiThread { visit(dialog!!.window!!.decorView) }
+        return tags
     }
 }

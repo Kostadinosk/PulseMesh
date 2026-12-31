@@ -181,6 +181,8 @@ fun SegmentedControl(
 ) {
     val look = chatLook()
     val inner = androidx.compose.foundation.shape.RoundedCornerShape((look.barRadius - 4.dp).coerceAtLeast(2.dp))
+    // The segments share one line, so very large text grows less here; otherwise words break in the middle.
+    val textSize = 15.sp * (1.1f / androidx.compose.ui.platform.LocalDensity.current.fontScale).coerceAtMost(1f)
     Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).raised(look, look.barShape).selectableGroup()) {
         labels.forEachIndexed { index, label ->
             val on = index == selected
@@ -193,10 +195,10 @@ fun SegmentedControl(
                     .testTag(segmentTag(index))
                     .padding(4.dp)
                     .then(if (on) Modifier.chosen(look, inner) else Modifier)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = if (on) look.accent else look.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text(label, color = if (on) look.accent else look.muted, fontSize = textSize, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             }
         }
     }

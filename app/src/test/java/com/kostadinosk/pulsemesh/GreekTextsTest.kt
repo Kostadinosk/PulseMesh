@@ -39,7 +39,8 @@ class GreekTextsTest {
         val main = listOf(
             "screens/MeshChatScreen.kt", "screens/MessageBubble.kt", "screens/ConversationItemCard.kt",
             "screens/SimpleCallVoiceScreen.kt", "screens/chat/ChatSearchAndFilters.kt", "screens/chat/GroupManagementSheet.kt",
-            "screens/chat/GroupRequestCard.kt", "screens/chat/VoiceNoteWaveformBubble.kt", "screens/voice/ConferenceGridPanel.kt",
+            "screens/chat/GroupRequestCard.kt", "screens/chat/VoiceNoteWaveformBubble.kt", "screens/chat/ChatParts.kt",
+            "screens/chat/FirstRunGuide.kt", "screens/chat/QuickStatusDialog.kt", "screens/voice/ConferenceGridPanel.kt",
             "screens/voice/VoiceHubScreen.kt", "screens/voice/WalkieTalkieDeckPanel.kt", "screens/map/ExternalMapSourceCard.kt",
             "screens/map/TacticalMapBottomSheet.kt", "screens/map/MapScreen.kt", "components/AppLockOverlay.kt", "components/InformationArchitectureComponents.kt",
             "components/LockScreenCallCoverOverlay.kt", "components/PersistentMiniCallBar.kt", "components/PulseMeshTopBar.kt",
@@ -51,6 +52,11 @@ class GreekTextsTest {
 
     /** Product names, protocol names, units and data that read the same in both languages. */
     private val sameInBoth = setOf(
+        // Names of styles and radios, addresses, and the examples of previews.
+        "Glass", "Tactical", "Clean", "Field Ops", "Aero", "Wi-Fi Direct", "Wi-Fi Aware", "wss://",
+        "wss://relay.example.org", "wss://relay.example.net", "wss://relay.example.com/inbox", "0xA1B2C3D4E5F60001", "0xF0E1D2C3B4A50002",
+        // Names, and in the setup the keys of the permission groups.
+        "PIN", "Meshtastic", "MeshCore", "radios", "location", "microphone", "notifications", "package",
         "PulseMesh", "Hotspot", "GPS", "English", "EN", "Ελληνικά", "ΕΛ", "SoC", "BLE/Wi-Fi/LoRa", "application/gpx+xml", "FRUTIGER AERO", "Frutiger Aero", "Wi-Fi Aware (NAN)",
         "Wi-Fi Aware (NAN) P2P", "Wi-Fi Direct (P2P)", "BLE L2CAP", "BLE 1M", "SOC / GPU:", "TX / RX", "ECDH P-256",
         "ECDH P-256 E2EE + TOFU", "~3.5 MB", "~110 MB", "PBKDF2 600,000 + AES-256-GCM • 100% Offline",
@@ -66,18 +72,18 @@ class GreekTextsTest {
         "• UDP HD", "• L2CAP", "8kHz HD UDP", "L2CAP (\${state.activeL2capChannelsCount})", "DSP: \${voiceClarityPreset.shortBadge}",
         "HOTSPOT: ", "E2EE", "E2EE • \${node.safetyFingerprint}", "BLE", "LoRa", "CoT", "Opus", "Internet", "Lite", "Full", "OK", "Bluetooth",
         "• HDG \${deviceHeadingDeg.toInt()}° \$cardinal \$altText • Z\${zoomLevel.toInt()}", "↑ \${deviceHeadingDeg.toInt()}° HDG",
-        " • %.1fkm", "%.1fkm", "• \${it.toInt()}m ASL", "GPS: %.4f, %.4f", "HH:mm", "d MMM", "\\\\p{Mn}+",
+        " • %.1fkm", "%.1fkm", "• \${it.toInt()}m ASL", "GPS: %.4f, %.4f", "HH:mm", "d MMM", "EEE", "\\\\p{Mn}+",
         // Compared by code or stored: transports, packet markers, states, channel names.
         "WEB PORTAL", "HYBRID", "INTERNET", "NTFY", "INBOX", "HOTSPOT", "WIFI", "WI-FI", "NAN", "MDNS", "LORA", "GATT", "L2CAP",
         "[[PM_IMAGE]]:", "[[PM_IMG]]:", "[[PM_VOICENOTE]]:", "[[PM_VOICEDROP]]:", "[[PM_AUDIO]]:", "[[PM_FILE]]:",
-        "VOICE CALL", " (Self)", "KEY EXCHANGE PENDING", "SECURE SESSION COULD NOT BE ESTABLISHED",
+        "VOICE CALL", " (Self)", "READ", "NOT_SENT", "KEY EXCHANGE PENDING", "SECURE SESSION COULD NOT BE ESTABLISHED",
         "KEY EXCHANGE PENDING]", " | LEGACY_NO_FS]", " | PMDR2_NO_PREKEY]", "ALL", "BROADCAST", "ENC_TACNET",
         " (\${c.memberIds.size} nodes)", "#tactical", "#ops", "#medic", "LINKED", "HOSTING", "TAKEN", "CONFIRMED",
         "USERNAME ON HOLD", "DEVICE MIGRATION COMPLETE", "USERNAME RESERVED!", "USERNAME ALREADY TAKEN", "USERNAME CONFIRMED!",
         // Quick replies are sent to others in the sender's language.
         "Όλα καλά", "Έρχομαι", "Ελήφθη", "Αναμονή", "All OK", "On my way", "Copy", "Standby",
         // Chip labels and the English half of pairs that are passed to AppStrings.tr later.
-        "All", "Όλα", "Unread", "Μη αναγνωσμένα", "Nearby Mesh", "Κοντινό Mesh", "Groups", "Ομάδες",
+        "All", "Όλα", "Unread", "Μη αναγνωσμένα", "In reach", "Σε εμβέλεια", "Groups", "Ομάδες",
         // Annotations, file and folder names, preview-only helpers and their sample data.
         "UnusedBoxWithConstraintsScope", "UNUSED_PARAMETER", "Destructure", "DEPRECATION", "image/*", "SelfTrack", "exports",
         "Alpha", "Everyone", "Maria (0x1111)", "Maria", "See you at the north gate", "ID ", "GRP-1234", "Hiking weekend",

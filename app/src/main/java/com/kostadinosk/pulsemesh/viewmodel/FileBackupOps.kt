@@ -22,6 +22,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,6 +49,9 @@ class BackupPlace(val write: () -> OutputStream, val read: () -> InputStream, va
         }
     }
 }
+
+/** The file is of another identity than this phone, which has an account or chats. Nothing is changed until [answer] says yes. */
+class BackupQuestion(val inFile: String, val here: String, val answer: (Boolean) -> Unit)
 
 /** The one export or import that is running. */
 internal class FileBackupRun {
@@ -114,7 +118,7 @@ fun MeshViewModel.exportBackupFile(place: BackupPlace, passphrase: String, onRes
 
 /**
  * Adds everything in a file to what is on this phone. Nothing is changed before the whole file is checked: a wrong
- * passphrase and a damaged file look the same until its end.
+ * passphrase and a damaged file look the same until its end. A file that would replace the account of this phone asks first.
  */
 fun MeshViewModel.importBackupFile(place: BackupPlace, passphrase: String, onResult: (Boolean, String) -> Unit) {
     if (fileBackup.isRunning) return onResult(false, sayBusy())
@@ -133,10 +137,30 @@ fun MeshViewModel.importBackupFile(place: BackupPlace, passphrase: String, onRes
             } catch (e: OutOfMemoryError) {
                 return@runFileBackup false to notRestored(sayNoMemory())
             }
+            if (!mayTakeIdentity(PulseMeshBackupPayload.fromJson(backup.from))) {
+                return@runFileBackup false to notRestored(say("Restore cancelled.", "Η επαναφορά ακυρώθηκε."))
+            }
             restore(backup, copy, passphrase)
         } finally {
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { copy.delete() }
         }
+    }
+}
+
+private suspend fun MeshViewModel.mayTakeIdentity(file: PulseMeshBackupPayload): Boolean {
+    val isOther = file.ecPublicKey.isNotBlank() && file.ecPrivateKey.isNotBlank() && file.ecPublicKey != prefs.ecPublicKey
+    val isInUse = prefs.claimedUsername.isNotBlank() || withContext(Dispatchers.IO) { persistentChatManager.countAll() } > 0
+    if (!isOther || !isInUse) return true
+    fun name(username: String, callsign: String, id: String) = if (username.isNotBlank()) "@$username" else callsign.ifBlank { id }
+    val answer = CompletableDeferred<Boolean>()
+    val question = BackupQuestion(
+        name(file.claimedUsername, file.operatorCallsign, file.nodeId), name(prefs.claimedUsername, prefs.operatorCallsign, prefs.nodeId)
+    ) { answer.complete(it) }
+    try {
+        _uiState.update { it.copy(backupQuestion = question) }
+        return answer.await()
+    } finally {
+        _uiState.update { it.copy(backupQuestion = null) }
     }
 }
 
@@ -338,7 +362,8 @@ private fun MeshViewModel.takeIdentity(payload: PulseMeshBackupPayload, iceCard:
     } else if (payload.iceMedicalInfo.isNotBlank()) {
         prefs.iceNotes = payload.iceMedicalInfo
     }
-    if (payload.meshChannel.isNotBlank()) prefs.meshChannel = payload.meshChannel
+    // The channel and its passphrase belong together. See restoreContactsAndSettings.
+    if (payload.meshChannel.isNotBlank() && !prefs.hasTeamPassphrase) prefs.meshChannel = payload.meshChannel
     _uiState.update { it.copy(iceMedicalInfo = payload.iceMedicalInfo.ifBlank { it.iceMedicalInfo }) }
 }
 

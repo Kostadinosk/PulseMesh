@@ -4,41 +4,15 @@
 package com.kostadinosk.pulsemesh.ui.components
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import android.nfc.NfcAdapter
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Nfc
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Router
-import androidx.compose.material.icons.filled.WifiTethering
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.material.icons.outlined.Nfc
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,36 +22,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.service.LoraProtocol
-import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
-import com.kostadinosk.pulsemesh.ui.theme.pulseSurfaceCard
+import com.kostadinosk.pulsemesh.ui.theme.chatBackground
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
 import com.kostadinosk.pulsemesh.util.AppStrings
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import com.kostadinosk.pulsemesh.util.QrCodeGenerator
-import com.kostadinosk.pulsemesh.util.ThemeBrightness
-import com.kostadinosk.pulsemesh.util.ThemePreset
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 
-/**
- * PulseMesh v2.0 Unified 1-Tap "Connect & Share" Hub:
- * 1) My QR & NFC Tap
- * 2) Scan QR (launches CameraX/Gallery/Paste QR scanner)
- * 3) Bridge iPhone / Share APK Offline (Hotspot QR + 1-tap .mobileconfig + APK download QR)
- * 4) LoRa & Acoustic 2.0 quick-connect
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Meeting someone: my code, scanning theirs, giving them the app without internet, and LoRa radios. */
 @Composable
 fun ConnectShareSheet(
     state: MeshUiState,
@@ -90,28 +53,11 @@ fun ConnectShareSheet(
     onScanLoraDevices: () -> Unit,
     onToggleAcousticModem: () -> Unit = {},
     onSendAcousticMessage: (String) -> Unit = {}
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = p.surface,
-        shape = tokens.sheetShape
-    ) {
-        ConnectShareSheetContent(
-            state = state,
-            initialTab = initialTab,
-            onDismiss = onDismiss,
-            onLaunchQrScanner = onLaunchQrScanner,
-            onToggleHotspotPortal = onToggleHotspotPortal,
-            onToggleLoraBridge = onToggleLoraBridge,
-            onSelectLoraProtocol = onSelectLoraProtocol,
-            onScanLoraDevices = onScanLoraDevices,
-            onToggleAcousticModem = onToggleAcousticModem,
-            onSendAcousticMessage = onSendAcousticMessage
-        )
-    }
+) = LookSheet(onDismiss) {
+    ConnectShareSheetContent(
+        state, initialTab, onDismiss, onLaunchQrScanner, onToggleHotspotPortal, onToggleLoraBridge, onSelectLoraProtocol, onScanLoraDevices,
+        onToggleAcousticModem, onSendAcousticMessage
+    )
 }
 
 @Composable
@@ -127,13 +73,14 @@ fun ConnectShareSheetContent(
     onToggleAcousticModem: () -> Unit = {},
     onSendAcousticMessage: (String) -> Unit = {}
 ) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
+    val look = chatLook()
     val lang = state.appLanguage
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val hasNfc = remember { runCatching { NfcAdapter.getDefaultAdapter(context)?.isEnabled }.getOrNull() == true }
 
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
-    var copiedFeedback by remember { mutableStateOf(false) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var copied by remember { mutableStateOf(false) }
 
     val inviteUri = remember(
         state.localNodeId,
@@ -172,382 +119,142 @@ fun ConnectShareSheetContent(
     val portalQrUrl = state.webPortalStatus.portalAccessUrl.ifBlank { portalBaseUrl }
     val apkDownloadUrl = "${state.webPortalStatus.portalUrl.ifBlank { "http://192.168.43.1:8080" }}/download/pulsemesh.apk"
     val leafTlsFpShort = state.webPortalStatus.tlsCertFingerprintSha256.take(23)
-    val portalQrBitmap: Bitmap? = remember(portalQrUrl) {
-        runCatching { QrCodeGenerator.generateBitmap(portalQrUrl, 340) }.getOrNull()
+    // The page has no address while it is off, so there is nothing to scan yet.
+    val portalQrBitmap: Bitmap? = remember(portalQrUrl, state.webPortalStatus.isRunning) {
+        if (state.webPortalStatus.isRunning) runCatching { QrCodeGenerator.generateBitmap(portalQrUrl, 340) }.getOrNull() else null
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp)
-            .testTag("connect_share_sheet"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = AppStrings.tr(lang, "Connect & Share", "Σύνδεση & Κοινοποίηση"),
-                    color = p.textPrimary,
-                    fontFamily = tokens.labelFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
-                Text(
-                    text = AppStrings.tr(lang, "QR, NFC, iPhone Bridge, Offline APK & Radios", "QR, NFC, Γέφυρα iPhone, APK & Ράδιο"),
-                    color = p.textSecondary,
-                    fontSize = 11.sp
-                )
-            }
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = AppStrings.tr(lang, "Close", "Κλείσιμο"), tint = p.textSecondary)
-            }
-        }
-
-        // 4-tab segmented selector
-        val tabLabels = listOf(
-            AppStrings.tr(lang, "My QR", "Το QR μου"),
-            AppStrings.tr(lang, "Scan", "Σάρωση"),
-            AppStrings.tr(lang, "iPhone/APK", "iPhone/APK"),
-            AppStrings.tr(lang, "Radios", "Ράδιο")
+    SheetBody(tr(lang, "Connect and share", "Σύνδεση και κοινοποίηση"), lang, onDismiss, Modifier.testTag("connect_share_sheet")) {
+        SegmentedControl(
+            listOf(tr(lang, "My code", "Κωδικός"), tr(lang, "Share app", "Εφαρμογή"), "LoRa"), selectedTab, { selectedTab = it },
+            segmentTag = { "connect_hub_tab_$it" }
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(tokens.buttonShape)
-                .background(p.surfaceVariant)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            tabLabels.forEachIndexed { idx, label ->
-                val active = selectedTab == idx
-                Surface(
-                    color = if (active) tokens.accentPrimary else Color.Transparent,
-                    shape = tokens.buttonShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(tokens.buttonShape)
-                        .clickable { selectedTab = idx }
-                        .testTag("connect_hub_tab_$idx")
-                ) {
-                    Text(
-                        text = label,
-                        color = if (active) (if (tokens.isDark) Color.Black else Color.White) else p.textSecondary,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 11.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
-                    )
-                }
-            }
-        }
-
         when (selectedTab) {
             0 -> {
-                // Tab 0: My QR & NFC Tap
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pulseSurfaceCard()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (inviteQrBitmap != null) {
-                        Box(
-                            modifier = Modifier
-                                .clip(tokens.cardShape)
-                                .background(Color.White)
-                                .padding(12.dp)
-                        ) {
-                            Image(
-                                bitmap = inviteQrBitmap.asImageBitmap(),
-                                contentDescription = AppStrings.tr(lang, "PulseMesh Identity QR", "QR ταυτότητας PulseMesh"),
-                                modifier = Modifier.size(196.dp)
-                            )
-                        }
-                    }
+                if (inviteQrBitmap != null) {
+                    QrPicture(inviteQrBitmap, tr(lang, "PulseMesh Identity QR", "QR ταυτότητας PulseMesh"), 206.dp, Modifier.align(Alignment.CenterHorizontally))
+                }
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = state.operatorCallsign + if (state.claimedUsername.isNotBlank()) " (@${state.claimedUsername})" else "",
-                        color = p.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        state.operatorCallsign + if (state.claimedUsername.isNotBlank()) " (@${state.claimedUsername})" else "",
+                        color = look.ink, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, textAlign = TextAlign.Center
                     )
-                    Text(
-                        text = AppStrings.tr(lang, "${state.localNodeId} • Key ${state.ecFingerprint.take(17)}", "${state.localNodeId} • Κλειδί ${state.ecFingerprint.take(17)}"),
-                        color = p.textSecondary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(tokens.buttonShape)
-                            .background(tokens.statusOnline.copy(alpha = 0.12f))
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.Nfc, contentDescription = null, tint = tokens.statusOnline, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = AppStrings.tr(lang, "NFC HCE Active: Hold phone backs together to pair instantly.", "NFC HCE Ενεργό: Ακουμπήστε τα τηλέφωνα πλάτη με πλάτη για άμεση σύζευξη."),
-                            color = p.textPrimary,
-                            fontSize = 11.sp
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(inviteUri))
-                            copiedFeedback = true
-                        },
-                        shape = tokens.buttonShape,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(
-                            if (copiedFeedback) AppStrings.tr(lang, "Invite Link Copied", "Ο σύνδεσμος αντιγράφηκε")
-                            else AppStrings.tr(lang, "Copy Invite URI", "Αντιγραφή συνδέσμου")
-                        )
-                    }
+                    Text(state.localNodeId, color = look.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+                }
+                SheetNote(
+                    tr(lang, "Let a friend scan this code in PulseMesh and you can write to each other.", "Αφήστε έναν φίλο να σαρώσει τον κωδικό στο PulseMesh και μπορείτε να γράφετε ο ένας στον άλλον."),
+                    centered = true
+                )
+                if (state.lastQrPairingStatus.isNotBlank()) {
+                    Text(state.lastQrPairingStatus, color = look.online, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                }
+                BigButton(
+                    tr(lang, "Scan a friend's code", "Σάρωση κωδικού φίλου"), { onDismiss(); onLaunchQrScanner() },
+                    Modifier.fillMaxWidth().testTag("connect_hub_scan_btn"), main = true, icon = Icons.Default.QrCodeScanner
+                )
+                BigButton(
+                    if (copied) tr(lang, "Link copied", "Ο σύνδεσμος αντιγράφηκε") else tr(lang, "Copy invite link", "Αντιγραφή συνδέσμου"),
+                    { clipboard.setText(AnnotatedString(inviteUri)); copied = true }, Modifier.fillMaxWidth(), icon = Icons.Default.ContentCopy
+                )
+                if (hasNfc) Panel {
+                    SheetRow(Icons.Outlined.Nfc, tr(lang, "Or hold the phones together", "Ή ακουμπήστε τα κινητά"), note = tr(lang, "Back to back, with NFC on", "Πλάτη με πλάτη, με ενεργό NFC"))
                 }
             }
 
             1 -> {
-                // Tab 1: Scan QR
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pulseSurfaceCard()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = tokens.accentPrimary, modifier = Modifier.size(40.dp))
-                    Text(
-                        text = AppStrings.tr(lang, "Scan Peer, Group, or Safety Number QR", "Σάρωση QR Κόμβου, Ομάδας ή Αριθμού Ασφαλείας"),
-                        color = p.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        textAlign = TextAlign.Center
+                val isOn = state.webPortalStatus.isRunning
+                Panel {
+                    SheetSwitchRow(
+                        Icons.Outlined.WifiTethering, tr(lang, "Hotspot", "Hotspot"), isOn, onToggleHotspotPortal, Modifier.testTag("connect_hub_hotspot"),
+                        note = if (isOn) tr(lang, "On, with a page to chat on", "Ενεργό, με σελίδα για μηνύματα") else tr(lang, "Off", "Ανενεργό")
                     )
-                    Text(
-                        text = AppStrings.tr(
-                            lang,
-                            "Supports live CameraX scanning (Full), gallery image decode, and pasted pulsemesh:// invite links.",
-                            "Υποστηρίζει ζωντανή κάμερα, εικόνα συλλογής και επικόλληση συνδέσμων pulsemesh://."
-                        ),
-                        color = p.textSecondary,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    if (state.lastQrPairingStatus.isNotBlank()) {
-                        Text(
-                            text = state.lastQrPairingStatus,
-                            color = tokens.statusOnline,
-                            fontSize = 11.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            onDismiss()
-                            onLaunchQrScanner()
-                        },
-                        shape = tokens.buttonShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = tokens.accentPrimary,
-                            contentColor = if (tokens.isDark) Color.Black else Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(8.dp))
-                        Text(AppStrings.tr(lang, "Open QR Scanner", "Άνοιγμα Σαρωτή QR"), fontWeight = FontWeight.Bold)
-                    }
                 }
-            }
-
-            2 -> {
-                // Tab 2: Bridge iPhone / Offline APK Beaming
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pulseSurfaceCard()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.WifiTethering, contentDescription = null, tint = tokens.statusOnline)
-                            Column {
-                                Text(
-                                    text = AppStrings.tr(lang, "Hotspot Web Portal & APK Beam", "Πύλη Hotspot & Μετάδοση APK"),
-                                    color = p.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
-                                )
-                                Text(
-                                    text = if (state.webPortalStatus.isRunning) portalBaseUrl else AppStrings.tr(lang, "Stopped • Tap switch to host", "Ανενεργή • Ενεργοποιήστε για σύνδεση"),
-                                    color = p.textSecondary,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = state.webPortalStatus.isRunning,
-                            onCheckedChange = { onToggleHotspotPortal() }
-                        )
-                    }
-
-                    if (portalQrBitmap != null) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .clip(tokens.cardShape)
-                                .background(Color.White)
-                                .padding(12.dp)
-                        ) {
-                            Image(
-                                bitmap = portalQrBitmap.asImageBitmap(),
-                                contentDescription = AppStrings.tr(lang, "Hotspot Web Portal QR", "QR διαδικτυακής πύλης Hotspot"),
-                                modifier = Modifier.size(156.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(tokens.buttonShape)
-                            .background(p.surfaceVariant)
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = tokens.accentSecondary, modifier = Modifier.size(18.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = if (leafTlsFpShort.isNotBlank()) {
-                                    AppStrings.tr(lang, "30-Day TLS Leaf SHA-256: $leafTlsFpShort...", "SHA-256 πιστοποιητικού TLS (30 ημερών): $leafTlsFpShort...")
-                                } else {
-                                    AppStrings.tr(lang, "Session Token Required (Scan QR above)", "Απαιτείται διακριτικό συνεδρίας (σαρώστε το QR παραπάνω)")
-                                },
-                                color = p.textPrimary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp
-                            )
-                            Text(
-                                text = AppStrings.tr(lang, "Offline Android APK Beam: $apkDownloadUrl", "Μεταφορά Android APK εκτός δικτύου: $apkDownloadUrl"),
-                                color = tokens.statusOnline,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp
-                            )
-                        }
+                if (isOn) JoinByCamera(state, lang, portalQrBitmap, portalBaseUrl)
+                else SheetNote(
+                    tr(lang, "For iPhones, and for Android phones without the app. Turn it on and they scan two codes with the camera. No internet needed.",
+                        "Για iPhone και για Android χωρίς την εφαρμογή. Ενεργοποιήστε το και σαρώνουν δύο κωδικούς με την κάμερα. Χωρίς internet."
+                    )
+                )
+                if (isOn) {
+                    SheetNote(tr(lang, "The app for Android: $apkDownloadUrl", "Η εφαρμογή για Android: $apkDownloadUrl"))
+                    if (leafTlsFpShort.isNotBlank()) {
+                        SheetNote(tr(lang, "Certificate of the page (SHA-256): $leafTlsFpShort...", "Πιστοποιητικό της σελίδας (SHA-256): $leafTlsFpShort..."))
                     }
                 }
             }
 
             else -> {
-                // Tab 3: LoRa & Acoustic 2.0 Quick-Connect
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pulseSurfaceCard()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Router, contentDescription = null, tint = tokens.accentSecondary)
-                            Column {
-                                Text(AppStrings.tr(lang, "LoRa Companion Bridge", "Γέφυρα συσκευής LoRa"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(
-                                    text = com.kostadinosk.pulsemesh.util.AppStrings.status(lang, state.loraBridgeState.statusText).ifBlank { AppStrings.tr(lang, "USB-OTG & BLE Meshtastic / MeshCore", "Meshtastic / MeshCore μέσω USB-OTG και BLE") },
-                                    color = p.textSecondary,
-                                    fontSize = 11.sp
-                                )
-                            }
+                Panel {
+                    SheetSwitchRow(
+                        Icons.Outlined.Router, tr(lang, "LoRa radio", "Συσκευή LoRa"), state.loraBridgeState.isConnected, onToggleLoraBridge,
+                        note = AppStrings.status(lang, state.loraBridgeState.statusText).ifBlank {
+                            tr(lang, "Meshtastic or MeshCore, by USB or Bluetooth", "Meshtastic ή MeshCore, με USB ή Bluetooth")
                         }
-                        Switch(
-                            checked = state.loraBridgeState.isConnected,
-                            onCheckedChange = { onToggleLoraBridge() }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LoraProtocol.entries.forEach { proto ->
-                            val selected = state.loraBridgeState.protocol == proto
-                            Surface(
-                                color = if (selected) tokens.accentSecondary.copy(alpha = 0.2f) else p.surfaceVariant,
-                                shape = tokens.pillShape,
-                                border = BorderStroke(1.dp, if (selected) tokens.accentSecondary else p.border),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(tokens.pillShape)
-                                    .clickable { onSelectLoraProtocol(proto) }
-                            ) {
-                                Text(
-                                    text = proto.name,
-                                    color = if (selected) tokens.accentSecondary else p.textSecondary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 8.dp)
-                                )
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = onScanLoraDevices,
-                            shape = tokens.pillShape
-                        ) {
-                            Text(AppStrings.tr(lang, "Scan", "Σάρωση"), fontSize = 11.sp)
-                        }
-                    }
+                    )
                 }
+                SheetNote(tr(lang, "A small extra radio that reaches several kilometres.", "Μια μικρή συσκευή ραδιοκυμάτων που φτάνει αρκετά χιλιόμετρα."))
+                SegmentedControl(
+                    LoraProtocol.entries.map { if (it == LoraProtocol.AUTO) tr(lang, "Auto", "Αυτόματα") else if (it == LoraProtocol.MESHCORE) "MeshCore" else "Meshtastic" },
+                    LoraProtocol.entries.indexOf(state.loraBridgeState.protocol), { onSelectLoraProtocol(LoraProtocol.entries[it]) },
+                    segmentTag = { "connect_hub_lora_$it" }
+                )
+                BigButton(tr(lang, "Look for radios", "Αναζήτηση συσκευών"), onScanLoraDevices, Modifier.fillMaxWidth(), main = true)
             }
         }
     }
 }
 
-@Preview(name = "Connect & Share Hub", showBackground = true)
+/** First the Wi-Fi, then the page: an iPhone has to be in the Wi-Fi of this phone before the page opens. */
 @Composable
-fun PreviewConnectShareSheet() {
-    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
-        Surface(color = LocalPulseTokens.current.palette.surface) {
-            ConnectShareSheetContent(
-                state = MeshUiState(operatorCallsign = "Alpha-01", claimedUsername = "alpha01"),
-                onDismiss = {},
-                onLaunchQrScanner = {},
-                onToggleHotspotPortal = {},
-                onToggleLoraBridge = {},
-                onSelectLoraProtocol = {},
-                onScanLoraDevices = {},
-                onToggleAcousticModem = {},
-                onSendAcousticMessage = {}
-            )
+private fun JoinByCamera(state: MeshUiState, lang: String, pageQr: Bitmap?, pageUrl: String) {
+    val look = chatLook()
+    val hotspot = state.hotspotState
+    val wifiQr = remember(hotspot.wifiQr) { hotspot.wifiQr.ifBlank { null }?.let { runCatching { QrCodeGenerator.generateBitmap(it, 380) }.getOrNull() } }
+    var step by remember { mutableIntStateOf(0) }
+    SegmentedControl(
+        listOf(tr(lang, "1. Join Wi-Fi", "1. Σύνδεση Wi-Fi"), tr(lang, "2. Open page", "2. Άνοιγμα σελίδας")), step, { step = it },
+        segmentTag = { "connect_hub_step_$it" }
+    )
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (step == 0 && wifiQr != null) QrPicture(wifiQr, tr(lang, "Code to join the Wi-Fi", "Κωδικός για σύνδεση στο Wi-Fi"), 206.dp, Modifier.testTag("connect_hub_wifi_qr"))
+        if (step == 1 && pageQr != null) QrPicture(pageQr, tr(lang, "Code to open the page", "Κωδικός για άνοιγμα της σελίδας"), 206.dp, Modifier.testTag("connect_hub_page_qr"))
+    }
+    if (step == 0 && wifiQr != null) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(hotspot.ssid, color = look.ink, fontSize = 19.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            Text(tr(lang, "Password: ${hotspot.passphrase}", "Κωδικός: ${hotspot.passphrase}"), color = look.muted, fontSize = 15.sp, textAlign = TextAlign.Center)
         }
+        SheetNote(
+            tr(lang, "On the iPhone, open the Camera, point it here and tap Join. If it says there is no internet, stay connected.",
+                "Στο iPhone ανοίξτε την Κάμερα, στρέψτε την εδώ και πατήστε Σύνδεση. Αν γράψει ότι δεν υπάρχει internet, μείνετε συνδεδεμένοι."
+            )
+        )
+    } else if (step == 0) SheetNote(
+        if (hotspot.isActive) tr(
+            lang, "The hotspot of this phone is already on, and only Android knows its password. Open Android's hotspot settings and show the code there. If the other phone is in the same Wi-Fi, go to step 2.",
+            "Το hotspot του κινητού είναι ήδη ενεργό και μόνο το Android ξέρει τον κωδικό του. Ανοίξτε τις ρυθμίσεις hotspot του Android και δείξτε τον κωδικό από εκεί. Αν το άλλο κινητό είναι στο ίδιο Wi-Fi, πηγαίνετε στο βήμα 2."
+        ) else tr(
+            lang, "The Wi-Fi of this phone has not started. Check that Wi-Fi is on and that PulseMesh may use location and nearby devices, then turn the hotspot off and on. If both phones are in the same Wi-Fi already, go to step 2.",
+            "Το Wi-Fi αυτού του κινητού δεν έχει ξεκινήσει. Ελέγξτε ότι το Wi-Fi είναι ανοιχτό και ότι το PulseMesh έχει άδεια για τοποθεσία και κοντινές συσκευές, και ανοιγοκλείστε το hotspot. Αν τα δύο κινητά είναι ήδη στο ίδιο Wi-Fi, πηγαίνετε στο βήμα 2."
+        ), Modifier.testTag("connect_hub_no_wifi")
+    ) else SheetNote(
+        tr(lang, "Point the Camera here and open the link in Safari ($pageUrl). Safari warns that the connection is not private, because this phone made the certificate itself. Tap Show Details, then visit this website.",
+            "Στρέψτε την Κάμερα εδώ και ανοίξτε τον σύνδεσμο στο Safari ($pageUrl). Το Safari προειδοποιεί ότι η σύνδεση δεν είναι ιδιωτική, επειδή το πιστοποιητικό το έφτιαξε αυτό το κινητό. Πατήστε Εμφάνιση λεπτομερειών και μετά επίσκεψη στον ιστότοπο."
+        )
+    )
+}
+
+@Composable
+private fun SharePreview(lang: String, tab: Int) = PulseMeshTheme {
+    Column(Modifier.chatBackground(chatLook())) {
+        ConnectShareSheetContent(MeshUiState(operatorCallsign = "Alpha-01", claimedUsername = "alpha01", appLanguage = lang), tab, {}, {}, {}, {}, {}, {})
     }
 }
+
+@Preview(name = "Connect and share")
+@Composable
+private fun PreviewConnectShare() = SharePreview("en", 0)
+
+@Preview(name = "Connect and share, app, Greek")
+@Composable
+private fun PreviewConnectShareGreek() = SharePreview("el", 1)

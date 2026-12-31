@@ -9,19 +9,40 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import com.kostadinosk.pulsemesh.ui.screens.chat.ChatDialog
+import com.kostadinosk.pulsemesh.ui.screens.chat.Delivery
+import com.kostadinosk.pulsemesh.ui.screens.chat.DialogText
+import com.kostadinosk.pulsemesh.ui.screens.chat.VoiceMessagePlayer
+import com.kostadinosk.pulsemesh.ui.screens.chat.WideButton
+import com.kostadinosk.pulsemesh.ui.screens.chat.deliveryOf
+import com.kostadinosk.pulsemesh.ui.screens.chat.deliveryText
+import com.kostadinosk.pulsemesh.ui.screens.chat.failure
+import com.kostadinosk.pulsemesh.ui.screens.chat.isKeyPending
+import com.kostadinosk.pulsemesh.ui.screens.chat.throughPhones
+import com.kostadinosk.pulsemesh.ui.screens.chat.warning
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -68,13 +88,17 @@ internal fun MessageBubble(
     isChangeWaiting: Boolean = false,
     /** Off in a chat with one person, where the header already says who writes. */
     showSender: Boolean = true,
-    onSaveFile: () -> Unit = {}
+    onSaveFile: () -> Unit = {},
+    /** The last of several messages one person sent in a row: it has the tail, and the time under it. */
+    isLastOfRun: Boolean = true,
+    isFirstOfRun: Boolean = true,
+    /** Its state is not the one shown at the end of the run, so it says it itself. */
+    showOwnState: Boolean = false,
+    maxWidth: Dp = 292.dp
 ) {
-    val p = LocalPulsePalette.current
     val look = chatLook()
     var showActions by remember(packet.id) { mutableStateOf(false) }
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.US) }
-    val timeString = remember(packet.timestamp) { timeFormat.format(Date(packet.timestamp)) }
+    val timeString = remember(packet.timestamp, appLanguage) { messageTime(packet.timestamp, appLanguage) }
     val isOutgoing = !packet.isIncoming
     var showFullScreenPhoto by remember { mutableStateOf(false) }
     var showRetryConfirmDialog by remember { mutableStateOf(false) }
@@ -104,8 +128,8 @@ internal fun MessageBubble(
             val raw = packet.transportUsed.ifBlank { packet.transport }.uppercase()
             when {
                 raw.contains("HYBRID") || raw.contains("INTERNET") || raw.contains("NTFY") || raw.contains("INBOX") -> "Internet"
-                raw.contains("WEB") -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Web Portal", "Δικτυακή πύλη")
-                raw.contains("HOTSPOT") || raw.contains("WIFI") || raw.contains("WI-FI") || raw.contains("NAN") || raw.contains("TCP") || raw.contains("UDP") || raw.contains("MDNS") -> com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Local Wi-Fi", "Τοπικό Wi-Fi")
+                raw.contains("WEB") -> tr(appLanguage, "Web Portal", "Δικτυακή πύλη")
+                raw.contains("HOTSPOT") || raw.contains("WIFI") || raw.contains("WI-FI") || raw.contains("NAN") || raw.contains("TCP") || raw.contains("UDP") || raw.contains("MDNS") -> tr(appLanguage, "Local Wi-Fi", "Τοπικό Wi-Fi")
                 raw.contains("LORA") -> "LoRa"
                 raw.contains("BLE") || raw.contains("GATT") || raw.contains("L2CAP") -> "Bluetooth"
                 else -> ""
@@ -114,14 +138,17 @@ internal fun MessageBubble(
     }
 
     val ink = if (isOutgoing) look.onOutBubble else look.ink
-    val meta = if (isOutgoing) look.onOutBubble.copy(alpha = 0.82f) else look.muted
-    // Red or amber text cannot be read on a strong outgoing bubble: there it gets its own light background.
+    val meta = if (isOutgoing) look.onOutBubble.copy(alpha = 0.85f) else look.muted
+    // Red or amber text cannot be read on a strong outgoing bubble: there it gets its own background.
     val warningModifier = if (isOutgoing && look.strongOut) {
-        Modifier.clip(RoundedCornerShape(6.dp)).background(p.card).padding(horizontal = 6.dp, vertical = 2.dp)
+        Modifier.clip(RoundedCornerShape(6.dp)).background(look.ring).padding(horizontal = 6.dp, vertical = 2.dp)
     } else {
         Modifier
     }
-    val actionsLabel = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Message actions", "Ενέργειες μηνύματος")
+    val actionsLabel = tr(appLanguage, "Message actions", "Ενέργειες μηνύματος")
+    val isCallEvent = isCallEvent(packet)
+    val isVoiceDrop = isVoiceMessage(packet)
+    val delivery = deliveryOf(packet)
 
     val isImagePacket = packet.content.startsWith("[[PM_IMAGE]]:") || packet.content.startsWith("[[PM_IMG]]:")
     val decodedPhotoAndCaption = remember(packet.content) {
@@ -146,622 +173,278 @@ internal fun MessageBubble(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isOutgoing) Alignment.End else Alignment.Start
     ) {
-        Surface(
-            color = Color.Transparent,
-            contentColor = ink,
-            shape = look.bubbleShape,
-            modifier = Modifier
-                .widthIn(max = 292.dp)
-                .raised(
-                    look, look.bubbleShape,
-                    tint = if (isOutgoing) look.outBubble else look.inBubble,
-                    border = (if (isOutgoing) look.outLine else null) ?: look.line
-                )
-                .testTag("bubble_${packet.id}")
-                .pointerInput(packet.id) { detectTapGestures(onTap = { showActions = !showActions }) }
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                // Who wrote it, where more than one person can
-                if (!isOutgoing && showSender) {
-                    Text(
-                        text = "${packet.sourceCallsign} (${packet.sourceId})",
-                        color = look.accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                }
-
+        // Who wrote it, where more than one person can
+        if (!isOutgoing && showSender && isFirstOfRun) {
+            Text(
+                text = "${packet.sourceCallsign} (${packet.sourceId})",
+                color = look.muted,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = maxWidth).padding(start = 6.dp, end = 6.dp, bottom = 3.dp)
+            )
+        }
+        val round = CornerSize(look.bubbleRadius)
+        val tail = CornerSize(5.dp)
+        val shape = RoundedCornerShape(
+            topStart = round, topEnd = round,
+            bottomEnd = if (isOutgoing && isLastOfRun) tail else round, bottomStart = if (!isOutgoing && isLastOfRun) tail else round
+        )
+        CompositionLocalProvider(LocalContentColor provides ink) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = maxWidth)
+                    .bubble(look, isOutgoing, shape)
+                    .testTag("bubble_${packet.id}")
+                    .semantics { onClick(label = actionsLabel) { showActions = !showActions; true } }
+                    .pointerInput(packet.id) { detectTapGestures(onTap = { showActions = !showActions }) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
                 if (packet.replyToId.isNotBlank()) {
-                    Surface(
-                        color = p.surfaceVariant.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(6.dp),
-                        border = androidx.compose.foundation.BorderStroke(0.8.dp, p.cyan.copy(alpha = 0.5f)),
+                    val bar = if (isOutgoing) ink else look.accent
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 4.dp)
+                            .padding(bottom = 6.dp)
+                            .drawBehind { drawRect(bar, size = Size(3.dp.toPx(), size.height)) }
+                            .padding(start = 11.dp)
                             .testTag("bubble_reply_quote_${packet.id}")
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                            Text(
-                                text = "↩ ${packet.replyToSender.ifBlank { tr(appLanguage, "Reply", "Απάντηση") }}",
-                                color = p.cyan,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Text(
-                                text = packet.replyToPreview.take(60),
-                                color = p.textSecondary,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = packet.replyToSender.removeSuffix(" (Self)").ifBlank { tr(appLanguage, "Reply", "Απάντηση") },
+                            color = bar, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(packet.replyToPreview.take(60), color = meta, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
-                val isCallEvent = packet.attachmentMime.equals("pulsemesh/call-event", ignoreCase = true) ||
-                    packet.transport.equals("VOICE CALL", ignoreCase = true)
-                val isVoiceDrop = packet.content.startsWith("[[PM_VOICENOTE]]:") ||
-                    packet.content.startsWith("[[PM_VOICEDROP]]:") ||
-                    packet.content.startsWith("[[PM_AUDIO]]:") ||
-                    packet.attachmentMime.startsWith("audio/pulsemesh", ignoreCase = true) ||
-                    packet.attachmentName.startsWith("voice_note_", ignoreCase = true)
                 when {
                     isCallEvent -> {
                         val peerIdForCallback = if (isOutgoing) packet.destId else packet.sourceId
                         val peerNameForCallback = packet.sourceCallsign.removeSuffix(" (Self)")
-                        Surface(
-                            color = p.surfaceVariant,
-                            shape = RoundedCornerShape(14.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("chat_call_event_bubble")
+                        Row(
+                            modifier = Modifier.testTag("chat_call_event_bubble"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f)
+                            Icon(Icons.Outlined.Call, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                            Text(packet.content, color = ink, fontSize = 16.sp, modifier = Modifier.weight(1f, fill = false))
+                            if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
+                                TextButton(
+                                    onClick = { onCallBackPeer(peerIdForCallback, peerNameForCallback) },
+                                    modifier = Modifier.testTag("chat_call_back_btn")
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(p.emerald.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Default.Call, contentDescription = null, tint = p.emerald, modifier = Modifier.size(18.dp))
-                                    }
-                                    Column {
-                                        Text(
-                                            text = packet.content,
-                                            color = p.textPrimary,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp
-                                        )
-                                        Text(
-                                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Tap to call back", "Πατήστε για επιστροφή κλήσης"),
-                                            color = p.textSecondary,
-                                            fontSize = 10.sp
-                                        )
-                                    }
-                                }
-                                if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
-                                    TextButton(
-                                        onClick = { onCallBackPeer(peerIdForCallback, peerNameForCallback) },
-                                        modifier = Modifier.testTag("chat_call_back_btn")
-                                    ) {
-                                        Text(
-                                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Call", "Κλήση"),
-                                            color = p.emerald,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    }
+                                    Text(
+                                        tr(appLanguage, "Call", "Κλήση"), color = if (isOutgoing) ink else look.accent,
+                                        fontWeight = FontWeight.Bold, fontSize = 15.sp
+                                    )
                                 }
                             }
                         }
                     }
                     decodedPhotoAndCaption != null -> {
                         val (imageBitmap, captionText) = decodedPhotoAndCaption
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("chat_photo_bubble"),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                color = p.background,
-                                shape = RoundedCornerShape(8.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.6f)),
+                        Column(modifier = Modifier.testTag("chat_photo_bubble"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Image(
+                                bitmap = imageBitmap,
+                                contentDescription = captionText.ifBlank { tr(appLanguage, "Photo", "Φωτογραφία") },
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { showFullScreenPhoto = true }
-                            ) {
-                                Column {
-                                    Image(
-                                        bitmap = imageBitmap,
-                                        contentDescription = captionText.ifBlank { tr(appLanguage, "Shared Tactical Photo", "Κοινοποιημένη φωτογραφία") },
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 120.dp, max = 200.dp)
-                                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(p.card)
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Default.Image,
-                                                contentDescription = null,
-                                                tint = p.cyan,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "ENCRYPTED PHOTO • TAP TO ENLARGE", "ΚΡΥΠΤΟΓΡΑΦΗΜΕΝΗ ΦΩΤΟ • ΠΑΤΗΣΤΕ ΓΙΑ ΜΕΓΕΘΥΝΣΗ"),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 8.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    color = p.cyan
-                                                )
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = Icons.Default.ZoomOutMap,
-                                            contentDescription = tr(appLanguage, "Enlarge Photo", "Μεγέθυνση φωτογραφίας"),
-                                            tint = p.cyan,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            if (captionText.isNotBlank()) {
-                                Text(
-                                    text = captionText,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, color = ink)
-                                )
-                            }
+                                    .heightIn(min = 120.dp, max = 220.dp)
+                                    .clip(RoundedCornerShape((look.bubbleRadius - 8.dp).coerceAtLeast(3.dp)))
+                                    .clickable(onClickLabel = tr(appLanguage, "enlarge", "μεγέθυνση")) { showFullScreenPhoto = true }
+                            )
+                            if (captionText.isNotBlank()) Text(captionText, fontSize = 16.sp, lineHeight = 22.sp, color = ink)
                         }
                     }
-                    isImagePacket -> {
-                        Surface(
-                            color = p.surfaceVariant,
-                            shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.BrokenImage,
-                                    contentDescription = tr(appLanguage, "Encrypted Photo", "Κρυπτογραφημένη φωτογραφία"),
-                                    tint = p.cyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "ENCRYPTED PHOTO (TRANSFER INCOMPLETE)", "ΚΡΥΠΤΟΓΡΑΦΗΜΕΝΗ ΦΩΤΟ (ΗΜΙΤΕΛΗΣ ΜΕΤΑΦΟΡΑ)"),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = p.textSecondary
-                                    )
-                                )
-                            }
-                        }
+                    isImagePacket -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                        Text(
+                            tr(appLanguage, "This photo did not arrive completely", "Αυτή η φωτογραφία δεν έφτασε ολόκληρη"),
+                            color = ink, fontSize = 15.sp
+                        )
                     }
                     isVoiceDrop -> {
                         val parsedNote = remember(packet.id, packet.content) {
                             com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(packet.content)
                         }
-                        val isThisPlaying = playbackState.activePacketId == packet.id && playbackState.isPlaying
                         val isThisActive = playbackState.activePacketId == packet.id
                         val totalDurMs = (parsedNote?.durationMs ?: packet.voiceDurationMs).coerceAtLeast(1_000L)
-                        val progressFrac = if (isThisActive && playbackState.durationMs > 0L) {
-                            (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
-                        val displaySec = ((if (isThisActive) playbackState.positionMs else totalDurMs) / 1000L).toInt()
-                        val durationText = "%d:%02d".format(displaySec / 60, displaySec % 60)
-                        val waveformBars = parsedNote?.waveformBars ?: List(24) { bar -> 24 + (((bar * 11 + packet.id.hashCode()) and 15) * 4) }
                         val speedValues = remember { listOf(1.0f, 1.5f, 2.0f) }
-
-                        Surface(
-                            color = p.surfaceVariant,
-                            shape = RoundedCornerShape(16.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (isThisPlaying) p.emerald else p.cyan.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("voice_drop_play_bubble")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Surface(
-                                    color = if (isThisPlaying) p.emerald else p.cyan,
-                                    shape = CircleShape,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            onTogglePlayVoiceNote(packet.id, packet.content, speedValues[playbackSpeedIdx])
-                                        }
-                                        .testTag("voice_note_play_pause_btn")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (isThisPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = if (isThisPlaying) tr(appLanguage, "Pause Voice Note", "Παύση ηχητικού μηνύματος") else tr(appLanguage, "Play Voice Note", "Αναπαραγωγή ηχητικού μηνύματος"),
-                                            tint = Color.Black,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(22.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        waveformBars.forEachIndexed { idx, amp ->
-                                            val frac = idx.toFloat() / waveformBars.size.coerceAtLeast(1).toFloat()
-                                            val played = isThisActive && frac <= progressFrac
-                                            val h = (amp / 100f).coerceIn(0.22f, 1f)
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .fillMaxHeight(h)
-                                                    .clip(RoundedCornerShape(2.dp))
-                                                    .background(
-                                                        if (played) p.emerald else p.textSecondary.copy(alpha = 0.45f)
-                                                    )
-                                                    .clickable {
-                                                        if (isThisActive) {
-                                                            onSeekVoiceNote(packet.id, frac)
-                                                        } else {
-                                                            onTogglePlayVoiceNote(packet.id, packet.content, speedValues[playbackSpeedIdx])
-                                                        }
-                                                    }
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "${com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Voice note", "Φωνητικό")} • $durationText",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = p.textSecondary
-                                            )
-                                        )
-                                        Surface(
-                                            color = p.card,
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = androidx.compose.foundation.BorderStroke(0.8.dp, p.emerald.copy(alpha = 0.6f)),
-                                            modifier = Modifier
-                                                .clickable {
-                                                    playbackSpeedIdx = (playbackSpeedIdx + 1) % playbackSpeedLabels.size
-                                                    onSetVoiceNoteSpeed(speedValues[playbackSpeedIdx])
-                                                }
-                                                .testTag("voice_note_speed_btn")
-                                        ) {
-                                            Text(
-                                                text = playbackSpeedLabels[playbackSpeedIdx],
-                                                color = p.emerald,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 10.sp,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        val toggle = { onTogglePlayVoiceNote(packet.id, packet.content, speedValues[playbackSpeedIdx]) }
+                        VoiceMessagePlayer(
+                            bars = parsedNote?.waveformBars.orEmpty(),
+                            timeMs = if (isThisActive) playbackState.positionMs else totalDurMs,
+                            isPlaying = isThisActive && playbackState.isPlaying,
+                            progress = if (isThisActive && playbackState.durationMs > 0L) {
+                                (playbackState.positionMs.toFloat() / playbackState.durationMs).coerceIn(0f, 1f)
+                            } else 0f,
+                            speedLabel = playbackSpeedLabels[playbackSpeedIdx],
+                            isOutgoing = isOutgoing,
+                            onTogglePlay = toggle,
+                            onSeek = { if (isThisActive) onSeekVoiceNote(packet.id, it) else toggle() },
+                            onNextSpeed = {
+                                playbackSpeedIdx = (playbackSpeedIdx + 1) % playbackSpeedLabels.size
+                                onSetVoiceNoteSpeed(speedValues[playbackSpeedIdx])
+                            },
+                            modifier = Modifier.testTag("voice_drop_play_bubble"),
+                            lang = appLanguage
+                        )
                     }
-                    else -> {
-                        if (packet.isUnsent) {
-                            Text(
-                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Message unsent", "Το μήνυμα αναιρέθηκε"),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
-                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                                    color = meta
-                                )
-                            )
-                        } else {
-                            // Message Text Content + optional (edited) marker
-                            Text(
-                                text = if (packet.editedAtMs > 0L) tr(appLanguage, "${packet.content} (edited)", "${packet.content} (επεξεργασμένο)") else packet.content,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, color = ink)
-                            )
-                        }
-                    }
+                    packet.isUnsent -> Text(
+                        tr(appLanguage, "Message unsent", "Το μήνυμα αναιρέθηκε"),
+                        fontSize = 16.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = meta
+                    )
+                    else -> Text(
+                        text = if (packet.editedAtMs > 0L) tr(appLanguage, "${packet.content} (edited)", "${packet.content} (επεξεργασμένο)") else packet.content,
+                        fontSize = 16.sp, lineHeight = 22.sp, color = ink
+                    )
                 }
 
+                @Composable
+                fun Note(text: String, color: Color, modifier: Modifier) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(text, color = color, fontSize = 13.sp, lineHeight = 17.sp, modifier = modifier)
+                }
                 changeNotice(packet, isChangeWaiting, appLanguage)?.let { notice ->
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = notice,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (isChangeWaiting) p.amber else if (isOutgoing) meta else look.muted
-                        ),
-                        modifier = (if (isChangeWaiting) warningModifier else Modifier).testTag("bubble_change_note_${packet.id}")
+                    Note(
+                        notice, if (isChangeWaiting) look.warning else meta,
+                        (if (isChangeWaiting) warningModifier else Modifier).testTag("bubble_change_note_${packet.id}")
                     )
                 }
-
-                if (isSessionFailed(packet)) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                            appLanguage,
-                            "secure session could not be established",
-                            "δεν ήταν δυνατή η δημιουργία ασφαλούς συνεδρίας"
-                        ),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = p.red
-                        ),
-                        modifier = warningModifier.testTag("bubble_session_failed_${packet.id}")
-                    )
-                } else if (isWaitingForKey(packet)) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Key exchange pending: queued locally", "Εκκρεμεί ανταλλαγή κλειδιού: σε τοπική ουρά"),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = p.amber
-                        ),
-                        modifier = warningModifier
-                    )
-                }
-
-                if (isLegacyWithoutForwardSecrecy(packet)) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                            appLanguage,
-                            "legacy, no forward secrecy",
-                            "παλαιό πρωτόκολλο, χωρίς εμπρόσθια μυστικότητα"
-                        ),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = p.amber
-                        ),
-                        modifier = warningModifier.testTag("bubble_legacy_no_fs_${packet.id}")
-                    )
-                } else if (isLegacyWithoutPrekey(packet)) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                            appLanguage,
-                            "Older, weaker encryption: their app has not sent the newer key",
-                            "Παλαιότερη, πιο αδύναμη κρυπτογράφηση: η εφαρμογή τους δεν έχει στείλει το νεότερο κλειδί"
-                        ),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = p.amber
-                        ),
-                        modifier = warningModifier.testTag("bubble_legacy_pmdr2_${packet.id}")
-                    )
-                }
-
-                FileNoticeLine(packet, appLanguage, meta, look.metaFont, warningModifier)
+                if (isSessionFailed(packet)) Note(
+                    tr(appLanguage, "A secure connection could not be set up", "Δεν ήταν δυνατή η δημιουργία ασφαλούς σύνδεσης"),
+                    look.failure, warningModifier.testTag("bubble_session_failed_${packet.id}")
+                ) else if (isWaitingForKey(packet)) Note(
+                    tr(appLanguage, "Waiting for the encryption key. It stays on this phone until then.", "Αναμονή για το κλειδί κρυπτογράφησης. Μέχρι τότε μένει σε αυτό το κινητό."),
+                    look.warning, warningModifier
+                )
+                if (isLegacyWithoutForwardSecrecy(packet)) Note(
+                    tr(
+                        appLanguage, "Older encryption: if a key is stolen later, this message could be read",
+                        "Παλαιότερη κρυπτογράφηση: αν κλαπεί αργότερα ένα κλειδί, το μήνυμα μπορεί να διαβαστεί"
+                    ),
+                    look.warning, warningModifier.testTag("bubble_legacy_no_fs_${packet.id}")
+                ) else if (isLegacyWithoutPrekey(packet)) Note(
+                    tr(
+                        appLanguage, "Older, weaker encryption: their app has not sent the newer key",
+                        "Παλαιότερη, πιο αδύναμη κρυπτογράφηση: η εφαρμογή τους δεν έχει στείλει το νεότερο κλειδί"
+                    ),
+                    look.warning, warningModifier.testTag("bubble_legacy_pmdr2_${packet.id}")
+                )
+                FileNoticeLine(packet, appLanguage, meta, look.warning, warningModifier)
                 com.kostadinosk.pulsemesh.ui.components.SaveFileButton(
                     packet, appLanguage, onSaveFile, color = if (isOutgoing) look.onOutBubble else look.accent
                 )
+            }
+        }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Time, then how it arrived or how far it got
-                val statusUpper = packet.deliveryStatus.trim().uppercase()
-                val isQueuedKeyPending = packet.transport == "ECDH KEY PENDING" || packet.rawHexBadge.contains("KEY EXCHANGE PENDING")
-                val isReadReceipt = statusUpper == "READ"
-                val isReceivedReceipt = packet.isDelivered || statusUpper == "RECEIVED" || statusUpper == "DELIVERED"
-                val isNotSent = isQueuedKeyPending || statusUpper == "NOT_SENT" || statusUpper == "FAILED"
-                // Store-and-forward: WAITING = no route yet, kept on this phone; ON ITS WAY = the relay or a
-                // courier phone holds it for the recipient.
-                val isWaiting = !isNotSent && !isReceivedReceipt && !isReadReceipt && statusUpper == "QUEUED"
-                val isRelayed = !isNotSent && !isReceivedReceipt && !isReadReceipt && statusUpper == "RELAYED"
-                fun tr(en: String, el: String) = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, en, el)
-                val receiptLabel = when {
-                    isNotSent -> tr("not sent", "δεν στάλθηκε")
-                    isReadReceipt -> tr("read", "διαβάστηκε")
-                    isReceivedReceipt -> tr("received", "παραδόθηκε")
-                    isWaiting -> tr("waiting", "σε αναμονή")
-                    isRelayed -> tr("on its way", "καθ' οδόν")
-                    else -> tr("sent", "στάλθηκε")
-                }
-                val showReceipt = isOutgoing && !isCallEvent
-                val arrived = buildList {
+        val showReceipt = isOutgoing && !isCallEvent
+        val notSent = showReceipt && delivery == Delivery.NOT_SENT
+        val isReceived = delivery == Delivery.RECEIVED || delivery == Delivery.READ
+        val canRetry = showReceipt && !isKeyPending(packet) &&
+            (notSent || (!isReceived && delivery != Delivery.ON_ITS_WAY && retryGraceElapsed))
+        val saysState = notSent || delivery == Delivery.WAITING || canRetry
+        if (isLastOfRun || showOwnState || packet.isPinned || (showReceipt && saysState) || showActions) {
+            // Wraps on a narrow screen or with large text, so Retry never drops off the edge.
+            FlowRow(
+                modifier = Modifier.widthIn(max = maxWidth).padding(start = 6.dp, end = 6.dp, top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, if (isOutgoing) Alignment.End else Alignment.Start)
+            ) {
+                val facts = buildList {
                     add(timeString)
-                    if (!isOutgoing && transportBadge.isNotBlank()) add(transportBadge)
-                    if (!isOutgoing && packet.hops > 1) add(tr("${packet.hops} hops", "${packet.hops} άλματα"))
-                    if (packet.isPinned) add(tr("pinned", "καρφιτσωμένο"))
-                }.joinToString(" · ")
-                // Wraps on a narrow screen or with large text, so Retry never drops off the edge.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  FlowRow(modifier = Modifier.align(Alignment.CenterVertically)) {
-                    Text(
-                        text = if (showReceipt) "$arrived, " else arrived,
-                        color = meta,
-                        fontSize = 12.sp,
-                        fontFamily = look.metaFont,
-                        // Screen readers get the actions here; touch can tap anywhere on the bubble.
-                        modifier = Modifier.semantics {
-                            onClick(label = actionsLabel) { showActions = !showActions; true }
-                        }
+                    if (packet.isPinned) add(tr(appLanguage, "pinned", "καρφιτσωμένο"))
+                    // How it came here, for whoever taps the message
+                    if (showActions && !isOutgoing) {
+                        if (transportBadge.isNotBlank()) add(transportBadge)
+                        if (packet.hops > 1) add(throughPhones(packet.hops - 1, appLanguage))
+                    }
+                }.joinToString(", ")
+                Row(
+                    Modifier.align(Alignment.CenterVertically).then(
+                        // Red is not readable on every background.
+                        if (notSent) Modifier.raised(look, look.barShape).padding(horizontal = 10.dp, vertical = 4.dp) else Modifier
                     )
-                    if (showReceipt) {
-                        Text(
-                            text = receiptLabel,
-                            color = if (isNotSent) p.red else meta,
-                            fontSize = 12.sp,
-                            fontWeight = if (isNotSent) FontWeight.Bold else FontWeight.Normal,
-                            fontFamily = look.metaFont,
-                            modifier = (if (isNotSent) warningModifier else Modifier)
-                                .testTag("message_delivery_status_${packet.id}")
-                        )
-                    }
-                  }
-                    if (showReceipt &&
-                        ((!isReceivedReceipt && !isRelayed && !isQueuedKeyPending && retryGraceElapsed) || (isNotSent && !isQueuedKeyPending))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .clickable { showRetryConfirmDialog = true }
-                                .testTag("retry_send_message_prompt_${packet.id}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                color = p.amberDim,
-                                shape = RoundedCornerShape(6.dp),
-                                border = androidx.compose.foundation.BorderStroke(0.8.dp, p.amber.copy(alpha = 0.7f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = tr(appLanguage, "Retry Sending", "Νέα προσπάθεια αποστολής"), tint = p.textPrimary, modifier = Modifier.size(12.dp))
-                                    Text(tr("Retry", "Επανάληψη"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
-                                }
-                            }
-                        }
+                ) {
+                    Text(if (showReceipt) "$facts, " else facts, color = look.muted, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = look.metaFont)
+                    if (showReceipt) Text(
+                        text = deliveryText(delivery, appLanguage),
+                        color = if (notSent) look.failure else look.muted,
+                        fontSize = 12.sp, lineHeight = 16.sp,
+                        fontWeight = if (notSent) FontWeight.Bold else FontWeight.Normal,
+                        fontFamily = look.metaFont,
+                        modifier = Modifier.testTag("message_delivery_status_${packet.id}")
+                    )
+                }
+                if (canRetry) SmallPill(
+                    { showRetryConfirmDialog = true }, "retry_send_message_prompt_${packet.id}", Modifier.align(Alignment.CenterVertically)
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, tint = look.ink, modifier = Modifier.size(16.dp))
+                    Text(tr(appLanguage, "Retry", "Επανάληψη"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = look.ink)
+                }
+            }
+        }
+
+        if (packet.reactions.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((emoji, actors) in packet.reactions) {
+                    SmallPill({ onReact(emoji) }, "reaction_${packet.id}_$emoji") { Text("$emoji ${actors.size}", fontSize = 13.sp, color = look.ink) }
+                }
+            }
+        }
+
+        // Reply, edit, delete, reactions and pin, shown after a tap on the message
+        if (showActions) {
+            FlowRow(modifier = Modifier.padding(vertical = 4.dp).raised(look, look.shape).padding(horizontal = 4.dp)) {
+                @Composable
+                fun Action(icon: ImageVector, label: String, tag: String, tint: Color = look.ink, onClick: () -> Unit) {
+                    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(tag)) {
+                        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
                     }
                 }
-
-                if (packet.reactions.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for ((emoji, actors) in packet.reactions) {
-                            Box(
-                                modifier = Modifier
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clickable { onReact(emoji) }
-                                    .testTag("reaction_${packet.id}_$emoji"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    color = p.emeraldDim,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = androidx.compose.foundation.BorderStroke(0.8.dp, p.emerald.copy(alpha = 0.6f))
-                                ) {
-                                    Text(
-                                        text = "$emoji ${actors.size}",
-                                        fontSize = 12.sp,
-                                        color = p.textPrimary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
+                if (!packet.isUnsent) {
+                    Action(Icons.AutoMirrored.Outlined.Reply, tr(appLanguage, "Reply", "Απάντηση"), "bubble_reply_btn_${packet.id}") { onStartReply(packet) }
+                    if (isOutgoing && packet.isEditable()) {
+                        Action(Icons.Outlined.Edit, tr(appLanguage, "Edit", "Επεξεργασία"), "bubble_edit_btn_${packet.id}") { onStartEdit(packet) }
                     }
                 }
-
-                // Reply, edit, delete, reactions and pin, shown after a tap on the message
-                if (showActions) {
-                    FlowRow {
-                        @Composable
-                        fun Action(symbol: String, label: String, tag: String?, onClick: () -> Unit) {
-                            Box(
-                                modifier = Modifier
-                                    .then(if (tag != null) Modifier.testTag(tag) else Modifier)
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable(onClickLabel = label, onClick = onClick)
-                                    .semantics { contentDescription = label },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(symbol, fontSize = 18.sp, color = ink)
-                            }
-                        }
-                        if (!packet.isUnsent) {
-                            Action("↩", tr("Reply", "Απάντηση"), "bubble_reply_btn_${packet.id}") { onStartReply(packet) }
-                            if (isOutgoing && packet.isEditable()) {
-                                Action("✎", tr("Edit", "Επεξεργασία"), "bubble_edit_btn_${packet.id}") { onStartEdit(packet) }
-                            }
-                            var showDeleteMsgMenu by remember { mutableStateOf(false) }
-                            Box {
-                                Action("🗑", tr("Delete", "Διαγραφή"), "bubble_unsend_btn_${packet.id}") { showDeleteMsgMenu = true }
-                                DropdownMenu(
-                                    expanded = showDeleteMsgMenu,
-                                    onDismissRequest = { showDeleteMsgMenu = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text(tr("Delete for me", "Διαγραφή για εμένα")) },
-                                        modifier = Modifier.testTag("bubble_delete_for_me_${packet.id}"),
-                                        onClick = {
-                                            showDeleteMsgMenu = false
-                                            onDeleteMessageForMe(packet.id)
-                                        }
-                                    )
-                                    if (isOutgoing) {
-                                        DropdownMenuItem(
-                                            text = { Text(tr("Unsend for everyone", "Αναίρεση για όλους"), color = p.red) },
-                                            modifier = Modifier.testTag("bubble_unsend_all_${packet.id}"),
-                                            onClick = {
-                                                showDeleteMsgMenu = false
-                                                onUnsendMessage(packet.id)
-                                            }
-                                        )
-                                    }
+                for (quickEmoji in listOf("👍", "✅", "⚠️")) {
+                    Box(
+                        modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onReact(quickEmoji) },
+                        contentAlignment = Alignment.Center
+                    ) { Text(quickEmoji, fontSize = 20.sp) }
+                }
+                Action(
+                    if (packet.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    if (packet.isPinned) tr(appLanguage, "Unpin", "Ξεκαρφίτσωμα") else tr(appLanguage, "Pin", "Καρφίτσωμα"),
+                    "bubble_pin_btn_${packet.id}"
+                ) { onTogglePin() }
+                if (!packet.isUnsent) {
+                    var showDeleteMsgMenu by remember { mutableStateOf(false) }
+                    Box {
+                        Action(Icons.Outlined.DeleteOutline, tr(appLanguage, "Delete", "Διαγραφή"), "bubble_unsend_btn_${packet.id}", look.failure) { showDeleteMsgMenu = true }
+                        DropdownMenu(expanded = showDeleteMsgMenu, onDismissRequest = { showDeleteMsgMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(tr(appLanguage, "Delete for me", "Διαγραφή για εμένα")) },
+                                modifier = Modifier.testTag("bubble_delete_for_me_${packet.id}"),
+                                onClick = {
+                                    showDeleteMsgMenu = false
+                                    onDeleteMessageForMe(packet.id)
                                 }
-                            }
+                            )
+                            if (isOutgoing) DropdownMenuItem(
+                                text = { Text(tr(appLanguage, "Unsend for everyone", "Αναίρεση για όλους"), color = look.failure) },
+                                modifier = Modifier.testTag("bubble_unsend_all_${packet.id}"),
+                                onClick = {
+                                    showDeleteMsgMenu = false
+                                    onUnsendMessage(packet.id)
+                                }
+                            )
                         }
-                        for (quickEmoji in listOf("👍", "✅", "⚠️")) {
-                            Action(quickEmoji, quickEmoji, null) { onReact(quickEmoji) }
-                        }
-                        Action(
-                            if (packet.isPinned) "📌" else "📍",
-                            if (packet.isPinned) tr("Unpin", "Ξεκαρφίτσωμα") else tr("Pin", "Καρφίτσωμα"),
-                            null
-                        ) { onTogglePin() }
                     }
                 }
             }
@@ -769,150 +452,69 @@ internal fun MessageBubble(
     }
 
     if (showRetryConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showRetryConfirmDialog = false },
-            containerColor = p.card,
-            shape = RoundedCornerShape(16.dp),
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.SyncProblem,
-                        contentDescription = null,
-                        tint = p.amber,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "MESSAGE NOT RECEIVED YET", "ΤΟ ΜΗΝΥΜΑ ΔΕΝ ΕΧΕΙ ΠΑΡΑΔΟΘΕΙ ΑΚΟΜΑ"),
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            color = p.amber,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    )
-                }
-            },
-            text = {
-                Text(
-                    text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "No delivery receipt (ACK) has arrived for this message yet. Would you like to retry sending it across all active mesh transports (BLE, L2CAP, and Wi-Fi Hotspot)?", "Δεν έχει φτάσει επιβεβαίωση παράδοσης (ACK) για αυτό το μήνυμα ακόμα. Θέλετε να ξανασταλεί σε όλα τα ενεργά δίκτυα (BLE, L2CAP και Wi-Fi Hotspot);"),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = p.textPrimary,
-                        fontSize = 12.sp
-                    )
-                )
-            },
-            confirmButton = {
-                val fg = if (p.isLight || p.isAero) Color.White else Color.Black
-                Button(
-                    onClick = {
-                        showRetryConfirmDialog = false
-                        lastRetriedAtMs = System.currentTimeMillis()
-                        onRetrySendPacket(packet)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = p.emerald,
-                        contentColor = fg
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.testTag("confirm_retry_send_button")
-                ) {
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "RETRY SEND NOW", "ΕΠΑΝΑΠΟΣΤΟΛΗ ΤΩΡΑ"),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRetryConfirmDialog = false }) {
-                    Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "WAIT", "ΑΝΑΜΟΝΗ"), color = p.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                }
+        ChatDialog(
+            title = tr(appLanguage, "Not received yet", "Δεν έχει παραδοθεί ακόμα"),
+            onDismiss = { showRetryConfirmDialog = false },
+            dismissText = tr(appLanguage, "Wait", "Αναμονή"),
+            confirm = {
+                WideButton(tr(appLanguage, "Send again", "Νέα αποστολή"), {
+                    showRetryConfirmDialog = false
+                    lastRetriedAtMs = System.currentTimeMillis()
+                    onRetrySendPacket(packet)
+                }, Modifier.testTag("confirm_retry_send_button"))
             }
-        )
+        ) {
+            DialogText(
+                tr(
+                    appLanguage, "Their phone has not confirmed this message. Send it again over every connection that is on?",
+                    "Το κινητό τους δεν έχει επιβεβαιώσει αυτό το μήνυμα. Να σταλεί ξανά από κάθε ενεργή σύνδεση;"
+                )
+            )
+        }
     }
 
     if (showFullScreenPhoto && decodedPhotoAndCaption != null) {
         val (imageBitmap, captionText) = decodedPhotoAndCaption
-        AlertDialog(
-            onDismissRequest = { showFullScreenPhoto = false },
-            containerColor = p.card,
-            shape = RoundedCornerShape(16.dp),
-            title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isOutgoing) com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "SHARED PHOTO (SELF)", "ΚΟΙΝΟΠΟΙΗΜΕΝΗ ΦΩΤΟ (ΕΓΩ)") else "${com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "PHOTO FROM", "ΦΩΤΟ ΑΠΟ")} ${packet.sourceCallsign}",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            color = p.cyan,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    )
-                    Text(
-                        text = timeString,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = p.textSecondary,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    )
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Image(
-                        bitmap = imageBitmap,
-                        contentDescription = captionText.ifBlank { tr(appLanguage, "Shared Tactical Photo", "Κοινοποιημένη φωτογραφία") },
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 220.dp, max = 360.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, p.cyan, RoundedCornerShape(10.dp))
-                    )
-                    if (captionText.isNotBlank()) {
-                        Text(
-                            text = captionText,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = p.textPrimary,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        )
-                    }
-                    if (transportBadge.isNotBlank()) {
-                        Text(
-                            text = "${com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "Transport", "Μεταφορά")}: $transportBadge",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = p.emerald,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                val fg = if (p.isLight || p.isAero) Color.White else Color.Black
-                Button(
-                    onClick = { showFullScreenPhoto = false },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = p.emerald,
-                        contentColor = fg
-                    ),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(appLanguage, "CLOSE", "ΚΛΕΙΣΙΜΟ"),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-            }
+        ChatDialog(
+            title = if (isOutgoing) tr(appLanguage, "Your photo", "Η φωτογραφία σας")
+            else tr(appLanguage, "Photo from ${packet.sourceCallsign}", "Φωτογραφία από ${packet.sourceCallsign}"),
+            onDismiss = { showFullScreenPhoto = false },
+            dismissText = tr(appLanguage, "Close", "Κλείσιμο")
+        ) {
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = captionText.ifBlank { tr(appLanguage, "Photo", "Φωτογραφία") },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp).clip(look.bubbleShape)
+            )
+            if (captionText.isNotBlank()) DialogText(captionText, look.ink)
+            DialogText(listOf(timeString, transportBadge).filter { it.isNotBlank() }.joinToString(", "))
+        }
+    }
+}
+
+/** A small button under a message: 48 dp to touch, smaller to see. */
+@Composable
+private fun SmallPill(onClick: () -> Unit, tag: String, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val look = chatLook()
+    Box(
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier.raised(look, look.barShape).padding(horizontal = 11.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), content = content
         )
     }
+}
+
+/** "10:42", with the day before it unless that is today. */
+internal fun messageTime(timestamp: Long, language: String): String {
+    val locale = if (language == "el") Locale.forLanguageTag("el") else Locale.US
+    val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(timestamp))
+    val day = SimpleDateFormat("d MMM", locale)
+    val on = day.format(Date(timestamp))
+    return if (on == day.format(Date())) time else "$on $time"
 }
 
 // A badge starts with IDs that senders choose. Its end is written by this app, so only the end says anything about a
@@ -940,7 +542,7 @@ private val ENCRYPTED_FILE = Regex(""" \| E2EE FILE [0-9a-f]{16}]$""")
  * Null for other messages, and for one that was never sent.
  */
 internal fun changeNotice(packet: MeshPacket, isWaiting: Boolean, language: String): String? {
-    fun tr(en: String, el: String) = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, en, el)
+    fun tr(en: String, el: String) = tr(language, en, el)
     if (packet.isIncoming || !(packet.isUnsent || packet.editedAtMs > 0L) || packet.waitsForKey()) return null
     return when {
         isWaiting -> tr(
@@ -1004,7 +606,7 @@ private fun fileSecrecy(packet: MeshPacket): FileSecrecy? {
 
 /** What the chat says under a file: who can read it, and whether it is complete. Null for other messages. */
 internal fun fileNotice(packet: MeshPacket, language: String): String? {
-    fun tr(en: String, el: String) = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, en, el)
+    fun tr(en: String, el: String) = tr(language, en, el)
     return when (fileSecrecy(packet)) {
         null -> null
         FileSecrecy.PUBLIC -> tr("Anyone can read this file", "Όλοι μπορούν να διαβάσουν αυτό το αρχείο")
@@ -1020,19 +622,15 @@ internal fun fileNotice(packet: MeshPacket, language: String): String? {
 }
 
 @Composable
-private fun FileNoticeLine(
-    packet: MeshPacket, appLanguage: String, color: Color, font: FontFamily, warningModifier: Modifier
-) {
+private fun FileNoticeLine(packet: MeshPacket, appLanguage: String, color: Color, warning: Color, warningModifier: Modifier) {
     val notice = fileNotice(packet, appLanguage) ?: return
-    val p = LocalPulsePalette.current
     val secrecy = fileSecrecy(packet)
     val isEncrypted = secrecy != FileSecrecy.PUBLIC && secrecy != FileSecrecy.PLAIN
-    Spacer(modifier = Modifier.height(3.dp))
+    Spacer(modifier = Modifier.height(4.dp))
     Text(
         text = notice,
-        color = if (isEncrypted) color else p.amber,
-        fontSize = 12.sp,
-        fontFamily = font,
+        color = if (isEncrypted) color else warning,
+        fontSize = 13.sp,
         modifier = (if (isEncrypted) Modifier else warningModifier).testTag("bubble_file_notice_${packet.id}")
     )
 }
@@ -1051,3 +649,23 @@ private fun PreviewFileBubble() {
         )
     }
 }
+
+@Composable
+private fun RunPreview(lang: String) = PulseMeshTheme {
+    fun mine(id: String, text: String, state: String) = MeshPacket(
+        id = id, sourceId = "0xA1B2", destId = "0xC3D4", sourceCallsign = "Alpha", type = com.kostadinosk.pulsemesh.model.PacketType.TEXT,
+        content = text, hops = 0, rawHexBadge = "[$id]", isIncoming = false, deliveryStatus = state
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        MessageBubble(mine("a", tr(lang, "Yes, about 10 minutes away.", "Ναι, σε 10 λεπτά περίπου."), "READ"), appLanguage = lang, isLastOfRun = false)
+        MessageBubble(mine("b", tr(lang, "I took the river path", "Πήρα το μονοπάτι στο ποτάμι"), "NOT_SENT"), appLanguage = lang)
+    }
+}
+
+@Preview(name = "Two messages in a row, English", showBackground = true)
+@Composable
+private fun PreviewRun() = RunPreview("en")
+
+@Preview(name = "Two messages in a row, Greek", showBackground = true)
+@Composable
+private fun PreviewRunGreek() = RunPreview("el")

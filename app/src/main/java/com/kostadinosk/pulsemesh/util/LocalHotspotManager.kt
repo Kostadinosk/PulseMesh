@@ -20,7 +20,11 @@ data class HotspotState(
     val ssid: String = "",
     val passphrase: String = "",
     val statusMessage: String = "Local Hotspot Idle"
-)
+) {
+    /** What a camera needs to join. Empty if the name or the password is not known, as with the hotspot of Android's own settings. */
+    val wifiQr: String
+        get() = if (!isActive || ssid.isBlank() || passphrase.isBlank()) "" else QrCodeGenerator.buildWifiJoinPayload(ssid, passphrase)
+}
 
 /**
  * Manual 1-Tap Local Wi-Fi Hotspot Manager with Wi-Fi Direct P2P Group Owner Fallback.
@@ -90,7 +94,7 @@ class LocalHotspotManager(private val context: Context) {
                         super.onStarted(res)
                         reservation = res
                         val ssid = extractSsid(res) ?: "PulseMesh-AP"
-                        val pass = extractPassphrase(res) ?: generateEphemeralPassphrase()
+                        val pass = extractPassphrase(res).orEmpty()
                         val initialIp = detectActiveApIpv4() ?: "192.168.43.1"
                         _hotspotState.value = HotspotState(
                             isActive = true,
@@ -337,15 +341,5 @@ class LocalHotspotManager(private val context: Context) {
             statusMessage = context.say("Local Hotspot Idle", "Το τοπικό Hotspot είναι ανενεργό")
         )
         onHotspotStoppedCallback?.invoke()
-    }
-
-    private fun generateEphemeralPassphrase(length: Int = 12): String {
-        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-        val rng = java.security.SecureRandom()
-        return buildString(length) {
-            repeat(length) {
-                append(alphabet[rng.nextInt(alphabet.length)])
-            }
-        }
     }
 }

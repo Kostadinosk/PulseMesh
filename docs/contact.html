@@ -1,789 +1,141 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Contact &amp; Hardware Reports — PulseMesh v1.4.7</title>
-  <meta name="description" content="Get in touch with the PulseMesh developer, submit Android &amp; iPhone PWA hardware test results, or report bugs." />
-  <meta name="theme-color" content="#041320" />
-  <link rel="icon" type="image/png" sizes="512x512" href="assets/pulsemesh-logo.png?v=2" />
-  <link rel="shortcut icon" type="image/png" href="assets/pulsemesh-logo.png?v=2" />
-  <link rel="apple-touch-icon" href="assets/pulsemesh-logo.png?v=2" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="text-scale" content="scale">
+  <meta name="color-scheme" content="light dark">
+  <title>Contact, PulseMesh</title>
+  <meta name="description" content="Report a problem, share an idea or ask a question about PulseMesh.">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#dcecfb">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1626">
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/pulsemesh-logo.png?v=2">
+  <link rel="shortcut icon" type="image/png" href="assets/pulsemesh-logo.png?v=2">
+  <link rel="apple-touch-icon" href="assets/pulsemesh-logo.png?v=2">
   <style>
-    :root {
-      --target-size: 24px;
-      --bg-canvas: #041320;
-      --bg-gradient-1: #072238;
-      --bg-gradient-2: #041320;
-      --glass-card: rgba(10, 34, 54, 0.84);
-      --glass-surface: rgba(14, 45, 69, 0.78);
-      --glass-highlight: rgba(255, 255, 255, 0.14);
-      --border-crystal: rgba(60, 184, 240, 0.42);
-      --border-bright: rgba(199, 240, 255, 0.65);
-      --text-primary: #F0F9FF;
-      --text-secondary: #9AD4F5;
-      --text-muted: #6BA3C7;
-      --accent-cyan: #38CFFF;
-      --accent-cyan-dim: rgba(8, 62, 92, 0.55);
-      --accent-emerald: #19E68C;
-      --accent-emerald-dim: rgba(6, 78, 53, 0.55);
-      --accent-amber: #FFB02E;
-      --accent-amber-dim: rgba(82, 50, 0, 0.55);
-      --shadow-card: 0 20px 50px rgba(0, 8, 18, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.22);
-      --orb-glow-1: rgba(56, 207, 255, 0.22);
-      --orb-glow-2: rgba(25, 230, 140, 0.16);
-      --code-bg: rgba(3, 12, 22, 0.85);
-      --input-bg: rgba(4, 19, 32, 0.78);
-    }
+:root{color-scheme:light dark;--bg:linear-gradient(170deg,#dcecfb,#eef3fc 45%,#e4f5f1);--base:#eef3fc;--ink:#0f1b2d;--mut:#435269;--card:#fff;--line:#dbe4ef;--edge:#cfdae8;--field:#eef3f9;--link:#0857b3;--blue:#0a63c9;--shadow:0 8px 24px #1b2f5014}
+@media (prefers-color-scheme:dark){:root{--bg:linear-gradient(170deg,#0b1626,#0a1120 45%,#08181a);--base:#0a1120;--ink:#eef3fa;--mut:#b4c2d6;--card:#141f32;--line:#2a3952;--edge:#3a4b68;--field:#1d2a42;--link:#8cc4ff;--shadow:0 8px 24px #0006}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,"Segoe UI",Roboto,"Noto Sans",system-ui,sans-serif;font-size:1.125rem;line-height:1.55;color:var(--ink);background:var(--bg) var(--base);min-height:100vh;overflow-wrap:break-word}
+a{color:var(--link)}
+a:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+h1,h2,h3{text-wrap:balance}
+h1{font-size:clamp(2rem,1.2rem + 3.4vw,3.375rem);line-height:1.08;letter-spacing:-.02em}
+h2{font-size:clamp(1.5rem,1.2rem + 1vw,1.875rem);line-height:1.25;letter-spacing:-.01em;margin-bottom:18px}
+h3{font-size:1.15rem;line-height:1.35}
+ul,ol{list-style:none}
+.w{max-width:1080px;margin:0 auto;padding-left:36px;padding-right:36px}
+.skip{position:absolute;left:-999em}.skip:focus{left:8px;top:8px;background:var(--card);padding:8px 14px;z-index:1}
+header{display:flex;flex-wrap:wrap;align-items:center;column-gap:26px;row-gap:4px;padding-top:20px;padding-bottom:20px;font-size:1rem;font-weight:600}
+header a{color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+header nav a:hover{text-decoration:underline}
+.brand{gap:10px;font-size:1.375rem;font-weight:800;margin-right:auto}
+nav{display:flex;flex-wrap:wrap;column-gap:26px}
+.mk{width:40px;height:40px;border-radius:12px;flex:none}
+.btns{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap}
+.btn{min-height:52px;padding:10px 24px;display:inline-flex;align-items:center;justify-content:center;text-align:center;border-radius:16px;font-weight:680;font-size:1.03rem;line-height:1.3;background:var(--card);border:1px solid var(--edge);color:var(--ink);text-decoration:none}
+.btn:hover{text-decoration:underline}
+.pri{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 6px 16px #0a63c955}
+.small{font-size:.9rem;color:var(--mut);margin-top:14px}
+section{padding-top:44px;padding-bottom:8px;scroll-margin-top:12px}
+.card{background:var(--card);border-radius:22px;border:1px solid var(--line);box-shadow:var(--shadow)}
+.r{display:flex;gap:16px;align-items:center;padding:18px 22px;border-bottom:1px solid var(--line)}.r:last-child{border:0}
+.r>div{min-width:0}.r p{color:var(--mut);font-size:1.03rem}
+.limits{padding:20px 28px 24px}.limits ul{list-style:disc;padding-left:20px}.limits li{margin-top:8px}
+.more{margin-top:14px;font-size:1rem}
+.r .btn{margin-left:auto;min-height:44px;flex:none}
+footer{padding-top:34px;padding-bottom:44px;font-size:.95rem;color:var(--mut)}
+footer ul{display:flex;flex-wrap:wrap;column-gap:22px;margin-top:10px}footer li a{display:inline-flex;align-items:center;min-height:44px}
 
-    @media (pointer: coarse) {
-      :root {
-        --target-size: 44px;
-      }
-    }
-
-    html[data-theme="light"] {
-      --bg-canvas: #D6F2FF;
-      --bg-gradient-1: #EBF9FF;
-      --bg-gradient-2: #C2E9FF;
-      --glass-card: rgba(243, 251, 255, 0.90);
-      --glass-surface: rgba(248, 253, 255, 0.85);
-      --glass-highlight: rgba(255, 255, 255, 0.85);
-      --border-crystal: rgba(100, 187, 232, 0.65);
-      --border-bright: #FFFFFF;
-      --text-primary: #072A44;
-      --text-secondary: #215273;
-      --text-muted: #4C7C99;
-      --accent-cyan: #0088E6;
-      --accent-cyan-dim: #D4F0FF;
-      --accent-emerald: #0BA354;
-      --accent-emerald-dim: #D2FAE6;
-      --accent-amber: #E07D00;
-      --accent-amber-dim: #FEF3C7;
-      --shadow-card: 0 16px 40px rgba(7, 42, 68, 0.12), inset 0 1px 2px rgba(255, 255, 255, 0.9);
-      --orb-glow-1: rgba(0, 136, 230, 0.20);
-      --orb-glow-2: rgba(11, 163, 84, 0.16);
-      --code-bg: rgba(7, 42, 68, 0.08);
-      --input-bg: rgba(255, 255, 255, 0.88);
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
-      background-color: var(--bg-canvas);
-      background-image:
-        radial-gradient(circle at 15% 15%, var(--orb-glow-1), transparent 42%),
-        radial-gradient(circle at 85% 25%, var(--orb-glow-2), transparent 40%),
-        linear-gradient(160deg, var(--bg-gradient-1) 0%, var(--bg-gradient-2) 100%);
-      background-attachment: fixed;
-      color: var(--text-primary);
-      line-height: 1.6;
-      min-height: 100vh;
-      min-height: 100dvh;
-      overflow-wrap: break-word;
-    }
-
-    h1, h2, h3 {
-      text-wrap: balance;
-    }
-
-    p, li {
-      text-wrap: pretty;
-    }
-
-    :where(a, code, pre) {
-      overflow-wrap: anywhere;
-    }
-
-    button, select, textarea, input, .btn, .channel-link, .menu-button, .site-menu a {
-      min-block-size: var(--target-size);
-      min-inline-size: var(--target-size);
-    }
-
-    a {
-      color: var(--accent-cyan);
-      text-decoration: none;
-      transition: opacity 0.18s ease, transform 0.18s ease;
-    }
-
-    a:hover {
-      opacity: 0.9;
-    }
-
-    .container {
-      max-width: 1160px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    header.navbar.site-header {
-      position: sticky;
-      top: 12px;
-      z-index: 100;
-      margin: 12px auto 0;
-      max-width: 1160px;
-      padding: 0 24px;
-    }
-
-    .navbar-inner {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 10px 18px;
-      border-radius: 999px;
-      background: var(--glass-card);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid var(--border-crystal);
-      box-shadow: var(--shadow-card);
-      gap: 12px;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 800;
-      font-size: 1.12rem;
-      letter-spacing: -0.02em;
-      color: var(--text-primary);
-      flex-shrink: 0;
-    }
-
-    .brand img {
-      width: 36px;
-      height: 36px;
-      border-radius: 11px;
-      border: 1px solid var(--border-bright);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-    }
-
-    .brand-badge {
-      font-size: 0.72rem;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--accent-emerald-dim);
-      color: var(--accent-emerald);
-      border: 1px solid var(--accent-emerald);
-      letter-spacing: 0.04em;
-    }
-
-    .nav-actions-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .menu-button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 7px 14px;
-      border-radius: 999px;
-      border: 1px solid var(--border-crystal);
-      background: var(--glass-surface);
-      color: var(--text-primary);
-      font-weight: 750;
-      font-size: 0.85rem;
-      cursor: pointer;
-    }
-
-    .site-menu {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-
-    .site-menu a {
-      display: inline-flex;
-      align-items: center;
-      padding: 6px 10px;
-      border-radius: 10px;
-      color: var(--text-secondary);
-      font-weight: 650;
-      font-size: 0.91rem;
-      white-space: nowrap;
-    }
-
-    .site-menu a:hover,
-    .site-menu a[aria-current="page"] {
-      color: var(--text-primary);
-      background: rgba(56, 207, 255, 0.12);
-    }
-
-    .site-header:not(.is-wide) .site-menu {
-      position: fixed;
-      inset: auto;
-      top: 74px;
-      right: 16px;
-      left: 16px;
-      max-width: 360px;
-      margin-left: auto;
-      padding: 12px;
-      border-radius: 20px;
-      border: 1px solid var(--border-bright);
-      background: var(--glass-card);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-      box-shadow: var(--shadow-card);
-      z-index: 120;
-    }
-
-    .site-header:not(.is-wide) .site-menu:popover-open {
-      display: grid;
-      gap: 4px;
-    }
-
-    @supports not selector(:popover-open) {
-      .site-header:not(.is-wide) .site-menu {
-        display: none;
-      }
-      .site-header:not(.is-wide) .site-menu.is-open {
-        display: grid;
-        gap: 4px;
-      }
-    }
-
-    .site-header.is-wide .menu-button {
-      display: none;
-    }
-
-    .site-header.is-wide .site-menu {
-      position: static;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      box-shadow: none;
-    }
-
-    .theme-btn {
-      cursor: pointer;
-      border: 1px solid var(--border-crystal);
-      background: var(--glass-surface);
-      color: var(--text-primary);
-      padding: 7px 14px;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 0.82rem;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      box-shadow: inset 0 1px 0 var(--glass-highlight);
-      white-space: nowrap;
-    }
-
-    .page-header {
-      padding: 56px 0 32px;
-    }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 5px 13px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      background: var(--accent-cyan-dim);
-      color: var(--accent-cyan);
-      border: 1px solid var(--border-crystal);
-      margin-bottom: 14px;
-    }
-
-    .page-header h1 {
-      font-size: clamp(2rem, 4vw, 3rem);
-      line-height: 1.12;
-      font-weight: 850;
-      letter-spacing: -0.03em;
-      margin-bottom: 12px;
-    }
-
-    .page-header h1 span.gradient-text {
-      background: linear-gradient(95deg, var(--accent-cyan), var(--accent-emerald));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .page-header p {
-      color: var(--text-secondary);
-      font-size: 1.05rem;
-      max-width: 680px;
-    }
-
-    .contact-layout {
-      display: grid;
-      grid-template-columns: 0.95fr 1.05fr;
-      gap: 24px;
-      padding-bottom: 44px;
-    }
-
-    .channel-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
-
-    .glass-card {
-      background: var(--glass-card);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid var(--border-crystal);
-      border-radius: 22px;
-      padding: 24px;
-      box-shadow: var(--shadow-card);
-      position: relative;
-      overflow: hidden;
-    }
-
-    .card-tag {
-      display: inline-block;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.74rem;
-      font-weight: 700;
-      padding: 3px 10px;
-      border-radius: 999px;
-      margin-bottom: 10px;
-      background: var(--accent-cyan-dim);
-      color: var(--accent-cyan);
-      border: 1px solid var(--border-crystal);
-    }
-
-    .card-tag.emerald {
-      background: var(--accent-emerald-dim);
-      color: var(--accent-emerald);
-    }
-
-    .card-tag.amber {
-      background: var(--accent-amber-dim);
-      color: var(--accent-amber);
-    }
-
-    .glass-card h3 {
-      font-size: 1.2rem;
-      margin-bottom: 6px;
-      font-weight: 780;
-    }
-
-    .glass-card p {
-      color: var(--text-secondary);
-      font-size: 0.93rem;
-      margin-bottom: 14px;
-    }
-
-    .channel-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 16px;
-      border-radius: 13px;
-      font-weight: 750;
-      font-size: 0.9rem;
-      background: var(--glass-surface);
-      border: 1px solid var(--border-crystal);
-      color: var(--text-primary);
-    }
-
-    .channel-link:hover {
-      border-color: var(--border-bright);
-      transform: translateY(-1px);
-    }
-
-    /* Form Styling */
-    .form-group {
-      margin-bottom: 16px;
-    }
-
-    .form-group label {
-      display: block;
-      font-size: 0.82rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-secondary);
-      margin-bottom: 6px;
-    }
-
-    .form-control {
-      width: 100%;
-      padding: 12px 14px;
-      border-radius: 13px;
-      border: 1px solid var(--border-crystal);
-      background: var(--input-bg);
-      color: var(--text-primary);
-      font-family: inherit;
-      font-size: 0.94rem;
-      outline: none;
-      transition: border-color 0.16s ease;
-    }
-
-    .form-control:focus {
-      border-color: var(--accent-cyan);
-    }
-
-    textarea.form-control {
-      min-height: 120px;
-      resize: vertical;
-    }
-
-    .form-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px;
-    }
-
-    .btn-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 8px;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 12px 20px;
-      border-radius: 14px;
-      font-weight: 750;
-      font-size: 0.93rem;
-      border: 1px solid var(--border-bright);
-      cursor: pointer;
-      transition: transform 0.16s ease;
-    }
-
-    .btn:hover {
-      transform: translateY(-2px);
-    }
-
-    .btn-primary {
-      background: linear-gradient(180deg, #47D7FF 0%, #0088E6 100%);
-      color: #02111D;
-      box-shadow: 0 10px 24px rgba(0, 136, 230, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.75);
-    }
-
-    .btn-secondary {
-      background: var(--glass-surface);
-      color: var(--text-primary);
-      border-color: var(--border-crystal);
-    }
-
-    .status-banner {
-      margin-top: 12px;
-      font-size: 0.85rem;
-      font-weight: 650;
-      color: var(--accent-emerald);
-      display: none;
-    }
-
-    footer {
-      margin-top: 28px;
-      padding: 36px 0 48px;
-      border-top: 1px solid var(--border-crystal);
-      color: var(--text-muted);
-      font-size: 0.88rem;
-    }
-
-    .footer-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-
-    @media (max-width: 880px) {
-      .contact-layout,
-      .form-row {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    @media (max-width: 760px) {
-      .container,
-      header.navbar.site-header {
-        padding: 0 16px;
-      }
-      .page-header {
-        padding: 36px 0 22px;
-      }
-      .glass-card {
-        padding: 18px;
-        border-radius: 18px;
-      }
-    }
-
-    @media (max-width: 540px) {
-      .btn-row {
-        flex-direction: column;
-      }
-      .btn-row .btn,
-      .channel-link {
-        width: 100%;
-      }
-    }
+.page{max-width:820px}.page>p,.page>ul,.page>table{margin-top:14px}.page h2{margin:44px 0 0}.page h1{margin-top:20px}.page h2+p{margin-top:12px}
+.mut{color:var(--mut)}code{background:var(--field);padding:1px 6px;border-radius:6px;font-size:.92em}
+table{border-collapse:separate;border-spacing:0;width:100%;background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);overflow:hidden}
+th,td{padding:14px 18px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);font-size:1.03rem}tr:last-child td{border-bottom:0}
+.dots{list-style:disc;padding-left:22px}.dots li{margin-top:8px}
+form{padding:22px;margin-top:18px}label{display:block;font-weight:640;font-size:1rem;margin-top:16px}form>label:first-child{margin-top:0}
+input,select,textarea{width:100%;margin-top:6px;min-height:50px;padding:11px 14px;font:inherit;font-size:1.03rem;color:var(--ink);background:var(--field);border:1px solid var(--edge);border-radius:14px}textarea{min-height:150px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--link);outline-offset:2px}button{cursor:pointer;font-family:inherit}
+.n{font-size:1.15rem;line-height:1.35}.page .r h2{margin:0}.said{margin-top:14px;font-weight:640;min-height:1.6em}
+@media (max-width:44em){.w{padding-left:16px;padding-right:16px}.btns .btn{width:100%}.r.v{flex-wrap:wrap}.r.v .btn{margin:0;width:100%}th,td{padding:12px 14px}}
+@media (max-width:24em){header nav{column-gap:18px}}
+@media (forced-colors:active){.btn{border:1px solid}}
   </style>
 </head>
 <body>
-  <header class="navbar site-header is-wide">
-    <nav class="navbar-inner" aria-label="Main">
-      <a href="index.html" class="brand">
-        <img src="assets/pulsemesh-logo.png?v=2" alt="PulseMesh Icon" />
-        <span>PulseMesh</span>
-        <span class="brand-badge">v1.4.7</span>
-      </a>
-      <ul id="site-menu" class="site-menu nav-links" popover="auto">
-        <li><a href="web/" style="color:var(--accent-emerald);font-weight:800;">iPhone &amp; Web App</a></li>
-        <li><a href="index.html#features">Capabilities</a></li>
-        <li><a href="index.html#transports">Transports</a></li>
-        <li><a href="index.html#security">Security</a></li>
-        <li><a href="index.html#build">Build &amp; Install</a></li>
-        <li><a href="contact.html" aria-current="page">Contact</a></li>
-        <li><a href="https://github.com/Kostadinosk/PulseMesh" target="_blank" rel="noopener">GitHub</a></li>
-      </ul>
-      <div class="nav-actions-right">
-        <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle Frutiger Aero Theme">
-          <span id="themeLabel">☀ Daylight Aero</span>
-        </button>
-        <button class="menu-button" type="button" popovertarget="site-menu" aria-expanded="false" aria-controls="site-menu">
-          ☰ Menu
-        </button>
-      </div>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="w">
+    <a class="brand" href="index.html"><svg class="mk" viewBox="18 18 72 72" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a45d1"/><stop offset=".5" stop-color="#0d62e0"/><stop offset="1" stop-color="#04a58d"/></linearGradient></defs><rect width="108" height="108" fill="url(#g)"/><path d="M29 54H40L46 41L55 68L62 47L67 54H79" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="29" cy="54" r="5.5" fill="#ffb02e"/><circle cx="79" cy="54" r="5.5" fill="#5cf0b4"/></svg>PulseMesh</a>
+    <nav aria-label="Main">
+      <a href="index.html#transports">How it works</a>
+      <a href="index.html#build">Download</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/Kostadinosk/PulseMesh">Source code</a>
     </nav>
   </header>
+  <main id="main" class="w page">
+  <h1>Contact</h1>
+  <p class="mut">Questions, ideas or something that does not work. This is a small independent project, so an answer can take a while.</p>
+  <ul class="card">
+    <li class="r v"><div><h2 class="n">GitHub</h2><p>Best for problems. Everyone can read it, and you can follow what happens.</p></div><a class="btn" href="https://github.com/Kostadinosk/PulseMesh/issues">Open GitHub</a></li>
+    <li class="r v"><div><h2 class="n">Instagram</h2><p>Quick questions, as a message to @pulsemesh_app.</p></div><a class="btn" href="https://www.instagram.com/pulsemesh_app/">Open Instagram</a></li>
+    <li class="r v"><div><h2 class="n">TikTok</h2><p>Videos of the app in use, @pulsemesh.app.</p></div><a class="btn" href="https://www.tiktok.com/@pulsemesh.app">Open TikTok</a></li>
+  </ul>
 
-  <main class="container">
-    <section class="page-header">
-      <span class="pill">● Developer &amp; Community Comms</span>
-      <h1>Contact &amp; <span class="gradient-text">Hardware Field Reports</span></h1>
-      <p>
-        Have BLE mesh range benchmarks, OEM Bluetooth stack observations, feature suggestions, or questions?
-        Reach out directly on social media or submit a structured report to GitHub.
-      </p>
-    </section>
-
-    <section class="contact-layout">
-      <!-- Left Column: Direct Channels -->
-      <div class="channel-stack">
-        <article class="glass-card">
-          <span class="card-tag emerald">GitHub Repository</span>
-          <h3>Bug Reports &amp; Technical Issues</h3>
-          <p>
-            Open an issue on the official PulseMesh repository for bug reports, pull requests, and RF transport diagnostics.
-          </p>
-          <a class="channel-link" href="https://github.com/Kostadinosk/PulseMesh/issues" target="_blank" rel="noopener">
-            → github.com/Kostadinosk/PulseMesh/issues
-          </a>
-        </article>
-
-        <article class="glass-card">
-          <span class="card-tag">Instagram</span>
-          <h3>Direct Message on Instagram</h3>
-          <p>
-            Reach PulseMesh directly for quick questions, collaboration, or project updates.
-          </p>
-          <a class="channel-link" href="https://www.instagram.com/pulsemesh_app/" target="_blank" rel="noopener">
-            → @pulsemesh_app on Instagram
-          </a>
-        </article>
-
-        <article class="glass-card">
-          <span class="card-tag amber">TikTok</span>
-          <h3>Demos &amp; Hardware Builds on TikTok</h3>
-          <p>
-            Follow hardware experiments, off-grid mesh tests, and embedded Android builds.
-          </p>
-          <a class="channel-link" href="https://www.tiktok.com/@pulsemesh.app" target="_blank" rel="noopener">
-            → @pulsemesh.app on TikTok
-          </a>
-        </article>
-      </div>
-
-      <!-- Right Column: Interactive Report & Contact Builder -->
-      <div class="glass-card">
-        <span class="card-tag">Quick Dispatch</span>
-        <h3>Prepare a Report or Message</h3>
-        <p>
-          Fill out the details below to open a pre-formatted GitHub Issue in one click, or copy the report to paste into an Instagram / TikTok DM.
-        </p>
-
-        <form id="contactForm">
-          <div class="form-row">
-            <div class="form-group">
-              <label for="topic">Topic</label>
-              <select id="topic" class="form-control">
-                <option value="Hardware Field Test">Hardware / SoC Field Test</option>
-                <option value="Bug Report">Bug Report</option>
-                <option value="Feature Request">Feature Request</option>
-                <option value="General Inquiry">General Inquiry</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="handle">Your Name / Handle (Optional)</label>
-              <input id="handle" type="text" class="form-control" placeholder="e.g. @operator42" />
-            </div>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="device">Phone Model / SoC (Optional)</label>
-              <input id="device" type="text" class="form-control" placeholder="e.g. Pixel 9 Pro / OnePlus 13" />
-            </div>
-            <div class="form-group">
-              <label for="androidVer">Android Version &amp; Transport</label>
-              <input id="androidVer" type="text" class="form-control" placeholder="e.g. Android 16 • BLE + Hotspot" />
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label for="subject">Subject</label>
-            <input id="subject" type="text" class="form-control" placeholder="Short summary of your report or question" required />
-          </div>
-
-          <div class="form-group">
-            <label for="message">Message / Diagnostic Details</label>
-            <textarea id="message" class="form-control" placeholder="Describe what you tested, observed range/RSSI, or steps to reproduce..." required></textarea>
-          </div>
-
-          <div class="btn-row">
-            <button type="submit" class="btn btn-primary">
-              ↗ Open Pre-Filled GitHub Issue
-            </button>
-            <button type="button" id="copyBtn" class="btn btn-secondary">
-              📋 Copy Formatted Message for DM
-            </button>
-          </div>
-          <div id="copyStatus" class="status-banner">
-            ✓ Copied formatted message to clipboard — ready to paste on Instagram, TikTok, or GitHub!
-          </div>
-        </form>
-      </div>
-    </section>
-  </main>
-
-  <footer>
-    <div class="container footer-row">
-      <div>
-        <strong>PulseMesh</strong> (<code>com.KostadinosK.pulsemesh</code>) &bull; Released under <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/LICENSE">GNU GPL-3.0-only</a> (<a href="https://github.com/Kostadinosk/PulseMesh/blob/main/TRADEMARK.md">Trademark Policy</a>).
-        Independent open-source project by Konstantinos Kourtis; not affiliated with <code>pulsemesh.io</code> or any commercial entity.
-      </div>
-      <div>
-        <a href="index.html">Home</a> &bull;
-        <a href="web/">Web App</a> &bull;
-        <a href="contact.html">Contact</a> &bull;
-        <a href="https://github.com/Kostadinosk/PulseMesh">Repository</a> &bull;
-        <a href="https://github.com/Kostadinosk/PulseMesh/releases/tag/v1.4.7">Release v1.4.7</a>
-      </div>
+  <h2>Write a report</h2>
+  <p class="mut">This page sends nothing by itself. It fills in a GitHub issue, which is public, or copies the text for you. Do not include your passphrase or Recovery Key.</p>
+  <form id="report" class="card">
+    <label for="topic">What is it about?</label>
+    <select id="topic"><option>Problem</option><option>Idea</option><option>Range or phone test</option><option>Question</option></select>
+    <label for="subject">In a few words</label>
+    <input id="subject" type="text" required>
+    <label for="message">What happened, and what did you expect?</label>
+    <textarea id="message" required></textarea>
+    <label for="device">Your phone and Android or iOS version (optional)</label>
+    <input id="device" type="text">
+    <label for="version">PulseMesh version (optional, it is in Settings)</label>
+    <input id="version" type="text">
+    <div class="btns">
+      <button type="submit" class="btn pri">Continue on GitHub</button>
+      <button type="button" id="copy" class="btn">Copy the text</button>
     </div>
+    <p id="said" class="said" role="status"></p>
+  </form>
+  </main>
+  <footer class="w">
+    <p>PulseMesh is free software under <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/LICENSE">GPL-3.0</a>, made by an independent developer. The name and icon are covered by the <a href="https://github.com/Kostadinosk/PulseMesh/blob/main/TRADEMARK.md">trademark policy</a>.</p>
+    <ul>
+      <li><a href="contact.html" aria-current="page">Contact</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="https://github.com/Kostadinosk/PulseMesh">Source code</a></li>
+      <li><a href="https://github.com/Kostadinosk/PulseMesh/issues">Report a problem</a></li>
+      <li><a href="https://www.instagram.com/pulsemesh_app/">Instagram</a></li>
+      <li><a href="https://www.tiktok.com/@pulsemesh.app">TikTok</a></li>
+    </ul>
   </footer>
-
   <script>
-    (function () {
-      const root = document.documentElement;
-      const btn = document.getElementById("themeToggle");
-      const label = document.getElementById("themeLabel");
-      const saved = localStorage.getItem("pulsemesh-theme");
-      if (saved === "light" || saved === "dark") {
-        root.setAttribute("data-theme", saved);
+    const form = document.getElementById("report"), said = document.getElementById("said");
+    const value = (id) => document.getElementById(id).value.trim();
+    function report() {
+      const lines = [value("message")];
+      if (value("device")) lines.push("", "Phone: " + value("device"));
+      if (value("version")) lines.push("PulseMesh: " + value("version"));
+      return { title: value("topic") + ": " + value("subject"), body: lines.join("\n") };
+    }
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const r = report();
+      window.open("https://github.com/Kostadinosk/PulseMesh/issues/new?" + new URLSearchParams(r), "_blank", "noopener");
+    });
+    document.getElementById("copy").addEventListener("click", async () => {
+      if (!form.reportValidity()) return;
+      const r = report();
+      try {
+        await navigator.clipboard.writeText(r.title + "\n\n" + r.body);
+        said.textContent = "Copied. You can paste it into a message.";
+      } catch {
+        said.textContent = "Your browser did not allow copying. Select the text and copy it yourself.";
       }
-      function syncLabel() {
-        const current = root.getAttribute("data-theme") || "dark";
-        label.textContent = current === "dark" ? "☀ Daylight Aero" : "☾ Dark Frutiger Aero";
-      }
-      syncLabel();
-      btn.addEventListener("click", function () {
-        const next = (root.getAttribute("data-theme") === "dark") ? "light" : "dark";
-        root.setAttribute("data-theme", next);
-        localStorage.setItem("pulsemesh-theme", next);
-        syncLabel();
-      });
-
-      const header = document.querySelector(".site-header");
-      const nav = header && header.querySelector(".navbar-inner");
-      const menuBtn = header && header.querySelector(".menu-button");
-      const menu = document.getElementById("site-menu");
-      if (header && nav && menuBtn && menu) {
-        function updateLayout() {
-          if (menu.matches(":popover-open")) menu.hidePopover();
-          menu.classList.remove("is-open");
-          menuBtn.setAttribute("aria-expanded", "false");
-          header.classList.add("is-wide");
-          if (nav.scrollWidth > nav.clientWidth || window.innerWidth < 920) {
-            header.classList.remove("is-wide");
-          }
-        }
-        new ResizeObserver(updateLayout).observe(header);
-        updateLayout();
-        menu.addEventListener("toggle", (e) => {
-          menuBtn.setAttribute("aria-expanded", String(e.newState === "open"));
-        });
-        menu.addEventListener("click", (e) => {
-          if (e.target.closest("a") && !header.classList.contains("is-wide")) {
-            if (typeof menu.hidePopover === "function" && menu.matches(":popover-open")) menu.hidePopover();
-            menu.classList.remove("is-open");
-            menuBtn.setAttribute("aria-expanded", "false");
-          }
-        });
-        if (!("popover" in HTMLElement.prototype)) {
-          menuBtn.addEventListener("click", () => {
-            const open = menu.classList.toggle("is-open");
-            menuBtn.setAttribute("aria-expanded", String(open));
-          });
-        }
-      }
-
-      function buildReport() {
-        const topic = document.getElementById("topic").value;
-        const handle = document.getElementById("handle").value.trim() || "Anonymous Operator";
-        const device = document.getElementById("device").value.trim() || "N/A";
-        const androidVer = document.getElementById("androidVer").value.trim() || "N/A";
-        const subject = document.getElementById("subject").value.trim() || topic;
-        const message = document.getElementById("message").value.trim();
-
-        const title = "[" + topic + "] " + subject;
-        const body = [
-          "### PulseMesh " + topic,
-          "- **From:** " + handle,
-          "- **Device / SoC:** " + device,
-          "- **Android / Transport:** " + androidVer,
-          "- **Package:** `com.KostadinosK.pulsemesh` (v1.4.7)",
-          "",
-          "### Details",
-          message || "(No details provided)"
-        ].join("\n");
-        return { title: title, body: body };
-      }
-
-      document.getElementById("contactForm").addEventListener("submit", function (e) {
-        e.preventDefault();
-        const r = buildReport();
-        const url = "https://github.com/Kostadinosk/PulseMesh/issues/new?title=" +
-          encodeURIComponent(r.title) + "&body=" + encodeURIComponent(r.body);
-        window.open(url, "_blank", "noopener");
-      });
-
-      document.getElementById("copyBtn").addEventListener("click", function () {
-        const r = buildReport();
-        const status = document.getElementById("copyStatus");
-        navigator.clipboard.writeText(r.title + "\n\n" + r.body).then(function () {
-          status.style.display = "block";
-          setTimeout(function () { status.style.display = "none"; }, 4000);
-        });
-      });
-    })();
+    });
   </script>
 </body>
 </html>

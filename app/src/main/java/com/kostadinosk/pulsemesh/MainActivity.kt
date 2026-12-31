@@ -80,6 +80,10 @@ import com.kostadinosk.pulsemesh.ui.theme.*
 import com.kostadinosk.pulsemesh.util.AppStrings
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.BackupPlace
+import com.kostadinosk.pulsemesh.viewmodel.onServersAction
+import com.kostadinosk.pulsemesh.viewmodel.resetForgottenPassphrase
+import com.kostadinosk.pulsemesh.viewmodel.setNewPassphraseHere
+import com.kostadinosk.pulsemesh.viewmodel.toggleShareHotspot
 import com.kostadinosk.pulsemesh.viewmodel.dismissDuressPinRemovedNotice
 import com.kostadinosk.pulsemesh.viewmodel.exportBackupFile
 import com.kostadinosk.pulsemesh.viewmodel.importBackupFile
@@ -146,7 +150,8 @@ class MainActivity : FragmentActivity() {
                 var showRotateKeys by remember { mutableStateOf(false) }
                 // With a registered @username the relay must get the new key too, which needs the passphrase.
                 val hasRelayAccount = state.claimedUsername.isNotBlank() && !state.isUsernameOnHold
-                val rotateKeys: () -> Unit = { if (hasRelayAccount) showRotateKeys = true else viewModel.rotateEncryptionKeys() }
+                var askNewKeys by remember { mutableStateOf<(() -> Unit)?>(null) }
+                val rotateKeys: () -> Unit = { if (hasRelayAccount) showRotateKeys = true else askNewKeys = { viewModel.rotateEncryptionKeys() } }
                 var showEmergencySosSheet by remember { mutableStateOf(false) }
                 var safetyNumberPeer by remember { mutableStateOf<Pair<String, String>?>(null) }
                 var activeSettingsDest by remember { mutableStateOf<com.kostadinosk.pulsemesh.ui.screens.settings.SettingsDestination?>(null) }
@@ -264,7 +269,8 @@ class MainActivity : FragmentActivity() {
                 }
 
                 LaunchedEffect(Unit) {
-                    if (!isKeyguardCurrentlyLocked()) {
+                    // On the first start the welcome screens explain the permissions and then ask.
+                    if (!isKeyguardCurrentlyLocked() && !viewModel.uiState.value.showSetupWizard) {
                         permissionLauncher.launch(permissionsToRequest)
                     }
                     val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
@@ -436,10 +442,7 @@ class MainActivity : FragmentActivity() {
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            if (isMapTab) com.kostadinosk.pulsemesh.ui.screens.map.MapTopBar(state, openSos)
                             PulseMeshTopBar(
-                                // The Map title above has already taken the space of the status bar.
-                                modifier = if (isMapTab) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier,
                                 state = state,
                                 onToggleSimpleMode = { viewModel.toggleSimpleMode() },
                                 onToggleTransportMode = { viewModel.toggleInternetEnabled() },
@@ -587,8 +590,8 @@ class MainActivity : FragmentActivity() {
                     ) {
                         if (isWideTablet) {
                             NavigationRail(
-                                containerColor = p.card,
-                                contentColor = p.textSecondary,
+                                containerColor = Color.Transparent,
+                                contentColor = look.muted,
                                 modifier = Modifier.testTag("tablet_navigation_rail")
                             ) {
                                 Spacer(modifier = Modifier.weight(1f))
@@ -602,12 +605,17 @@ class MainActivity : FragmentActivity() {
                                             viewModel.setTab(tabId)
                                         },
                                         icon = { Icon(icon, contentDescription = title) },
-                                        label = { Text(title, fontSize = 10.sp) }
+                                        label = { Text(title, fontSize = 13.sp) },
+                                        colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                                            selectedIconColor = look.accent, selectedTextColor = look.accent,
+                                            indicatorColor = look.selected.at(0.5f),
+                                            unselectedIconColor = look.muted, unselectedTextColor = look.muted
+                                        )
                                     )
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                             }
-                            VerticalDivider(color = p.border)
+                            VerticalDivider(color = look.hairline)
                         }
                         Box(
                             modifier = Modifier
@@ -635,8 +643,15 @@ class MainActivity : FragmentActivity() {
                                         onImportGpxKml = { gpxKmlPicker.launch(arrayOf("*/*")) },
                                         onExportGpx = { gpxSaver.launch("pulsemesh_tactical.gpx") },
                                         onOpenConnectHub = openConnectHub,
-                                        onOpenConnectionDetails = { showTelemetryDrawer = true }
-                                    )
+                                        onOpenConnectionDetails = { showTelemetryDrawer = true },
+                                        onOpenSos = openSos,
+                                        onMessage = { node ->
+                                            viewModel.openThreadFromNotification(
+                                                state.conversations.find { it.peerNodeId == node.id }?.threadId ?: "dm_${node.id}"
+                                            )
+                                        }
+                                    ),
+                                    bluetoothOff = bluetooth.isOff
                                 )
                                 state.selectedNode?.let { selNode ->
                                     TelemetryHudCard(
@@ -650,8 +665,13 @@ class MainActivity : FragmentActivity() {
                                             viewModel.startDuplexCall(selNode)
                                             viewModel.setTab(2)
                                         },
-                                        onMessage = { viewModel.setTab(1) },
-                                        onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to peerId },
+                                        onMessage = {
+                                            viewModel.selectNode(null)
+                                            viewModel.openThreadFromNotification(
+                                                state.conversations.find { it.peerNodeId == selNode.id }?.threadId ?: "dm_${selNode.id}"
+                                            )
+                                        },
+                                        onVerifyFingerprint = { peerId -> safetyNumberPeer = peerId to selNode.callsign },
                                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBarInset.current),
                                         lang = state.appLanguage
                                     )
@@ -667,6 +687,7 @@ class MainActivity : FragmentActivity() {
                                         chatList = chatList,
                                         onOpenConnectHub = openConnectHub,
                                         drawBackground = false,
+                                        bluetoothOff = bluetooth.isOff,
                                         state = state.copy(selectedThreadId = null),
                                         onSendMessage = { viewModel.sendChatMessage(it) },
                                         onBroadcastGpsPin = { viewModel.pingMeshNow() },
@@ -697,10 +718,7 @@ class MainActivity : FragmentActivity() {
                                         onSendReaction = { pktId, emoji -> viewModel.sendReaction(pktId, emoji) },
                                         onTogglePinMessage = { threadId, pktId -> viewModel.togglePinMessage(threadId, pktId) },
                                         onSetThreadBurnTtl = { threadId, ttl -> viewModel.setThreadBurnTtl(threadId, ttl) },
-                                        onOpenWebPortal = {
-                                            if (!state.webPortalStatus.isRunning) viewModel.toggleWebPortal()
-                                            viewModel.setTab(3)
-                                        },
+                                        onOpenWebPortal = { showConnectHub = true },
                                         modifier = Modifier.weight(0.42f).fillMaxHeight(),
                                     )
                                     VerticalDivider(color = p.border)
@@ -709,6 +727,7 @@ class MainActivity : FragmentActivity() {
                                         ?: "channel_primary"
                                     MeshChatScreen(
                                         drawBackground = false,
+                                        bluetoothOff = bluetooth.isOff,
                                         state = state.copy(selectedThreadId = activeSplitThread),
                                         onSendMessage = { viewModel.sendMessageInThread(activeSplitThread, it) },
                                         onBroadcastGpsPin = { viewModel.pingMeshNow() },
@@ -738,10 +757,7 @@ class MainActivity : FragmentActivity() {
                                         onSendReaction = { pktId, emoji -> viewModel.sendReaction(pktId, emoji) },
                                         onTogglePinMessage = { threadId, pktId -> viewModel.togglePinMessage(threadId, pktId) },
                                         onSetThreadBurnTtl = { threadId, ttl -> viewModel.setThreadBurnTtl(threadId, ttl) },
-                                        onOpenWebPortal = {
-                                            if (!state.webPortalStatus.isRunning) viewModel.toggleWebPortal()
-                                            viewModel.setTab(3)
-                                        },
+                                        onOpenWebPortal = { showConnectHub = true },
                                         onStartReply = { pkt -> viewModel.startReplyTo(pkt) },
                                         onClearReply = { viewModel.clearReply() },
                                         onStartEdit = { pkt -> viewModel.startEditPacket(pkt) },
@@ -778,6 +794,7 @@ class MainActivity : FragmentActivity() {
                                     onOpenSos = openSos,
                                     onOpenConnectHub = openConnectHub,
                                     drawBackground = false,
+                                    bluetoothOff = bluetooth.isOff,
                                     state = state,
                                     onSendMessage = { viewModel.sendChatMessage(it) },
                                     onBroadcastGpsPin = { viewModel.pingMeshNow() },
@@ -809,10 +826,7 @@ class MainActivity : FragmentActivity() {
                                     onSendReaction = { pktId, emoji -> viewModel.sendReaction(pktId, emoji) },
                                     onTogglePinMessage = { threadId, pktId -> viewModel.togglePinMessage(threadId, pktId) },
                                     onSetThreadBurnTtl = { threadId, ttl -> viewModel.setThreadBurnTtl(threadId, ttl) },
-                                    onOpenWebPortal = {
-                                        if (!state.webPortalStatus.isRunning) viewModel.toggleWebPortal()
-                                        viewModel.setTab(3)
-                                    },
+                                    onOpenWebPortal = { showConnectHub = true },
                                     onStartReply = { pkt -> viewModel.startReplyTo(pkt) },
                                     onClearReply = { viewModel.clearReply() },
                                     onStartEdit = { pkt -> viewModel.startEditPacket(pkt) },
@@ -937,12 +951,16 @@ class MainActivity : FragmentActivity() {
                                                 com.kostadinosk.pulsemesh.ui.screens.settings.ProfileSettingsScreen(
                                                     state = state,
                                                     onUpdateCallsign = { viewModel.updateCallsign(it) },
-                                                    onRegenerateNodeId = { if (hasRelayAccount) showRotateKeys = true else viewModel.regenerateNodeId() },
+                                                    onRegenerateNodeId = { if (hasRelayAccount) showRotateKeys = true else askNewKeys = { viewModel.regenerateNodeId() } },
                                                     onClaimOrRecoverUsername = { u, pin, rk, rec, cb ->
                                                         viewModel.claimOrRecoverUsername(u, pin, rk, rec, cb)
                                                     },
                                                     onOpenConnectHub = { showConnectHub = true },
-                                                    onOpenOnboarding = { viewModel.openSetupWizard() }
+                                                    onOpenOnboarding = { viewModel.openSetupWizard() },
+                                                    onResetPassphrase = { user, key, next, cb ->
+                                                        if (state.claimedUsername.isBlank()) viewModel.resetForgottenPassphrase(user, key, next, cb)
+                                                        else confirmPhoneOwner(cb) { viewModel.setNewPassphraseHere(next, cb) }
+                                                    }
                                                 )
                                             com.kostadinosk.pulsemesh.ui.screens.settings.SettingsDestination.RADIOS ->
                                                 com.kostadinosk.pulsemesh.ui.screens.settings.RadiosSettingsScreen(
@@ -962,7 +980,8 @@ class MainActivity : FragmentActivity() {
                                                     onSelectLoraProtocol = { viewModel.selectLoraProtocol(it) },
                                                     onScanLoraDevices = { viewModel.scanLoraDevices() },
                                                     onToggleCotBridge = { viewModel.setCotBridgeEnabled(it) },
-                                                    onOpenConnectHub = { showConnectHub = true }
+                                                    onOpenConnectHub = { showConnectHub = true },
+                                                    onServersAction = { viewModel.onServersAction(it) }
                                                 )
                                             com.kostadinosk.pulsemesh.ui.screens.settings.SettingsDestination.SECURITY ->
                                                 com.kostadinosk.pulsemesh.ui.screens.settings.SecuritySettingsScreen(
@@ -1138,6 +1157,7 @@ class MainActivity : FragmentActivity() {
                             viewModel.claimOrRecoverUsername(user, pass, "", false) { _, _ -> }
                         },
                         onCheckUsername = { name -> viewModel.checkUsernameAvailability(name) },
+                        onSelectLanguage = { viewModel.setAppLanguage(it) },
                         onAuthenticateUsername = { user, secret, isLoginMode, onResult ->
                             val isRk = isLoginMode && secret.startsWith("PMRK-", ignoreCase = true)
                             viewModel.claimOrRecoverUsername(
@@ -1148,11 +1168,12 @@ class MainActivity : FragmentActivity() {
                                 onResult = onResult
                             )
                         },
+                        onResetPassphrase = { user, key, next, cb -> viewModel.resetForgottenPassphrase(user, key, next, cb) },
                         onRequestPermissions = { permissionLauncher.launch(permissionsToRequest) },
                         onDownloadMapRegion = { lat, lon, _, _ ->
                             viewModel.broadcastOfflineMapTilesToPeers(lat, lon)
                         },
-                        onSaveIceInfo = { ice -> viewModel.saveIceMedicalCard("", "", "", ice) },
+                        onSaveIceInfo = { ice -> viewModel.saveIceMedicalCard(state.iceBloodType, state.iceAllergies, ice, state.iceEmergencyContact) },
                         onOpenQrScanner = {
                             viewModel.closeSetupWizard()
                             showQrScannerDialog = true
@@ -1167,7 +1188,7 @@ class MainActivity : FragmentActivity() {
                         state = state,
                         onDismiss = { showTelemetryDrawer = false },
                         onToggleInternetMode = { viewModel.toggleInternetEnabled() },
-                        onToggleHotspot = { viewModel.toggleWebPortal() },
+                        onToggleHotspot = { viewModel.toggleShareHotspot() },
                         onToggleWifiDirect = { viewModel.toggleOrConnectHotspot() },
                         onToggleWifiAware = { viewModel.toggleWifiAware() },
                         onOpenRadioLab = {
@@ -1179,6 +1200,16 @@ class MainActivity : FragmentActivity() {
                 }
 
                 // PulseMesh v2.0 Unified 1-Tap Connect & Share Hub
+                askNewKeys?.let { change ->
+                    com.kostadinosk.pulsemesh.ui.screens.NewKeysDialog(
+                        state.appLanguage,
+                        onConfirm = {
+                            askNewKeys = null
+                            change()
+                        },
+                        onDismiss = { askNewKeys = null }
+                    )
+                }
                 if (showRotateKeys || state.needsKeyRotationFinish) {
                     com.kostadinosk.pulsemesh.ui.screens.RotateKeysDialog(state.appLanguage) {
                         showRotateKeys = false
@@ -1201,6 +1232,10 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                state.backupQuestion?.let {
+                    com.kostadinosk.pulsemesh.ui.screens.settings.BackupQuestionDialog(state.appLanguage, it.inFile, it.here, it.answer)
+                }
+
                 if (state.needsSignInAgain) {
                     com.kostadinosk.pulsemesh.ui.screens.SignInAgainDialog(state.appLanguage, state.claimedUsername) {
                         viewModel.dismissSignInAgain()
@@ -1217,7 +1252,7 @@ class MainActivity : FragmentActivity() {
                         state = state,
                         onDismiss = { showConnectHub = false },
                         onLaunchQrScanner = { showQrScannerDialog = true },
-                        onToggleHotspotPortal = { viewModel.toggleWebPortal() },
+                        onToggleHotspotPortal = { viewModel.toggleShareHotspot() },
                         onToggleLoraBridge = { viewModel.toggleLoraBridge() },
                         onSelectLoraProtocol = { viewModel.selectLoraProtocol(it) },
                         onScanLoraDevices = { viewModel.scanLoraDevices() }
@@ -1234,7 +1269,12 @@ class MainActivity : FragmentActivity() {
                         onSendImSafeCheckIn = { viewModel.sendImSafeCheckIn() },
                         onToggleTorchMorse = { viewModel.emergencyToolkit.toggleTorchMorseSos() },
                         onToggleSiren = { viewModel.emergencyToolkit.toggleSiren() },
-                        onEndPortalSos = { viewModel.endPortalSos() }
+                        onEndPortalSos = { viewModel.endPortalSos() },
+                        onOpenCard = {
+                            showEmergencySosSheet = false
+                            activeSettingsDest = com.kostadinosk.pulsemesh.ui.screens.settings.SettingsDestination.SAFETY
+                            viewModel.setTab(3)
+                        }
                     )
                 }
 
@@ -1842,6 +1882,17 @@ class MainActivity : FragmentActivity() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         } catch (_: Exception) {}
+    }
+
+    /** Asks for the fingerprint or screen lock of the phone, if it has one, so that a borrowed unlocked phone cannot take the account. */
+    private fun confirmPhoneOwner(onRefused: (Boolean, String) -> Unit, then: () -> Unit) {
+        val lock = viewModel.appLockManager
+        if (!lock.canUseBiometrics(this)) return then()
+        val lang = viewModel.uiState.value.appLanguage
+        lock.launchBiometricPrompt(
+            this, tr(lang, "New passphrase", "Νέα φράση πρόσβασης"), tr(lang, "Show that this phone is yours", "Δείξτε ότι το κινητό είναι δικό σας"),
+            onSuccess = then, onError = { onRefused(false, it) }
+        )
     }
 
     private fun requestDeviceUnlock() {

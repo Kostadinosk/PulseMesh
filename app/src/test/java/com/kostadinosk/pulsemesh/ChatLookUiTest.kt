@@ -78,7 +78,7 @@ class ChatLookUiTest {
             markPeerExplicitlyVerified("0x1111")
         }
 
-    private val note = "Only you and Maria can read this chat."
+    private val note = "Only you and Maria can read this chat"
 
     @Test fun listHasEveryoneFirstSearchAndNewChat() {
         show(MeshUiState(conversations = listOf(maria, everyone)))
@@ -90,6 +90,30 @@ class ChatLookUiTest {
         compose.onNodeWithTag("chat_new_button").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         val first = compose.onNodeWithTag("conversation_card_channel_primary").fetchSemanticsNode().boundsInRoot.top
         assertTrue(first < compose.onNodeWithTag("conversation_card_dm_0x1111").fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    private fun shareLocation(state: MeshUiState, sent: MutableList<String>) {
+        compose.setContent { PulseMeshTheme { MeshChatScreen(state = state, onSendMessage = { sent += it }, onBroadcastGpsPin = { sent += "broadcast" }) } }
+        compose.onNodeWithTag("chat_thread_more_button").performClick()
+        compose.onNodeWithTag("chat_share_position_btn").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun myLocationGoesOnlyIntoThisChatAndAsksFirst() {
+        val sent = mutableListOf<String>()
+        shareLocation(MeshUiState(conversations = listOf(everyone, maria), selectedThreadId = maria.threadId, userLatitude = 37.983812, userLongitude = 23.727538), sent)
+        assertEquals(emptyList<String>(), sent)
+        compose.onNodeWithTag("share_position_send").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("My location: 37.98381, 23.72754"), sent)
+    }
+
+    @Test fun anUnknownLocationCannotBeSent() {
+        val sent = mutableListOf<String>()
+        shareLocation(MeshUiState(conversations = listOf(everyone, maria), selectedThreadId = maria.threadId, userLatitude = 0.0, userLongitude = 0.0), sent)
+        compose.onNodeWithText("Your location is not known yet").assertIsDisplayed()
+        compose.onNodeWithTag("share_position_send").assertDoesNotExist()
+        assertEquals(emptyList<String>(), sent)
     }
 
     @Test fun newChatOffersUsernameGroupAndConnect() {
@@ -241,7 +265,7 @@ class ChatLookUiTest {
     @Test fun headerWarningAndNameAreWholeOnANarrowPhone() {
         val contact = maria.copy(title = "Αλεξάνδρα (0x1111)")
         narrow(MeshUiState(appLanguage = "el", conversations = listOf(everyone, contact), selectedThreadId = contact.threadId))
-        assertWhole("Κρυπτογραφημένη · Άγνωστη επαφή")
+        assertWhole("Άγνωστη επαφή. Κρυπτογραφημένη συνομιλία.")
         assertWhole("Αλεξάνδρα")
         compose.onNodeWithTag("top_bar_sos_btn").assertIsDisplayed()
         compose.onNodeWithTag("chat_thread_more_button").assertIsDisplayed()

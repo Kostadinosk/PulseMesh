@@ -266,7 +266,11 @@ data class ChatConversation(
     val memberIds: List<String> = emptyList(),
     val safetyFingerprint: String = "",
     val isKeyChangedWarning: Boolean = false,
-    val keyNotice: KeyNotice = KeyNotice.NONE
+    val keyNotice: KeyNotice = KeyNotice.NONE,
+    /** The newest message, for what the list says about it. */
+    val lastPacket: MeshPacket? = null,
+    /** No message yet: [lastMessageText] and [lastTimestamp] then only fill the gap. */
+    val isEmpty: Boolean = false
 )
 
 enum class MapRenderMode(val title: String) {

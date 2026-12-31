@@ -3,34 +3,54 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
-import com.kostadinosk.pulsemesh.util.AppStrings.tr
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.Terrain
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kostadinosk.pulsemesh.BuildConfig
 import com.kostadinosk.pulsemesh.model.MeshNode
 import com.kostadinosk.pulsemesh.service.TacticalSensorService
-import com.kostadinosk.pulsemesh.ui.theme.*
+import com.kostadinosk.pulsemesh.ui.screens.map.hasPosition
+import com.kostadinosk.pulsemesh.ui.screens.map.personColor
+import com.kostadinosk.pulsemesh.ui.screens.map.personLine
+import com.kostadinosk.pulsemesh.ui.theme.ChatTypography
+import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import com.kostadinosk.pulsemesh.ui.theme.glassBar
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 
+/**
+ * Someone tapped on the map: where they are, and writing or calling them. Battery and signal strength are not shown,
+ * because a phone that never sent them only has a stand-in value here.
+ */
 @Composable
 fun TelemetryHudCard(
     node: MeshNode,
@@ -44,198 +64,68 @@ fun TelemetryHudCard(
     onVerifyFingerprint: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     lang: String = "en"
-) {
-    val p = LocalPulsePalette.current
-    val absBearing = if (userLat != null && userLon != null && node.latitude != 0.0 && node.longitude != 0.0 && !node.isSelf) {
-        TacticalSensorService.calculateBearingDegrees(userLat, userLon, node.latitude, node.longitude)
+) = ChatTypography {
+    val look = chatLook()
+    val altitude = if (node.isSelf) userAltitudeMeters ?: node.altitudeM else node.altitudeM
+    // 0 is what a phone without a compass gives: then there is no arrow, only the direction in words.
+    val arrow = if (deviceHeadingDeg != 0f && !node.isSelf && userLat != null && userLon != null && hasPosition(node.latitude, node.longitude)) {
+        TacticalSensorService.calculateRelativeBearingDegrees(
+            TacticalSensorService.calculateBearingDegrees(userLat, userLon, node.latitude, node.longitude), deviceHeadingDeg
+        )
     } else null
-    val relBearing = absBearing?.let {
-        TacticalSensorService.calculateRelativeBearingDegrees(it, deviceHeadingDeg)
-    }
-    val arrowStr = relBearing?.let { TacticalSensorService.bearingToCompassArrow(it) } ?: "↑"
-    val cardinalStr = absBearing?.let { TacticalSensorService.bearingToCardinal(it) } ?: "N"
 
-    val effectiveAltitude = if (node.isSelf) {
-        userAltitudeMeters ?: node.altitudeM
-    } else {
-        node.altitudeM
-    }
-
-    Surface(
-        modifier = modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .navigationBarsPadding()
-            .widthIn(max = 600.dp)
-            .fillMaxWidth(0.94f)
-            .padding(bottom = 12.dp),
-        color = p.card,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
-        tonalElevation = 6.dp
+    Column(
+        modifier = modifier.navigationBarsPadding().padding(horizontal = PanelMargin, vertical = 12.dp).widthIn(max = 600.dp).fillMaxWidth()
+            .glassBar(look, look.panelShape).heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
+            .testTag("map_person_card")
     ) {
-        Column(
-            modifier = Modifier
-                .heightIn(max = 360.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+        Row(
+            Modifier.padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (node.isSelf) p.cyan else p.emerald)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = node.callsign,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (node.isSelf) p.cyan else p.emerald,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        )
-                        Text(
-                            text = tr(lang, "NODE ID: ${node.id} • Hop ${node.hopCount} • ${node.model}", "NODE ID: ${node.id} • Άλμα ${node.hopCount} • ${node.model}"),
-                            style = MaterialTheme.typography.labelSmall.copy(color = p.textSecondary)
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = tr(lang, "Close HUD", "Κλείσιμο HUD"),
-                        tint = p.textMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            LetterAvatar(node.callsign, personColor(node.id), 50.dp)
+            Column(Modifier.weight(1f)) {
+                Text(node.callsign, color = look.ink, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (node.isSelf) tr(lang, "This phone", "Αυτό το κινητό") else personLine(lang, userLat, userLon, node, System.currentTimeMillis()),
+                    color = look.muted, fontSize = 15.sp, lineHeight = 20.sp
+                )
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Telemetry Grid (Distance, Compass Bearing Arrow, Barometric Altitude ASL, Battery, RSSI)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(p.background)
-                    .border(1.dp, p.border, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(tr(lang, "DISTANCE", "ΑΠΟΣΤΑΣΗ"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
-                    val distStr = node.distanceMeters?.let {
-                        if (it >= 1000) "%.2f km".format(it / 1000.0) else "%.0f m".format(it)
-                    } ?: tr(lang, "Direct", "Απευθείας")
-                    Text(distStr, style = MaterialTheme.typography.labelSmall.copy(color = p.emerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                }
-                Column {
-                    Text(tr(lang, "BEARING", "ΑΖΙΜΟΥΘΙΟ"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
-                    val bearingDisplay = if (absBearing != null && relBearing != null) {
-                        "$arrowStr ${relBearing.toInt()}° ($cardinalStr)"
-                    } else {
-                        "↑ ${deviceHeadingDeg.toInt()}° HDG"
-                    }
-                    Text(bearingDisplay, style = MaterialTheme.typography.labelSmall.copy(color = p.cyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                }
-                Column {
-                    Text(tr(lang, "ALTITUDE", "ΥΨΟΜΕΤΡΟ"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
-                    Text(tr(lang, "${effectiveAltitude.toInt()} m ASL", "${effectiveAltitude.toInt()} m υψόμετρο"), style = MaterialTheme.typography.labelSmall.copy(color = p.amber, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                }
-                Column {
-                    Text(tr(lang, "BAT / RSSI", "ΜΠΑΤ. / RSSI"), style = MaterialTheme.typography.labelSmall.copy(color = p.textMuted, fontSize = 10.sp))
-                    Text(
-                        "${node.batteryPercent}% • ${node.rssiDbm}dBm",
-                        style = MaterialTheme.typography.labelSmall.copy(color = p.textPrimary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
-                    )
-                }
+            if (arrow != null) {
+                Icon(
+                    Icons.Default.Navigation, contentDescription = tr(lang, "The arrow points to them", "Το βέλος δείχνει προς το άτομο"),
+                    tint = look.accent, modifier = Modifier.size(26.dp).rotate(arrow)
+                )
             }
-
-            if (!node.isSelf) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    color = p.background,
-                    shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (node.safetyFingerprint.isNotBlank()) p.emerald.copy(alpha = 0.5f) else p.border
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = tr(lang, "ECDH TOFU Fingerprint", "Αποτύπωμα ECDH TOFU"),
-                                tint = if (node.safetyFingerprint.isNotBlank()) p.emerald else p.textMuted,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (node.safetyFingerprint.isNotBlank()) "E2EE • ${node.safetyFingerprint}" else tr(lang, "ECDH Key Exchange Pending", "Εκκρεμεί ανταλλαγή κλειδιών ECDH"),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (node.safetyFingerprint.isNotBlank()) p.emerald else p.textSecondary,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
-                                )
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR) {
-                        Button(
-                            onClick = onCall,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = p.emerald),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Icon(Icons.Default.Call, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(tr(lang, "1-TAP CALL", "ΚΛΗΣΗ ΜΕ 1 ΠΑΤΗΜΑ"), color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        }
-                    }
-
-                    Button(
-                        onClick = onMessage,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = p.cyan),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(tr(lang, "ENCRYPTED DM", "ΚΡΥΠΤ. ΜΗΝΥΜΑ"), color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    }
-                }
+            RoundButton(Icons.Default.Close, tr(lang, "Close", "Κλείσιμο"), onClose)
+        }
+        if (altitude != 0.0) {
+            SheetRow(Icons.Outlined.Terrain, tr(lang, "Height above the sea", "Υψόμετρο")) {
+                Text("${altitude.toInt()} m", color = look.muted, fontSize = 15.sp)
             }
         }
+        if (!node.isSelf) {
+            SheetRow(
+                Icons.Outlined.VerifiedUser, tr(lang, "Safety number", "Αριθμός ασφαλείας"),
+                Modifier.clickable(role = Role.Button) { onVerifyFingerprint(node.id) },
+                note = if (node.safetyFingerprint.isNotBlank()) tr(lang, "Compare it to be sure it is them", "Συγκρίνετέ τον για να είστε σίγουροι")
+                else tr(lang, "Their key is not known yet", "Το κλειδί τους δεν είναι γνωστό ακόμα")
+            ) { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = look.muted, modifier = Modifier.size(20.dp)) }
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BigButton(tr(lang, "Message", "Μήνυμα"), onMessage, Modifier.weight(1f), main = true, icon = Icons.Outlined.Chat)
+                if (BuildConfig.IS_FULL_FLAVOR) BigButton(tr(lang, "Call", "Κλήση"), onCall, Modifier.weight(1f), icon = Icons.Default.Call)
+            }
+        }
+    }
+}
+
+@Preview(name = "Person on the map")
+@Composable
+private fun PreviewPersonCard() {
+    PulseMeshTheme {
+        TelemetryHudCard(
+            MeshNode(id = "0x1", callsign = "Alpha-01", latitude = 37.99, longitude = 23.73, altitudeM = 120.0, lastSeenMs = System.currentTimeMillis()),
+            37.98, 23.72, {}, {}, {}, deviceHeadingDeg = 20f
+        )
     }
 }

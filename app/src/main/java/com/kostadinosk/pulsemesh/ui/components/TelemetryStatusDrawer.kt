@@ -3,59 +3,41 @@
 
 package com.kostadinosk.pulsemesh.ui.components
 
-import com.kostadinosk.pulsemesh.util.AppStrings.tr
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Router
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.filled.WifiTethering
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.Cable
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.WifiFind
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
-import com.kostadinosk.pulsemesh.ui.theme.pulseSurfaceCard
+import com.kostadinosk.pulsemesh.ui.theme.chatBackground
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
 import com.kostadinosk.pulsemesh.util.AppStrings
-import com.kostadinosk.pulsemesh.util.ThemeBrightness
-import com.kostadinosk.pulsemesh.util.ThemePreset
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** How this phone is connected right now, and the switches for it. */
 @Composable
 fun TelemetryStatusDrawer(
     state: MeshUiState,
@@ -66,26 +48,10 @@ fun TelemetryStatusDrawer(
     onOpenConnectHub: () -> Unit,
     onToggleWifiDirect: () -> Unit = {},
     onToggleWifiAware: () -> Unit = {}
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = p.surface,
-        shape = tokens.sheetShape
-    ) {
-        TelemetryDrawerContent(
-            state = state,
-            onDismiss = onDismiss,
-            onToggleInternetMode = onToggleInternetMode,
-            onToggleHotspot = onToggleHotspot,
-            onOpenRadioLab = onOpenRadioLab,
-            onOpenConnectHub = onOpenConnectHub,
-            onToggleWifiDirect = onToggleWifiDirect,
-            onToggleWifiAware = onToggleWifiAware
-        )
-    }
+) = LookSheet(onDismiss) {
+    TelemetryDrawerContent(
+        state, onDismiss, onToggleInternetMode, onToggleHotspot, onOpenRadioLab, onOpenConnectHub, onToggleWifiDirect, onToggleWifiAware
+    )
 }
 
 @Composable
@@ -99,309 +65,95 @@ fun TelemetryDrawerContent(
     onToggleWifiDirect: () -> Unit = {},
     onToggleWifiAware: () -> Unit = {}
 ) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
     val lang = state.appLanguage
+    val look = chatLook()
+    val clock = rememberReachClock()
+    val people = remember(state.nodes, clock) { peopleInReach(state, maxOf(clock, System.currentTimeMillis())).size }
+    val aware = state.hardwareReport?.wifiAwareSupported ?: (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp)
-            .testTag("telemetry_status_drawer"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    SheetBody(
+        tr(lang, "Connection", "Σύνδεση"), lang, onDismiss, Modifier.testTag("telemetry_status_drawer"),
+        subtitle = if (people == 0) tr(lang, "Nobody in reach yet", "Κανείς σε εμβέλεια ακόμα") else tr(lang, "$people in reach", "$people σε εμβέλεια")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = AppStrings.tr(lang, "Mesh & Radio Status", "Κατάσταση Δικτύου & Ραδιοσυχνοτήτων"),
-                    color = p.textPrimary,
-                    fontFamily = tokens.labelFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
-                Text(
-                    text = "${state.operatorCallsign} • ${state.localNodeId} • ${state.batteryPowerProfile.label}",
-                    color = p.textSecondary,
-                    fontFamily = tokens.labelFontFamily,
-                    fontSize = 11.sp
-                )
-            }
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Close", "Κλείσιμο"), tint = p.textSecondary)
-            }
-        }
-
-        // Quick Mode Controls (Row 1: Hybrid Relay + Hotspot Portal; Row 2: Wi-Fi Direct + Wi-Fi Aware NAN)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val relayConfigured = state.usernameRelayUrl.isNotBlank()
-            QuickControlTile(
-                title = if (state.isInternetEnabled) AppStrings.tr(lang, "Hybrid Relay", "Υβριδική") else AppStrings.tr(lang, "Pure Off-Grid", "Εκτός Δικτ."),
-                subtitle = when {
-                    !state.isInternetEnabled -> AppStrings.tr(lang, "Local Radios Only", "Μόνο Τοπικά Ράδιο")
-                    !relayConfigured -> AppStrings.tr(lang, "Internet relay: not configured", "Relay: μη ρυθμισμένο")
-                    else -> runCatching { java.net.URI(state.usernameRelayUrl).host ?: tr(state.appLanguage, "Relay Active", "Relay ενεργό") }.getOrDefault(tr(state.appLanguage, "Relay Active", "Relay ενεργό"))
-                },
-                icon = Icons.Default.Public,
-                active = state.isInternetEnabled && relayConfigured,
-                accent = if (state.isInternetEnabled && !relayConfigured) tokens.statusWarning else tokens.statusMesh,
-                onClick = onToggleInternetMode,
-                modifier = Modifier.weight(1f).testTag("drawer_toggle_internet")
+        Panel {
+            SheetSwitchRow(
+                Icons.Outlined.Public, tr(lang, "Messages over the internet", "Μηνύματα μέσω internet"), state.isInternetEnabled, onToggleInternetMode,
+                Modifier.testTag("drawer_toggle_internet"),
+                note = when {
+                    !state.isInternetEnabled -> tr(lang, "Off. Only from phone to phone", "Ανενεργό. Μόνο από κινητό σε κινητό")
+                    state.usernameRelayUrl.isBlank() -> tr(lang, "On, but no server is set", "Ενεργό, αλλά δεν έχει οριστεί διακομιστής")
+                    else -> tr(lang, "For friends who are far away", "Για φίλους που είναι μακριά")
+                }
             )
-            QuickControlTile(
-                title = AppStrings.tr(lang, "Hotspot Host", "Hotspot Host"),
-                subtitle = if (state.webPortalStatus.isRunning) AppStrings.tr(lang, "Hosting Link Active", "Ενεργός Σύνδεσμος") else AppStrings.tr(lang, "Tap to Host", "Πάτησε για εκκίνηση"),
-                icon = Icons.Default.WifiTethering,
-                active = state.webPortalStatus.isRunning,
-                accent = tokens.statusOnline,
-                onClick = onToggleHotspot,
-                modifier = Modifier.weight(1f).testTag("drawer_toggle_hotspot")
+            Hairline(58.dp)
+            SheetSwitchRow(
+                Icons.Outlined.WifiTethering, tr(lang, "Hotspot page", "Σελίδα hotspot"), state.webPortalStatus.isRunning, onToggleHotspot,
+                Modifier.testTag("drawer_toggle_hotspot"),
+                note = tr(lang, "For phones without the app", "Για κινητά χωρίς την εφαρμογή")
+            )
+            Hairline(58.dp)
+            SheetSwitchRow(
+                Icons.Outlined.Wifi, "Wi-Fi Direct", state.isWifiDirectOn, onToggleWifiDirect, Modifier.testTag("drawer_toggle_wifi_direct"),
+                note = if (state.isWifiDirectOn) AppStrings.status(lang, state.hotspotButtonText.removePrefix("HOTSPOT: "))
+                else tr(lang, "A faster link to a phone near you", "Πιο γρήγορη σύνδεση με κοντινό κινητό")
+            )
+            Hairline(58.dp)
+            SheetSwitchRow(
+                Icons.Outlined.WifiFind, "Wi-Fi Aware", aware && state.wifiAwareEnabled, onToggleWifiAware, Modifier.testTag("drawer_toggle_wifi_aware"),
+                note = if (aware) tr(lang, "Finds phones over Wi-Fi by itself", "Βρίσκει κινητά μέσω Wi-Fi από μόνο του")
+                else tr(lang, "This phone does not have it", "Δεν υπάρχει σε αυτό το κινητό"),
+                enabled = aware
             )
         }
-        val wifiDirectActive = state.isWifiDirectOn
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            QuickControlTile(
-                title = AppStrings.tr(lang, "Wi-Fi Direct", "Wi-Fi Direct"),
-                subtitle = if (wifiDirectActive) com.kostadinosk.pulsemesh.util.AppStrings.status(lang, state.hotspotButtonText.removePrefix("HOTSPOT: ")).take(18) else AppStrings.tr(lang, "Off-Grid P2P Link", "Απευθείας P2P"),
-                icon = Icons.Default.Wifi,
-                active = wifiDirectActive,
-                accent = tokens.accentPrimary,
-                onClick = onToggleWifiDirect,
-                modifier = Modifier.weight(1f).testTag("drawer_toggle_wifi_direct")
+        Panel {
+            SheetRow(
+                Icons.Outlined.Bluetooth, "Bluetooth",
+                note = if (state.bleTxState.isAdvertising) tr(lang, "Phones near you can find this one", "Σας βρίσκουν τα κοντινά κινητά") else tr(lang, "Not visible to others", "Δεν φαίνεται σε άλλους")
             )
-            val wifiAwareSupported = state.hardwareReport?.wifiAwareSupported
-                ?: (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
-            QuickControlTile(
-                title = AppStrings.tr(lang, "Wi-Fi Aware", "Wi-Fi Aware"),
-                subtitle = when {
-                    !wifiAwareSupported -> AppStrings.tr(lang, "Not Supported", "Μη υποστηριζόμενο")
-                    state.wifiAwareEnabled -> AppStrings.tr(lang, "NAN Zero-Popup ON", "NAN Ενεργό")
-                    else -> AppStrings.tr(lang, "Tap to Enable NAN", "Ενεργοποίηση NAN")
-                },
-                icon = Icons.Default.Router,
-                active = wifiAwareSupported && state.wifiAwareEnabled,
-                accent = tokens.accentSecondary,
-                onClick = { if (wifiAwareSupported) onToggleWifiAware() },
-                modifier = Modifier.weight(1f).testTag("drawer_toggle_wifi_aware")
+            Hairline(58.dp)
+            Fact(Icons.Outlined.Schedule, tr(lang, "Waiting to be sent", "Περιμένουν αποστολή"), "${state.pendingDtnCount}")
+            Hairline(58.dp)
+            Fact(
+                Icons.Outlined.SwapVert, tr(lang, "Sent and received by radio", "Στάλθηκαν και ελήφθησαν"),
+                tr(lang, "${state.txFramesCount} and ${state.rxFramesCount}", "${state.txFramesCount} και ${state.rxFramesCount}")
             )
-        }
-
-        // Live Transport Grid
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pulseSurfaceCard()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = AppStrings.tr(lang, "Active Transports & Telemetry", "Ενεργές Μεταφορές & Τηλεμετρία"),
-                color = p.textPrimary,
-                fontFamily = tokens.labelFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MetricPill(
-                    label = AppStrings.tr(lang, "Peers", "Κόμβοι"),
-                    value = "${state.activePeerCount}",
-                    color = tokens.statusOnline,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricPill(
-                    label = AppStrings.tr(lang, "TX / RX", "TX / RX"),
-                    value = "${state.txFramesCount}/${state.rxFramesCount}",
-                    color = tokens.statusMesh,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricPill(
-                    label = AppStrings.tr(lang, "DTN Queue", "Ουρά DTN"),
-                    value = "${state.pendingDtnCount}",
-                    color = if (state.pendingDtnCount > 0) tokens.statusWarning else p.textSecondary,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricPill(
-                    label = AppStrings.tr(lang, "Battery", "Μπαταρία"),
-                    value = "${state.realBatteryPercent}%",
-                    color = if (state.realBatteryPercent <= 20) tokens.statusDanger else tokens.statusOnline,
-                    modifier = Modifier.weight(1f)
-                )
+            Hairline(58.dp)
+            Fact(Icons.Outlined.BatteryStd, tr(lang, "Battery", "Μπαταρία"), "${state.realBatteryPercent}%", if (state.realBatteryPercent <= 20) look.amber else look.muted)
+            if (state.loraBridgeState.isConnected) {
+                Hairline(58.dp)
+                Fact(Icons.Outlined.Router, tr(lang, "LoRa radio", "Συσκευή LoRa"), tr(lang, "Connected", "Συνδεδεμένη"))
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TransportChip("BLE", state.bleTxState.isAdvertising || state.activePeerCount > 0, Icons.Default.Bluetooth, Modifier.weight(1f))
-                TransportChip("LoRa", state.loraBridgeState.isConnected, Icons.Default.Router, Modifier.weight(1f))
-                TransportChip("CoT", state.isCotBridgeEnabled, Icons.Default.BatteryChargingFull, Modifier.weight(1f))
-            }
-
-            state.hardwareReport?.let { hw ->
-                Text(
-                    text = "${hw.resolvedMarketingName} (${hw.resolvedRegion}) • ${hw.activeHardwareSummary}",
-                    color = p.textSecondary,
-                    fontSize = 11.sp
-                )
+            if (state.isCotBridgeEnabled) {
+                Hairline(58.dp)
+                Fact(Icons.Outlined.Hub, tr(lang, "ATAK link", "Σύνδεση ATAK"), tr(lang, "On", "Ενεργή"))
             }
         }
-
-        // Bottom Actions
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    onDismiss()
-                    onOpenRadioLab()
-                },
-                shape = tokens.buttonShape,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text(AppStrings.tr(lang, "Radio Lab", "Εργαστήριο"), fontSize = 12.sp)
-            }
-            Button(
-                onClick = {
-                    onDismiss()
-                    onOpenConnectHub()
-                },
-                shape = tokens.buttonShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = tokens.accentPrimary,
-                    contentColor = if (tokens.isDark) Color.Black else Color.White
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(AppStrings.tr(lang, "Connect & Share", "Σύνδεση & QR"), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickControlTile(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    active: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
-    Surface(
-        color = if (active) accent.copy(alpha = 0.16f) else p.card,
-        shape = tokens.cardShape,
-        border = BorderStroke(tokens.borderWidth, if (active) accent else p.border),
-        modifier = modifier
-            .clip(tokens.cardShape)
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(icon, contentDescription = title, tint = if (active) accent else p.textSecondary, modifier = Modifier.size(20.dp))
-            Column {
-                Text(title, color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text(subtitle, color = p.textSecondary, fontSize = 10.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MetricPill(
-    label: String,
-    value: String,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
-    Column(
-        modifier = modifier
-            .clip(tokens.buttonShape)
-            .background(p.surfaceVariant)
-            .padding(vertical = 8.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(value, color = color, fontFamily = tokens.labelFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Text(label, color = p.textMuted, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun TransportChip(
-    label: String,
-    active: Boolean,
-    icon: ImageVector,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
-    Row(
-        modifier = modifier
-            .clip(tokens.pillShape)
-            .background(if (active) tokens.statusOnline.copy(alpha = 0.16f) else p.surfaceVariant)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(if (active) tokens.statusOnline else p.textMuted)
+        BigButton(
+            tr(lang, "Connect and share", "Σύνδεση και κοινοποίηση"), { onDismiss(); onOpenConnectHub() }, Modifier.fillMaxWidth(), main = true, icon = Icons.Outlined.QrCode2
         )
-        Spacer(Modifier.size(4.dp))
-        Text(
-            text = label,
-            color = if (active) tokens.statusOnline else p.textMuted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold
+        BigButton(tr(lang, "Radio details", "Στοιχεία ασυρμάτων"), { onDismiss(); onOpenRadioLab() }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Cable)
+    }
+}
+
+/** One fact with its value at the end. */
+@Composable
+private fun Fact(icon: ImageVector, title: String, value: String, color: Color = chatLook().muted) = SheetRow(icon, title) {
+    Text(value, color = color, fontSize = 15.sp, lineHeight = 20.sp, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 150.dp))
+}
+
+@Composable
+private fun DrawerPreview(lang: String) = PulseMeshTheme {
+    Column(Modifier.chatBackground(chatLook())) {
+        TelemetryDrawerContent(
+            MeshUiState(appLanguage = lang, txFramesCount = 24, rxFramesCount = 31, pendingDtnCount = 2, realBatteryPercent = 82), {}, {}, {}, {}, {}
         )
     }
 }
 
-@Preview(name = "Telemetry Drawer Practical Dark", showBackground = true)
+@Preview(name = "Connection, English")
 @Composable
-fun PreviewTelemetryDrawerDark() {
-    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
-        Surface(color = LocalPulseTokens.current.palette.surface) {
-            TelemetryDrawerContent(
-                state = MeshUiState(
-                    operatorCallsign = "Alpha-01",
-                    activePeerCount = 3,
-                    txFramesCount = 24,
-                    rxFramesCount = 31,
-                    pendingDtnCount = 2,
-                    realBatteryPercent = 82
-                ),
-                onDismiss = {},
-                onToggleInternetMode = {},
-                onToggleHotspot = {},
-                onOpenRadioLab = {},
-                onOpenConnectHub = {}
-            )
-        }
-    }
-}
+private fun PreviewDrawer() = DrawerPreview("en")
+
+@Preview(name = "Connection, Greek")
+@Composable
+private fun PreviewDrawerGreek() = DrawerPreview("el")

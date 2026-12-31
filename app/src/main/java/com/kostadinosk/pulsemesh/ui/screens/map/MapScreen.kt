@@ -3,7 +3,18 @@
 
 package com.kostadinosk.pulsemesh.ui.screens.map
 
-import com.kostadinosk.pulsemesh.ui.theme.raised
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import com.kostadinosk.pulsemesh.ui.components.LetterAvatar
+import com.kostadinosk.pulsemesh.ui.components.PanelMargin
+import com.kostadinosk.pulsemesh.ui.components.peopleInReach
+import com.kostadinosk.pulsemesh.ui.components.reachText
+import com.kostadinosk.pulsemesh.ui.components.rememberReachClock
+import com.kostadinosk.pulsemesh.ui.theme.glassBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,25 +22,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationSearching
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -47,12 +52,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,34 +89,20 @@ data class MapActions(
     val onImportGpxKml: () -> Unit = {},
     val onExportGpx: () -> Unit = {},
     val onOpenConnectHub: () -> Unit = {},
-    val onOpenConnectionDetails: () -> Unit = {}
+    val onOpenConnectionDetails: () -> Unit = {},
+    val onOpenSos: () -> Unit = {},
+    val onMessage: (MeshNode) -> Unit = {}
 )
 
-/** The title of the Map tab with SOS. Warnings and the link status go under it. */
+/** The map with who is in reach, SOS and its buttons over it, and the sheet with people, pins and location sharing. */
 @Composable
-fun MapTopBar(state: MeshUiState, onOpenSosDrawer: () -> Unit, modifier: Modifier = Modifier) = ChatTypography {
-    val look = chatLook()
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .heightIn(min = 54.dp)
-            .padding(start = 16.dp, end = 12.dp, top = 8.dp)
-            .testTag("map_top_bar"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = tr(state.appLanguage, "Map", "Χάρτης"),
-            color = look.ink, fontWeight = FontWeight.Bold, fontSize = 26.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-        )
-        SosButton(state, onOpenSosDrawer)
-    }
-}
-
-/** The map with its round buttons, and the sheet with people, pins and location sharing. */
-@Composable
-fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions, modifier: Modifier = Modifier) = ChatTypography {
+fun MapScreen(
+    state: MeshUiState,
+    layerStyle: MapLayerStyle,
+    actions: MapActions,
+    modifier: Modifier = Modifier,
+    bluetoothOff: Boolean = false
+) = ChatTypography {
     val look = chatLook()
     val lang = state.appLanguage
     val context = LocalContext.current
@@ -133,6 +122,9 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
         }
     )
 
+    var topHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+
     BoxWithConstraints(modifier = modifier.fillMaxSize().testTag("map_screen")) {
         // The sheet never takes so much that the map is gone. When there is little height (a phone on its
         // side, or warnings above), it goes beside a wide map, and under a narrow one it starts closed.
@@ -140,8 +132,9 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
         val barInset = LocalBarInset.current
         val height = maxHeight - barInset
         val sheetBeside = maxWidth >= 600.dp && height < 480.dp
-        val sheetCollapsible = !sheetBeside && height < 440.dp
-        val listMax = if (sheetBeside || sheetCollapsible) 150.dp else minOf(150.dp, height * 0.2f)
+        // Large text makes the sheet taller, so it starts closed sooner.
+        val sheetCollapsible = !sheetBeside && height < 440.dp * maxOf(1f, density.fontScale * 0.75f)
+        val listMax = if (sheetCollapsible) 150.dp else minOf(132.dp, height * 0.2f)
         val openMax = height * 0.7f
         val sheet: @Composable (Modifier) -> Unit = { sheetModifier ->
             MapBottomSheet(
@@ -151,12 +144,13 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
                     actions.onSelectPeer(node)
                 },
                 onSelectPin = { controller.showPlace(it.latitude, it.longitude) },
-                onDropPin = { controller.dropPinAtCenter() },
+                onMessage = actions.onMessage,
                 onShareLocationNow = actions.onShareLocationNow,
                 onSelectLocationShareMode = actions.onSelectLocationShareMode,
                 onRequestGps = actions.onRequestGps,
                 modifier = sheetModifier,
                 listMaxHeight = listMax,
+                beside = sheetBeside,
                 collapsible = sheetCollapsible,
                 openMaxHeight = openMax
             )
@@ -166,8 +160,8 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
         // Beside the sheet nothing keeps the map's buttons and its attribution clear of the bar, so it ends above it.
         Column(Modifier.weight(1f).fillMaxHeight().padding(bottom = if (sheetBeside) barInset else 0.dp)) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().testTag("map_area")) {
-                // Three buttons on top of each other need this much; otherwise they go side by side.
-                val buttonsInRow = maxHeight < 190.dp
+                // Four buttons on top of each other, under the top row, need this much; otherwise they go side by side.
+                val buttonsInRow = maxHeight < topHeight + 208.dp
                 TacticalMap(
                     userLat = state.userLatitude,
                     userLon = state.userLongitude,
@@ -202,17 +196,18 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
                     externalRulerMode = rulerOn,
                     onRulerModeChanged = { rulerOn = it },
                     controller = controller,
+                    overlayTop = topHeight + 8.dp,
                     modifier = Modifier.fillMaxSize()
                 )
 
                 val buttons: @Composable () -> Unit = {
-                    RoundButton(
+                    MapButton(
                         icon = if (state.isGpsLocked) Icons.Default.MyLocation else Icons.Default.LocationSearching,
                         label = tr(lang, "Center on me", "Κεντράρισμα σε εμένα"),
                         tag = "map_center_gps_button"
                     ) { controller.centerOnMe() }
                     Box {
-                        RoundButton(Icons.Default.Layers, tr(lang, "Map Style", "Στυλ χάρτη"), "map_quick_layer_pill") { showLayers = true }
+                        MapButton(Icons.Default.Layers, tr(lang, "Map Style", "Στυλ χάρτη"), "map_quick_layer_pill") { showLayers = true }
                         DropdownMenu(expanded = showLayers, onDismissRequest = { showLayers = false }) {
                             MapLayerStyle.entries.forEach { style ->
                                 MenuRow(layerName(style), "map_sheet_layer_${style.name.lowercase()}", checked = style == layerStyle) {
@@ -222,8 +217,9 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
                             }
                         }
                     }
+                    MapButton(Icons.Default.Add, tr(lang, "Drop a pin", "Νέο σημείο"), "map_drop_waypoint_button") { controller.dropPinAtCenter() }
                     Box {
-                        RoundButton(Icons.Default.MoreHoriz, tr(lang, "More map tools", "Περισσότερα εργαλεία χάρτη"), "map_more_button") { showMenu = true }
+                        MapButton(Icons.Default.MoreVert, tr(lang, "More map tools", "Περισσότερα εργαλεία χάρτη"), "map_more_button") { showMenu = true }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             fun run(action: () -> Unit): () -> Unit = { showMenu = false; action() }
                             Text(
@@ -238,7 +234,6 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
                             // Zooming keeps the menu open, so it can be pressed again.
                             MenuRow(tr(lang, "Zoom In", "Μεγέθυνση"), "map_zoom_in_button") { controller.zoomIn() }
                             MenuRow(tr(lang, "Zoom Out", "Σμίκρυνση"), "map_zoom_out_button") { controller.zoomOut() }
-                            MenuRow(tr(lang, "Drop a pin", "Νέο σημείο"), "map_drop_waypoint_button", onClick = run { controller.dropPinAtCenter() })
                             MenuRow(tr(lang, "Measure distance", "Μέτρηση απόστασης"), "map_ruler_toggle", checked = rulerOn, onClick = run { rulerOn = !rulerOn })
                             MenuRow(tr(lang, "Turn map with my heading", "Περιστροφή χάρτη με την πορεία μου"), "map_compass_rotate_toggle", checked = headingUp, onClick = run { headingUp = !headingUp })
                             MenuRow(tr(lang, "Ping nearby phones", "Σήμα στα κοντινά τηλέφωνα"), "map_ping_button", onClick = run(actions.onShareLocationNow))
@@ -254,11 +249,31 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
                         }
                     }
                 }
-                val atTopEnd = Modifier.align(Alignment.TopEnd).padding(12.dp)
-                if (buttonsInRow) {
-                    Row(atTopEnd, horizontalArrangement = Arrangement.spacedBy(10.dp)) { buttons() }
-                } else {
-                    Column(atTopEnd, verticalArrangement = Arrangement.spacedBy(10.dp)) { buttons() }
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { topHeight = with(density) { it.height.toDp() } }
+                            .padding(start = PanelMargin, end = PanelMargin, top = 6.dp)
+                            .testTag("map_top_bar"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            ReachPill(state, bluetoothOff, actions.onOpenConnectionDetails)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        SosButton(state, actions.onOpenSos)
+                    }
+                    // One pill holds the map's buttons, with a line between them.
+                    val pill = Modifier
+                        .align(Alignment.End)
+                        .padding(end = PanelMargin, top = 10.dp)
+                        .glassBar(look, look.barShape)
+                    if (buttonsInRow) {
+                        Row(pill) { buttons() }
+                    } else {
+                        Column(pill.width(48.dp)) { buttons() }
+                    }
                 }
 
                 if (rulerOn) {
@@ -296,17 +311,49 @@ fun MapScreen(state: MeshUiState, layerStyle: MapLayerStyle, actions: MapActions
     }
 }
 
+/** Who is in reach, over the map. It opens the connection details. */
 @Composable
-private fun RoundButton(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+private fun ReachPill(state: MeshUiState, bluetoothOff: Boolean, onOpen: () -> Unit) {
     val look = chatLook()
-    IconButton(
-        onClick = onClick,
+    val lang = state.appLanguage
+    val clock = rememberReachClock()
+    val people = remember(state.nodes, clock, bluetoothOff) {
+        peopleInReach(state, maxOf(clock, System.currentTimeMillis()), bluetoothOff)
+    }
+    Row(
         modifier = Modifier
-            .size(48.dp)
-            .raised(look.opaque(), tint = look.opaque().nav)
-            .testTag(tag)
+            .glassBar(look, look.barShape)
+            .clickable(
+                role = Role.Button, onClick = onOpen,
+                onClickLabel = tr(lang, "open connection details", "άνοιγμα στοιχείων σύνδεσης")
+            )
+            .testTag("map_reach_pill")
+            .heightIn(min = 48.dp)
+            .padding(start = if (people.isEmpty()) 16.dp else 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = label, tint = look.ink, modifier = Modifier.size(22.dp))
+        if (people.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy((-11).dp)) {
+                people.take(3).forEach { person ->
+                    Box(Modifier.clip(look.avatarShape).background(look.ring).padding(2.dp)) {
+                        LetterAvatar(person.callsign, personColor(person.id), 30.dp)
+                    }
+                }
+            }
+            Spacer(Modifier.width(9.dp))
+        }
+        Text(
+            text = if (people.isEmpty()) reachText(0, lang) else tr(lang, "${people.size} in reach", "${people.size} σε εμβέλεια"),
+            color = look.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+/** One button of the pill. */
+@Composable
+private fun MapButton(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(tag)) {
+        Icon(icon, contentDescription = label, tint = chatLook().ink, modifier = Modifier.size(23.dp))
     }
 }
 

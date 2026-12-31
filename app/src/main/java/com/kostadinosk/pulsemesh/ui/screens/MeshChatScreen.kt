@@ -3,77 +3,112 @@
 
 package com.kostadinosk.pulsemesh.ui.screens
 
-import com.kostadinosk.pulsemesh.ui.theme.DepthButton as Button
-import com.kostadinosk.pulsemesh.ui.theme.raised
-import com.kostadinosk.pulsemesh.ui.theme.glossy
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
-import com.kostadinosk.pulsemesh.ui.screens.chat.ChatListState
-import com.kostadinosk.pulsemesh.ui.screens.chat.NewChatButton
-import com.kostadinosk.pulsemesh.ui.theme.glassBar
-import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.ArrowBackIos
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GppMaybe
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.ManageAccounts
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import com.kostadinosk.pulsemesh.model.KeyNotice
-import com.kostadinosk.pulsemesh.ui.components.KeyChangeNotice
-import com.kostadinosk.pulsemesh.viewmodel.unknownContactText
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
-import com.kostadinosk.pulsemesh.model.GroupRequest
-import com.kostadinosk.pulsemesh.ui.screens.chat.ChatListFilter
-import com.kostadinosk.pulsemesh.ui.screens.chat.InConversationSearchBar
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.model.ChatConversation
+import com.kostadinosk.pulsemesh.model.GroupRequest
+import com.kostadinosk.pulsemesh.model.KeyNotice
+import com.kostadinosk.pulsemesh.model.MeshNode
 import com.kostadinosk.pulsemesh.model.MeshPacket
-import com.kostadinosk.pulsemesh.ui.components.AeroGlossBadgeIcon
+import com.kostadinosk.pulsemesh.ui.components.Hairline
+import com.kostadinosk.pulsemesh.ui.components.KeyChangeNotice
+import com.kostadinosk.pulsemesh.ui.components.LetterAvatar
+import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
+import com.kostadinosk.pulsemesh.ui.components.NoticePill
+import com.kostadinosk.pulsemesh.ui.components.Panel
+import com.kostadinosk.pulsemesh.ui.components.PanelGap
+import com.kostadinosk.pulsemesh.ui.components.PanelMargin
+import com.kostadinosk.pulsemesh.ui.components.peopleInReach
+import com.kostadinosk.pulsemesh.ui.components.rememberReachClock
+import com.kostadinosk.pulsemesh.ui.screens.chat.ButtonKind
+import com.kostadinosk.pulsemesh.ui.screens.chat.ChatDialog
+import com.kostadinosk.pulsemesh.ui.screens.chat.ChatField
+import com.kostadinosk.pulsemesh.ui.screens.chat.ChatFilterRow
+import com.kostadinosk.pulsemesh.ui.screens.chat.ChatListFilter
+import com.kostadinosk.pulsemesh.ui.screens.chat.ChatListState
+import com.kostadinosk.pulsemesh.ui.screens.chat.ChatStrip
+import com.kostadinosk.pulsemesh.ui.screens.chat.DialogText
+import com.kostadinosk.pulsemesh.ui.screens.chat.FirstRunGuide
+import com.kostadinosk.pulsemesh.ui.screens.chat.InConversationSearchBar
+import com.kostadinosk.pulsemesh.ui.screens.chat.NewChatButton
+import com.kostadinosk.pulsemesh.ui.screens.chat.QuickStatusDialog
+import com.kostadinosk.pulsemesh.ui.screens.chat.SearchPill
+import com.kostadinosk.pulsemesh.ui.screens.chat.WideButton
+import com.kostadinosk.pulsemesh.ui.screens.chat.deliveryOf
+import com.kostadinosk.pulsemesh.ui.screens.chat.failure
+import com.kostadinosk.pulsemesh.ui.screens.chat.reachLine
+import com.kostadinosk.pulsemesh.ui.screens.chat.warning
 import com.kostadinosk.pulsemesh.ui.theme.*
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
+import com.kostadinosk.pulsemesh.viewmodel.unknownContactText
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.*
 
 /** The badge of a file that went without encryption (see MessageBubble). */
 private val PLAIN_FILE_BADGE = Regex(""" \| (NOT ENCRYPTED \| )?FILE [^|]*]$""")
@@ -149,8 +184,12 @@ fun MeshChatScreen(
     onOpenSos: (() -> Unit)? = null,
     onOpenConnectHub: (() -> Unit)? = null,
     /** False when the caller has already painted the chat background behind the bars too. */
-    drawBackground: Boolean = true
+    drawBackground: Boolean = true,
+    /** With Bluetooth off, only people on the same Wi-Fi are in reach. */
+    bluetoothOff: Boolean = false
 ) = ChatTypography {
+    val clock = rememberReachClock()
+    val inReach = remember(state.nodes, clock, bluetoothOff) { peopleInReach(state, maxOf(clock, System.currentTimeMillis()), bluetoothOff) }
     if (state.selectedThreadId == null) {
         ConversationListView(
             state = state,
@@ -173,6 +212,7 @@ fun MeshChatScreen(
             drawBackground = drawBackground,
             chatList = chatList,
             showNewChatButton = showNewChatButton,
+            inReach = inReach,
             modifier = modifier
         )
     } else {
@@ -181,7 +221,6 @@ fun MeshChatScreen(
             threadId = state.selectedThreadId,
             onBackToList = onBackToList,
             onSendMessage = onSendMessage,
-            onBroadcastGpsPin = onBroadcastGpsPin,
             onStartCall = onStartCall,
             onRotateKeys = onRotateKeys,
             onVerifyFingerprint = onVerifyFingerprint,
@@ -225,6 +264,7 @@ fun MeshChatScreen(
             onDeleteMessageForMe = onDeleteMessageForMe,
             onOpenSos = onOpenSos,
             drawBackground = drawBackground,
+            inReach = inReach,
             modifier = modifier
         )
     }
@@ -253,12 +293,10 @@ private fun ConversationListView(
     drawBackground: Boolean = true,
     chatList: ChatListState,
     showNewChatButton: Boolean,
+    inReach: List<MeshNode>,
     modifier: Modifier = Modifier
 ) {
-    val p = LocalPulsePalette.current
     val look = chatLook()
-    val cardShape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero)
-    val btnShape = tacticalButtonShape(state.isSimpleMode, p.isOriginal, p.isAero)
 
     var newGroupName by remember { mutableStateOf("") }
     var manualMemberNodeId by remember { mutableStateOf("") }
@@ -268,7 +306,6 @@ private fun ConversationListView(
     var connectFeedbackText by remember { mutableStateOf("") }
     var connectFeedbackSuccess by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
-    var isQuickStatusExpanded by remember { mutableStateOf(false) }
     var pendingDeleteConversation by remember { mutableStateOf<ChatConversation?>(null) }
 
     val discoveredPeers = remember(state.nodes) {
@@ -300,9 +337,8 @@ private fun ConversationListView(
     val showSearch = chatList.isSearchOpen || state.searchQuery.isNotBlank() || chatList.filter != ChatListFilter.ALL
     val barInset = LocalBarInset.current
 
-    val nearbyNodeIds = remember(state.nodes) {
-        state.nodes.filter { !it.isSelf }.map { it.id }.toSet()
-    }
+    val reachIds = remember(inReach) { inReach.map { reachKey(it.id) }.toSet() }
+    fun isInReach(c: ChatConversation) = !c.isChannel && !c.isGroup && !c.peerNodeId.isNullOrBlank() && reachKey(c.peerNodeId) in reachIds
     val matchingMessageThreadIds = remember(state.packets, state.searchQuery) {
         val q = state.searchQuery.trim().lowercase()
         if (q.isBlank()) emptySet<String>()
@@ -312,7 +348,7 @@ private fun ConversationListView(
             listOf("channel_primary", "dm_${pkt.sourceId}", "dm_${pkt.destId}", pkt.destId)
         }.toSet()
     }
-    val filteredConversations = remember(state.conversations, state.searchQuery, chatList.filter, nearbyNodeIds, matchingMessageThreadIds) {
+    val filteredConversations = remember(state.conversations, state.searchQuery, chatList.filter, reachIds, matchingMessageThreadIds) {
         val queryFiltered = if (state.searchQuery.isBlank()) {
             state.conversations
         } else {
@@ -328,12 +364,11 @@ private fun ConversationListView(
         when (chatList.filter) {
             ChatListFilter.ALL -> queryFiltered
             ChatListFilter.UNREAD -> queryFiltered.filter { it.unreadCount > 0 }
-            ChatListFilter.NEARBY_MESH -> queryFiltered.filter { it.isPinned || (it.peerNodeId != null && nearbyNodeIds.contains(it.peerNodeId)) }
+            ChatListFilter.NEARBY_MESH -> queryFiltered.filter(::isInReach)
             ChatListFilter.GROUPS -> queryFiltered.filter { it.isGroup }
         }
     }
 
-    val pinnedChannels = filteredConversations.filter { it.isPinned && !it.isGroup }
     val groupConversations = filteredConversations.filter { it.isGroup }
     val directMessages = filteredConversations.filter { !it.isPinned && !it.isGroup }
     val showSearchControls = showFilters || chatList.filter != ChatListFilter.ALL
@@ -351,101 +386,51 @@ private fun ConversationListView(
         if (showSearch) Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = PanelMargin, end = PanelMargin, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = {
-                    Text(
-                        com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Search chats and people", "Αναζήτηση συνομιλιών και ατόμων"),
-                        color = look.muted,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = look.muted) },
-                trailingIcon = {
-                    Row {
-                        if (state.searchQuery.isNotBlank()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Clear Search", "Καθαρισμός αναζήτησης"), tint = look.muted)
-                            }
-                        }
-                        IconButton(
-                            onClick = {
-                                if (showSearchControls) {
-                                    showFilters = false
-                                    chatList.filter = ChatListFilter.ALL
-                                } else {
-                                    showFilters = true
-                                }
-                            },
-                            modifier = Modifier.testTag("chat_search_toggle_button")
-                        ) {
-                            Icon(
-                                Icons.Default.FilterList,
-                                contentDescription = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Filter chats", "Φίλτρα συνομιλιών"),
-                                tint = if (showSearchControls) look.accent else look.muted
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = look.accent,
-                    unfocusedBorderColor = look.line,
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedTextColor = look.ink,
-                    unfocusedTextColor = look.ink
-                ),
-                shape = look.shape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .raised(look, border = null)
-                    .focusRequester(searchFocus)
-                    .testTag("chat_search_bar")
-            )
-
-            if (showSearchControls) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val unreadTotal = state.conversations.count { it.unreadCount > 0 }
-                    val nearbyTotal = state.conversations.count { it.isPinned || (it.peerNodeId != null && nearbyNodeIds.contains(it.peerNodeId)) }
-                    ChatListFilter.entries.forEach { filter ->
-                        val isSel = chatList.filter == filter
-                        val suffix = when (filter) {
-                            ChatListFilter.UNREAD -> if (unreadTotal > 0) " ($unreadTotal)" else ""
-                            ChatListFilter.NEARBY_MESH -> if (nearbyTotal > 0) " ($nearbyTotal)" else ""
-                            else -> ""
-                        }
-                        Surface(
-                            color = if (isSel) p.emerald.copy(alpha = 0.18f) else p.surfaceVariant,
-                            shape = RoundedCornerShape(50),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) p.emerald else p.border),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable { chatList.filter = filter }
-                                .testTag("chat_filter_${filter.name.lowercase()}")
-                        ) {
-                            Text(
-                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, filter.labelEn, filter.labelEl) + suffix,
-                                color = if (isSel) p.emerald else p.textSecondary,
-                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                            )
-                        }
+            SearchPill(
+                query = state.searchQuery,
+                onQueryChange = onSearchQueryChange,
+                hint = tr(state.appLanguage, "Search chats and people", "Αναζήτηση συνομιλιών και ατόμων"),
+                fieldModifier = Modifier.focusRequester(searchFocus).testTag("chat_search_bar")
+            ) {
+                if (state.searchQuery.isNotBlank()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Clear search", "Καθαρισμός αναζήτησης"), tint = look.muted)
                     }
                 }
+                IconButton(
+                    onClick = {
+                        if (showSearchControls) {
+                            showFilters = false
+                            chatList.filter = ChatListFilter.ALL
+                        } else {
+                            showFilters = true
+                        }
+                    },
+                    modifier = Modifier.testTag("chat_search_toggle_button")
+                ) {
+                    Icon(
+                        Icons.Default.FilterList,
+                        contentDescription = tr(state.appLanguage, "Filter chats", "Φίλτρα συνομιλιών"),
+                        tint = if (showSearchControls) look.accent else look.muted
+                    )
+                }
             }
+
+            if (showSearchControls) ChatFilterRow(
+                selected = chatList.filter,
+                onSelect = { chatList.filter = it },
+                count = { filter ->
+                    when (filter) {
+                        ChatListFilter.UNREAD -> state.conversations.count { it.unreadCount > 0 }
+                        ChatListFilter.NEARBY_MESH -> state.conversations.count(::isInReach)
+                        else -> 0
+                    }
+                },
+                appLanguage = state.appLanguage
+            )
         }
 
         LazyColumn(
@@ -455,7 +440,7 @@ private fun ConversationListView(
             contentPadding = PaddingValues(top = 4.dp, bottom = if (showNewChatButton) 96.dp else maxOf(barInset, 16.dp))
         ) {
             items(state.groupRequests, key = { "request_${it.group.groupId}_${it.senderId}" }) { request ->
-                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Box(modifier = Modifier.padding(start = PanelMargin, end = PanelMargin, bottom = PanelGap)) {
                     com.kostadinosk.pulsemesh.ui.screens.chat.GroupRequestCard(
                         request = request,
                         language = state.appLanguage,
@@ -466,7 +451,7 @@ private fun ConversationListView(
             }
             val gone = state.meshGroups.flatMap { group -> group.log.seemsGone.map { group to it } }
             items(gone, key = { "left_${it.first.groupId}_${it.second}" }) { (group, member) ->
-                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Box(modifier = Modifier.padding(start = PanelMargin, end = PanelMargin, bottom = PanelGap)) {
                     com.kostadinosk.pulsemesh.ui.screens.chat.GroupLeaveCard(
                         groupName = group.groupName,
                         memberId = member,
@@ -477,196 +462,63 @@ private fun ConversationListView(
                 }
             }
 
-            items(everyoneFirst, key = { it.threadId }) { convo ->
+            itemsIndexed(everyoneFirst, key = { _, convo -> convo.threadId }) { index, convo ->
                 ConversationItemCard(
                     conversation = convo,
                     name = chatName(convo, state.conversations, state.appLanguage),
                     language = state.appLanguage,
                     onClick = { onSelectThread(convo.threadId) },
-                    onDeleteClick = { pendingDeleteConversation = convo }
+                    onDeleteClick = { pendingDeleteConversation = convo },
+                    first = index == 0,
+                    last = index == everyoneFirst.lastIndex,
+                    inReach = isInReach(convo)
                 )
             }
+            if (everyoneFirst.isEmpty() && state.conversations.isNotEmpty()) item(key = "nothing_found") {
+                Box(Modifier.fillMaxWidth().padding(horizontal = PanelMargin), contentAlignment = Alignment.Center) {
+                    NoticePill(null, look.muted, tr(state.appLanguage, "No chats found", "Δεν βρέθηκαν συνομιλίες"))
+                }
+            }
 
-            if (state.showFirstRunGuide && state.searchQuery.isBlank()) {
+            val showGuide = state.showFirstRunGuide && state.searchQuery.isBlank()
+            if (showGuide) {
                 item(key = "first_run_guide") {
-                    val hasSentMessage = state.packets.any { !it.isIncoming && it.type == com.kostadinosk.pulsemesh.model.PacketType.TEXT }
-                    val hasContact = directMessages.isNotEmpty() || groupConversations.isNotEmpty()
-                    Box(modifier = Modifier.padding(horizontal = 12.dp)) { FirstRunGuideCard(
+                    FirstRunGuide(
                         language = state.appLanguage,
                         callsign = state.operatorCallsign,
-                        hasContact = hasContact,
-                        hasSentMessage = hasSentMessage,
+                        hasContact = directMessages.isNotEmpty() || groupConversations.isNotEmpty(),
+                        hasSentMessage = state.packets.any { !it.isIncoming && it.type == com.kostadinosk.pulsemesh.model.PacketType.TEXT } ||
+                            state.conversations.any { it.lastPacket?.isIncoming == false },
                         onAddContact = { chatList.isAddingByUsername = true },
-                        onDismiss = onDismissFirstRunGuide
-                    ) }
+                        onDismiss = onDismissFirstRunGuide,
+                        modifier = Modifier.padding(start = PanelMargin, end = PanelMargin, top = PanelGap)
+                    )
                 }
             }
 
-            // Single concise empty-state hint when no direct/group chats exist yet
-            if (directMessages.isEmpty() && groupConversations.isEmpty() && state.searchQuery.isBlank()) {
+            // Nobody to write to yet, and the steps are closed.
+            if (!showGuide && directMessages.isEmpty() && groupConversations.isEmpty() && state.searchQuery.isBlank() && chatList.filter == ChatListFilter.ALL) {
                 item(key = "empty_peer_quick_connect") {
-                    Surface(
-                        color = p.card,
-                        shape = cardShape,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .testTag("chat_zero_peer_connect_card")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
+                    Panel(Modifier.padding(start = PanelMargin, end = PanelMargin, top = PanelGap).testTag("chat_zero_peer_connect_card")) {
+                        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
+                                tr(state.appLanguage, "No private chats yet", "Δεν υπάρχουν ιδιωτικές συνομιλίες ακόμα"),
+                                color = look.ink, fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                tr(
                                     state.appLanguage,
-                                    "No direct chats yet",
-                                    "Δεν υπάρχουν ιδιωτικές συνομιλίες ακόμα"
+                                    "Phones near you appear by themselves. For a friend far away, start a new chat.",
+                                    "Τα κινητά κοντά σας εμφανίζονται μόνα τους. Για φίλο μακριά, ξεκινήστε νέα συνομιλία."
                                 ),
-                                color = p.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
+                                color = look.muted, fontSize = 14.5.sp, lineHeight = 20.sp
                             )
-                            Text(
-                                text = com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                                    state.appLanguage,
-                                    "Nearby phones appear automatically over Bluetooth & Wi-Fi. Tap New chat to message a friend anywhere.",
-                                    "Κοντινά τηλέφωνα εμφανίζονται αυτόματα μέσω Bluetooth & Wi-Fi. Πατήστε Νέα συνομιλία για φίλους σε απόσταση."
-                                ),
-                                color = p.textSecondary,
-                                fontSize = 12.sp
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            FlowRow(
+                                modifier = Modifier.padding(top = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = onBroadcastGpsPin,
-                                    shape = RoundedCornerShape(20.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier.testTag("ping_mesh_now_button")
-                                ) {
-                                    Icon(Icons.Default.Sensors, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Scan Nearby", "Σάρωση"),
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = onOpenWebPortal,
-                                    shape = RoundedCornerShape(20.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "iPhone / Web",
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Collapsible Quick Status (kept 1 tap away without cluttering the chat list)
-            item(key = "quick_status_strip") {
-                val isGreek = state.appLanguage == "el"
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        onClick = { isQuickStatusExpanded = !isQuickStatusExpanded },
-                        color = Color.Transparent,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.raised(chatLook(), RoundedCornerShape(20.dp)).testTag("quick_status_expand_toggle")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isQuickStatusExpanded) Icons.Default.ExpandLess else Icons.Default.Bolt,
-                                contentDescription = null,
-                                tint = p.textSecondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = tr(state.appLanguage, "Quick Status", "Ταχεία Κατάσταση"),
-                                color = p.textSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-
-                    if (isQuickStatusExpanded) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                onClick = onToggleQuickStatusVoice,
-                                color = if (state.quickStatusVoiceEnabled) p.emeraldDim else p.surfaceVariant,
-                                shape = RoundedCornerShape(16.dp),
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    if (state.quickStatusVoiceEnabled) p.emerald else p.border
-                                ),
-                                modifier = Modifier.testTag("quick_status_voice_toggle")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (state.quickStatusVoiceEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                                        contentDescription = tr(state.appLanguage, "Voice Status Announcement", "Εκφώνηση κατάστασης"),
-                                        tint = if (state.quickStatusVoiceEnabled) p.emerald else p.textMuted,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = if (state.quickStatusVoiceEnabled) tr(state.appLanguage, "Voice On", "Φωνή ON") else tr(state.appLanguage, "Voice", "Φωνή"),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (state.quickStatusVoiceEnabled) p.emerald else p.textSecondary
-                                    )
-                                }
-                            }
-
-                            for (statusCode in com.kostadinosk.pulsemesh.model.QuickStatusCode.entries) {
-                                val isActive = state.lastQuickStatusCode == statusCode.name
-                                val accent = when (statusCode) {
-                                    com.kostadinosk.pulsemesh.model.QuickStatusCode.ALL_OK -> p.emerald
-                                    com.kostadinosk.pulsemesh.model.QuickStatusCode.NEED_HELP -> p.red
-                                    com.kostadinosk.pulsemesh.model.QuickStatusCode.LOW_BATTERY,
-                                    com.kostadinosk.pulsemesh.model.QuickStatusCode.NEED_WATER -> p.amber
-                                    else -> p.cyan
-                                }
-                                Surface(
-                                    onClick = { onSendQuickStatus(statusCode) },
-                                    color = if (isActive) accent.copy(alpha = 0.2f) else p.surfaceVariant,
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isActive) accent else p.border),
-                                    modifier = Modifier.testTag("quick_status_${statusCode.name}")
-                                ) {
-                                    Text(
-                                        text = if (isGreek) statusCode.labelEl else statusCode.labelEn,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = accent,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
+                                WideButton(tr(state.appLanguage, "Search nearby", "Αναζήτηση κοντά"), onBroadcastGpsPin, Modifier.testTag("ping_mesh_now_button"), ButtonKind.PLAIN)
+                                WideButton("iPhone / Web", onOpenWebPortal, Modifier.testTag("chat_open_web_portal"), ButtonKind.PLAIN)
                             }
                         }
                     }
@@ -683,385 +535,163 @@ private fun ConversationListView(
         }
     }
 
-    // Create Multi-Mesh Group Dialog
-    if (chatList.isCreatingGroup) {
-        AlertDialog(
-            onDismissRequest = { chatList.isCreatingGroup = false },
-            containerColor = p.card,
-            shape = RoundedCornerShape(16.dp),
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Groups,
-                        contentDescription = null,
-                        tint = p.cyan,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CREATE MULTI-MESH GROUP", "ΔΗΜΙΟΥΡΓΙΑ ΟΜΑΔΑΣ MESH"),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = p.cyan,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    )
-                }
+    if (chatList.isSendingQuickStatus) {
+        QuickStatusDialog(
+            language = state.appLanguage,
+            voiceOn = state.quickStatusVoiceEnabled,
+            lastCode = state.lastQuickStatusCode,
+            onSend = {
+                onSendQuickStatus(it)
+                chatList.isSendingQuickStatus = false
             },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedTextField(
-                        value = newGroupName,
-                        onValueChange = { newGroupName = it },
-                        label = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Group Name (e.g., Trail Team)", "Όνομα Ομάδας (π.χ. Ομάδα Πεζοπορίας)"), color = p.textSecondary) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.cyan,
-                            unfocusedBorderColor = p.border,
-                            focusedTextColor = p.textPrimary,
-                            unfocusedTextColor = p.textPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("group_name_input")
-                    )
-
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "SELECT PEER NODES TO INCLUDE:", "ΕΠΙΛΟΓΗ ΚΟΜΒΩΝ ΓΙΑ ΣΥΜΜΕΤΟΧΗ:"),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = p.emerald,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    )
-
-                    if (discoveredPeers.isEmpty()) {
-                        Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "No nearby peers discovered yet. You can add peer Node IDs manually below or create the group now.", "Δεν βρέθηκαν κοντινοί κόμβοι ακόμα. Μπορείτε να προσθέσετε Node ID παρακάτω ή να δημιουργήσετε την ομάδα τώρα."),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = p.textSecondary,
-                                fontSize = 11.sp
-                            )
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 200.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            discoveredPeers.forEach { peer ->
-                                val isChecked = selectedMemberIds[peer.id] == true
-                                Surface(
-                                    color = if (isChecked) p.emeraldDim else p.surfaceVariant,
-                                    shape = RoundedCornerShape(6.dp),
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        1.dp,
-                                        if (isChecked) p.emerald else p.border
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            selectedMemberIds[peer.id] = !isChecked
-                                        }
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${peer.callsign} (${peer.id})",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    color = p.textPrimary,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontFamily = FontFamily.Monospace
-                                                )
-                                            )
-                                            Text(
-                                                text = "${peer.lastBlePhy} • ${peer.rssiDbm} dBm",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = p.textSecondary,
-                                                    fontSize = 10.sp,
-                                                    fontFamily = FontFamily.Monospace
-                                                )
-                                            )
-                                        }
-                                        Checkbox(
-                                            checked = isChecked,
-                                            onCheckedChange = { checked ->
-                                                selectedMemberIds[peer.id] = checked
-                                            },
-                                            colors = CheckboxDefaults.colors(
-                                                checkedColor = p.emerald,
-                                                checkmarkColor = if (p.isLight || p.isAero) Color.White else Color.Black
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = manualMemberNodeId,
-                        onValueChange = { manualMemberNodeId = it },
-                        label = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Add more people by ID (comma-separated, optional)", "Προσθήκη ατόμων με ID (με κόμμα, προαιρετικά)"), color = p.textSecondary, fontSize = 11.sp) },
-                        placeholder = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "e.g. 0x9B1C, 0x8C3E", "π.χ. 0x9B1C, 0x8C3E"), fontSize = 11.sp, color = p.textMuted) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.emerald,
-                            unfocusedBorderColor = p.border,
-                            focusedTextColor = p.textPrimary,
-                            unfocusedTextColor = p.textPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("group_manual_members_input")
-                    )
-                }
-            },
-            confirmButton = {
-                val fg = if (p.isLight || p.isAero) Color.White else Color.Black
-                Button(
-                    onClick = {
-                        val chosenPeers = selectedMemberIds.filterValues { it }.keys.toMutableList()
-                        if (manualMemberNodeId.isNotBlank()) {
-                            manualMemberNodeId.split(",")
-                                .map { it.trim() }
-                                .filter { it.isNotBlank() }
-                                .forEach { chosenPeers.add(it) }
-                        }
-                        val finalName = newGroupName.trim().ifBlank { com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Mesh Group", "Ομάδα Mesh") }
-                        onCreateGroup(finalName, chosenPeers.distinct())
-                        chatList.isCreatingGroup = false
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = p.cyan,
-                        contentColor = fg
-                    ),
-                    shape = btnShape,
-                    modifier = Modifier.testTag("confirm_create_group_button")
-                ) {
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CREATE & BROADCAST GROUP", "ΔΗΜΙΟΥΡΓΙΑ & ΕΚΠΟΜΠΗ ΟΜΑΔΑΣ"),
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { chatList.isCreatingGroup = false }) {
-                    Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CANCEL", "ΑΚΥΡΩΣΗ"), color = p.textSecondary)
-                }
-            }
+            onToggleVoice = onToggleQuickStatusVoice,
+            onDismiss = { chatList.isSendingQuickStatus = false }
         )
     }
 
-    // Connect by @Username Dialog for Distant Friends
-    if (chatList.isAddingByUsername) {
-        AlertDialog(
-            onDismissRequest = { chatList.isAddingByUsername = false },
-            containerColor = p.card,
-            shape = RoundedCornerShape(16.dp),
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (p.isAero) {
-                        AeroGlossBadgeIcon(
-                            imageVector = Icons.Default.AlternateEmail,
-                            accentColor = p.cyan,
-                            contentDescription = tr(state.appLanguage, "Connect by Username", "Σύνδεση με username"),
-                            badgeSize = 30.dp,
-                            iconSize = 16.dp,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.AlternateEmail,
-                            contentDescription = null,
-                            tint = p.cyan,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CONNECT BY @USERNAME", "ΣΥΝΔΕΣΗ ΜΕ @USERNAME"),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = p.cyan,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
+    if (chatList.isCreatingGroup) {
+        ChatDialog(
+            title = tr(state.appLanguage, "New group", "Νέα ομάδα"),
+            onDismiss = { chatList.isCreatingGroup = false },
+            dismissText = tr(state.appLanguage, "Cancel", "Ακύρωση"),
+            confirm = {
+                WideButton(tr(state.appLanguage, "Create group", "Δημιουργία ομάδας"), {
+                    val chosenPeers = selectedMemberIds.filterValues { it }.keys + manualMemberNodeId.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    val finalName = newGroupName.trim().ifBlank { tr(state.appLanguage, "Mesh Group", "Ομάδα Mesh") }
+                    onCreateGroup(finalName, chosenPeers.distinct())
+                    chatList.isCreatingGroup = false
+                }, Modifier.testTag("confirm_create_group_button"))
+            }
+        ) {
+            ChatField(
+                newGroupName, { newGroupName = it }, tr(state.appLanguage, "Group name", "Όνομα ομάδας"),
+                Modifier.testTag("group_name_input"), placeholder = tr(state.appLanguage, "Trail team", "Ομάδα πεζοπορίας")
+            )
+            if (discoveredPeers.isEmpty()) {
+                DialogText(
+                    tr(
+                        state.appLanguage, "Nobody was found nearby yet. Add people by ID below, or create the group now and add them later.",
+                        "Δεν βρέθηκε κανείς κοντά ακόμα. Προσθέστε άτομα με ID παρακάτω, ή δημιουργήστε την ομάδα τώρα και προσθέστε τα αργότερα."
                     )
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = if (state.isInternetEnabled) {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Local off-grid chats work without an account. Enter a friend's optional @username (recommended for Hybrid Relay) to open an encrypted chat or enable cross-device recovery.", "Οι τοπικές συνομιλίες εκτός δικτύου λειτουργούν χωρίς λογαριασμό. Εισάγετε @username φίλου (προτείνεται για Hybrid Relay) για άμεση κρυπτογραφημένη συνομιλία.")
-                        } else {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Local off-grid chats work with no @username. Optional @username (recommended): enable Hybrid (+Internet) in Settings or the top bar to reach distant friends.", "Οι τοπικές συνομιλίες λειτουργούν χωρίς @username. Προαιρετικά (προτείνεται): ενεργοποιήστε το Hybrid (+Internet) στις Ρυθμίσεις για μακρινούς φίλους.")
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = p.textSecondary,
-                            fontSize = 11.sp
-                        )
-                    )
-                    OutlinedTextField(
-                        value = connectUsernameInput,
-                        onValueChange = { connectUsernameInput = it.lowercase().replace(" ", "") },
-                        label = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Friend @username (e.g. alex_k)", "Φίλος @username (π.χ. nikos_m)"), color = p.textSecondary) },
-                        prefix = { Text("@", color = p.cyan, fontWeight = FontWeight.Bold) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.cyan,
-                            unfocusedBorderColor = p.border,
-                            focusedTextColor = p.textPrimary,
-                            unfocusedTextColor = p.textPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("username_connect_input")
-                    )
-                    if (connectFeedbackText.isNotBlank()) {
-                        Text(
-                            text = connectFeedbackText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (connectFeedbackSuccess) p.emerald else p.red,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
+                )
+            } else {
+                Text(tr(state.appLanguage, "Who is in it", "Ποιοι συμμετέχουν"), color = look.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Column {
+                    discoveredPeers.forEachIndexed { index, peer ->
+                        if (index > 0) Hairline(48.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(selectedMemberIds[peer.id] == true, role = Role.Checkbox) { selectedMemberIds[peer.id] = it }
+                                .testTag("group_pick_${peer.id}")
+                                .heightIn(min = 56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            LetterAvatar(peer.callsign, AvatarColors[Math.floorMod("dm_${peer.id}".hashCode(), AvatarColors.size)], 36.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(peer.callsign, color = look.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Text(peer.id, color = look.muted, fontSize = 13.sp)
+                            }
+                            Checkbox(
+                                checked = selectedMemberIds[peer.id] == true, onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(checkedColor = look.accent, checkmarkColor = look.onAccent, uncheckedColor = look.muted)
                             )
-                        )
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                Button(
+            }
+            ChatField(
+                manualMemberNodeId, { manualMemberNodeId = it }, tr(state.appLanguage, "More people by ID, optional", "Και άλλοι με ID, προαιρετικά"),
+                Modifier.testTag("group_manual_members_input"), placeholder = "0x9B1C, 0x8C3E"
+            )
+        }
+    }
+
+    if (chatList.isAddingByUsername) {
+        ChatDialog(
+            title = tr(state.appLanguage, "Add a person", "Προσθήκη ατόμου"),
+            onDismiss = { chatList.isAddingByUsername = false },
+            dismissText = tr(state.appLanguage, "Cancel", "Ακύρωση"),
+            confirm = {
+                WideButton(
+                    text = if (state.isConnectingByUsername) tr(state.appLanguage, "Searching...", "Αναζήτηση...")
+                    else tr(state.appLanguage, "Find and chat", "Εύρεση και συνομιλία"),
                     onClick = {
                         onConnectByUsername(connectUsernameInput) { ok, msg ->
                             connectFeedbackSuccess = ok
                             connectFeedbackText = msg
-                            if (ok) {
-                                chatList.isAddingByUsername = false
-                            }
+                            if (ok) chatList.isAddingByUsername = false
                         }
                     },
                     enabled = !state.isConnectingByUsername,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = p.cyan,
-                        contentColor = if (p.isLight || p.isAero) Color.White else Color.Black
-                    ),
-                    shape = btnShape,
                     modifier = Modifier.testTag("username_connect_confirm_button")
-                ) {
-                    Text(
-                        text = if (state.isConnectingByUsername) {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "SEARCHING...", "ΑΝΑΖΗΤΗΣΗ...")
-                        } else {
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CONNECT & CHAT", "ΣΥΝΔΕΣΗ & ΣΥΝΟΜΙΛΙΑ")
-                        },
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { chatList.isAddingByUsername = false }) {
-                    Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CANCEL", "ΑΚΥΡΩΣΗ"), color = p.textSecondary)
-                }
+                )
             }
-        )
+        ) {
+            DialogText(
+                if (state.isInternetEnabled) tr(
+                    state.appLanguage, "Type your friend's @username to open an encrypted chat. Phones near you appear by themselves, without a username.",
+                    "Γράψτε το @username του φίλου σας για κρυπτογραφημένη συνομιλία. Τα κινητά κοντά σας εμφανίζονται μόνα τους, χωρίς username."
+                ) else tr(
+                    state.appLanguage, "Phones near you appear by themselves, without a username. To reach a friend far away, turn on the internet in Settings first.",
+                    "Τα κινητά κοντά σας εμφανίζονται μόνα τους, χωρίς username. Για φίλο μακριά, ανοίξτε πρώτα το internet στις Ρυθμίσεις."
+                )
+            )
+            ChatField(
+                connectUsernameInput, { connectUsernameInput = it.lowercase().replace(" ", "") },
+                tr(state.appLanguage, "Their username", "Το username του"), Modifier.testTag("username_connect_input"), prefix = "@"
+            )
+            if (connectFeedbackText.isNotBlank()) DialogText(connectFeedbackText, if (connectFeedbackSuccess) look.ink else look.failure)
+        }
     }
 
     pendingDeleteConversation?.let { target ->
-        val isBuiltInChannel = target.isChannel
-        val isGroupTarget = target.isGroup
-        AlertDialog(
-            onDismissRequest = { pendingDeleteConversation = null },
-            containerColor = p.card,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.testTag("chat_long_press_dialog"),
-            title = {
-                Text(
-                    text = when {
-                        isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear channel messages?", "Εκκαθάριση μηνυμάτων καναλιού;")
-                        isGroupTarget -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & delete group?", "Αποχώρηση & διαγραφή ομάδας;")
-                        else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat?", "Διαγραφή συνομιλίας;")
-                    },
-                    color = p.textPrimary,
-                    fontWeight = FontWeight.Bold
-                )
+        DeleteChatDialog(
+            title = target.title, isChannel = target.isChannel, isGroup = target.isGroup, language = state.appLanguage,
+            modifier = Modifier.testTag("chat_long_press_dialog"), confirmTag = "confirm_delete_chat_button",
+            onDismiss = { pendingDeleteConversation = null }
+        ) {
+            if (target.isGroup) onLeaveAndDeleteGroup(target.groupId ?: target.threadId) else onDeleteThread(target.threadId)
+            pendingDeleteConversation = null
+        }
+    }
+}
+
+/** Node IDs are written with and without "0x". */
+private fun reachKey(id: String) = id.trim().uppercase().removePrefix("0X")
+
+@Composable
+private fun DeleteChatDialog(
+    title: String, isChannel: Boolean, isGroup: Boolean, language: String, confirmTag: String,
+    onDismiss: () -> Unit, modifier: Modifier = Modifier, onConfirm: () -> Unit
+) = ChatDialog(
+    title = when {
+        isChannel -> tr(language, "Clear these messages?", "Εκκαθάριση αυτών των μηνυμάτων;")
+        isGroup -> tr(language, "Leave and delete this group?", "Αποχώρηση και διαγραφή της ομάδας;")
+        else -> tr(language, "Delete this chat?", "Διαγραφή αυτής της συνομιλίας;")
+    },
+    onDismiss = onDismiss,
+    modifier = modifier,
+    dismissText = tr(language, "Cancel", "Ακύρωση"),
+    confirm = {
+        WideButton(
+            when {
+                isChannel -> tr(language, "Clear", "Εκκαθάριση")
+                isGroup -> tr(language, "Leave and delete", "Αποχώρηση και διαγραφή")
+                else -> tr(language, "Delete", "Διαγραφή")
             },
-            text = {
-                Text(
-                    text = when {
-                        isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                            state.appLanguage,
-                            "All messages in \"${target.title}\" will be deleted from this device.",
-                            "Όλα τα μηνύματα στο \"${target.title}\" θα διαγραφούν από αυτή τη συσκευή."
-                        )
-                        isGroupTarget -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                            state.appLanguage,
-                            "Leave \"${target.title}\" and delete all its messages from this device?",
-                            "Αποχώρηση από την ομάδα \"${target.title}\" και διαγραφή όλων των μηνυμάτων;"
-                        )
-                        else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                            state.appLanguage,
-                            "Remove \"${target.title}\" and delete all its messages from this device?",
-                            "Αφαίρεση της συνομιλίας \"${target.title}\" και διαγραφή όλων των μηνυμάτων από αυτή τη συσκευή;"
-                        )
-                    },
-                    color = p.textSecondary,
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (isGroupTarget) {
-                            onLeaveAndDeleteGroup(target.groupId ?: target.threadId)
-                        } else {
-                            onDeleteThread(target.threadId)
-                        }
-                        pendingDeleteConversation = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White),
-                    shape = btnShape,
-                    modifier = Modifier.testTag("confirm_delete_chat_button")
-                ) {
-                    Text(
-                        text = when {
-                            isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear", "Εκκαθάριση")
-                            isGroupTarget -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & Delete", "Αποχώρηση & Διαγραφή")
-                            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete", "Διαγραφή")
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteConversation = null }) {
-                    Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Cancel", "Ακύρωση"), color = p.textSecondary)
-                }
-            }
+            onConfirm, Modifier.testTag(confirmTag), ButtonKind.RED
         )
     }
+) {
+    DialogText(
+        when {
+            isChannel -> tr(language, "All messages in \"$title\" will be deleted from this phone.", "Όλα τα μηνύματα στο \"$title\" θα διαγραφούν από αυτό το κινητό.")
+            isGroup -> tr(language, "You leave \"$title\", and all its messages are deleted from this phone.", "Φεύγετε από την ομάδα \"$title\" και όλα τα μηνύματά της διαγράφονται από αυτό το κινητό.")
+            else -> tr(language, "\"$title\" and all its messages will be deleted from this phone.", "Η συνομιλία \"$title\" και όλα τα μηνύματά της θα διαγραφούν από αυτό το κινητό.")
+        }
+    )
 }
 
 @Composable
@@ -1070,7 +700,6 @@ private fun ConversationThreadView(
     threadId: String,
     onBackToList: () -> Unit,
     onSendMessage: (String) -> Unit,
-    onBroadcastGpsPin: () -> Unit,
     onStartCall: (com.kostadinosk.pulsemesh.model.MeshNode) -> Unit,
     onRotateKeys: () -> Unit,
     onVerifyFingerprint: (String) -> Unit = {},
@@ -1114,6 +743,7 @@ private fun ConversationThreadView(
     onDeleteMessageForMe: (String) -> Unit = {},
     onOpenSos: (() -> Unit)? = null,
     drawBackground: Boolean = true,
+    inReach: List<MeshNode>,
     modifier: Modifier = Modifier
 ) {
     // Intercept back button to return to conversation list
@@ -1128,12 +758,25 @@ private fun ConversationThreadView(
     var showPhotoPickerModal by remember { mutableStateOf(false) }
     var showGroupMgmtDialog by remember { mutableStateOf(false) }
     var showDeleteThreadDialog by remember(threadId) { mutableStateOf(false) }
+    var showSharePosition by remember(threadId) { mutableStateOf(false) }
     var pendingPhotoCaption by remember { mutableStateOf("") }
     var isRecordingVoiceNote by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
     val saveFile = com.kostadinosk.pulsemesh.ui.components.rememberFileSaver(state.appLanguage)
+
+    if (showSharePosition) {
+        com.kostadinosk.pulsemesh.ui.screens.chat.SharePositionDialog(
+            language = state.appLanguage, latitude = state.userLatitude, longitude = state.userLongitude, isFresh = state.isGpsLocked,
+            isPublic = threadId == EVERYONE_THREAD,
+            onSend = {
+                showSharePosition = false
+                onSendMessage(it)
+            },
+            onDismiss = { showSharePosition = false }
+        )
+    }
 
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1177,12 +820,9 @@ private fun ConversationThreadView(
         }
     }
 
-    val p = LocalPulsePalette.current
     val look = chatLook()
-    val btnShape = tacticalButtonShape(state.isSimpleMode, p.isOriginal, p.isAero)
     val currentConvo = state.conversations.find { it.threadId == threadId }
     val threadTitle = currentConvo?.title ?: threadId
-    val isEncrypted = currentConvo?.isEncrypted ?: true
     val isGroup = currentConvo?.isGroup == true
     val isDm = currentConvo != null && !currentConvo.isChannel && !currentConvo.isGroup && !currentConvo.peerNodeId.isNullOrBlank()
 
@@ -1259,215 +899,103 @@ private fun ConversationThreadView(
                 }
             )
         }
-        // A warning about this chat gets the full width under the header and is never cut off.
-        val isWarning = currentConvo?.isKeyChangedWarning == true || (isDm && !dmVerified)
-        val nearby = if (dmPeerNode != null) {
-            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Nearby", "Κοντά")
-        } else {
-            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Not nearby", "Όχι κοντά")
-        }
+        val peerInReach = inReach.find { isDm && reachKey(it.id) == reachKey(dmPeerId) }
         val statusText = when {
-            isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted group · ${currentConvo?.memberIds?.size ?: 0} members", "Κρυπτογραφημένη ομάδα · ${currentConvo?.memberIds?.size ?: 0} μέλη")
-            onlyTheTwo -> nearby
-            isDm && dmVerified -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted", "Κρυπτογραφημένη")
-            isDm -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "End-to-end encrypted · Unknown contact", "Κρυπτογραφημένη · Άγνωστη επαφή")
-            threadId == EVERYONE_THREAD -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Public channel", "Δημόσιο κανάλι")
-            isEncrypted -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Encrypted channel", "Κρυπτογραφημένο κανάλι")
-            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Public mesh channel", "Δημόσιο κανάλι mesh")
-        }
-        val statusLine: @Composable (Modifier) -> Unit = { lineModifier ->
-            Text(
-                text = statusText,
-                color = if (currentConvo?.isKeyChangedWarning == true) p.red else look.muted,
-                fontSize = 12.sp,
-                fontFamily = look.metaFont,
-                modifier = lineModifier
-            )
+            currentConvo == null -> null
+            isGroup -> tr(state.appLanguage, "Encrypted, ${currentConvo.memberIds.size} members", "Κρυπτογραφημένη, ${currentConvo.memberIds.size} μέλη")
+            isDm -> reachLine(peerInReach, state.appLanguage)
+            threadId == EVERYONE_THREAD -> tr(state.appLanguage, "Public chat", "Δημόσια συνομιλία")
+            currentConvo.isEncrypted -> tr(state.appLanguage, "Encrypted channel", "Κρυπτογραφημένο κανάλι")
+            else -> tr(state.appLanguage, "Public channel", "Δημόσιο κανάλι")
         }
         val hasCall = com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR && isDm && dmPeerId.isNotBlank()
         val hasGroupButton = isGroup && !currentConvo?.groupId.isNullOrBlank()
         // Call, group and SOS move to their own line when they would leave the name too little room.
-        val actionsWidth = (if (hasCall) 48.dp else 0.dp) + (if (hasGroupButton) 48.dp else 0.dp) +
-            (if (onOpenSos != null) 60.dp else 0.dp)
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-        val actionsInHeader = screenWidth - 154.dp - actionsWidth >= 96.dp * fontScale
+        val actionsWidth = (if (hasCall) 40.dp else 0.dp) + (if (hasGroupButton) 40.dp else 0.dp) +
+            (if (onOpenSos != null) 24.dp + 32.dp * fontScale else 0.dp)
+        val actionsInHeader = screenWidth - 161.dp - actionsWidth >= 60.dp * fontScale
         val headerActions: @Composable () -> Unit = {
-            if (com.kostadinosk.pulsemesh.BuildConfig.IS_FULL_FLAVOR && isDm && dmPeerId.isNotBlank()) {
-                val peerNode = dmPeerNode
-                    ?: com.kostadinosk.pulsemesh.model.MeshNode(id = dmPeerId, callsign = currentConvo.title)
-                IconButton(onClick = { onStartCall(peerNode) }, modifier = Modifier.testTag("chat_direct_call_button")) {
-                    Icon(Icons.Outlined.Call, contentDescription = tr(state.appLanguage, "Call ${currentConvo.title}", "Κλήση: ${currentConvo.title}"), tint = look.ink)
+            if (hasCall) {
+                val peerNode = dmPeerNode ?: MeshNode(id = dmPeerId, callsign = threadTitle)
+                IconButton(onClick = { onStartCall(peerNode) }, modifier = Modifier.size(40.dp, 48.dp).testTag("chat_direct_call_button")) {
+                    Icon(Icons.Outlined.Call, contentDescription = tr(state.appLanguage, "Call $displayName", "Κλήση: $displayName"), tint = look.ink, modifier = Modifier.size(23.dp))
                 }
             }
-
-            if (isGroup && !currentConvo?.groupId.isNullOrBlank()) {
-                IconButton(onClick = { showGroupMgmtDialog = true }, modifier = Modifier.testTag("chat_group_mgmt_button")) {
-                    Icon(Icons.Default.ManageAccounts, contentDescription = tr(state.appLanguage, "Manage Group", "Διαχείριση ομάδας"), tint = look.ink)
+            if (hasGroupButton) {
+                IconButton(onClick = { showGroupMgmtDialog = true }, modifier = Modifier.size(40.dp, 48.dp).testTag("chat_group_mgmt_button")) {
+                    Icon(Icons.Outlined.ManageAccounts, contentDescription = tr(state.appLanguage, "Manage group", "Διαχείριση ομάδας"), tint = look.ink, modifier = Modifier.size(24.dp))
                 }
             }
-
-            if (onOpenSos != null) {
-                com.kostadinosk.pulsemesh.ui.components.SosButton(
-                    state = state,
-                    onOpenSosDrawer = onOpenSos,
-                    shape = look.shape,
-                    horizontalPadding = 10.dp
-                )
-            }
+            if (onOpenSos != null) com.kostadinosk.pulsemesh.ui.components.SosButton(state = state, onOpenSosDrawer = onOpenSos, horizontalPadding = 11.dp)
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassBar(look, androidx.compose.ui.graphics.RectangleShape)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBackToList, modifier = Modifier.testTag("chat_back_button")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr(state.appLanguage, "Back to Chats", "Πίσω στις συνομιλίες"), tint = look.ink)
-            }
-            ChatAvatar(currentConvo, threadId, displayName, 40.dp, state.appLanguage)
-            Spacer(modifier = Modifier.width(10.dp))
-
-            var showThreadMenu by remember { mutableStateOf(false) }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = displayName,
-                    color = look.ink,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!isWarning) statusLine(Modifier)
-            }
-
-            if (actionsInHeader) headerActions()
-
-            // Menu for search, disappearing messages, GPS pin, Wi-Fi link, safety number and delete
-            Box {
-                IconButton(onClick = { showThreadMenu = true }, modifier = Modifier.testTag("chat_thread_more_button")) {
-                    Icon(Icons.Default.MoreVert, contentDescription = tr(state.appLanguage, "Chat Options", "Επιλογές συνομιλίας"), tint = look.ink)
-                }
-                    val burnLabel = when (activeThreadBurnSec) {
-                        0 -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Disappearing: Off", "Αυτοκαταστροφή: Όχι")
-                        60 -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Disappearing: 1m", "Αυτοκαταστροφή: 1λ")
-                        300 -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Disappearing: 5m", "Αυτοκαταστροφή: 5λ")
-                        3600 -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Disappearing: 1h", "Αυτοκαταστροφή: 1ω")
-                        86400 -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Disappearing: 24h", "Αυτοκαταστροφή: 24ω")
-                        else -> "${com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Disappearing", "Αυτοκαταστροφή")}: ${activeThreadBurnSec}s"
-                    }
-                DropdownMenu(
-                        expanded = showThreadMenu,
-                        onDismissRequest = { showThreadMenu = false }
-                    ) {
-                        if (showWifiConnect) {
-                            DropdownMenuItem(
-                                text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Connect via Wi-Fi", "Σύνδεση μέσω Wi-Fi")) },
-                                leadingIcon = { Icon(Icons.Default.WifiTethering, contentDescription = null) },
-                                modifier = Modifier.testTag("chat_connect_wifi_button"),
-                                onClick = {
-                                    showThreadMenu = false
-                                    connectViaWifi()
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Search messages", "Αναζήτηση μηνυμάτων")) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            modifier = Modifier.testTag("chat_thread_search_toggle"),
-                            onClick = {
-                                showThreadMenu = false
-                                showThreadSearch = !showThreadSearch
-                                if (!showThreadSearch) {
-                                    threadSearchQuery = ""
-                                    onSearchActiveThread("")
-                                }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(burnLabel) },
-                            leadingIcon = { Icon(Icons.Default.Timer, contentDescription = null) },
-                            onClick = {
-                                val opts = listOf(0, 60, 300, 3600, 86400)
-                                val next = opts[(opts.indexOf(activeThreadBurnSec).coerceAtLeast(0) + 1) % opts.size]
-                                onSetThreadBurnTtl(threadId, next)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Share GPS Pin", "Αποστολή Στίγματος GPS")) },
-                            leadingIcon = { Icon(Icons.Default.MyLocation, contentDescription = null) },
-                            onClick = {
-                                showThreadMenu = false
-                                onBroadcastGpsPin()
-                            }
-                        )
-                        if (isDm && dmPeerId.isNotBlank()) {
-                            DropdownMenuItem(
-                                text = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Check safety number", "Έλεγχος αριθμού ασφαλείας")) },
-                                leadingIcon = { Icon(Icons.Default.VerifiedUser, contentDescription = null) },
-                                modifier = Modifier.testTag("chat_safety_number_btn"),
-                                onClick = {
-                                    showThreadMenu = false
-                                    onOpenSafetyNumber(dmPeerId, currentConvo.title)
-                                }
-                            )
-                        }
-                        val isBuiltInChannel = currentConvo?.isChannel == true
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = when {
-                                        isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear messages", "Εκκαθάριση μηνυμάτων")
-                                        isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & delete group", "Αποχώρηση & διαγραφή ομάδας")
-                                        else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat", "Διαγραφή συνομιλίας")
-                                    },
-                                    color = p.red
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = p.red) },
-                            modifier = Modifier.testTag("chat_thread_delete_btn"),
-                            onClick = {
-                                showThreadMenu = false
-                                showDeleteThreadDialog = true
-                            }
-                        )
-                    }
-                }
-        }
-        if (!actionsInHeader && actionsWidth > 0.dp) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp).raised(look, look.headerShape)) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 4.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
-            ) { headerActions() }
-        }
-        if (isWarning) statusLine(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
-
-        if (state.dmSecurityErrorBanner.isNotBlank()) {
-            Surface(
-                color = p.red.copy(alpha = 0.16f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, p.red),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("dm_security_error_banner"),
-                shape = RoundedCornerShape(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = p.red, modifier = Modifier.size(16.dp))
+                IconButton(onClick = onBackToList, modifier = Modifier.size(40.dp, 48.dp).testTag("chat_back_button")) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBackIos, contentDescription = tr(state.appLanguage, "Back to chats", "Πίσω στις συνομιλίες"), tint = look.ink, modifier = Modifier.padding(start = 5.dp).size(20.dp))
+                }
+                ChatAvatar(currentConvo, threadId, displayName, 42.dp, state.appLanguage, showOnline = peerInReach != null)
+                Column(modifier = Modifier.weight(1f).padding(start = 9.dp, end = 2.dp)) {
                     Text(
-                        text = state.dmSecurityErrorBanner,
-                        color = p.red,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        text = displayName, color = look.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() }
+                    )
+                    if (statusText != null) Text(
+                        statusText, color = look.muted, fontSize = 12.5.sp, lineHeight = 16.sp, fontFamily = look.metaFont,
+                        modifier = Modifier.testTag("chat_status_line")
                     )
                 }
+                if (actionsInHeader) headerActions()
+                ThreadMenu(
+                    language = state.appLanguage, burnSeconds = activeThreadBurnSec, isChannel = currentConvo?.isChannel == true, isGroup = isGroup,
+                    onConnectWifi = if (showWifiConnect) connectViaWifi else null,
+                    onSearch = {
+                        showThreadSearch = !showThreadSearch
+                        if (!showThreadSearch) {
+                            threadSearchQuery = ""
+                            onSearchActiveThread("")
+                        }
+                    },
+                    onSetBurn = { onSetThreadBurnTtl(threadId, it) },
+                    onSharePosition = { showSharePosition = true },
+                    onSafetyNumber = if (isDm && dmPeerId.isNotBlank()) ({ onOpenSafetyNumber(dmPeerId, threadTitle) }) else null,
+                    onDelete = { showDeleteThreadDialog = true }
+                )
             }
+            if (!actionsInHeader && actionsWidth > 0.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 10.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) { headerActions() }
+            }
+        }
+        // Warnings about this chat stay on screen while the messages scroll.
+        val pillPlace = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp, vertical = 4.dp)
+        if (isDm && !dmVerified) {
+            Box(
+                pillPlace.clickable(
+                    role = Role.Button, onClickLabel = tr(state.appLanguage, "check safety number", "έλεγχος αριθμού ασφαλείας")
+                ) { onOpenSafetyNumber(dmPeerId, threadTitle) }.testTag("chat_unverified_note")
+            ) {
+                NoticePill(
+                    Icons.Outlined.GppMaybe, look.warning,
+                    tr(state.appLanguage, "Unknown contact. End-to-end encrypted.", "Άγνωστη επαφή. Κρυπτογραφημένη συνομιλία.")
+                )
+            }
+        }
+        if (threadId == EVERYONE_THREAD) {
+            NoticePill(Icons.Outlined.LockOpen, look.warning, everyoneWarning(state.appLanguage), pillPlace.testTag("chat_readers_note"))
+        }
+
+        if (state.dmSecurityErrorBanner.isNotBlank()) {
+            ChatStrip(
+                Icons.Default.ErrorOutline, state.dmSecurityErrorBanner, Modifier.testTag("dm_security_error_banner"),
+                tint = look.failure, maxLines = Int.MAX_VALUE
+            )
         }
 
         KeyChangeNotice(
@@ -1476,119 +1004,26 @@ private fun ConversationThreadView(
             onCheck = { currentConvo?.peerNodeId?.let { onOpenSafetyNumber(it, currentConvo.title) } }
         )
 
-        val readers = when {
-            onlyTheTwo -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Only you and $displayName can read this chat.", "Μόνο εσείς και $displayName μπορείτε να διαβάσετε αυτή τη συνομιλία.")
-            threadId == EVERYONE_THREAD -> everyoneWarning(state.appLanguage)
-            else -> null
-        }
-        if (readers != null) {
+        val onlyYouNote: @Composable (Modifier) -> Unit = { place ->
             Text(
-                text = readers,
-                color = look.ink,
-                fontSize = 13.sp,
+                text = tr(state.appLanguage, "Only you and $displayName can read this chat", "Μόνο εσείς και $displayName μπορείτε να διαβάσετε αυτή τη συνομιλία"),
+                color = look.muted, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(look.bubbleShape)
-                    .raised(look, look.bubbleShape, tint = look.note)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .testTag("chat_readers_note")
+                modifier = place.raised(look, look.barShape).padding(horizontal = 12.dp, vertical = 5.dp).testTag("chat_readers_note")
             )
         }
 
         if (showDeleteThreadDialog) {
-            val isBuiltInChannel = currentConvo?.isChannel == true
-            AlertDialog(
-                onDismissRequest = { showDeleteThreadDialog = false },
-                containerColor = p.card,
-                shape = RoundedCornerShape(16.dp),
-                title = {
-                    Text(
-                        text = when {
-                            isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear channel messages?", "Εκκαθάριση μηνυμάτων καναλιού;")
-                            isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & delete group?", "Αποχώρηση & διαγραφή ομάδας;")
-                            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete chat?", "Διαγραφή συνομιλίας;")
-                        },
-                        color = p.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                text = {
-                    Text(
-                        text = when {
-                            isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                                state.appLanguage,
-                                "All messages in \"$threadTitle\" will be deleted from this device.",
-                                "Όλα τα μηνύματα στο \"$threadTitle\" θα διαγραφούν από αυτή τη συσκευή."
-                            )
-                            isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                                state.appLanguage,
-                                "Leave \"$threadTitle\" and delete all its messages from this device?",
-                                "Αποχώρηση από την ομάδα \"$threadTitle\" και διαγραφή όλων των μηνυμάτων;"
-                            )
-                            else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(
-                                state.appLanguage,
-                                "Remove \"$threadTitle\" and delete all its messages from this device?",
-                                "Αφαίρεση της συνομιλίας \"$threadTitle\" και διαγραφή όλων των μηνυμάτων από αυτή τη συσκευή;"
-                            )
-                        },
-                        color = p.textSecondary,
-                        fontSize = 13.sp
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showDeleteThreadDialog = false
-                            if (isGroup) {
-                                onLeaveAndDeleteGroup(currentConvo?.groupId ?: threadId)
-                            } else {
-                                onDeleteThread(threadId)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = p.red, contentColor = Color.White),
-                        shape = btnShape,
-                        modifier = Modifier.testTag("confirm_delete_thread_button")
-                    ) {
-                        Text(
-                            text = when {
-                                isBuiltInChannel -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Clear", "Εκκαθάριση")
-                                isGroup -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Leave & Delete", "Αποχώρηση & Διαγραφή")
-                                else -> com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Delete", "Διαγραφή")
-                            },
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteThreadDialog = false }) {
-                        Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Cancel", "Ακύρωση"), color = p.textSecondary)
-                    }
-                }
-            )
-        }
-
-        if (pinnedPacket != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(p.surface.copy(alpha = 0.72f))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            DeleteChatDialog(
+                title = threadTitle, isChannel = currentConvo?.isChannel == true, isGroup = isGroup, language = state.appLanguage,
+                confirmTag = "confirm_delete_thread_button", onDismiss = { showDeleteThreadDialog = false }
             ) {
-                Icon(Icons.Default.PushPin, contentDescription = null, tint = p.emerald, modifier = Modifier.size(14.dp))
-                Text(
-                    text = pinnedPacket.content.take(48),
-                    color = p.textPrimary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                showDeleteThreadDialog = false
+                if (isGroup) onLeaveAndDeleteGroup(currentConvo?.groupId ?: threadId) else onDeleteThread(threadId)
             }
         }
+
+        if (pinnedPacket != null) ChatStrip(Icons.Outlined.PushPin, packetPreview(pinnedPacket, state.appLanguage), Modifier.testTag("chat_pinned_strip"))
 
         if (showThreadSearch) {
             val searchScrollScope = rememberCoroutineScope()
@@ -1625,97 +1060,66 @@ private fun ConversationThreadView(
 
         // Messages Feed
         if (filteredPackets.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
             ) {
-                Surface(
-                    color = if (p.isAero) Color.Transparent else p.card,
-                    shape = tacticalCardShape(state.isSimpleMode, p.isOriginal, p.isAero),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, p.border),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aeroGlassPanel(p, cornerRadius = 22.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isEncrypted) Icons.Default.Lock else Icons.Default.Public,
-                            contentDescription = null,
-                            tint = if (isGroup) p.cyan else p.emerald,
-                            modifier = Modifier.size(30.dp)
-                        )
-                        Text(
-                            text = if (isEncrypted) {
-                                com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "ENCRYPTED CHANNEL READY", "ΚΡΥΠΤΟΓΡΑΦΗΜΕΝΟ ΚΑΝΑΛΙ ΕΤΟΙΜΟ")
-                            } else {
-                                com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "PUBLIC MESH CHANNEL READY", "ΔΗΜΟΣΙΟ ΚΑΝΑΛΙ MESH ΕΤΟΙΜΟ")
-                            },
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontFamily = FontFamily.Monospace,
-                                color = p.textPrimary
-                            )
-                        )
-                        Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Send an off-grid text, encrypted photo, or GPS pin below.", "Στείλτε μήνυμα εκτός δικτύου, κρυπτογραφημένη φωτογραφία ή στίγμα GPS παρακάτω."),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = p.textSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp
-                            ),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    }
-                }
+                if (onlyTheTwo) onlyYouNote(Modifier)
+                NoticePill(
+                    null, look.muted,
+                    if (threadSearchQuery.isNotBlank()) tr(state.appLanguage, "No messages found", "Δεν βρέθηκαν μηνύματα")
+                    else tr(state.appLanguage, "No messages yet", "Κανένα μήνυμα ακόμα")
+                )
             }
         } else {
+            val bubbleWidth = ((screenWidth - 32.dp) * 0.78f).coerceIn(200.dp, 480.dp)
             LazyColumn(
                 state = listState,
                 reverseLayout = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_messages"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                items(filteredPackets, key = { it.id }) { packet ->
-                    MessageBubble(
-                        packet = packet,
-                        onPlayVoiceClip = onPlayVoiceClip,
-                        playbackState = state.voiceNotePlaybackState,
-                        onTogglePlayVoiceNote = onTogglePlayVoiceNote,
-                        onSeekVoiceNote = onSeekVoiceNote,
-                        onSetVoiceNoteSpeed = onSetVoiceNoteSpeed,
-                        onCallBackPeer = { peerId, peerName ->
-                            val target = state.nodes.firstOrNull { it.id.equals(peerId, ignoreCase = true) }
-                                ?: com.kostadinosk.pulsemesh.model.MeshNode(id = peerId, callsign = peerName)
-                            onStartCall(target)
-                        },
-                        onRetrySendPacket = onRetrySendPacket,
-                        onReact = { emoji -> onSendReaction(packet.id, emoji) },
-                        appLanguage = state.appLanguage,
-                        onTogglePin = { onTogglePinMessage(threadId, packet.id) },
-                        onStartReply = onStartReply,
-                        onStartEdit = onStartEdit,
-                        onUnsendMessage = onUnsendMessage,
-                        onDeleteMessageForMe = onDeleteMessageForMe,
-                        isChangeWaiting = packet.id in state.pendingChangeIds,
-                        showSender = !isDm,
-                        onSaveFile = { saveFile(packet) }
-                    )
+                // The list runs from the bottom up: index - 1 is the next message, index + 1 the one before.
+                itemsIndexed(filteredPackets, key = { _, packet -> packet.id }) { index, packet ->
+                    val next = filteredPackets.getOrNull(index - 1)?.takeIf { sameRun(packet, it) }
+                    val first = filteredPackets.getOrNull(index + 1)?.let { sameRun(it, packet) } != true
+                    Box(Modifier.padding(top = if (first) 10.dp else 3.dp)) {
+                        MessageBubble(
+                            packet = packet,
+                            onPlayVoiceClip = onPlayVoiceClip,
+                            playbackState = state.voiceNotePlaybackState,
+                            onTogglePlayVoiceNote = onTogglePlayVoiceNote,
+                            onSeekVoiceNote = onSeekVoiceNote,
+                            onSetVoiceNoteSpeed = onSetVoiceNoteSpeed,
+                            onCallBackPeer = { peerId, peerName ->
+                                onStartCall(state.nodes.firstOrNull { it.id.equals(peerId, ignoreCase = true) } ?: MeshNode(id = peerId, callsign = peerName))
+                            },
+                            onRetrySendPacket = onRetrySendPacket,
+                            onReact = { emoji -> onSendReaction(packet.id, emoji) },
+                            appLanguage = state.appLanguage,
+                            onTogglePin = { onTogglePinMessage(threadId, packet.id) },
+                            onStartReply = onStartReply,
+                            onStartEdit = onStartEdit,
+                            onUnsendMessage = onUnsendMessage,
+                            onDeleteMessageForMe = onDeleteMessageForMe,
+                            isChangeWaiting = packet.id in state.pendingChangeIds,
+                            showSender = !isDm,
+                            onSaveFile = { saveFile(packet) },
+                            isLastOfRun = next == null,
+                            isFirstOfRun = first,
+                            showOwnState = next != null && !packet.isIncoming && deliveryOf(packet) != deliveryOf(next),
+                            maxWidth = bubbleWidth
+                        )
+                    }
                 }
-                // The list runs from the bottom up, so this stands above the oldest message.
+                // These stand above the oldest message.
+                if (onlyTheTwo) item(key = "only_you") {
+                    Box(Modifier.fillMaxWidth().padding(bottom = 2.dp), contentAlignment = Alignment.Center) { onlyYouNote(Modifier) }
+                }
                 if (state.hasOlderMessages) item(key = "load_older") {
-                    TextButton(onClick = onLoadOlder, modifier = Modifier.fillMaxWidth().testTag("chat_load_older")) {
-                        Text(tr(state.appLanguage, "Load older messages", "Φόρτωση παλαιότερων μηνυμάτων"), fontSize = 12.sp, color = p.cyan)
+                    Box(Modifier.fillMaxWidth().padding(bottom = 10.dp), contentAlignment = Alignment.Center) {
+                        WideButton(tr(state.appLanguage, "Load older messages", "Φόρτωση παλαιότερων μηνυμάτων"), onLoadOlder, Modifier.testTag("chat_load_older"), ButtonKind.PLAIN)
                     }
                 }
             }
@@ -1725,291 +1129,168 @@ private fun ConversationThreadView(
         if (activeTyping != null) {
             Text(
                 text = tr(state.appLanguage, "${activeTyping.first} is typing...", "${activeTyping.first} πληκτρολογεί..."),
-                color = p.cyan,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 2.dp)
-                    .testTag("chat_typing_indicator")
+                color = look.muted, fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 2.dp).testTag("chat_typing_indicator")
             )
         }
 
-        val activeTransfers = state.fileTransfers.values.filter { it.threadId == threadId }
-        if (activeTransfers.isNotEmpty()) {
-            Column(
+        state.fileTransfers.values.filter { it.threadId == threadId }.forEach { ft ->
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .raised(look)
+                    .testTag("chat_file_attachment_card")
+                    .heightIn(min = 52.dp)
+                    .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                activeTransfers.forEach { ft ->
-                    Surface(
-                        color = p.surfaceVariant,
-                        shape = RoundedCornerShape(8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("chat_file_attachment_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.AttachFile, contentDescription = null, tint = p.cyan, modifier = Modifier.size(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${ft.fileName} (${ft.completedChunks}/${ft.totalChunks})",
-                                    color = p.textPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                LinearProgressIndicator(
-                                    progress = { ft.fraction },
-                                    color = p.emerald,
-                                    trackColor = p.background,
-                                    modifier = Modifier.fillMaxWidth().height(3.dp)
-                                )
-                            }
-                            if (ft.state == com.kostadinosk.pulsemesh.viewmodel.controllers.FileTransferState.PAUSED) {
-                                TextButton(onClick = { onResumeFileTransfer(ft.transferId) }) {
-                                    Text(tr(state.appLanguage, "RESUME", "ΣΥΝΕΧΙΣΗ"), fontSize = 10.sp, color = p.emerald, fontWeight = FontWeight.Bold)
-                                }
-                            } else if (ft.state == com.kostadinosk.pulsemesh.viewmodel.controllers.FileTransferState.ACTIVE) {
-                                TextButton(onClick = { onPauseFileTransfer(ft.transferId) }) {
-                                    Text(tr(state.appLanguage, "PAUSE", "ΠΑΥΣΗ"), fontSize = 10.sp, color = p.amber, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val replyTarget = state.replyingToPacket
-        if (replyTarget != null) {
-            Surface(
-                color = p.surfaceVariant,
-                border = androidx.compose.foundation.BorderStroke(1.dp, p.cyan.copy(alpha = 0.5f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("chat_reply_banner")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Icon(Icons.Default.AttachFile, contentDescription = null, tint = look.accent, modifier = Modifier.size(20.dp))
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = tr(state.appLanguage, "↩ Replying to ${replyTarget.sourceCallsign}: ${replyTarget.content.take(44)}", "↩ Απάντηση σε ${replyTarget.sourceCallsign}: ${replyTarget.content.take(44)}"),
-                        color = p.cyan,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        "${ft.fileName} (${ft.completedChunks}/${ft.totalChunks})", color = look.ink, fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
-                    IconButton(onClick = onClearReply, modifier = Modifier.size(24.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Cancel Reply", "Ακύρωση απάντησης"), tint = p.textMuted, modifier = Modifier.size(14.dp))
+                    LinearProgressIndicator(
+                        progress = { ft.fraction }, color = look.accent, trackColor = look.hairline,
+                        modifier = Modifier.fillMaxWidth().height(4.dp)
+                    )
+                }
+                if (ft.state == com.kostadinosk.pulsemesh.viewmodel.controllers.FileTransferState.PAUSED) {
+                    TextButton(onClick = { onResumeFileTransfer(ft.transferId) }) {
+                        Text(tr(state.appLanguage, "Resume", "Συνέχιση"), color = look.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                } else if (ft.state == com.kostadinosk.pulsemesh.viewmodel.controllers.FileTransferState.ACTIVE) {
+                    TextButton(onClick = { onPauseFileTransfer(ft.transferId) }) {
+                        Text(tr(state.appLanguage, "Pause", "Παύση"), color = look.accent, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
 
-        val editTarget = state.editingPacket
-        if (editTarget != null) {
-            Surface(
-                color = p.surfaceVariant,
-                border = androidx.compose.foundation.BorderStroke(1.dp, p.amber.copy(alpha = 0.6f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("chat_edit_banner")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = tr(state.appLanguage, "✎ Editing: ${editTarget.content.take(44)}", "✎ Επεξεργασία: ${editTarget.content.take(44)}"),
-                        color = p.amber,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = {
-                            onClearEdit()
-                            textInput = ""
-                        },
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = tr(state.appLanguage, "Cancel Edit", "Ακύρωση επεξεργασίας"), tint = p.textMuted, modifier = Modifier.size(14.dp))
-                    }
+        state.replyingToPacket?.let { target ->
+            val who = target.sourceCallsign.removeSuffix(" (Self)")
+            val what = packetPreview(target, state.appLanguage).take(60)
+            ChatStrip(
+                Icons.AutoMirrored.Outlined.Reply,
+                tr(state.appLanguage, "Reply to $who: $what", "Απάντηση σε $who: $what"),
+                Modifier.testTag("chat_reply_banner"),
+                closeLabel = tr(state.appLanguage, "Cancel reply", "Ακύρωση απάντησης"), onClose = onClearReply
+            )
+        }
+        state.editingPacket?.let { target ->
+            ChatStrip(
+                Icons.Outlined.Edit,
+                tr(state.appLanguage, "Editing: ${target.content.take(60)}", "Επεξεργασία: ${target.content.take(60)}"),
+                Modifier.testTag("chat_edit_banner"),
+                closeLabel = tr(state.appLanguage, "Cancel edit", "Ακύρωση επεξεργασίας"),
+                onClose = {
+                    onClearEdit()
+                    textInput = ""
                 }
-            }
+            )
         }
 
-        // Live WhatsApp Voice Note Recording Bar (Hold / Slide-Left-to-Cancel / Slide-Up-to-Lock Hands-Free)
+        // Hold the microphone to record, slide left to cancel, slide up to keep recording without holding.
         val vnRec = state.voiceNoteRecordingState
         if (isRecordingVoiceNote || vnRec.isRecording) {
             val recSec = (vnRec.elapsedMs / 1000L).toInt()
             val recTimerText = "%d:%02d".format(recSec / 60, recSec % 60)
-            Surface(
-                color = p.card,
-                border = androidx.compose.foundation.BorderStroke(1.dp, p.red.copy(alpha = 0.65f)),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .raised(look)
                     .testTag("chat_voice_note_recording_bar")
+                    .heightIn(min = 56.dp)
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                Box(Modifier.size(10.dp).clip(CircleShape).background(look.failure))
+                Text(recTimerText, color = look.ink, fontFamily = look.metaFont, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(
+                    text = if (vnRec.isLocked) tr(state.appLanguage, "Recording, hands free", "Εγγραφή χωρίς κράτημα")
+                    else tr(state.appLanguage, "Slide left to cancel, up to let go", "Σύρετε αριστερά για ακύρωση, πάνω για να αφήσετε"),
+                    color = look.muted, fontSize = 13.5.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f)
+                )
+                if (vnRec.isLocked) {
+                    IconButton(
+                        onClick = {
+                            isRecordingVoiceNote = false
+                            onCancelVoiceNoteRecording()
+                        },
+                        modifier = Modifier.size(48.dp).testTag("voice_note_locked_cancel_btn")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(p.red)
-                        )
-                        Text(
-                            text = recTimerText,
-                            color = p.textPrimary,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            text = if (vnRec.isLocked) {
-                                com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Locked • Hands-free", "Κλειδωμένο")
-                            } else {
-                                com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "< Slide left cancel • ^ Up lock", "< Σύρετε αριστερά ακύρωση")
-                            },
-                            color = p.textSecondary,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = tr(state.appLanguage, "Delete recording", "Διαγραφή εγγραφής"), tint = look.failure)
                     }
-                    if (vnRec.isLocked) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    isRecordingVoiceNote = false
-                                    onCancelVoiceNoteRecording()
-                                },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(p.redDim)
-                                    .testTag("voice_note_locked_cancel_btn")
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = tr(state.appLanguage, "Cancel Voice Note", "Ακύρωση ηχητικού μηνύματος"), tint = p.red, modifier = Modifier.size(18.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .glossy(look, look.barShape)
+                            .clickable(role = Role.Button) {
+                                isRecordingVoiceNote = false
+                                onFinishVoiceNoteRecording()
                             }
-                            IconButton(
-                                onClick = {
-                                    isRecordingVoiceNote = false
-                                    onFinishVoiceNoteRecording()
-                                },
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(p.emerald)
-                                    .testTag("voice_note_locked_send_btn")
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr(state.appLanguage, "Send Voice Note", "Αποστολή ηχητικού μηνύματος"), tint = Color.Black, modifier = Modifier.size(18.dp))
-                            }
-                        }
+                            .testTag("voice_note_locked_send_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr(state.appLanguage, "Send voice message", "Αποστολή φωνητικού μηνύματος"), tint = look.onFill, modifier = Modifier.size(22.dp))
                     }
                 }
             }
         }
 
         if (isUnknownContact) {
-            Text(
-                text = unknownContactText(state.appLanguage),
-                color = p.textPrimary,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                    .padding(16.dp)
-                    .testTag("chat_unknown_contact_notice")
-            )
+            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(bottom = 8.dp)) {
+                ChatStrip(
+                    Icons.Default.ErrorOutline, unknownContactText(state.appLanguage), Modifier.testTag("chat_unknown_contact_notice"),
+                    tint = look.warning, maxLines = Int.MAX_VALUE
+                )
+            }
         }
 
         // Composer: attach, message, hold to record, send
-        if (!isUnknownContact) Surface(
-            color = Color.Transparent,
-            contentColor = look.ink,
+        if (!isUnknownContact) Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassBar(look, androidx.compose.ui.graphics.RectangleShape)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f).raised(look, look.barShape).heightIn(min = 54.dp).padding(horizontal = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Share Photo / Recon Snapshot / File button, and the quick replies
                 IconButton(
                     onClick = {
                         pendingPhotoCaption = textInput
                         showPhotoPickerModal = true
                     },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("chat_attach_photo_button")
+                    modifier = Modifier.size(44.dp, 48.dp).testTag("chat_attach_photo_button")
                 ) {
-                    Icon(Icons.Default.AttachFile, contentDescription = tr(state.appLanguage, "Share Photo in Chat", "Κοινοποίηση φωτογραφίας στη συνομιλία"), tint = look.ink)
+                    Icon(Icons.Outlined.AttachFile, contentDescription = tr(state.appLanguage, "Attach a photo or file", "Επισύναψη φωτογραφίας ή αρχείου"), tint = look.muted, modifier = Modifier.size(23.dp))
                 }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                OutlinedTextField(
+                BasicTextField(
                     value = textInput,
                     onValueChange = {
                         textInput = it
                         onTypingChanged(it.isNotBlank())
                     },
-                    placeholder = {
-                        Text(
-                            com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Message", "Μήνυμα"),
-                            fontSize = 15.sp,
-                            color = look.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("chat_input_field"),
-                    shape = look.shape,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = look.accent,
-                        unfocusedBorderColor = if (look.borderWidth > 0.dp) look.line else Color.Transparent,
-                        focusedContainerColor = look.field,
-                        unfocusedContainerColor = look.field,
-                        focusedTextColor = look.ink,
-                        unfocusedTextColor = look.ink
-                    ),
-                    maxLines = 3
+                    modifier = Modifier.weight(1f).testTag("chat_input_field"),
+                    textStyle = TextStyle(color = look.ink, fontSize = 16.sp, lineHeight = 21.sp),
+                    cursorBrush = SolidColor(look.accent),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    maxLines = 4,
+                    decorationBox = { field ->
+                        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                            if (textInput.isEmpty()) Text(tr(state.appLanguage, "Message", "Μήνυμα"), fontSize = 16.sp, color = look.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            field()
+                        }
+                    }
                 )
-
-                Spacer(modifier = Modifier.width(4.dp))
 
                 val curStartRec by rememberUpdatedState(onStartVoiceNoteRecording)
                 val curLockRec by rememberUpdatedState(onLockVoiceNoteRecording)
@@ -2019,8 +1300,17 @@ private fun ConversationThreadView(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(look.shape)
-                        .background(if (isRecordingVoiceNote || vnRec.isRecording) p.red else Color.Transparent)
+                        .clip(look.buttonShape)
+                        .background(if (isRecordingVoiceNote || vnRec.isRecording) look.red.at(0.5f) else Color.Transparent)
+                        // Holding a finger down is not possible with TalkBack: there one tap records hands free.
+                        .semantics {
+                            role = Role.Button
+                            onClick(tr(state.appLanguage, "record hands free", "εγγραφή χωρίς κράτημα")) {
+                                curStartRec()
+                                curLockRec()
+                                true
+                            }
+                        }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -2060,18 +1350,20 @@ private fun ConversationThreadView(
                         .testTag("chat_voice_note_hold_btn")
                 ) {
                     Icon(
-                        imageVector = if (vnRec.isLocked) Icons.Default.Lock else Icons.Default.Mic,
-                        contentDescription = tr(state.appLanguage, "Hold to record voice note", "Κρατήστε πατημένο για εγγραφή ηχητικού μηνύματος"),
-                        tint = if (isRecordingVoiceNote || vnRec.isRecording) Color.White else look.ink,
+                        imageVector = if (vnRec.isLocked) Icons.Outlined.Lock else Icons.Outlined.Mic,
+                        contentDescription = tr(state.appLanguage, "Hold to record a voice message", "Κρατήστε πατημένο για εγγραφή φωνητικού μηνύματος"),
+                        tint = if (isRecordingVoiceNote || vnRec.isRecording) Color.White else look.muted,
                         modifier = Modifier.size(22.dp)
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.width(4.dp))
-
-                val canSend = textInput.isNotBlank()
-                IconButton(
-                    onClick = {
+            val canSend = textInput.isNotBlank()
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .glossy(look, look.barShape)
+                    .clickable(role = Role.Button) {
                         if (canSend) {
                             val pendingEdit = state.editingPacket
                             if (pendingEdit != null) {
@@ -2086,211 +1378,31 @@ private fun ConversationThreadView(
                                 listState.animateScrollToItem(0)
                             }
                         }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .glossy(look, look.shape)
-                        .testTag("chat_send_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = tr(state.appLanguage, "Send Message", "Αποστολή μηνύματος"),
-                        tint = look.onFill,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                    }
+                    .testTag("chat_send_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = tr(state.appLanguage, "Send message", "Αποστολή μηνύματος"),
+                    tint = look.onFill,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     }
 
     if (showPhotoPickerModal) {
-        val actionFg = if (p.isLight || p.isAero) Color.White else Color.Black
-        AlertDialog(
-            onDismissRequest = { showPhotoPickerModal = false },
-            containerColor = p.card,
-            shape = RoundedCornerShape(16.dp),
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.PhotoCamera,
-                        contentDescription = null,
-                        tint = p.cyan,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "SHARE ENCRYPTED PHOTO", "ΚΟΙΝΟΠΟΙΗΣΗ ΚΡΥΠΤΟΓΡΑΦΗΜΕΝΗΣ ΦΩΤΟΓΡΑΦΙΑΣ"),
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            color = p.cyan,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    )
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Quick replies: one tap sends
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val quickReplies = if (state.appLanguage == "el") {
-                            listOf("Όλα καλά", "Έρχομαι", "Ελήφθη", "Αναμονή")
-                        } else {
-                            listOf("All OK", "On my way", "Copy", "Standby")
-                        }
-                        for (qr in quickReplies) {
-                            AssistChip(
-                                onClick = {
-                                    showPhotoPickerModal = false
-                                    onSendMessage(qr)
-                                },
-                                label = { Text(qr, color = p.textPrimary) }
-                            )
-                        }
-                    }
-                    Text(
-                        text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Photos are automatically compressed into compact encrypted JPEG mesh frames for instant transmission over Bluetooth, Wi-Fi Hotspot, or Hybrid Relay.", "Οι φωτογραφίες συμπιέζονται αυτόματα σε κρυπτογραφημένα καρέ JPEG για άμεση αποστολή μέσω Bluetooth, Wi-Fi Hotspot ή Hybrid Relay."),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = p.textSecondary,
-                            fontSize = 11.sp
-                        )
-                    )
-                    OutlinedTextField(
-                        value = pendingPhotoCaption,
-                        onValueChange = { pendingPhotoCaption = it },
-                        label = { Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "Optional Caption", "Προαιρετική λεζάντα"), color = p.textSecondary, fontSize = 11.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.cyan,
-                            unfocusedBorderColor = p.border,
-                            focusedTextColor = p.textPrimary,
-                            unfocusedTextColor = p.textPrimary
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Button(
-                        onClick = {
-                            showPhotoPickerModal = false
-                            galleryLauncher.launch("image/*")
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = p.emerald,
-                            contentColor = actionFg
-                        ),
-                        shape = btnShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("photo_picker_gallery_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoLibrary,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CHOOSE PHOTO FROM GALLERY", "ΕΠΙΛΟΓΗ ΦΩΤΟΓΡΑΦΙΑΣ ΑΠΟ ΣΥΛΛΟΓΗ"),
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            showPhotoPickerModal = false
-                            cameraLauncher.launch(null)
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = p.cyan,
-                            contentColor = actionFg
-                        ),
-                        shape = btnShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("photo_picker_camera_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CameraAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CAPTURE CAMERA PHOTO", "ΛΗΨΗ ΦΩΤΟΓΡΑΦΙΑΣ ΑΠΟ ΚΑΜΕΡΑ"),
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            showPhotoPickerModal = false
-                            onSendTacticalSnap()
-                        },
-                        border = androidx.compose.foundation.BorderStroke(1.dp, p.amber),
-                        shape = btnShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("photo_picker_tactical_snap_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ScreenshotMonitor,
-                            contentDescription = null,
-                            tint = p.amber,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "SEND TACTICAL RECON CARD", "ΑΠΟΣΤΟΛΗ ΤΑΚΤΙΚΗΣ ΚΑΡΤΑΣ"),
-                            color = p.amber,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            showPhotoPickerModal = false
-                            fileLauncher.launch("*/*")
-                        },
-                        border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald),
-                        shape = btnShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("photo_picker_file_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AttachFile,
-                            contentDescription = null,
-                            tint = p.emerald,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "SEND FILE", "ΑΠΟΣΤΟΛΗ ΑΡΧΕΙΟΥ"),
-                            color = p.emerald,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showPhotoPickerModal = false }) {
-                    Text(com.kostadinosk.pulsemesh.util.AppStrings.tr(state.appLanguage, "CANCEL", "ΑΚΥΡΩΣΗ"), color = p.textSecondary)
-                }
-            }
+        AttachDialog(
+            language = state.appLanguage,
+            caption = pendingPhotoCaption,
+            onCaption = { pendingPhotoCaption = it },
+            onDismiss = { showPhotoPickerModal = false },
+            onQuickReply = onSendMessage,
+            onGallery = { galleryLauncher.launch("image/*") },
+            onCamera = { cameraLauncher.launch(null) },
+            onPositionCard = onSendTacticalSnap,
+            onFile = { fileLauncher.launch("*/*") }
         )
     }
 
@@ -2315,63 +1427,109 @@ private fun ConversationThreadView(
 }
 
 
-/** Three steps for a new person: you have a name, add one contact, send one message. Closes itself for good on "Got it". */
+/** Messages one person sent within five minutes stand together, with one time under the last. A call stands alone. */
+private fun sameRun(earlier: MeshPacket, later: MeshPacket): Boolean =
+    earlier.isIncoming == later.isIncoming && (!earlier.isIncoming || earlier.sourceId == later.sourceId) &&
+        later.timestamp - earlier.timestamp in 0L..300_000L && !isCallEvent(earlier) && !isCallEvent(later)
+
+/** Search, disappearing messages, position, Wi-Fi link, safety number and delete. */
 @Composable
-private fun FirstRunGuideCard(
-    language: String,
-    callsign: String,
-    hasContact: Boolean,
-    hasSentMessage: Boolean,
-    onAddContact: () -> Unit,
-    onDismiss: () -> Unit
+private fun ThreadMenu(
+    language: String, burnSeconds: Int, isChannel: Boolean, isGroup: Boolean,
+    onConnectWifi: (() -> Unit)?, onSearch: () -> Unit, onSetBurn: (Int) -> Unit, onSharePosition: () -> Unit,
+    onSafetyNumber: (() -> Unit)?, onDelete: () -> Unit
 ) {
-    val p = LocalPulsePalette.current
-    fun tr(en: String, el: String) = com.kostadinosk.pulsemesh.util.AppStrings.tr(language, en, el)
-    Surface(
-        color = p.card,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, p.emerald.copy(alpha = 0.6f)),
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("first_run_guide_card")
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tr("Getting started", "Ξεκινώντας"), color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            @Composable
-            fun Step(done: Boolean, title: String, detail: String) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                    Text(if (done) "✓" else "•", color = if (done) p.emerald else p.textMuted, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Column {
-                        Text(title, color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text(detail, color = p.textSecondary, fontSize = 12.sp)
-                    }
-                }
+    val look = chatLook()
+    var open by remember { mutableStateOf(false) }
+    @Composable
+    fun Item(icon: ImageVector, text: String, tag: String, color: Color = Color.Unspecified, keepOpen: Boolean = false, onClick: () -> Unit) = DropdownMenuItem(
+        text = { Text(text, color = color) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = if (color == Color.Unspecified) LocalContentColor.current else color) },
+        modifier = Modifier.testTag(tag),
+        onClick = {
+            if (!keepOpen) open = false
+            onClick()
+        }
+    )
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(36.dp, 48.dp).testTag("chat_thread_more_button")) {
+            Icon(Icons.Default.MoreVert, contentDescription = tr(language, "Chat options", "Επιλογές συνομιλίας"), tint = look.ink)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onConnectWifi != null) Item(Icons.Outlined.WifiTethering, tr(language, "Connect over Wi-Fi", "Σύνδεση μέσω Wi-Fi"), "chat_connect_wifi_button", onClick = onConnectWifi)
+            Item(Icons.Outlined.Search, tr(language, "Search messages", "Αναζήτηση μηνυμάτων"), "chat_thread_search_toggle", onClick = onSearch)
+            val burn = when (burnSeconds) {
+                0 -> tr(language, "off", "όχι")
+                60 -> tr(language, "1 minute", "1 λεπτό")
+                300 -> tr(language, "5 minutes", "5 λεπτά")
+                3600 -> tr(language, "1 hour", "1 ώρα")
+                86400 -> tr(language, "24 hours", "24 ώρες")
+                else -> tr(language, "$burnSeconds seconds", "$burnSeconds δευτερόλεπτα")
             }
-            Step(
-                true,
-                tr("1. You are $callsign", "1. Είστε ο/η $callsign"),
-                tr("This is the name others see. Change it any time in Settings.", "Αυτό είναι το όνομα που βλέπουν οι άλλοι. Αλλάξτε το από τις Ρυθμίσεις.")
-            )
-            Step(
-                hasContact,
-                tr("2. Add one person", "2. Προσθέστε ένα άτομο"),
-                tr("Nearby phones show up by themselves. For a friend far away, tap @ and type their username, or scan their QR code.", "Κοντινά τηλέφωνα εμφανίζονται μόνα τους. Για φίλο μακριά, πατήστε @ και γράψτε το username ή σαρώστε το QR.")
-            )
-            Step(
-                hasSentMessage,
-                tr("3. Say hello", "3. Πείτε γεια"),
-                tr("Open the chat and send a message. It stays on your phone until it can be delivered, and shows WAITING, ON ITS WAY, then RECEIVED.", "Ανοίξτε τη συνομιλία και στείλτε μήνυμα. Μένει στο τηλέφωνό σας μέχρι να παραδοθεί και δείχνει ΑΝΑΜΟΝΗ, ΕΝ ΜΕΣΩ, ΠΑΡΑΔΟΘΗΚΕ.")
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!hasContact) {
-                    Button(onClick = onAddContact, modifier = Modifier.testTag("first_run_add_contact")) {
-                        Text(tr("ADD A PERSON", "ΠΡΟΣΘΗΚΗ ΑΤΟΜΟΥ"), fontSize = 12.sp)
-                    }
-                }
-                TextButton(onClick = onDismiss, modifier = Modifier.testTag("first_run_dismiss")) {
-                    Text(tr("GOT IT", "ΤΟ ΚΑΤΑΛΑΒΑ"), color = p.textMuted, fontSize = 12.sp)
-                }
+            Item(Icons.Outlined.Timer, tr(language, "Disappearing messages: $burn", "Μηνύματα που σβήνονται: $burn"), "chat_disappearing_btn", keepOpen = true) {
+                val steps = listOf(0, 60, 300, 3600, 86400)
+                onSetBurn(steps[(steps.indexOf(burnSeconds).coerceAtLeast(0) + 1) % steps.size])
             }
+            Item(Icons.Outlined.MyLocation, tr(language, "Send my location", "Αποστολή της θέσης μου"), "chat_share_position_btn", onClick = onSharePosition)
+            if (onSafetyNumber != null) Item(Icons.Outlined.VerifiedUser, tr(language, "Check safety number", "Έλεγχος αριθμού ασφαλείας"), "chat_safety_number_btn", onClick = onSafetyNumber)
+            Item(
+                Icons.Outlined.DeleteOutline,
+                when {
+                    isChannel -> tr(language, "Clear messages", "Εκκαθάριση μηνυμάτων")
+                    isGroup -> tr(language, "Leave and delete group", "Αποχώρηση και διαγραφή ομάδας")
+                    else -> tr(language, "Delete chat", "Διαγραφή συνομιλίας")
+                },
+                "chat_thread_delete_btn", look.failure, onClick = onDelete
+            )
         }
     }
+}
+
+/** What can be sent besides text. Every choice closes it. */
+@Composable
+private fun AttachDialog(
+    language: String, caption: String, onCaption: (String) -> Unit, onDismiss: () -> Unit, onQuickReply: (String) -> Unit,
+    onGallery: () -> Unit, onCamera: () -> Unit, onPositionCard: () -> Unit, onFile: () -> Unit
+) = ChatDialog(
+    title = tr(language, "Send", "Αποστολή"),
+    onDismiss = onDismiss,
+    dismissText = tr(language, "Cancel", "Ακύρωση")
+) {
+    val look = chatLook()
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val quickReplies = if (language == "el") listOf("Όλα καλά", "Έρχομαι", "Ελήφθη", "Αναμονή") else listOf("All OK", "On my way", "Copy", "Standby")
+        for (reply in quickReplies) WideButton(reply, {
+            onDismiss()
+            onQuickReply(reply)
+        }, kind = ButtonKind.PLAIN)
+    }
+    @Composable
+    fun Choice(icon: ImageVector, text: String, tag: String, onClick: () -> Unit) = Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) {
+                onDismiss()
+                onClick()
+            }
+            .testTag(tag)
+            .heightIn(min = 54.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = look.accent, modifier = Modifier.size(24.dp))
+        Text(text, color = look.ink, fontSize = 16.5.sp, fontWeight = FontWeight.Medium)
+    }
+    Column {
+        Choice(Icons.Outlined.PhotoLibrary, tr(language, "Photo from the gallery", "Φωτογραφία από τη συλλογή"), "photo_picker_gallery_button", onGallery)
+        Hairline(38.dp)
+        Choice(Icons.Outlined.PhotoCamera, tr(language, "Take a photo", "Λήψη φωτογραφίας"), "photo_picker_camera_button", onCamera)
+        Hairline(38.dp)
+        Choice(Icons.Outlined.AttachFile, tr(language, "File", "Αρχείο"), "photo_picker_file_button", onFile)
+        Hairline(38.dp)
+        Choice(Icons.Outlined.Badge, tr(language, "Card with my status", "Κάρτα με την κατάστασή μου"), "photo_picker_tactical_snap_button", onPositionCard)
+    }
+    ChatField(caption, onCaption, tr(language, "Text under the photo, optional", "Κείμενο κάτω από τη φωτογραφία, προαιρετικά"))
+    DialogText(tr(language, "Photos are made smaller before they are sent.", "Οι φωτογραφίες μικραίνουν πριν σταλούν."))
 }
 
 private val previewChats = listOf(
@@ -2390,12 +1548,27 @@ private fun PreviewChatList() {
     }
 }
 
+@androidx.compose.ui.tooling.preview.Preview(name = "Chat list, Greek", widthDp = 360, heightDp = 720)
+@Composable
+private fun PreviewChatListGreek() {
+    PulseMeshTheme(themeBrightness = com.kostadinosk.pulsemesh.util.ThemeBrightness.LIGHT) {
+        MeshChatScreen(state = MeshUiState(appLanguage = "el", conversations = previewChats), onSendMessage = {}, onBroadcastGpsPin = {})
+    }
+}
+
 @androidx.compose.ui.tooling.preview.Preview(name = "Open chat, Greek", widthDp = 360, heightDp = 720)
 @Composable
-private fun PreviewOpenChatGreek() {
+private fun PreviewOpenChatGreek() = OpenChatPreview("el")
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Open chat, English", widthDp = 360, heightDp = 720)
+@Composable
+private fun PreviewOpenChat() = OpenChatPreview("en")
+
+@Composable
+private fun OpenChatPreview(lang: String) {
     PulseMeshTheme(themeBrightness = com.kostadinosk.pulsemesh.util.ThemeBrightness.DARK) {
         MeshChatScreen(
-            state = MeshUiState(appLanguage = "el", conversations = previewChats, selectedThreadId = "dm_0x1111"),
+            state = MeshUiState(appLanguage = lang, conversations = previewChats, selectedThreadId = "dm_0x1111"),
             onSendMessage = {}, onBroadcastGpsPin = {}, onOpenSos = {}
         )
     }

@@ -304,6 +304,10 @@ class DevicePreferences(context: Context) {
             prefs.edit().putString("mesh_passphrase", stored).apply()
         }
 
+    /** A passphrase someone chose, not the one that every copy of the app has. */
+    val hasTeamPassphrase: Boolean
+        get() = meshPassphrase.let { it.isNotBlank() && it != com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.APP_WIDE_CHANNEL_KEY }
+
     var ecPublicKey: String
         get() = prefs.getString("ec_p256_pub", null)
             ?.takeIf { it.isNotBlank() }
@@ -1463,6 +1467,11 @@ class DevicePreferences(context: Context) {
         }
     }
 
+    private val serverSettings by lazy { com.kostadinosk.pulsemesh.service.servers.ServerSettings(appContext).also { it.guard() } }
+
+    /** The user wants no traffic to the PulseMesh server at all. The stored address stays for when that changes. */
+    val isPulseMeshServerOff: Boolean get() = serverSettings.isPulseMeshServerOff
+
     /**
      * Active user-configured blind relay URL.
      * ZERO silent default operator: returns empty string unless the user explicitly configures
@@ -1470,6 +1479,7 @@ class DevicePreferences(context: Context) {
      */
     var usernameRelayUrl: String
         get() {
+            if (isPulseMeshServerOff) return ""
             val stored = prefs.getString("username_relay_url", "")?.trim()?.trimEnd('/') ?: ""
             return if (stored.isEmpty() || isDefaultRelayUrl(stored)) stored else LEGACY_CLOUDFLARE_RELAY_URL
         }

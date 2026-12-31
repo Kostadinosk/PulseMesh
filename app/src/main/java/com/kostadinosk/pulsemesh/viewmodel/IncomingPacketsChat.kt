@@ -12,6 +12,7 @@ import com.kostadinosk.pulsemesh.model.*
 import com.kostadinosk.pulsemesh.service.ConnectionDoctor
 import com.kostadinosk.pulsemesh.service.PeerKeyPolicy
 import com.kostadinosk.pulsemesh.service.packetCopyKey
+import com.kostadinosk.pulsemesh.service.servers.SERVERS_TRANSPORT
 import com.kostadinosk.pulsemesh.viewmodel.controllers.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -272,7 +273,7 @@ internal fun MeshViewModel.handleChat(c: IncomingPacketContext): Boolean {
     with(c) {
         // What is in this phone's inbox is for it, also under the ID it had when the message was sent.
         val isDirectedToMe = normalizeId(packet.dstNodeId) == normSelf ||
-            (packet.type == "E2EE_DM" && packet.sourceTransport == "HYBRID USERNAME") || (packet.type == "E2EE_DM" && (packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST"))
+            (packet.type == "E2EE_DM" && packet.sourceTransport in setOf("HYBRID USERNAME", SERVERS_TRANSPORT)) || (packet.type == "E2EE_DM" && (packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST"))
         val isEncryptedChannel = packet.dstNodeId == "ENC_TACNET"
         val isPublic = (packet.dstNodeId == "ALL" || packet.dstNodeId == "BROADCAST") && packet.type != "E2EE_DM"
 

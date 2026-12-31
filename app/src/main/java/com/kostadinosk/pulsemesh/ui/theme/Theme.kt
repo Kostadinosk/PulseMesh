@@ -3,15 +3,12 @@
 
 package com.kostadinosk.pulsemesh.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -471,17 +468,8 @@ fun PulseMeshTheme(
     val colorScheme = when (resolvedPreset) {
         ThemePreset.LIQUID_GLASS -> if (isDark) LiquidGlassDarkColorScheme else LiquidGlassLightColorScheme
         ThemePreset.FRUTIGER_AERO -> if (isDark) DarkAeroColorScheme else AeroColorScheme
-        ThemePreset.CLEAN_MESSENGER -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching {
-                    if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-                }.getOrElse {
-                    if (isDark) Material3FallbackDarkColorScheme else Material3FallbackLightColorScheme
-                }
-            } else {
-                if (isDark) Material3FallbackDarkColorScheme else Material3FallbackLightColorScheme
-            }
-        }
+        // The same green on every phone. The colours of the wallpaper made this style look different everywhere.
+        ThemePreset.CLEAN_MESSENGER -> if (isDark) Material3FallbackDarkColorScheme else Material3FallbackLightColorScheme
         ThemePreset.PRACTICAL_TACTICAL, ThemePreset.FIELD_OPS_HUD ->
             if (isDark) TacticalColorScheme else LightTacticalColorScheme
     }
@@ -490,9 +478,8 @@ fun PulseMeshTheme(
         tokens
     } else {
         val fromScheme = paletteFromMaterial3Scheme(colorScheme, isDark = isDark)
-        // The green colours of older phones have no warning colour of their own.
-        val palette = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) fromScheme
-        else fromScheme.copy(amber = tokens.palette.amber, amberDim = tokens.palette.amberDim)
+        // The green colours have no warning colour of their own.
+        val palette = fromScheme.copy(amber = tokens.palette.amber, amberDim = tokens.palette.amberDim)
         tokens.copy(palette = palette)
     }
 

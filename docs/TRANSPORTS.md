@@ -26,6 +26,7 @@
 | **LoRa (Meshtastic / MeshCore Companion)** | 2 to 15+ km (LOS) | 0.3 to 5 kbps (SF/BW dependent) | 1 to 10 s | Very Low (offloaded to external radio) | Android 7.0+ (API 24) via BLE or USB-OTG serial | Private and group messages are end-to-end encrypted; radio headers and public messages are not. | **6** (Long-range off-grid narrowband) | **Production** (hardware accessory) |
 | **Acoustic 50-baud FSK** | 0.3 to 5 m (air-gap) | ~6 bytes/s (50 baud, 20 ms symbols) | ~40 s per 72-byte frame | Low (speaker/mic burst) | Android 7.0+ (API 24), iOS/Desktop Web Audio API | AES-256-GCM with a passphrase the user sets; no default passphrase. | **7** (Air-gap pairing & key verification) | **Experimental** |
 | **Internet Relay (`/v1` HTTP + WS)** | Global (internet) | 1 to 50+ Mbps | 50 to 300 ms | Low (WebSocket) | Any Android / iOS / Desktop with IP connectivity | One relay, the PulseMesh Cloudflare Worker. It can be turned off. See [RELAY_PROTOCOL.md](RELAY_PROTOCOL.md). | **8** (Internet bridge when Hybrid Mode enabled) | **Production** (on in new installs, can be turned off) |
+| **Independent servers (Nostr relays, `wss`)** | Global (internet) | Small messages only (about 44 KB) | Seconds; waits up to 9 days for a phone that is off | Low to medium (one WebSocket per server) | Android 7.0+ (API 24) | Only sealed private messages, their changes and their receipts. See [INDEPENDENT_SERVERS.md](INDEPENDENT_SERVERS.md). | Next to **8** | **New, never tried with a real relay** (off by default) |
 
 ---
 

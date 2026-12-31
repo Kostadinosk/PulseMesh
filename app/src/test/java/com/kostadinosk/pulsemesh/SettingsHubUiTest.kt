@@ -65,12 +65,8 @@ class SettingsHubUiTest {
         compose.onNodeWithText("Search settings").assertExists()
         compose.onNodeWithText("Alpha").assertExists()
         compose.onNodeWithText("@alpha01").assertExists()
-        listOf(
-            "Your name, @username and QR code", "Security and privacy", "App lock, keys, location sharing",
-            "Connections and battery", "Bluetooth, Wi-Fi, internet", "Safety and SOS",
-            "SOS kit, emergency card, check-ins", "Appearance and language", "Updates and backup",
-            "New versions, encrypted backup", "Advanced mode"
-        ).forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("Connections and battery", "Security and privacy", "Safety and SOS", "Appearance and language", "Updates and backup", "Advanced mode")
+            .forEach { compose.onNodeWithText(it).assertExists() }
         compose.onNodeWithText("PulseMesh v${BuildConfig.VERSION_NAME}", substring = true).assertExists()
         compose.onNodeWithTag("privacy_indicator_pill").assertExists()
     }
@@ -81,7 +77,9 @@ class SettingsHubUiTest {
         rows(SettingsDestination.RADIO_LAB).assertCountEquals(0)
         compose.onNodeWithTag("settings_advanced_mode_switch").performScrollTo().performClick()
         SettingsDestination.entries.forEach { dest ->
-            row(dest).performScrollTo().performClick()
+            // Profile opens from the card at the top, which replaced its row.
+            val entry = if (dest == SettingsDestination.PROFILE) compose.onNodeWithTag("settings_profile_card") else row(dest)
+            entry.performScrollTo().performClick()
             assertEquals(dest, opened.last())
             compose.onNodeWithTag("settings_subscreen_${dest.name.lowercase()}").assertExists()
             compose.onNodeWithContentDescription("Emergency SOS", substring = true).assertIsDisplayed()
@@ -99,11 +97,18 @@ class SettingsHubUiTest {
     }
 
     @Test
-    fun connectAndShareIsInTheMenu() {
+    fun connectAndShareIsOnTheProfileCard() {
         show()
-        compose.onNodeWithTag("settings_menu_btn").performClick()
         compose.onNodeWithTag("settings_menu_connect").performClick()
         assertEquals(1, connectHubOpened)
+        assertEquals(emptyList<SettingsDestination?>(), opened)
+    }
+
+    @Test
+    fun searchResultsSayWhatIsInside() {
+        show()
+        compose.onNodeWithTag("settings_home_search_input").performTextInput("lock")
+        compose.onNodeWithText("App lock, keys, location sharing").assertExists()
     }
 
     @Test

@@ -51,7 +51,7 @@ internal class FileTransferLink {
     val groupConfirmations = ConcurrentHashMap<String, Set<String>>()
 }
 
-private const val NEARBY_MS = 2 * 60_000L
+internal const val NEARBY_MS = 2 * 60_000L
 
 /** The radios that the chunks of a file go over: those of who they are for. */
 internal data class FileRoute(val wifi: Boolean, val bluetooth: Boolean) {

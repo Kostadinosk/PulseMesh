@@ -116,6 +116,26 @@ private fun RotateKeysDialogContent(
     )
 }
 
+/** Asks before this phone gets a new key and ID. Without an account there is no passphrase to ask for. */
+@Composable
+fun NewKeysDialog(lang: String, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(AppStrings.tr(lang, "Get a new ID and new keys?", "Νέο ID και νέα κλειδιά;")) },
+    text = {
+        Text(AppStrings.tr(lang,
+            "This cannot be undone. Your contacts will see a new safety number and should verify you again.",
+            "Αυτό δεν αναιρείται. Οι επαφές σας θα δουν νέο αριθμό ασφαλείας και πρέπει να σας επαληθεύσουν ξανά."))
+    },
+    confirmButton = {
+        TextButton(onClick = onConfirm, modifier = Modifier.testTag("new_keys_confirm")) { Text(AppStrings.tr(lang, "Get new keys", "Νέα κλειδιά")) }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text(AppStrings.tr(lang, "Cancel", "Άκυρο")) } }
+)
+
+@Preview(name = "Ask before new keys")
+@Composable
+private fun PreviewNewKeysDialog() = com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme { NewKeysDialog("en", {}, {}) }
+
 /** Another phone changed this account's key: the password gets the new one. */
 @Composable
 fun SignInAgainDialog(lang: String, username: String, onDismiss: () -> Unit) {

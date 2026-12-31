@@ -574,18 +574,7 @@ internal fun SosButton(
 
 @Composable
 private fun GrantButton(state: MeshUiState, onRequestPermissions: () -> Unit) {
-    val tokens = LocalPulseTokens.current
-    Button(
-        onClick = onRequestPermissions,
-        shape = tokens.pillShape,
-        colors = ButtonDefaults.buttonColors(containerColor = tokens.statusWarning, contentColor = Color.Black),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .testTag("top_bar_grant_perms_btn")
-    ) {
-        Text(text = AppStrings.tr(state.appLanguage, "Grant", "Άδειες"), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-    }
+    LinkButton(tr(state.appLanguage, "Allow", "Επιτρέπω"), onRequestPermissions, Modifier.testTag("top_bar_grant_perms_btn"))
 }
 
 @Preview(name = "TopBar Practical Tactical Dark", showBackground = true)

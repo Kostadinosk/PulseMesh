@@ -48,6 +48,11 @@ private val SHADOW_STEPS = listOf(
     -0.72f to 0.05f, -0.54f to 0.09f, -0.36f to 0.13f, -0.18f to 0.16f, 0f to 0.17f, 0.18f to 0.15f, 0.36f to 0.11f, 0.54f to 0.08f, 0.76f to 0.05f
 )
 
+/** A strong, wide shadow over something light, like a dark bar over the map, would show the outlines as rings. */
+private val FINE_SHADOW_STEPS = SHADOW_STEPS.flatMap { (part, weight) ->
+    listOf(-0.06f, 0f, 0.06f).map { part + it to weight / 3 }
+}
+
 /** Far enough past an open side of a panel slice that no corner or shadow end comes back into the row. */
 private val BEYOND = 72.dp
 
@@ -92,7 +97,8 @@ private fun CacheDrawScope.slab(
     val blur = lift.blur.toPx()
     val dy = lift.dy.toPx()
     // Outlines that stay hidden under the surface are not drawn.
-    val shadowSteps = SHADOW_STEPS.filter { (part, _) -> blur * part + dy > 0f && full.minDimension + blur * part * 2 > 0f }
+    val steps = if (lift.shadow.alpha > 0.3f && blur > 12.dp.toPx()) FINE_SHADOW_STEPS else SHADOW_STEPS
+    val shadowSteps = steps.filter { (part, _) -> blur * part + dy > 0f && full.minDimension + blur * part * 2 > 0f }
     val solidEdge = lift.shadow.alpha > 0f && blur == 0f && dy > 0f
     val soft = lift.shadow.alpha > 0f && blur > 0f
     val seeThrough = fill != null && !fill.isOpaque

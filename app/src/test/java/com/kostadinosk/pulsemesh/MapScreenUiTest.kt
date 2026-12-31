@@ -5,6 +5,8 @@ package com.kostadinosk.pulsemesh
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -17,7 +19,6 @@ import com.kostadinosk.pulsemesh.model.TacticalWaypoint
 import com.kostadinosk.pulsemesh.model.WaypointType
 import com.kostadinosk.pulsemesh.ui.screens.map.MapActions
 import com.kostadinosk.pulsemesh.ui.screens.map.MapScreen
-import com.kostadinosk.pulsemesh.ui.screens.map.MapTopBar
 import com.kostadinosk.pulsemesh.ui.screens.map.personLine
 import com.kostadinosk.pulsemesh.ui.screens.map.placeLabel
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
@@ -58,7 +59,8 @@ class MapScreenUiTest {
         onImportGpxKml = { calls += "import" },
         onExportGpx = { calls += "export" },
         onOpenConnectHub = { calls += "hub" },
-        onOpenConnectionDetails = { calls += "details" }
+        onOpenConnectionDetails = { calls += "details" },
+        onMessage = { calls += "message ${it.callsign}" }
     )
 
     private fun show(state: MeshUiState) = compose.setContent {
@@ -84,21 +86,35 @@ class MapScreenUiTest {
     }
 
     @Test
-    fun `the top bar has the title and SOS`() {
-        compose.setContent { PulseMeshTheme { MapTopBar(MeshUiState(appLanguage = "el"), {}) } }
-        compose.onNodeWithText("Χάρτης").assertIsDisplayed()
+    fun `who is in reach and SOS float over the map`() {
+        show(located)
+        compose.onNodeWithText("1 in reach").assertIsDisplayed()
         compose.onNodeWithTag("top_bar_sos_btn").assertIsDisplayed()
+        tap("map_reach_pill")
+        assertEquals(listOf("details"), calls)
+    }
+
+    @Test
+    fun `with nobody in reach the pill says so`() {
+        show(located.copy(nodes = emptyList(), appLanguage = "el"))
+        compose.onNodeWithText("Κανείς σε εμβέλεια ακόμα").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the chat button of a person opens a message to them`() {
+        show(located)
+        tap("map_message_0xA1B2")
+        assertEquals(listOf("message Maria"), calls)
     }
 
     @Test
     fun `round buttons, sheet and share button are on screen`() {
         show(located)
         listOf("map_center_gps_button", "map_quick_layer_pill", "map_more_button", "map_3state_bottom_sheet",
-            "map_tab_people", "map_location_share_selector", "map_share_location_button").forEach {
+            "map_location_share_selector", "map_share_location_button").forEach {
             compose.onNodeWithTag(it).assertIsDisplayed()
         }
-        compose.onNodeWithTag("map_tab_people").assertIsSelected()
-        compose.onNodeWithText("354 m", substring = true).assertExists()
+        compose.onNodeWithText("354 m north, heard just now").assertExists()
         compose.onNodeWithText("Location sharing: Exact").assertExists()
         tap("map_person_0xA1B2")
         tap("map_share_location_button")
@@ -106,10 +122,11 @@ class MapScreenUiTest {
     }
 
     @Test
-    fun `with sharing off the button asks for a choice and sends nothing`() {
+    fun `with sharing off the row asks for a choice and nothing can be sent`() {
         show(located.copy(locationShareMode = LocationShareMode.OFF))
         compose.onNodeWithText("Location sharing: Off").assertExists()
-        tap("map_share_location_button")
+        compose.onNodeWithTag("map_share_location_button").assertDoesNotExist()
+        tap("map_location_share_selector")
         assertEquals(emptyList<String>(), calls)
         compose.onNodeWithTag("map_loc_mode_off").assertIsSelected()
         tap("map_loc_mode_coarse")
@@ -126,13 +143,11 @@ class MapScreenUiTest {
     }
 
     @Test
-    fun `the pins tab lists pins and drops one`() {
+    fun `pins are listed under the people, and the plus button drops one`() {
         show(located.copy(waypoints = listOf(TacticalWaypoint("w1", "North gate", WaypointType.RALLY, 37.99, 23.73, "Nikos", 0L, ""))))
-        tap("map_tab_pins")
-        compose.onNodeWithTag("map_tab_pins").assertIsSelected()
+        compose.onNodeWithTag("map_sheet_list").performScrollToNode(hasTestTag("map_pin_w1"))
         compose.onNodeWithText("North gate").assertExists()
-        compose.onNodeWithTag("map_sheet_list").assertExists()
-        tapAndExpectDialog("map_sheet_drop_pin")
+        tapAndExpectDialog("map_drop_waypoint_button")
     }
 
     @Test
@@ -146,9 +161,6 @@ class MapScreenUiTest {
         compose.onNodeWithTag("map_ruler_chip").assertIsDisplayed()
         tap("map_ruler_chip")
         compose.onNodeWithTag("map_ruler_chip").assertDoesNotExist()
-
-        tap("map_more_button")
-        tapAndExpectDialog("map_drop_waypoint_button")
     }
 
     @Test
@@ -179,13 +191,13 @@ class MapScreenUiTest {
     fun `distances come only from real positions`() {
         assertNull(placeLabel("en", null, null, 37.98, 23.72))
         assertNull(placeLabel("en", 37.98, 23.72, 0.0, 0.0))
-        assertEquals("about 1.1 km, north", placeLabel("en", 37.98, 23.72, 37.99, 23.72))
+        assertEquals("about 1.1 km north", placeLabel("en", 37.98, 23.72, 37.99, 23.72))
         val now = System.currentTimeMillis()
-        assertEquals("No location · nearby", personLine("en", 37.98, 23.72, maria.copy(latitude = 0.0, longitude = 0.0, lastSeenMs = now), now))
+        assertEquals("No location, heard just now", personLine("en", 37.98, 23.72, maria.copy(latitude = 0.0, longitude = 0.0, lastSeenMs = now), now))
         assertEquals(
-            "No location · last heard 5 min ago",
+            "No location, heard 5 minutes ago",
             personLine("en", 37.98, 23.72, maria.copy(latitude = 0.0, longitude = 0.0, lastSeenMs = now - 300_000), now)
         )
-        assertEquals("No location", personLine("en", 37.98, 23.72, maria.copy(latitude = 0.0, longitude = 0.0, transports = setOf("RELAY"), lastSeenMs = now), now))
+        assertEquals("No location, heard just now", personLine("en", 37.98, 23.72, maria.copy(latitude = 0.0, longitude = 0.0, transports = setOf("RELAY"), lastSeenMs = now), now))
     }
 }

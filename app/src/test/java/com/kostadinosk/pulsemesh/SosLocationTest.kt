@@ -997,6 +997,48 @@ class SosLocationTest {
         assertEquals(listOf("SOS-BEEF"), pins(vm))
     }
 
+    private fun later(ms: Long) = Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+
+    @Test
+    fun `an SOS goes out again unchanged until it is stopped, then its clear does for a while`() {
+        val vm = newViewModel()
+        vm.setManualGpsLocation(40.0, 22.0)
+        val sent = capture(vm)
+        vm.toggleSosBeacon()
+        idle()
+        later(com.kostadinosk.pulsemesh.viewmodel.SOS_REPEAT_MS * 2 + 100)
+        val calls = sent.filter { it.type == "SOS" }
+        assertTrue("repeated: ${calls.size}", calls.size >= 3)
+        assertEquals("a phone that has it does not ring again", 1, calls.map { com.kostadinosk.pulsemesh.service.packetCopyKey(it) }.distinct().size)
+
+        vm.toggleSosBeacon()
+        idle()
+        sent.clear()
+        later(com.kostadinosk.pulsemesh.viewmodel.SOS_REPEAT_MS + 100)
+        assertEquals(listOf("SOS_CLEAR"), sent.map { it.type }.filter { it.startsWith("SOS") })
+        later(com.kostadinosk.pulsemesh.viewmodel.SOS_CLEAR_REPEAT_MS)
+        sent.clear()
+        later(com.kostadinosk.pulsemesh.viewmodel.SOS_REPEAT_MS * 4)
+        assertTrue(sent.none { it.type.startsWith("SOS") })
+    }
+
+    @Test
+    fun `an SOS raised without a position is sent again with it once it is known`() {
+        val vm = newViewModel()
+        vm._uiState.update { it.copy(userLatitude = null, userLongitude = null) }
+        val sent = capture(vm)
+        vm.toggleSosBeacon()
+        idle()
+        assertNull(SosLocation.parse(sent.single { it.type == "SOS" }.payload))
+        vm._uiState.update { it.copy(userLatitude = 40.0, userLongitude = 22.0) }
+        later(com.kostadinosk.pulsemesh.viewmodel.SOS_REPEAT_MS + 100)
+        val newest = sent.last { it.type == "SOS" }
+        assertEquals(40.0 to 22.0, SosLocation.parse(newest.payload))
+        val other = otherPhone()
+        deliver(other, newest)
+        assertTrue(other.uiState.value.incomingSosAlert.isNotBlank())
+    }
+
     @Test
     fun `an unsigned waypoint of type SOS does not draw an SOS pin`() {
         val vm = newViewModel()

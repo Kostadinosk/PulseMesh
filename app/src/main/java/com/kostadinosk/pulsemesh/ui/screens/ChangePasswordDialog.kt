@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,7 +31,6 @@ import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 @Composable
 fun ChangePasswordRow(lang: String, hasAccount: Boolean, modifier: Modifier = Modifier) {
     if (!hasAccount) return
-    val vm: MeshViewModel = viewModel()
     var open by remember { mutableStateOf(false) }
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
@@ -40,10 +38,12 @@ fun ChangePasswordRow(lang: String, hasAccount: Boolean, modifier: Modifier = Mo
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
-    OutlinedButton(onClick = { current = ""; next = ""; again = ""; status = ""; open = true }, modifier = modifier.testTag("settings_change_password_button")) {
-        Text(AppStrings.tr(lang, "CHANGE PASSWORD", "ΑΛΛΑΓΗ ΚΩΔΙΚΟΥ"), fontSize = 10.sp)
-    }
+    com.kostadinosk.pulsemesh.ui.screens.settings.SettingsAction(
+        AppStrings.tr(lang, "Change passphrase", "Αλλαγή φράσης πρόσβασης"),
+        { current = ""; next = ""; again = ""; status = ""; open = true }, modifier.testTag("settings_change_password_button")
+    )
     if (!open) return
+    val vm: MeshViewModel = viewModel()
     val pwKeyboard = KeyboardOptions(keyboardType = KeyboardType.Password)
     AlertDialog(
         onDismissRequest = { if (!busy) open = false },

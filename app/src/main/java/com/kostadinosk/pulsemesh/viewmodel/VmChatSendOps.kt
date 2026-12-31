@@ -168,14 +168,18 @@ internal fun MeshViewModel.sendMessageInThreadImpl(
     val burnExpMs = if (effectiveBurnSec > 0) nowMs + effectiveBurnSec * 1000L else 0L
     val replyTarget = if (file == null) state.replyingToPacket else null
     val parsedVoiceNote = com.kostadinosk.pulsemesh.voice.VoiceNoteEngine.parsePayload(trimmed)
-    val hasOutboundPath = canTransmitWire && (
+    // Over independent servers it is sent once one of them says so, not before.
+    val waitsForServer = isDm && waitsForServer(targetDest)
+    val hasOutboundPath = canTransmitWire && !waitsForServer && (
         state.isInternetEnabled ||
             autoHotspotNegotiator.hasHighSpeedLink() ||
             state.activePeerCount > 0 ||
             offGridBleEngine.isBleHardwareReady()
         )
     val noRouteReason = if (canTransmitWire && !hasOutboundPath) {
-        if (state.activePeerCount == 0 && !autoHotspotNegotiator.hasHighSpeedLink() && !state.isInternetEnabled) {
+        if (waitsForServer) {
+            "Waiting for a server"
+        } else if (state.activePeerCount == 0 && !autoHotspotNegotiator.hasHighSpeedLink() && !state.isInternetEnabled) {
             "Peer offline (queued)"
         } else {
             "No route (queued)"
@@ -570,6 +574,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             lastMessageText = formatConversationPreview(lastPrimary?.content) ?: com.kostadinosk.pulsemesh.model.EVERYONE_EMPTY_PREVIEW,
             lastTimestamp = lastPrimary?.timestamp ?: (System.currentTimeMillis() - 100000),
             unreadCount = unreadCountsByThread["channel_primary"] ?: 0,
+            lastPacket = lastPrimary,
+            isEmpty = lastPrimary == null,
             isPinned = true
         )
     )
@@ -582,6 +588,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
             lastMessageText = formatConversationPreview(lastEnc?.content) ?: say("Encrypted channel.", "Κρυπτογραφημένο κανάλι."),
             lastTimestamp = lastEnc?.timestamp ?: (System.currentTimeMillis() - 80000),
             unreadCount = unreadCountsByThread["channel_encrypted"] ?: 0,
+            lastPacket = lastEnc,
+            isEmpty = lastEnc == null,
             isPinned = true
         )
     )
@@ -608,6 +616,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
                 lastMessageText = formatConversationPreview(lastGMsg?.content) ?: say("Encrypted group ready.", "Η κρυπτογραφημένη ομάδα είναι έτοιμη."),
                 lastTimestamp = lastGMsg?.timestamp ?: grp.createdAt,
                 unreadCount = unreadCountsByThread[gThreadId] ?: 0,
+                lastPacket = lastGMsg,
+                isEmpty = lastGMsg == null,
                 isPinned = true,
                 isOnline = true
             )
@@ -698,6 +708,8 @@ internal fun MeshViewModel.refreshConversationsListImpl(
                     },
                 lastTimestamp = lastMsg?.timestamp ?: (if (peer != null || claim != null) System.currentTimeMillis() else 0L),
                 unreadCount = unreadCountsByThread[threadId] ?: 0,
+                lastPacket = lastMsg,
+                isEmpty = lastMsg == null,
                 isPinned = false,
                 isOnline = peer != null || (claim != null && state.isInternetEnabled),
                 safetyFingerprint = safetyFp,
@@ -866,6 +878,7 @@ internal fun MeshViewModel.sendMeshPacketImpl(
     val state = _uiState.value
     val filteredPacket = buildOutgoingPacket(packet)
     packetTapForTest?.invoke(filteredPacket)
+    offerToServers(filteredPacket)
 
     val availableTiers = LinkedHashSet<com.kostadinosk.pulsemesh.service.LinkCostRouter.TransportTier>().apply {
         if (autoHotspotNegotiator.isWifiAwareRuntimeAvailable && autoHotspotNegotiator.hasHighSpeedLink()) {

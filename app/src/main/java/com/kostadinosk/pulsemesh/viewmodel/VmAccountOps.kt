@@ -546,18 +546,14 @@ internal fun MeshViewModel.restoreContactsAndSettings(saved: SavedAccount, done:
         val restoredTheme = runCatching {
             com.kostadinosk.pulsemesh.util.AppTheme.valueOf(settings.optString("appTheme", prefs.appTheme.name))
         }.getOrDefault(prefs.appTheme)
-        val restoredChannel = settings.optString("meshChannel", prefs.meshChannel)
-            .ifBlank { prefs.meshChannel }
-        val restoredPass = settings.optString("meshPassphrase", prefs.meshPassphrase)
-            .ifBlank { prefs.meshPassphrase }
+        // A team passphrase of this phone stays, with its channel: replacing it would cut the phone off from its team.
+        val isInTeam = prefs.hasTeamPassphrase
+        val restoredChannel = settings.optString("meshChannel").takeIf { it.isNotBlank() && !isInTeam } ?: prefs.meshChannel
+        val restoredPass = settings.optString("meshPassphrase").takeIf { it.isNotBlank() && !isInTeam } ?: prefs.meshPassphrase
         val restoredSimple = settings.optBoolean("isSimpleMode", prefs.isSimpleMode)
         val restoredHotspotPopup = settings.optBoolean("isHotspotAutoPopupEnabled", prefs.isHotspotAutoPopupEnabled)
         val restoredCheckIn = settings.optInt("autoCheckInIntervalMin", prefs.autoCheckInIntervalMin)
         val restoredSpokenId = settings.optBoolean("isSpokenCallerIdEnabled", prefs.isSpokenCallerIdEnabled)
-        val restoredLocMode = runCatching {
-            LocationShareMode.valueOf(settings.optString("locationShareMode", prefs.locationShareMode.name))
-        }.getOrDefault(prefs.locationShareMode)
-        val restoredCoarse = settings.optBoolean("broadcastCoarseLocationInBle", prefs.broadcastCoarseLocationInBle)
         val restoredRelayUrl = settings.optString("usernameRelayUrl", "").trim()
         val restoredCursor = settings.optLong("lastUsernameInboxCursor", prefs.lastUsernameInboxCursor)
         val restoredEpoch = settings.optInt("encryptionKeyEpoch", prefs.encryptionKeyEpoch).coerceAtLeast(1)
@@ -569,8 +565,7 @@ internal fun MeshViewModel.restoreContactsAndSettings(saved: SavedAccount, done:
         prefs.isHotspotAutoPopupEnabled = restoredHotspotPopup
         prefs.autoCheckInIntervalMin = restoredCheckIn
         prefs.isSpokenCallerIdEnabled = restoredSpokenId
-        prefs.locationShareMode = restoredLocMode
-        prefs.broadcastCoarseLocationInBle = restoredCoarse
+        // Not location sharing: only the person holding this phone turns that on.
         if (restoredRelayUrl.isNotBlank() && prefs.usernameRelayUrl.isBlank()) {
             prefs.usernameRelayUrl = restoredRelayUrl
         }
@@ -590,8 +585,6 @@ internal fun MeshViewModel.restoreContactsAndSettings(saved: SavedAccount, done:
                 isHotspotAutoPopupEnabled = restoredHotspotPopup,
                 autoCheckInIntervalMin = restoredCheckIn,
                 isSpokenCallerIdEnabled = restoredSpokenId,
-                locationShareMode = restoredLocMode,
-                broadcastCoarseLocationInBle = restoredLocMode == LocationShareMode.COARSE || restoredCoarse,
                 encryptionKeyEpoch = prefs.encryptionKeyEpoch,
                 usernameRelayUrl = prefs.usernameRelayUrl
             )
@@ -1052,6 +1045,7 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
 
     if (deletedActive) {
         dtnController.wipeAll()
+        independentServers.wipe(withSettings = false)
         securityController.clearAllRatchetSessions()
         securityController.forgetOpenedFirstMessages()
         pulseMeshWebServer.forgetGuests()
@@ -1095,7 +1089,8 @@ internal fun MeshViewModel.deleteAllAccountInformationImpl(
 internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(
     newPassphrase: String,
     onResult: (Boolean, String) -> Unit,
-    currentPassword: String? = null
+    currentPassword: String? = null,
+    isNewRecoveryKey: Boolean = false
 ) {
     val lang = _uiState.value.appLanguage
     fun say(en: String, el: String) = AppStrings.tr(lang, en, el)
@@ -1116,13 +1111,13 @@ internal fun MeshViewModel.upgradeAccountVaultPassphraseImpl(
         return
     }
     viewModelScope.launch {
-        val (ok, message) = keyRotationLock.withLock { changePasswordLocked(username, cleanPass, currentPassword) }
+        val (ok, message) = keyRotationLock.withLock { changePasswordLocked(username, cleanPass, currentPassword, isNewRecoveryKey) }
         onResult(ok, message)
     }
 }
 
-/** Runs with [MeshViewModel.keyRotationLock]. [current] is checked against the vault the relay has now. */
-private suspend fun MeshViewModel.changePasswordLocked(username: String, next: String, current: String?): Pair<Boolean, String> {
+/** Runs with [MeshViewModel.keyRotationLock]. [current] is checked against the vault the relay has now. [isNewRecoveryKey] ends the old one. */
+private suspend fun MeshViewModel.changePasswordLocked(username: String, next: String, current: String?, isNewRecoveryKey: Boolean): Pair<Boolean, String> {
     val lang = _uiState.value.appLanguage
     fun say(en: String, el: String) = AppStrings.tr(lang, en, el)
     fun notChanged(why: String) = false to say("Password not changed ($why).", "Ο κωδικός δεν άλλαξε ($why).")
@@ -1165,7 +1160,7 @@ private suspend fun MeshViewModel.changePasswordLocked(username: String, next: S
     if (savedSalt == null && !storesNodeId) return notChanged(say("the server cannot take this change yet", "ο διακομιστής δεν δέχεται ακόμη την αλλαγή"))
     val saltHex = savedSalt ?: TacticalE2eeManager.generateAccountSaltHex()
     // The recovery vault stays as it is, so the Recovery Key stays. It opens only with the same salt.
-    val keptRecoveryVault = if (savedSalt == null) "" else if (isOnHold) existingClaim?.recoveryVault.orEmpty() else vault.recoveryVault
+    val keptRecoveryVault = if (savedSalt == null || isNewRecoveryKey) "" else if (isOnHold) existingClaim?.recoveryVault.orEmpty() else vault.recoveryVault
     val newRecoveryKey = if (keptRecoveryVault.isBlank()) TacticalE2eeManager.generateRecoveryKey() else ""
     // The released relay keeps the ID it has, so the signature has to be over that one.
     val nodeId = if (storesNodeId) TacticalE2eeManager.derive64BitNodeId(pubKey) else record.nodeId
@@ -1261,6 +1256,8 @@ internal fun MeshViewModel.setUsernameRelayUrlImpl(
         onResult?.invoke(false, err)
         return
     }
+    // Turning the relay on by hand takes back "Do not use the PulseMesh server".
+    if (clean.isNotBlank() && prefs.isPulseMeshServerOff) onServersAction(ServersAction.SetPulseMeshServerOff(false))
     prefs.usernameRelayUrl = clean
     prefs.lastUsernameInboxCursor = 0L
     ConnectionDoctor.updateRelayState(

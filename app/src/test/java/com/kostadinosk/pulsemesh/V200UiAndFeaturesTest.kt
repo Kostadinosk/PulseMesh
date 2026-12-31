@@ -14,7 +14,9 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -249,7 +251,7 @@ class V200UiAndFeaturesTest {
                 )
             }
         }
-        composeTestRule.onNodeWithTag("sos_kit_end_portal_btn").performClick()
+        composeTestRule.onNodeWithTag("sos_kit_end_portal_btn").performScrollTo().performClick()
         assertEquals(0, ended)
         composeTestRule.onNodeWithText("End hotspot page SOS?").assertExists()
         composeTestRule.onNodeWithText("Keep").performClick()
@@ -257,7 +259,7 @@ class V200UiAndFeaturesTest {
         assertEquals(0, ended)
 
         language = "el"
-        composeTestRule.onNodeWithTag("sos_kit_end_portal_btn").performClick()
+        composeTestRule.onNodeWithTag("sos_kit_end_portal_btn").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Τερματισμός SOS της σελίδας hotspot;").assertExists()
         composeTestRule.onNodeWithTag("sos_kit_end_portal_confirm_btn").performClick()
         assertEquals(1, ended)
@@ -315,7 +317,7 @@ class V200UiAndFeaturesTest {
                     onExportEncryptedBackup = {}, onImportEncryptedBackup = {}
                 )
                 MapBottomSheet(
-                    state = MeshUiState(), onSelectPeer = {}, onSelectPin = {}, onDropPin = {},
+                    state = MeshUiState(), onSelectPeer = {}, onSelectPin = {},
                     onShareLocationNow = {}, onSelectLocationShareMode = {}, onRequestGps = {}
                 )
             }
@@ -435,6 +437,8 @@ class V200UiAndFeaturesTest {
         }
         composeTestRule.onNodeWithTag("chat_search_toggle_button").assertExists()
         composeTestRule.onNodeWithTag("chat_new_button").assertExists()
+        // Quick status moved into the menu of the new chat button.
+        composeTestRule.onNodeWithTag("chat_new_button").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         composeTestRule.onNodeWithTag("quick_status_expand_toggle").assertExists()
         composeTestRule.onNodeWithTag("phone_dialer_page").assertExists()
         // Audio and Bluetooth moved into the menu of the Calls tab.
@@ -1063,13 +1067,14 @@ class V200UiAndFeaturesTest {
                 }
             }
         }
-        composeTestRule.onNodeWithText("Not Supported").assertIsDisplayed()
-        composeTestRule.onNodeWithText("NAN Zero-Popup ON").assertDoesNotExist()
+        composeTestRule.onNodeWithText("This phone does not have it", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("drawer_toggle_wifi_aware").assertIsNotEnabled().assertIsOff()
 
         showSetup.value = true
         composeTestRule.waitForIdle()
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("onboarding_track_fast").performClick()
         // Empty @username -> Continue enabled
         composeTestRule.onNodeWithTag("onboarding_next_btn").assertIsEnabled()
 
@@ -1288,6 +1293,7 @@ class V200UiAndFeaturesTest {
             }
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_track_fast").performClick()
         composeTestRule.onNodeWithTag("onboarding_mode_signup").assertExists()
         composeTestRule.onNodeWithTag("onboarding_mode_login").assertExists().performClick()
         composeTestRule.waitForIdle()

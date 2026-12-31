@@ -177,27 +177,10 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
     val state = _uiState.value
     val now = System.currentTimeMillis()
     val (outTransport, outRssi) = resolveActiveOutboundTransportAndRssi(null)
-    val coordLabel = state.userLatitude?.let { lat ->
-        state.userLongitude?.let { lng -> com.kostadinosk.pulsemesh.service.SosLocation.label(lat, lng) }
-    } ?: "NO GPS LOCK"
 
     if (nowActive) {
         val pktId = "PKT#SOS_${now and 0xFFFF}"
-        val iceParts = buildList {
-            if (state.iceBloodType.isNotBlank()) add("Blood: ${state.iceBloodType}")
-            if (state.iceAllergies.isNotBlank()) add("Allergies: ${state.iceAllergies}")
-            if (state.iceNotes.isNotBlank()) add("Med: ${state.iceNotes}")
-            if (state.iceEmergencyContact.isNotBlank()) add("ICE: ${state.iceEmergencyContact}")
-        }
-        val head = "MAYDAY: EMERGENCY SOS BEACON TRIGGERED BY ${state.operatorCallsign} (${state.localNodeId}) @ $coordLabel"
-        // Long medical notes are shortened so that the SOS fits every link. The name and the position never are.
-        val iceRoom = com.kostadinosk.pulsemesh.service.SosLocation.MAX_PAYLOAD_BYTES -
-            com.kostadinosk.pulsemesh.service.SosLocation.LAST_KNOWN_RESERVE_BYTES -
-            (head + " | ICE []").toByteArray(Charsets.UTF_8).size
-        val iceSuffix = if (iceParts.isNotEmpty()) {
-            " | ICE [${com.kostadinosk.pulsemesh.service.SosLocation.shorten(iceParts.joinToString("; "), iceRoom)}]"
-        } else ""
-        val sosMsg = head + iceSuffix
+        val sosMsg = ownSosText(state)
         portalSos.ownPayload = sosMsg
         portalSos.ownRaisedAtMs = now
         val badge = "[$pktId | ${state.localNodeId}->ALL | PRIORITY: EMERGENCY | $outTransport]"
@@ -240,25 +223,7 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
         }
         refreshConversationsList()
 
-        val wirePacket = com.kostadinosk.pulsemesh.service.WireMeshPacket(
-            packetId = pktId,
-            srcNodeId = state.localNodeId,
-            srcCallsign = state.operatorCallsign,
-            dstNodeId = "ALL",
-            type = "SOS",
-            payload = sosMsg,
-            ttl = com.kostadinosk.pulsemesh.mesh.MeshHops.DEFAULT_TTL,
-            hops = 0,
-            lat = state.userLatitude,
-            lng = state.userLongitude,
-            altitude = state.barometricAltitudeMeters,
-            battery = state.realBatteryPercent,
-            timestamp = now,
-            sourceTransport = outTransport,
-            rssiDbm = outRssi,
-            srcUsername = state.claimedUsername
-        )
-        sendOmniPacket(wirePacket)
+        sendAndRepeatSos(ownSosPacket(pktId, sosMsg, now))
     } else {
         // Remove our own red SOS waypoint from the map immediately on cancel!
         val clearId = "PKT#SOS_CLR_${now and 0xFFFF}"
@@ -306,7 +271,7 @@ internal fun MeshViewModel.toggleSosBeaconImpl(
             rssiDbm = outRssi,
             srcUsername = state.claimedUsername
         )
-        sendOmniPacket(wireClear)
+        sendAndRepeatSos(wireClear)
         // To other phones our clear also ends the calls that browsers raised through us. Those are sent again.
         resendPortalSos(after = now)
     }

@@ -23,6 +23,7 @@ internal fun MeshViewModel.wipeForDuress() {
 
     persistentChatManager.wipeAllHistoryForDuress()
     prefs.wipeSensitiveVaultForDuress()
+    independentServers.wipe(withSettings = true)
     // Nothing may link the new identity to the wiped one.
     announcedIdentity = AnnouncedIdentity.of(prefs)
     dtnController.wipeAll()
@@ -65,6 +66,7 @@ internal fun MeshViewModel.wipeForDuress() {
             showUsernamePopup = false,
             lastAccountBackupSyncStatus = "",
             backupStatusMessage = "",
+            backupQuestion = null,
             meshChannel = prefs.meshChannel,
             meshPassphrase = prefs.meshPassphrase,
             nodes = cur.nodes.filter { it.isSelf },

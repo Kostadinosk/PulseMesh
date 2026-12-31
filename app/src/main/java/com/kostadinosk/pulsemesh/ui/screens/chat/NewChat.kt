@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.QrCode2
@@ -45,6 +46,7 @@ class ChatListState(isSearchOpen: Boolean = false) {
     var filter by mutableStateOf(ChatListFilter.ALL)
     var isAddingByUsername by mutableStateOf(false)
     var isCreatingGroup by mutableStateOf(false)
+    var isSendingQuickStatus by mutableStateOf(false)
     /** Set when the field opens by a tap, so the keyboard comes with it. */
     var wantsKeyboard by mutableStateOf(false)
 
@@ -105,6 +107,15 @@ fun NewChatButton(
                 onClick = {
                     menuOpen = false
                     chatList.isCreatingGroup = true
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(tr(language, "Send a quick status", "Αποστολή γρήγορης κατάστασης")) },
+                leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null) },
+                modifier = Modifier.testTag("quick_status_expand_toggle"),
+                onClick = {
+                    menuOpen = false
+                    chatList.isSendingQuickStatus = true
                 }
             )
             if (onOpenConnectHub != null) {

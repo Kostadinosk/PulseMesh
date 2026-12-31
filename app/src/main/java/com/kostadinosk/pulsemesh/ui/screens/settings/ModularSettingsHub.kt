@@ -5,46 +5,26 @@ package com.kostadinosk.pulsemesh.ui.screens.settings
 
 import com.kostadinosk.pulsemesh.ui.components.LocalBarInset
 import com.kostadinosk.pulsemesh.ui.theme.raised
-import com.kostadinosk.pulsemesh.ui.theme.sheen
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.HealthAndSafety
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Radio
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,8 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,12 +42,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kostadinosk.pulsemesh.BuildConfig
-import com.kostadinosk.pulsemesh.ui.components.PrivacyIndicatorPill
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.em
+import com.kostadinosk.pulsemesh.model.LocationShareMode
 import com.kostadinosk.pulsemesh.ui.components.SosButton
 import com.kostadinosk.pulsemesh.ui.theme.AvatarColors
-import com.kostadinosk.pulsemesh.ui.theme.EveryoneAvatarColor
-import com.kostadinosk.pulsemesh.ui.theme.SettingsAdvancedColor
-import com.kostadinosk.pulsemesh.ui.theme.SettingsSafetyColor
 import com.kostadinosk.pulsemesh.ui.theme.SettingsStyle
 import com.kostadinosk.pulsemesh.ui.theme.chatBackground
 import com.kostadinosk.pulsemesh.ui.theme.chatLook
@@ -79,18 +57,39 @@ import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.util.ThemeBrightness
 import com.kostadinosk.pulsemesh.util.ThemePreset
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.GppMaybe
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Sensors
+import com.kostadinosk.pulsemesh.ui.components.LetterAvatar
+import com.kostadinosk.pulsemesh.ui.components.PanelGap
+import com.kostadinosk.pulsemesh.ui.components.PanelMargin
+import com.kostadinosk.pulsemesh.ui.components.RoundButton
+import com.kostadinosk.pulsemesh.ui.components.ScreenHeader
 
 enum class SettingsDestination(
     val keywords: String,
     val icon: ImageVector
 ) {
-    PROFILE("profile callsign username qr nfc identity προφίλ διακριτικό όνομα ταυτότητα", Icons.Default.Badge),
-    SECURITY("e2ee encryption safety number key pin lock duress location privacy κρυπτογράφηση αριθμός ασφαλείας κλειδί κλείδωμα εξαναγκασμός θέση ιδιωτικότητα", Icons.Default.Security),
-    RADIOS("ble wifi hotspot lora meshtastic meshcore cot battery expedition power ραδιόφωνο μπαταρία ενέργεια αποστολή", Icons.Default.Radio),
-    SAFETY("sos emergency ice medical dead man geofence barometer weather checkin έκτακτη ανάγκη ιατρικά βαρόμετρο καιρός", Icons.Default.HealthAndSafety),
-    APPEARANCE("theme preset dark light aero tactical messenger language greek english θέμα σκούρο φωτεινό γλώσσα ελληνικά αγγλικά", Icons.Default.Palette),
-    RADIO_LAB("ble sniffer rssi chart link cost hardware codename battery bypass root ανιχνευτής διάγραμμα υλικό μπαταρία", Icons.Default.Science),
-    UPDATES_DATA("update apk sha256 backup pmbackup export import archive ενημέρωση αντίγραφο εξαγωγή εισαγωγή", Icons.Default.SystemUpdate);
+    PROFILE("profile callsign username qr nfc identity προφίλ διακριτικό όνομα ταυτότητα", Icons.Outlined.Badge),
+    SECURITY("e2ee encryption safety number key pin lock duress location privacy κρυπτογράφηση αριθμός ασφαλείας κλειδί κλείδωμα εξαναγκασμός θέση ιδιωτικότητα", Icons.Outlined.Lock),
+    RADIOS("ble wifi hotspot lora meshtastic meshcore cot battery expedition power ραδιόφωνο μπαταρία ενέργεια αποστολή", Icons.Outlined.Sensors),
+    SAFETY("sos emergency ice medical dead man geofence barometer weather checkin έκτακτη ανάγκη ιατρικά βαρόμετρο καιρός", Icons.Outlined.GppMaybe),
+    APPEARANCE("theme preset dark light aero tactical messenger language greek english θέμα σκούρο φωτεινό γλώσσα ελληνικά αγγλικά", Icons.Outlined.Contrast),
+    RADIO_LAB("ble sniffer rssi chart link cost hardware codename battery bypass root ανιχνευτής διάγραμμα υλικό μπαταρία", Icons.Outlined.Science),
+    UPDATES_DATA("update apk sha256 backup pmbackup export import archive ενημέρωση αντίγραφο εξαγωγή εισαγωγή", Icons.Outlined.FileDownload);
 
     fun title(lang: String): String = when (this) {
         PROFILE -> AppStrings.tr(lang, "Profile", "Προφίλ")
@@ -141,33 +140,28 @@ fun ModularSettingsHub(
     if (activeDestination != null) {
         Column(modifier = screen.testTag("settings_subscreen_${activeDestination.name.lowercase()}")) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                IconButton(
-                    onClick = { onNavigate(null) },
-                    modifier = Modifier.testTag("settings_subscreen_back_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = AppStrings.tr(lang, "Back", "Πίσω"),
-                        tint = look.ink
-                    )
-                }
+                RoundButton(
+                    Icons.AutoMirrored.Filled.ArrowBack, AppStrings.tr(lang, "Back", "Πίσω"), { onNavigate(null) },
+                    Modifier.testTag("settings_subscreen_back_btn")
+                )
                 Text(
                     text = activeDestination.title(lang),
                     color = look.ink,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 19.sp,
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                    fontSize = 21.sp,
+                    lineHeight = 1.2.em,
+                    modifier = Modifier.weight(1f).semantics { heading() }
                 )
-                sos()
+                if (onOpenSos != null) SosButton(state = state, onOpenSosDrawer = onOpenSos)
             }
             subScreenContent(activeDestination)
         }
     } else {
         var searchQuery by remember { mutableStateOf("") }
-        var menuOpen by remember { mutableStateOf(false) }
         val ctx = LocalContext.current
         val prefs = remember(ctx) { runCatching { DevicePreferences(ctx) }.getOrNull() }
         var advancedMode by remember { mutableStateOf(prefs?.advancedUiMode ?: false) }
@@ -175,7 +169,7 @@ fun ModularSettingsHub(
         // The radio lab shows with Advanced mode, or when searched for.
         val filtered = SettingsDestination.entries.filter { dest ->
             if (q.isBlank()) {
-                dest != SettingsDestination.RADIO_LAB
+                false
             } else {
                 listOf("en", "el").any { dest.title(it).lowercase().contains(q) || dest.description(it).lowercase().contains(q) } ||
                     dest.keywords.contains(q)
@@ -183,144 +177,189 @@ fun ModularSettingsHub(
         }
 
         Column(modifier = screen.testTag("modular_settings_home")) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = AppStrings.tr(lang, "Settings", "Ρυθμίσεις"),
-                    color = look.ink,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (onOpenConnectHub != null) {
-                    Box {
-                        IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag("settings_menu_btn")) {
-                            Icon(Icons.Default.MoreVert, contentDescription = AppStrings.tr(lang, "More options", "Περισσότερες επιλογές"), tint = look.ink)
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text(AppStrings.tr(lang, "Connect & Share", "Σύνδεση & Κοινοποίηση")) },
-                                leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null) },
-                                onClick = {
-                                    menuOpen = false
-                                    onOpenConnectHub()
-                                },
-                                modifier = Modifier.testTag("settings_menu_connect")
-                            )
-                        }
-                    }
-                }
-                sos()
-            }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                singleLine = true,
-                shape = look.shape,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = look.muted, modifier = Modifier.size(20.dp)) },
-                trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = AppStrings.tr(lang, "Clear", "Διαγραφή"), tint = look.muted, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                },
-                placeholder = {
-                    Text(AppStrings.tr(lang, "Search settings", "Αναζήτηση ρυθμίσεων"), color = look.muted, fontSize = 15.sp, maxLines = 1)
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                    focusedBorderColor = look.accent, unfocusedBorderColor = look.line
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .raised(look, border = null)
-                    .testTag("settings_home_search_input")
-            )
-            Spacer(Modifier.height(10.dp))
-
+            ScreenHeader(AppStrings.tr(lang, "Settings", "Ρυθμίσεις"), state, onOpenSos)
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = LocalBarInset.current)
-                    .padding(vertical = 4.dp)
+                    .padding(vertical = 2.dp)
             ) {
-                if (q.isBlank()) {
-                    val username = state.claimedUsername.trim().removePrefix("@")
-                    val callsign = state.operatorCallsign.trim()
-                    // A callsign that only repeats the @username is shown once.
-                    val repeats = callsign.isBlank() || callsign == username || callsign.equals("@$username", ignoreCase = true)
-                    val name = when {
-                        username.isBlank() -> callsign.ifBlank { "PulseMesh" }
-                        repeats -> "@$username"
-                        else -> callsign
-                    }
-                    val handle = when {
-                        username.isBlank() -> AppStrings.tr(lang, "No @username yet", "Χωρίς @username ακόμη")
-                        repeats -> null
-                        else -> "@$username"
-                    }
-                    SettingsListRow(
-                        title = name,
-                        subtitle = handle,
-                        modifier = Modifier.testTag("settings_profile_card"),
-                        onClick = { onNavigate(SettingsDestination.PROFILE) },
-                        leading = {
-                            Box(Modifier.size(48.dp).sheen(look, look.avatarShape).clip(look.avatarShape).background(AvatarColors[1]), contentAlignment = Alignment.Center) {
-                                Text(
-                                    name.removePrefix("@").take(1).uppercase(),
-                                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp
-                                )
-                            }
-                        },
-                        trailing = { Chevron() }
-                    )
-                }
-
-                filtered.forEach { dest -> CategoryRow(dest, state, onNavigate) }
+                SearchField(lang, searchQuery) { searchQuery = it }
 
                 if (q.isBlank()) {
-                    SettingsListRow(
-                        title = AppStrings.tr(lang, "Advanced mode", "Προχωρημένη λειτουργία"),
-                        subtitle = AppStrings.tr(lang, "Radio lab, LoRa and diagnostics", "Εργαστήριο, LoRa και διαγνωστικά"),
-                        onClick = null,
-                        leading = { IconTile(Icons.Default.Tune, SettingsAdvancedColor) },
-                        trailing = {
-                            Switch(
-                                checked = advancedMode,
-                                onCheckedChange = {
-                                    advancedMode = it
-                                    prefs?.advancedUiMode = it
-                                },
-                                modifier = Modifier.testTag("settings_advanced_mode_switch")
-                            )
-                        }
-                    )
-                    if (advancedMode) CategoryRow(SettingsDestination.RADIO_LAB, state, onNavigate)
-
-                    PrivacyIndicatorPill(
-                        locationShareMode = state.locationShareMode,
-                        isInternetRelayActive = state.isInternetEnabled,
-                        activeLinkLabel = if (state.isInternetEnabled) AppStrings.tr(lang, "Hybrid", "Υβριδικό") else AppStrings.tr(lang, "Off-Grid Mesh", "Mesh εκτός δικτύου"),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        lang = lang
-                    )
+                    ProfileCard(state, onNavigate, onOpenConnectHub)
+                    SettingsGroup(lineStart = 59.dp) {
+                        CategoryRow(SettingsDestination.RADIOS, state, onNavigate)
+                        CategoryRow(SettingsDestination.SECURITY, state, onNavigate)
+                        CategoryRow(SettingsDestination.SAFETY, state, onNavigate)
+                    }
+                    SettingsGroup(
+                        lineStart = 59.dp,
+                        note = AppStrings.tr(lang, "Advanced mode shows the radio lab and diagnostics.", "Η προχωρημένη λειτουργία εμφανίζει το εργαστήριο και τα διαγνωστικά.")
+                    ) {
+                        CategoryRow(SettingsDestination.APPEARANCE, state, onNavigate)
+                        CategoryRow(SettingsDestination.UPDATES_DATA, state, onNavigate)
+                        SettingsSwitchRow(
+                            title = AppStrings.tr(lang, "Advanced mode", "Προχωρημένη λειτουργία"),
+                            icon = Icons.Outlined.Build,
+                            checked = advancedMode,
+                            onToggle = {
+                                advancedMode = !advancedMode
+                                prefs?.advancedUiMode = advancedMode
+                            },
+                            modifier = Modifier.testTag("settings_advanced_mode_switch")
+                        )
+                        if (advancedMode) CategoryRow(SettingsDestination.RADIO_LAB, state, onNavigate)
+                    }
+                    PrivacySummary(state)
+                } else if (filtered.isNotEmpty()) {
+                    SettingsGroup(lineStart = 59.dp) {
+                        filtered.forEach { CategoryRow(it, state, onNavigate, showDescription = true) }
+                    }
+                } else {
+                    SettingsNote(AppStrings.tr(lang, "No setting matches.", "Καμία ρύθμιση δεν ταιριάζει."))
                 }
 
                 Text(
-                    text = "PulseMesh v${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR_TIER.uppercase()}) • 100% FOSS GPL-3.0",
+                    text = AppStrings.tr(
+                        lang,
+                        "PulseMesh v${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR_TIER}), free software, GPL-3.0",
+                        "PulseMesh v${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR_TIER}), ελεύθερο λογισμικό, GPL-3.0"
+                    ),
                     color = look.muted,
-                    fontFamily = look.metaFont,
-                    fontSize = 11.sp,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp)
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Where things stand, in plain words. A tap says what it means and where to change it. */
+@Composable
+private fun PrivacySummary(state: MeshUiState) {
+    val lang = state.appLanguage
+    var open by remember { mutableStateOf(false) }
+    val location = when (state.locationShareMode) {
+        LocationShareMode.OFF -> AppStrings.tr(lang, "Location not shared.", "Η θέση δεν κοινοποιείται.")
+        LocationShareMode.COARSE -> AppStrings.tr(lang, "Approximate location shared.", "Κοινοποιείται η θέση κατά προσέγγιση.")
+        LocationShareMode.EXACT -> AppStrings.tr(lang, "Exact location shared.", "Κοινοποιείται η ακριβής θέση.")
+    }
+    val internet = when {
+        state.hybridAutoOffGrid -> AppStrings.tr(lang, "No internet right now.", "Δεν υπάρχει internet τώρα.")
+        !state.isInternetEnabled -> AppStrings.tr(lang, "Internet relay off.", "Ο αναμεταδότης internet είναι κλειστός.")
+        state.usernameRelayUrl.isBlank() -> AppStrings.tr(lang, "Internet relay not set up.", "Ο αναμεταδότης internet δεν έχει ρυθμιστεί.")
+        else -> AppStrings.tr(lang, "Internet relay on.", "Ο αναμεταδότης internet είναι ανοιχτός.")
+    }
+    Text(
+        text = "$location $internet",
+        color = chatLook().muted,
+        fontSize = 13.sp,
+        lineHeight = 1.4.em,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) { open = true }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 32.dp, vertical = 12.dp)
+            .testTag("privacy_indicator_pill")
+    )
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(AppStrings.tr(lang, "Privacy", "Απόρρητο")) },
+            text = {
+                Text(
+                    "$location $internet\n\n" + AppStrings.tr(
+                        lang,
+                        "Location sharing is under Security and privacy. The internet relay is under Connections and battery, Advanced radios.",
+                        "Η κοινοποίηση θέσης είναι στο Ασφάλεια και απόρρητο. Ο αναμεταδότης internet είναι στο Συνδέσεις και μπαταρία, Προηγμένα ραδιόφωνα."
+                    )
+                )
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text(AppStrings.tr(lang, "Close", "Κλείσιμο")) } }
+        )
+    }
+}
+
+@Composable
+private fun SearchField(lang: String, query: String, onChange: (String) -> Unit) {
+    val look = chatLook()
+    val hint = AppStrings.tr(lang, "Search settings", "Αναζήτηση ρυθμίσεων")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = PanelMargin, end = PanelMargin, bottom = PanelGap)
+            .raised(look, look.barShape)
+            .heightIn(min = 48.dp)
+            .padding(start = 15.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = look.muted, modifier = Modifier.size(20.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = LocalTextStyle.current.copy(color = look.ink, fontSize = 15.5.sp),
+            cursorBrush = SolidColor(look.accent),
+            modifier = Modifier.weight(1f).padding(vertical = 12.dp).testTag("settings_home_search_input"),
+            decorationBox = { field ->
+                Box {
+                    if (query.isEmpty()) Text(hint, color = look.muted, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    field()
+                }
+            }
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onChange("") }) {
+                Icon(Icons.Default.Close, contentDescription = AppStrings.tr(lang, "Clear", "Διαγραφή"), tint = look.muted, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/** Who you are here, with the QR code to share it. */
+@Composable
+private fun ProfileCard(state: MeshUiState, onNavigate: (SettingsDestination?) -> Unit, onOpenConnectHub: (() -> Unit)?) {
+    val look = chatLook()
+    val lang = state.appLanguage
+    val username = state.claimedUsername.trim().removePrefix("@")
+    val callsign = state.operatorCallsign.trim()
+    // A callsign that only repeats the @username is shown once.
+    val repeats = callsign.isBlank() || callsign == username || callsign.equals("@$username", ignoreCase = true)
+    val name = when {
+        username.isBlank() -> callsign.ifBlank { "PulseMesh" }
+        repeats -> "@$username"
+        else -> callsign
+    }
+    val handle = when {
+        username.isBlank() -> AppStrings.tr(lang, "No @username yet", "Χωρίς @username ακόμη")
+        repeats -> null
+        else -> "@$username"
+    }
+    SettingsGroup {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_profile_card")
+                .clickable(role = Role.Button) { onNavigate(SettingsDestination.PROFILE) }
+                .heightIn(min = 104.dp)
+                .padding(start = 17.dp, end = 13.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(15.dp)
+        ) {
+            LetterAvatar(name, AvatarColors[5], 70.dp)
+            Column(Modifier.weight(1f)) {
+                Text(name, color = look.ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                if (handle != null) Text(handle, color = look.muted, fontSize = 15.sp, modifier = Modifier.padding(top = 3.dp))
+            }
+            if (onOpenConnectHub != null) {
+                RoundButton(
+                    Icons.Default.QrCode2, AppStrings.tr(lang, "Connect and share", "Σύνδεση και κοινοποίηση"), onOpenConnectHub,
+                    Modifier.testTag("settings_menu_connect"), tint = look.accent
                 )
             }
         }
@@ -328,74 +367,33 @@ fun ModularSettingsHub(
 }
 
 @Composable
-private fun CategoryRow(dest: SettingsDestination, state: MeshUiState, onNavigate: (SettingsDestination?) -> Unit) {
+private fun CategoryRow(dest: SettingsDestination, state: MeshUiState, onNavigate: (SettingsDestination?) -> Unit, showDescription: Boolean = false) {
     val lang = state.appLanguage
     val update = state.availableUpdate
-    val color = when (dest) {
-        SettingsDestination.PROFILE -> EveryoneAvatarColor
-        SettingsDestination.SECURITY -> AvatarColors[1]
-        SettingsDestination.RADIOS -> AvatarColors[0]
-        SettingsDestination.SAFETY -> SettingsSafetyColor
-        SettingsDestination.APPEARANCE -> AvatarColors[2]
-        SettingsDestination.UPDATES_DATA -> AvatarColors[3]
-        SettingsDestination.RADIO_LAB -> SettingsAdvancedColor
-    }
-    SettingsListRow(
-        title = dest.title(lang),
-        subtitle = if (dest == SettingsDestination.UPDATES_DATA && update != null) {
-            AppStrings.tr(lang, "Update v${update.latestVersion} available!", "Διαθέσιμη ενημέρωση v${update.latestVersion}!")
-        } else {
-            dest.description(lang)
-        },
-        modifier = Modifier.testTag("settings_row_${dest.name.lowercase()}"),
-        onClick = { onNavigate(dest) },
-        leading = { IconTile(dest.icon, color) },
-        trailing = { Chevron() }
-    )
-}
-
-@Composable
-private fun IconTile(icon: ImageVector, color: Color) {
-    val look = chatLook()
-    Box(Modifier.size(42.dp).sheen(look, look.avatarShape).clip(look.avatarShape).background(color), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-    }
-}
-
-@Composable
-private fun Chevron() {
-    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = chatLook().muted)
-}
-
-/** One line of the list, drawn like a row of the chat list. */
-@Composable
-private fun SettingsListRow(
-    title: String,
-    subtitle: String?,
-    onClick: (() -> Unit)?,
-    leading: @Composable () -> Unit,
-    trailing: @Composable () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val look = chatLook()
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .raised(look)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { leading() }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = look.ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            if (subtitle != null) Text(subtitle, color = look.muted, fontFamily = look.metaFont, fontSize = 13.sp)
+    // Only what the app knows is shown on the right.
+    val value = when (dest) {
+        SettingsDestination.RADIOS -> if (state.isInternetEnabled) AppStrings.tr(lang, "Internet on", "Internet ενεργό") else null
+        SettingsDestination.APPEARANCE -> when (state.themePreset) {
+            ThemePreset.LIQUID_GLASS -> "Glass"
+            ThemePreset.PRACTICAL_TACTICAL -> "Tactical"
+            ThemePreset.CLEAN_MESSENGER -> "Clean"
+            ThemePreset.FIELD_OPS_HUD -> "Field Ops"
+            ThemePreset.FRUTIGER_AERO -> "Aero"
         }
-        trailing()
+        SettingsDestination.UPDATES_DATA ->
+            if (update != null) AppStrings.tr(lang, "New: ${update.latestVersion}", "Νέα: ${update.latestVersion}") else BuildConfig.VERSION_NAME
+        else -> null
     }
+    SettingsRow(
+        title = dest.title(lang),
+        subtitle = if (showDescription) dest.description(lang) else null,
+        icon = dest.icon,
+        value = value,
+        valueColor = if (dest == SettingsDestination.UPDATES_DATA && update != null) chatLook().accent else chatLook().muted,
+        chevron = true,
+        onClick = { onNavigate(dest) },
+        modifier = Modifier.testTag("settings_row_${dest.name.lowercase()}")
+    )
 }
 
 @Composable

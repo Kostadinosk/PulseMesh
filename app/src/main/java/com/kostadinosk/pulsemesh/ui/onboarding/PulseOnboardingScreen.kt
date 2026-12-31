@@ -3,12 +3,23 @@
 
 package com.kostadinosk.pulsemesh.ui.onboarding
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,72 +29,93 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.HealthAndSafety
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager
+import com.kostadinosk.pulsemesh.mesh.UsernameRules
+import com.kostadinosk.pulsemesh.ui.components.BigButton
+import com.kostadinosk.pulsemesh.ui.components.ForgotPassphraseSheet
+import com.kostadinosk.pulsemesh.ui.components.Hairline
 import com.kostadinosk.pulsemesh.ui.components.InteractiveMapAreaSelectorDialog
+import com.kostadinosk.pulsemesh.ui.components.LinkButton
+import com.kostadinosk.pulsemesh.ui.components.Panel
+import com.kostadinosk.pulsemesh.ui.components.RoundButton
+import com.kostadinosk.pulsemesh.ui.components.SegmentedControl
+import com.kostadinosk.pulsemesh.ui.theme.ChatTypography
+import com.kostadinosk.pulsemesh.ui.components.LookField
 import com.kostadinosk.pulsemesh.ui.theme.LocalPulseTokens
 import com.kostadinosk.pulsemesh.ui.theme.PulseMeshTheme
-import com.kostadinosk.pulsemesh.ui.theme.pulseSurfaceCard
-import com.kostadinosk.pulsemesh.util.AppStrings
+import com.kostadinosk.pulsemesh.ui.theme.chatBackground
+import com.kostadinosk.pulsemesh.ui.theme.chatLook
+import com.kostadinosk.pulsemesh.ui.theme.glossy
+import com.kostadinosk.pulsemesh.util.AppStrings.tr
 import com.kostadinosk.pulsemesh.util.HardwareCapabilityDetector
 import com.kostadinosk.pulsemesh.util.HardwareCapabilityReport
-import com.kostadinosk.pulsemesh.util.ThemeBrightness
-import com.kostadinosk.pulsemesh.util.ThemePreset
 import com.kostadinosk.pulsemesh.viewmodel.MeshUiState
 
-enum class OnboardingTrack {
-    CHOOSER,
-    FAST_3_STEP,
-    CUSTOM_5_STEP
-}
+private enum class Page { LANGUAGE, WELCOME, NAME, PERMISSIONS, MAP, CARD, READY }
+
+private val FastPages = listOf(Page.NAME, Page.PERMISSIONS, Page.READY)
+private val FullPages = listOf(Page.NAME, Page.PERMISSIONS, Page.MAP, Page.CARD, Page.READY)
+
+/** The name of a phone where nobody chose one yet. */
+private const val UNNAMED = "Operator"
 
 /**
- * PulseMesh v2.0 Dual-Track Onboarding:
- * - Step 0: Choose Fast Setup (3 steps, <30s) OR Custom Field-Ready Setup (5 steps, adds Offline Map + ICE Card).
- * - Powered by runtime HardwareCapabilityDetector (accurate device/codename/SoC & OEM battery tips).
+ * The first start: the language, a welcome page, then a name with an optional username (or the login of one), the permissions, and
+ * the way to the first chat. The full setup adds an offline map and the emergency card.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PulseOnboardingScreen(
     state: MeshUiState,
@@ -94,685 +126,176 @@ fun PulseOnboardingScreen(
     onSaveIceInfo: (String) -> Unit,
     onOpenQrScanner: () -> Unit,
     onFinish: () -> Unit,
+    onResetPassphrase: com.kostadinosk.pulsemesh.ui.components.ResetPassphrase? = null,
     onAuthenticateUsername: ((username: String, secret: String, isLoginMode: Boolean, onResult: (Boolean, String) -> Unit) -> Unit)? = null,
-    onCheckUsername: (suspend (String) -> Boolean?)? = null
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
-    val context = LocalContext.current
+    onCheckUsername: (suspend (String) -> Boolean?)? = null,
+    /** With it the setup starts by asking for the language. */
+    onSelectLanguage: ((String) -> Unit)? = null
+) = ChatTypography {
+    val look = chatLook()
     val lang = state.appLanguage
 
-    // Fast setup starts right away: one screen fewer. The full field-ready setup is a link on step 1.
-    var track by remember { mutableStateOf(OnboardingTrack.FAST_3_STEP) }
-    var stepIndex by remember { mutableIntStateOf(1) } // 1..3 (fast) or 1..5 (custom)
-    var callsignInput by remember(state.operatorCallsign) { mutableStateOf(state.operatorCallsign) }
-    var usernameInput by remember(state.claimedUsername) { mutableStateOf(state.claimedUsername) }
-    var passphraseInput by remember { mutableStateOf("") }
-    var showPassphrase by remember { mutableStateOf(false) }
-    var isLoginMode by remember { mutableStateOf(false) }
-    var authErrorMsg by remember { mutableStateOf("") }
-    var iceInput by remember(state.iceMedicalInfo) { mutableStateOf(state.iceMedicalInfo) }
+    var isFull by rememberSaveable { mutableStateOf(false) }
+    // Before the steps come the language (-1) and the welcome page (0).
+    val firstStep = if (onSelectLanguage == null) 0 else -1
+    var step by rememberSaveable { mutableIntStateOf(firstStep) }
+    var isLogin by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable(state.operatorCallsign) { mutableStateOf(state.operatorCallsign.takeUnless { it == UNNAMED }.orEmpty()) }
+    var username by rememberSaveable(state.claimedUsername) { mutableStateOf(state.claimedUsername) }
+    var passphrase by remember { mutableStateOf("") }
+    var authError by remember { mutableStateOf("") }
+    var isForgotOpen by remember { mutableStateOf(false) }
+    var card by rememberSaveable(state.iceNotes) { mutableStateOf(state.iceNotes) }
     var showMapSelector by remember { mutableStateOf(false) }
 
-    val totalSteps = if (track == OnboardingTrack.CUSTOM_5_STEP) 5 else 3
+    val pages = if (isFull) FullPages else FastPages
+    val page = when {
+        step < 0 -> Page.LANGUAGE
+        step == 0 -> Page.WELCOME
+        else -> pages[step - 1]
+    }
+    val next: () -> Unit = { if (step < pages.size) step++ else onFinish() }
+    val start = { full: Boolean, login: Boolean ->
+        isFull = full
+        isLogin = login
+        step = 1
+    }
+    BackHandler(enabled = step > firstStep) { step-- }
 
-    Surface(
-        color = p.background,
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .testTag("pulse_onboarding_screen")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    Box(Modifier.fillMaxSize().chatBackground(look).testTag("pulse_onboarding_screen")) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            // One page that scrolls when it has to, with its buttons at the bottom of the screen when it has not.
+            Column(
+                Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxSize()
+                    .verticalScroll(remember(step) { ScrollState(0) })
+                    .heightIn(min = maxHeight)
+                    .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 14.dp)
             ) {
-                Column {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (step > firstStep) RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, tr(lang, "Back", "Πίσω"), { step-- }, Modifier.testTag("onboarding_back_btn"))
                     Text(
-                        text = "PulseMesh v${com.kostadinosk.pulsemesh.BuildConfig.VERSION_NAME}",
-                        color = tokens.accentPrimary,
-                        fontFamily = tokens.labelFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.sp
+                        text = if (step > 0 && androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) tr(lang, "$step of ${pages.size}", "$step από ${pages.size}")
+                        else if (step > 0) tr(lang, "Step $step of ${pages.size}", "Βήμα $step από ${pages.size}")
+                        else "PulseMesh v${com.kostadinosk.pulsemesh.BuildConfig.VERSION_NAME}",
+                        color = look.muted, fontSize = 15.sp, maxLines = 2, modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = if (track == OnboardingTrack.CHOOSER) {
-                            AppStrings.tr(lang, "Choose Your Setup", "Επιλέξτε Ρύθμιση")
-                        } else {
-                            AppStrings.tr(lang, "Step $stepIndex of $totalSteps", "Βήμα $stepIndex από $totalSteps")
-                        },
-                        color = p.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp
-                    )
+                    if (page != Page.LANGUAGE) LinkButton(tr(lang, "Skip", "Παράλειψη"), onFinish, Modifier.testTag("onboarding_skip_btn"))
                 }
-                TextButton(
-                    onClick = onFinish,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("onboarding_skip_btn")
-                ) {
-                    Text(
-                        AppStrings.tr(lang, "Skip", "Παράλειψη"),
-                        color = p.textPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            if (track != OnboardingTrack.CHOOSER) {
-                LinearProgressIndicator(
-                    progress = { stepIndex.toFloat() / totalSteps.toFloat() },
-                    color = tokens.accentPrimary,
-                    trackColor = p.surfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(tokens.pillShape)
-                )
-            }
-
-            when {
-                track == OnboardingTrack.CHOOSER -> {
-                    Text(
-                        text = AppStrings.tr(
-                            lang,
-                            "Start chatting off-grid in under 30 seconds, or complete the full field-ready setup with offline maps and emergency medical info.",
-                            "Ξεκινήστε εκτός δικτύου σε λιγότερο από 30 δευτερόλεπτα ή ολοκληρώστε την πλήρη ρύθμιση πεδίου με χάρτες εκτός σύνδεσης και κάρτα ICE."
-                        ),
-                        color = p.textSecondary,
-                        fontSize = 13.sp
-                    )
-
-                    OnboardingTrackCard(
-                        title = AppStrings.tr(lang, "Fast Setup (Recommended)", "Γρήγορη Ρύθμιση (Προτείνεται)"),
-                        badge = AppStrings.tr(lang, "3 STEPS • <30s", "3 ΒΗΜΑΤΑ • <30δ"),
-                        description = AppStrings.tr(
-                            lang,
-                            "1. Pick Callsign + optional @username\n2. Grant Radio Permissions + Auto-Detected Hardware check\n3. Quick QR / NFC Pair or jump straight into Chats",
-                            "1. Επιλογή Callsign + προαιρετικό @username\n2. Άδειες Ραδιοσυχνοτήτων + Αυτόματη ανίχνευση συσκευής\n3. Γρήγορη σύζευξη QR/NFC ή είσοδος στα Chats"
-                        ),
-                        icon = Icons.Default.Bolt,
-                        accent = tokens.accentPrimary,
-                        onClick = {
-                            track = OnboardingTrack.FAST_3_STEP
-                            stepIndex = 1
-                        },
-                        tag = "onboarding_track_fast"
-                    )
-
-                    OnboardingTrackCard(
-                        title = AppStrings.tr(lang, "Custom Field-Ready Setup", "Πλήρης Ρύθμιση Πεδίου"),
-                        badge = AppStrings.tr(lang, "5 STEPS • EXPEDITION", "5 ΒΗΜΑΤΑ • ΕΚΣΤΡΑΤΕΙΑ"),
-                        description = AppStrings.tr(
-                            lang,
-                            "Includes everything in Fast Setup PLUS:\n4. Download Offline Map Region for zero-signal navigation\n5. Configure ICE Emergency Medical Card & Safety check-in",
-                            "Περιλαμβάνει τη Γρήγορη Ρύθμιση ΚΑΙ:\n4. Λήψη Περιοχής Χάρτη Εκτός Σύνδεσης\n5. Κάρτα Έκτακτης Ανάγκης ICE & ρυθμίσεις ασφάλειας"
-                        ),
-                        icon = Icons.Default.Tune,
-                        accent = tokens.accentSecondary,
-                        onClick = {
-                            track = OnboardingTrack.CUSTOM_5_STEP
-                            stepIndex = 1
-                        },
-                        tag = "onboarding_track_custom"
-                    )
-
-                    // Compact auto-detected hardware preview right on Step 0
-                    state.hardwareReport?.let { hw ->
-                        HardwareSummaryCard(lang = state.appLanguage, hw = hw, onOpenBatterySettings = {
-                            HardwareCapabilityDetector.launchOemBatterySettings(context, hw.batteryBypassGuide)
-                        })
+                when (page) {
+                    Page.LANGUAGE -> LanguagePage {
+                        onSelectLanguage?.invoke(it)
+                        step = 0
                     }
-                }
-
-                stepIndex == 1 -> {
-                    // Step 1: Callsign + Optional (Recommended) @username
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pulseSurfaceCard()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = tokens.accentPrimary)
-                            Text(
-                                text = AppStrings.tr(lang, "Your Identity", "Η Ταυτότητά σας"),
-                                color = p.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
+                    Page.WELCOME -> WelcomePage(lang, start)
+                    Page.NAME -> {
+                        val account = AccountInput(state, username.trim(), passphrase, isLogin)
+                        NamePage(
+                            state = state, account = account, name = name, onName = { name = it },
+                            username = username,
+                            onUsername = {
+                                username = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '-' }.take(24)
+                                authError = ""
+                            },
+                            passphrase = passphrase,
+                            onPassphrase = {
+                                passphrase = it.take(128)
+                                authError = ""
+                            },
+                            onLoginMode = {
+                                isLogin = it
+                                authError = ""
+                            },
+                            authError = authError, onCheckUsername = onCheckUsername
+                        )
+                        if (isLogin && onResetPassphrase != null) {
+                            LinkButton(tr(lang, "Forgot passphrase?", "Ξεχάσατε τη φράση;"), { isForgotOpen = true }, Modifier.testTag("onboarding_forgot_btn"))
+                            if (isForgotOpen) ForgotPassphraseSheet(
+                                lang, username.trim(), isLoggedIn = false, onResetPassphrase, { isForgotOpen = false }, { isForgotOpen = false; next() }
                             )
                         }
-                        OutlinedTextField(
-                            value = callsignInput,
-                            onValueChange = { callsignInput = it },
-                            label = { Text(AppStrings.tr(lang, "Callsign / Display Name", "Όνομα / Callsign")) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("onboarding_callsign_input")
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                false to AppStrings.tr(lang, "Sign Up", "Εγγραφή"),
-                                true to AppStrings.tr(lang, "Log In", "Σύνδεση")
-                            ).forEach { (loginOpt, label) ->
-                                val selected = isLoginMode == loginOpt
-                                Surface(
-                                    color = if (selected) tokens.accentPrimary.copy(alpha = 0.2f) else p.surfaceVariant,
-                                    shape = tokens.pillShape,
-                                    border = BorderStroke(1.dp, if (selected) tokens.accentPrimary else p.border),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(tokens.pillShape)
-                                        .clickable {
-                                            isLoginMode = loginOpt
-                                            authErrorMsg = ""
+                        BottomButtons {
+                            BigButton(
+                                text = when {
+                                    state.isReservingUsername -> tr(lang, "Working...", "Περιμένετε...")
+                                    account.needsAuth && isLogin -> tr(lang, "Log in", "Σύνδεση")
+                                    account.needsAuth -> tr(lang, "Sign up", "Εγγραφή")
+                                    else -> tr(lang, "Continue", "Συνέχεια")
+                                },
+                                onClick = {
+                                    if (name.isNotBlank()) onUpdateCallsign(name.trim())
+                                    when {
+                                        !account.needsAuth -> next()
+                                        onAuthenticateUsername == null -> {
+                                            onReserveUsername(account.username, passphrase.trim())
+                                            next()
                                         }
-                                        .testTag(if (loginOpt) "onboarding_mode_login" else "onboarding_mode_signup")
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (selected) tokens.accentPrimary else p.textSecondary,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Text(
-                            text = if (isLoginMode) {
-                                AppStrings.tr(
-                                    lang,
-                                    "Log in to your existing @username account to restore your node ID, contacts, and E2EE keys.",
-                                    "Συνδεθείτε στον υπάρχοντα λογαριασμό @username για επαναφορά ταυτότητας και κλειδιών E2EE."
-                                )
-                            } else {
-                                AppStrings.tr(
-                                    lang,
-                                    "Optional: Sign up for a new @username account, or leave blank to continue off-grid.",
-                                    "Προαιρετικό: Εγγραφείτε για νέο @username ή αφήστε το κενό για συνέχεια εκτός δικτύου."
-                                )
-                            },
-                            color = p.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        OutlinedTextField(
-                            value = usernameInput,
-                            onValueChange = {
-                                usernameInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '-' }.take(24)
-                                authErrorMsg = ""
-                            },
-                            label = {
-                                Text(
-                                    if (isLoginMode) {
-                                        AppStrings.tr(lang, "@username", "@username")
-                                    } else {
-                                        AppStrings.tr(lang, "@username (Optional)", "@username (Προαιρετικό)")
-                                    }
-                                )
-                            },
-                            prefix = { Text("@") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("onboarding_username_input")
-                        )
-                        if (!isLoginMode && onCheckUsername != null && usernameInput.isNotBlank() &&
-                            !usernameInput.equals(state.claimedUsername, ignoreCase = true)
-                        ) {
-                            // null = checking or unknown, true = free, false = taken
-                            var availability by remember(usernameInput) { mutableStateOf<Boolean?>(null) }
-                            var checked by remember(usernameInput) { mutableStateOf(false) }
-                            var alternatives by remember(usernameInput) { mutableStateOf<List<String>>(emptyList()) }
-                            val problem = com.kostadinosk.pulsemesh.mesh.UsernameRules.problem(usernameInput)
-                            LaunchedEffect(usernameInput) {
-                                if (problem != null) return@LaunchedEffect
-                                kotlinx.coroutines.delay(500)
-                                availability = onCheckUsername(usernameInput)
-                                checked = true
-                                if (availability == false) {
-                                    alternatives = com.kostadinosk.pulsemesh.mesh.UsernameRules
-                                        .suggestions(usernameInput, 5)
-                                        .filter { onCheckUsername(it) == true }
-                                        .take(3)
-                                }
-                            }
-                            val (msg, col) = when {
-                                problem != null -> AppStrings.tr(lang, "Use at least 3 letters or numbers.", "Χρησιμοποιήστε τουλάχιστον 3 γράμματα ή αριθμούς.") to p.textSecondary
-                                !checked -> AppStrings.tr(lang, "Checking...", "Έλεγχος...") to p.textSecondary
-                                availability == true -> AppStrings.tr(lang, "@${usernameInput.lowercase()} is available.", "Το @${usernameInput.lowercase()} είναι διαθέσιμο.") to p.emerald
-                                availability == false -> AppStrings.tr(lang, "@${usernameInput.lowercase()} is taken. Try one of these:", "Το @${usernameInput.lowercase()} είναι πιασμένο. Δοκιμάστε:") to p.red
-                                else -> AppStrings.tr(lang, "Cannot check right now (offline?). You can still try to claim it.", "Δεν γίνεται έλεγχος τώρα (εκτός δικτύου;). Μπορείτε να το δοκιμάσετε.") to p.textSecondary
-                            }
-                            Text(text = msg, color = col, fontSize = 12.sp, modifier = Modifier.testTag("onboarding_username_status"))
-                            if (availability == false && alternatives.isNotEmpty()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    alternatives.forEach { alt ->
-                                        AssistChip(
-                                            onClick = { usernameInput = alt },
-                                            label = { Text("@$alt", fontSize = 12.sp) },
-                                            modifier = Modifier.testTag("onboarding_username_suggestion")
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        val cleanTypedUser = usernameInput.trim()
-                        val isUnchangedClaimedAccount = !isLoginMode &&
-                            state.claimedUsername.isNotBlank() &&
-                            cleanTypedUser.equals(state.claimedUsername, ignoreCase = true) &&
-                            state.hasAccountPin &&
-                            passphraseInput.isEmpty()
-                        if ((cleanTypedUser.isNotEmpty() || isLoginMode) && !isUnchangedClaimedAccount) {
-                            OutlinedTextField(
-                                value = passphraseInput,
-                                onValueChange = {
-                                    passphraseInput = it.take(128)
-                                    authErrorMsg = ""
-                                },
-                                label = {
-                                    Text(
-                                        if (isLoginMode) {
-                                            AppStrings.tr(
-                                                lang,
-                                                "Passphrase (12+ chars), Legacy Secret, or PMRK-... Key",
-                                                "Κωδικός (12+ χαρ.) ή κλειδί PMRK-..."
-                                            )
-                                        } else {
-                                            AppStrings.tr(
-                                                lang,
-                                                "Required: Strong Passphrase (12+ chars, non-numeric)",
-                                                "Απαιτείται: Ισχυρός Κωδικός (12+ χαρ., όχι μόνο αριθμοί)"
-                                            )
-                                        }
-                                    )
-                                },
-                                visualTransformation = if (showPassphrase) {
-                                    androidx.compose.ui.text.input.VisualTransformation.None
-                                } else {
-                                    androidx.compose.ui.text.input.PasswordVisualTransformation()
-                                },
-                                trailingIcon = {
-                                    androidx.compose.material3.IconButton(onClick = { showPassphrase = !showPassphrase }) {
-                                        Icon(
-                                            imageVector = if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = if (showPassphrase) AppStrings.tr(lang, "Hide passphrase", "Απόκρυψη φράσης πρόσβασης") else AppStrings.tr(lang, "Show passphrase", "Εμφάνιση φράσης πρόσβασης")
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("onboarding_username_secret_input")
-                            )
-                            val secretValid = if (isLoginMode) {
-                                com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidLegacyAccountSecret(passphraseInput) ||
-                                    passphraseInput.trim().startsWith("PMRK-", ignoreCase = true)
-                            } else {
-                                com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidVaultPassphrase(passphraseInput)
-                            }
-                            if (cleanTypedUser.isNotEmpty() && cleanTypedUser.length < 3) {
-                                Text(
-                                    text = AppStrings.tr(
-                                        lang,
-                                        "Username must be at least 3 characters AND protected with a 12+ character passphrase.",
-                                        "Το @username πρέπει να έχει τουλάχιστον 3 χαρακτήρες και κωδικό 12+ χαρακτήρων."
-                                    ),
-                                    color = tokens.statusWarning,
-                                    fontSize = 11.sp
-                                )
-                            } else if (cleanTypedUser.length >= 3 && !secretValid) {
-                                Text(
-                                    text = if (isLoginMode) {
-                                        AppStrings.tr(
-                                            lang,
-                                            "Enter your passphrase or PMRK-... Recovery Key to log in to @$cleanTypedUser.",
-                                            "Εισάγετε τον κωδικό ή το κλειδί PMRK-... για σύνδεση στο @$cleanTypedUser."
-                                        )
-                                    } else {
-                                        AppStrings.tr(
-                                            lang,
-                                            "Create a strong passphrase of at least 12 characters (not only digits) to sign up @$cleanTypedUser, or clear @username to continue off-grid.",
-                                            "Ορίστε ισχυρό κωδικό τουλάχιστον 12 χαρακτήρων για εγγραφή του @$cleanTypedUser."
-                                        )
-                                    },
-                                    color = tokens.statusWarning,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                        if (authErrorMsg.isNotBlank()) {
-                            Text(
-                                text = authErrorMsg,
-                                color = tokens.statusDanger,
-                                fontSize = 11.sp,
-                                modifier = Modifier.testTag("onboarding_auth_error")
-                            )
-                        }
-                    }
-                }
-
-                stepIndex == 2 -> {
-                    // Step 2: Permissions + Accurate Auto-Detected Hardware & OEM Battery Bypass
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pulseSurfaceCard()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Security, contentDescription = null, tint = tokens.accentPrimary)
-                            Text(
-                                text = AppStrings.tr(lang, "Radio Permissions & Device Check", "Άδειες Ραδιοσυχνοτήτων & Έλεγχος Συσκευής"),
-                                color = p.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            )
-                        }
-                        Text(
-                            text = if (state.hasRequiredPermissions) {
-                                AppStrings.tr(lang, "Bluetooth, Nearby Wi-Fi, Location, and Audio permissions are granted.", "Οι άδειες Bluetooth, Wi-Fi, Τοποθεσίας και Ήχου είναι ενεργές.")
-                            } else {
-                                AppStrings.tr(lang, "PulseMesh uses Bluetooth LE, Wi-Fi Direct, and optional Location strictly locally for peer-to-peer mesh discovery.", "Το PulseMesh χρησιμοποιεί Bluetooth LE, Wi-Fi Direct και Τοποθεσία αποκλειστικά τοπικά για ανίχνευση κόμβων.")
-                            },
-                            color = p.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        if (state.hasRequiredPermissions) {
-                            Surface(
-                                color = tokens.statusOnline.copy(alpha = 0.14f),
-                                shape = tokens.buttonShape,
-                                border = BorderStroke(1.dp, tokens.statusOnline.copy(alpha = 0.45f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = AppStrings.tr(lang, "Permissions granted", "Οι άδειες δόθηκαν"),
-                                        tint = tokens.statusOnline,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = AppStrings.tr(lang, "Permissions Active", "Άδειες Ενεργές"),
-                                        color = p.textPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-                        } else {
-                            Button(
-                                onClick = onRequestPermissions,
-                                shape = tokens.buttonShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = tokens.accentPrimary,
-                                    contentColor = Color.Black
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.size(8.dp))
-                                Text(
-                                    text = AppStrings.tr(lang, "Grant Mesh Permissions", "Χορήγηση Αδειών Mesh"),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    state.hardwareReport?.let { hw ->
-                        HardwareSummaryCard(lang = state.appLanguage, hw = hw, onOpenBatterySettings = {
-                            HardwareCapabilityDetector.launchOemBatterySettings(context, hw.batteryBypassGuide)
-                        })
-                    }
-                }
-
-                track == OnboardingTrack.CUSTOM_5_STEP && stepIndex == 3 -> {
-                    // Step 3 (Custom): Offline Map Area Download
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pulseSurfaceCard()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Map, contentDescription = null, tint = tokens.accentSecondary)
-                            Text(
-                                text = AppStrings.tr(lang, "Offline Map Region", "Περιοχή Χάρτη Εκτός Σύνδεσης"),
-                                color = p.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            )
-                        }
-                        Text(
-                            text = AppStrings.tr(
-                                lang,
-                                "Pre-cache your city, trail, or region now so Tactical Map 2.0 works completely offline. You can also import .mbtiles or .pmtiles later.",
-                                "Αποθηκεύστε τον χάρτη της περιοχής σας τώρα ώστε να λειτουργεί 100% εκτός σύνδεσης."
-                            ),
-                            color = p.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        OutlinedButton(
-                            onClick = { showMapSelector = true },
-                            shape = tokens.buttonShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(AppStrings.tr(lang, "Select & Download Offline Area", "Επιλογή & Λήψη Περιοχής"))
-                        }
-                    }
-                }
-
-                track == OnboardingTrack.CUSTOM_5_STEP && stepIndex == 4 -> {
-                    // Step 4 (Custom): ICE Emergency Medical Card
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pulseSurfaceCard()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.HealthAndSafety, contentDescription = null, tint = tokens.statusDanger)
-                            Text(
-                                text = AppStrings.tr(lang, "ICE Emergency Card", "Κάρτα Έκτακτης Ανάγκης ICE"),
-                                color = p.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            )
-                        }
-                        Text(
-                            text = AppStrings.tr(
-                                lang,
-                                "Optional medical notes (blood type, allergies, emergency contact) attached only when you trigger SOS.",
-                                "Προαιρετικά ιατρικά στοιχεία (ομάδα αίματος, αλλεργίες, επαφή) που στέλνονται μόνο σε SOS."
-                            ),
-                            color = p.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        OutlinedTextField(
-                            value = iceInput,
-                            onValueChange = { iceInput = it },
-                            label = { Text(AppStrings.tr(lang, "Blood Type, Allergies, ICE Contact", "Ομάδα Αίματος, Αλλεργίες, Επαφή")) },
-                            minLines = 3,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                else -> {
-                    // Final Step (Step 3 in Fast, Step 5 in Custom): Quick Pair & Enter Chats
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pulseSurfaceCard(accentBorder = tokens.statusOnline.copy(alpha = 0.5f))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = tokens.statusOnline)
-                            Text(
-                                text = AppStrings.tr(lang, "Ready to Mesh", "Έτοιμοι για Σύνδεση"),
-                                color = p.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            )
-                        }
-                        Text(
-                            text = AppStrings.tr(
-                                lang,
-                                "Your end-to-end encryption keys and hardware radios are active. Scan a friend's QR code now or jump straight into Chats.",
-                                "Τα κλειδιά κρυπτογράφησης end-to-end και τα ραδιοσυστήματα είναι ενεργά. Σαρώστε QR φίλου τώρα ή μπείτε στα Chats."
-                            ),
-                            color = p.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        OutlinedButton(
-                            onClick = onOpenQrScanner,
-                            shape = tokens.buttonShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(8.dp))
-                            Text(AppStrings.tr(lang, "Scan Peer or Group QR", "Σάρωση QR Κόμβου ή Ομάδας"))
-                        }
-                    }
-                }
-            }
-
-            if (track == OnboardingTrack.FAST_3_STEP && stepIndex == 1) {
-                TextButton(
-                    onClick = { track = OnboardingTrack.CUSTOM_5_STEP },
-                    modifier = Modifier.fillMaxWidth().testTag("onboarding_track_custom")
-                ) {
-                    Text(
-                        AppStrings.tr(lang, "Want offline maps and an emergency card too? Use the full setup", "Θέλετε και χάρτες εκτός σύνδεσης και κάρτα ICE; Πλήρης ρύθμιση"),
-                        fontSize = 12.sp
-                    )
-                }
-            }
-            if (track != OnboardingTrack.CHOOSER) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (stepIndex > 1) OutlinedButton(
-                        onClick = { stepIndex-- },
-                        shape = tokens.buttonShape,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(AppStrings.tr(lang, "Back", "Πίσω"))
-                    }
-                    val cleanStep1Username = usernameInput.trim()
-                    val unchangedExistingUser = !isLoginMode &&
-                        state.claimedUsername.isNotBlank() &&
-                        cleanStep1Username.equals(state.claimedUsername, ignoreCase = true) &&
-                        state.hasAccountPin &&
-                        passphraseInput.isEmpty()
-                    val step1SecretReady = if (isLoginMode) {
-                        com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidLegacyAccountSecret(passphraseInput) ||
-                            passphraseInput.trim().startsWith("PMRK-", ignoreCase = true)
-                    } else {
-                        com.kostadinosk.pulsemesh.crypto.TacticalE2eeManager.isValidVaultPassphrase(passphraseInput)
-                    }
-                    val step1NeedsAuth = stepIndex == 1 && !unchangedExistingUser && (isLoginMode || cleanStep1Username.isNotEmpty())
-                    val step1CanAdvance = if (stepIndex != 1) {
-                        true
-                    } else if (step1NeedsAuth) {
-                        !state.isReservingUsername && cleanStep1Username.length >= 3 && step1SecretReady
-                    } else {
-                        true
-                    }
-                    Button(
-                        enabled = step1CanAdvance,
-                        onClick = {
-                            if (stepIndex == 1) {
-                                if (callsignInput.isNotBlank()) onUpdateCallsign(callsignInput.trim())
-                                if (step1NeedsAuth) {
-                                    authErrorMsg = ""
-                                    if (onAuthenticateUsername != null) {
-                                        onAuthenticateUsername(cleanStep1Username, passphraseInput.trim(), isLoginMode) { ok, msg ->
-                                            if (ok) {
-                                                authErrorMsg = ""
-                                                if (stepIndex < totalSteps) stepIndex++ else onFinish()
-                                            } else {
-                                                authErrorMsg = msg
+                                        else -> {
+                                            authError = ""
+                                            onAuthenticateUsername(account.username, passphrase.trim(), isLogin) { ok, message ->
+                                                if (ok) next() else authError = message
                                             }
                                         }
-                                        return@Button
-                                    } else {
-                                        onReserveUsername(cleanStep1Username, passphraseInput.trim())
                                     }
-                                }
-                            }
-                            if (track == OnboardingTrack.CUSTOM_5_STEP && stepIndex == 4 && iceInput.isNotBlank()) {
-                                onSaveIceInfo(iceInput.trim())
-                            }
-                            if (stepIndex < totalSteps) {
-                                stepIndex++
-                            } else {
-                                onFinish()
-                            }
-                        },
-                        shape = tokens.buttonShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = tokens.accentPrimary,
-                            contentColor = if (tokens.isDark) Color.Black else Color.White
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("onboarding_next_btn")
-                    ) {
-                        Text(
-                            text = when {
-                                stepIndex == 1 && state.isReservingUsername -> AppStrings.tr(lang, "Working...", "Περιμένετε...")
-                                step1NeedsAuth && isLoginMode -> AppStrings.tr(lang, "Log In", "Σύνδεση")
-                                step1NeedsAuth && !isLoginMode -> AppStrings.tr(lang, "Sign Up", "Εγγραφή")
-                                stepIndex < totalSteps -> AppStrings.tr(lang, "Continue", "Συνέχεια")
-                                else -> AppStrings.tr(lang, "Enter Chats", "Είσοδος στα Chats")
-                            },
-                            fontWeight = FontWeight.Bold
+                                },
+                                main = true, enabled = account.canContinue,
+                                modifier = Modifier.fillMaxWidth().testTag("onboarding_next_btn")
+                            )
+                        }
+                    }
+                    Page.PERMISSIONS -> PermissionsPage(state, onRequestPermissions, next)
+                    Page.MAP -> {
+                        Heading(
+                            tr(lang, "Take a map with you", "Πάρτε έναν χάρτη μαζί σας"),
+                            tr(
+                                lang, "Download your city or trail now and the map works without internet. You can also import a map file later.",
+                                "Κατεβάστε τώρα την πόλη ή τη διαδρομή σας και ο χάρτης λειτουργεί χωρίς internet. Μπορείτε να εισαγάγετε αρχείο χάρτη και αργότερα."
+                            )
                         )
+                        BottomButtons {
+                            BigButton(tr(lang, "Choose an area", "Επιλογή περιοχής"), { showMapSelector = true }, Modifier.fillMaxWidth(), main = true)
+                            LinkButton(tr(lang, "Continue", "Συνέχεια"), next, Modifier.fillMaxWidth().testTag("onboarding_next_btn"))
+                        }
+                    }
+                    Page.CARD -> {
+                        Heading(
+                            tr(lang, "If you need help", "Αν χρειαστείτε βοήθεια"),
+                            tr(
+                                lang, "Optional. This is sent only with an SOS, and anyone with PulseMesh can read it then.",
+                                "Προαιρετικό. Στέλνεται μόνο μαζί με SOS, και τότε το διαβάζει όποιος έχει PulseMesh."
+                            )
+                        )
+                        Panel {
+                            LookField(
+                                label = tr(lang, "Emergency card", "Κάρτα έκτακτης ανάγκης"), value = card, onValue = { card = it }, singleLine = false,
+                                hint = tr(lang, "Blood type, allergies, who to call", "Ομάδα αίματος, αλλεργίες, ποιον να καλέσουν"),
+                                modifier = Modifier.testTag("onboarding_card_input")
+                            )
+                        }
+                        BottomButtons {
+                            BigButton(
+                                tr(lang, "Continue", "Συνέχεια"),
+                                {
+                                    if (card.trim() != state.iceNotes) onSaveIceInfo(card.trim())
+                                    next()
+                                },
+                                Modifier.fillMaxWidth().testTag("onboarding_next_btn"), main = true
+                            )
+                        }
+                    }
+                    Page.READY -> {
+                        Heading(
+                            tr(lang, "You are ready", "Είστε έτοιμοι"),
+                            tr(
+                                lang, "People near you with PulseMesh appear by themselves. To add a friend, scan the code on their phone.",
+                                "Όσοι έχουν PulseMesh κοντά σας εμφανίζονται μόνοι τους. Για να προσθέσετε φίλο, σαρώστε τον κωδικό στο κινητό του."
+                            )
+                        )
+                        BottomButtons {
+                            BigButton(tr(lang, "Open chats", "Άνοιγμα μηνυμάτων"), onFinish, Modifier.fillMaxWidth().testTag("onboarding_next_btn"), main = true)
+                            BigButton(tr(lang, "Scan a friend's code", "Σάρωση κωδικού φίλου"), onOpenQrScanner, Modifier.fillMaxWidth().testTag("onboarding_scan_btn"), icon = Icons.Outlined.QrCodeScanner)
+                        }
                     }
                 }
             }
@@ -780,174 +303,358 @@ fun PulseOnboardingScreen(
     }
 
     if (showMapSelector) {
+        val lat = state.userLatitude?.takeIf { it != 0.0 } ?: 37.9838
+        val lon = state.userLongitude?.takeIf { it != 0.0 } ?: 23.7275
         InteractiveMapAreaSelectorDialog(
-            lang = state.appLanguage,
-            initialLat = (state.userLatitude ?: 0.0).takeIf { it != 0.0 } ?: 37.9838,
-            initialLon = (state.userLongitude ?: 0.0).takeIf { it != 0.0 } ?: 23.7275,
+            lang = lang, initialLat = lat, initialLon = lon,
             onDismissRequest = { showMapSelector = false },
             onDownloadComplete = {
                 showMapSelector = false
-                onDownloadMapRegion(
-                    (state.userLatitude ?: 0.0).takeIf { it != 0.0 } ?: 37.9838,
-                    (state.userLongitude ?: 0.0).takeIf { it != 0.0 } ?: 23.7275,
-                    10.0,
-                    AppStrings.tr(lang, "Offline Area", "Περιοχή εκτός δικτύου")
-                )
+                onDownloadMapRegion(lat, lon, 10.0, tr(lang, "Offline Area", "Περιοχή εκτός δικτύου"))
             }
         )
     }
 }
 
+/** What the name page asks for: nothing more without a username, a passphrase with one. */
+private class AccountInput(state: MeshUiState, val username: String, passphrase: String, val isLogin: Boolean) {
+    private val isUnchanged = !isLogin && state.claimedUsername.isNotBlank() && state.hasAccountPin && passphrase.isEmpty() &&
+        username.equals(state.claimedUsername, ignoreCase = true)
+    val needsAuth = !isUnchanged && (isLogin || username.isNotEmpty())
+    val isSecretReady = if (isLogin) {
+        TacticalE2eeManager.isValidLegacyAccountSecret(passphrase) || passphrase.trim().startsWith("PMRK-", ignoreCase = true)
+    } else TacticalE2eeManager.isValidVaultPassphrase(passphrase)
+    val canContinue = !needsAuth || (!state.isReservingUsername && username.length >= 3 && isSecretReady)
+}
+
 @Composable
-private fun OnboardingTrackCard(
-    title: String,
-    badge: String,
-    description: String,
-    icon: ImageVector,
-    accent: Color,
-    onClick: () -> Unit,
-    tag: String
-) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pulseSurfaceCard(accentBorder = accent.copy(alpha = 0.55f))
-            .clickable { onClick() }
-            .padding(16.dp)
-            .testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-                Text(title, color = p.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+private fun Heading(title: String, text: String) {
+    val look = chatLook()
+    Column(Modifier.padding(top = 10.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, color = look.ink, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+        Text(text, color = look.muted, fontSize = 16.sp, lineHeight = 23.sp)
+    }
+}
+
+/** At the bottom of the screen, or under the page when it is longer. */
+@Composable
+private fun ColumnScope.BottomButtons(content: @Composable ColumnScope.() -> Unit) {
+    Spacer(Modifier.height(20.dp))
+    Spacer(Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+/** The app icon: a pulse line between two phones. */
+@Composable
+private fun AppIcon() {
+    val look = chatLook()
+    Box(Modifier.padding(vertical = 12.dp).size(104.dp).glossy(look, RoundedCornerShape((look.radius + 6.dp).coerceAtMost(28.dp))), contentAlignment = Alignment.Center) {
+        val color = look.onFill
+        Canvas(Modifier.size(62.dp)) {
+            val u = size.width / 62f
+            fun at(x: Float, y: Float) = Offset((x - 23f) * u, (y - 23f) * u)
+            val line = Path().apply {
+                listOf(25f to 54f, 39f to 54f, 46f to 38f, 55f to 71f, 63f to 45f, 68f to 54f, 83f to 54f).forEachIndexed { i, (x, y) ->
+                    at(x, y).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) }
+                }
             }
-            Surface(
-                color = accent.copy(alpha = 0.16f),
-                shape = tokens.pillShape,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
-            ) {
-                Text(
-                    text = badge,
-                    color = accent,
-                    fontFamily = tokens.labelFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
+            drawPath(line, color, style = Stroke(6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawCircle(color, 7f * u, at(29f, 54f))
+            drawCircle(color, 7f * u, at(79f, 54f))
         }
-        Text(description, color = p.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+    }
+}
+
+/** In both languages, because nobody chose one yet. The language of the phone comes first. */
+@Composable
+private fun ColumnScope.LanguagePage(onChoose: (String) -> Unit) {
+    val isGreekPhone = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "el"
+    val order = if (isGreekPhone) listOf("el", "en") else listOf("en", "el")
+    fun title(lang: String) = tr(lang, "Choose your language", "Επιλέξτε γλώσσα")
+    Spacer(Modifier.weight(1f))
+    AppIcon()
+    Heading(title(order[0]), title(order[1]))
+    BottomButtons {
+        order.forEachIndexed { index, lang ->
+            BigButton(if (lang == "el") "Ελληνικά" else "English", { onChoose(lang) }, Modifier.fillMaxWidth().testTag("onboarding_language_$lang"), main = index == 0)
+        }
     }
 }
 
 @Composable
-fun HardwareSummaryCard(
-    lang: String = "en",
-    hw: HardwareCapabilityReport,
-    onOpenBatterySettings: () -> Unit
+private fun ColumnScope.WelcomePage(lang: String, start: (full: Boolean, login: Boolean) -> Unit) {
+    Spacer(Modifier.weight(1f))
+    AppIcon()
+    Heading(
+        tr(lang, "Talk without internet", "Μιλήστε χωρίς internet"),
+        tr(
+            lang, "PulseMesh sends messages straight from phone to phone, over Bluetooth and Wi-Fi. No account needed.",
+            "Το PulseMesh στέλνει μηνύματα κατευθείαν από κινητό σε κινητό, με Bluetooth και Wi-Fi. Δεν χρειάζεται λογαριασμός."
+        )
+    )
+    BottomButtons {
+        BigButton(tr(lang, "Get started", "Ξεκινήστε"), { start(false, false) }, Modifier.fillMaxWidth().testTag("onboarding_track_fast"), main = true)
+        BigButton(tr(lang, "Full setup with offline maps", "Πλήρης ρύθμιση με χάρτες"), { start(true, false) }, Modifier.fillMaxWidth().testTag("onboarding_track_custom"))
+        LinkButton(tr(lang, "I already have a username", "Έχω ήδη όνομα χρήστη"), { start(false, true) }, Modifier.fillMaxWidth().testTag("onboarding_have_username_btn"))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NamePage(
+    state: MeshUiState,
+    account: AccountInput,
+    name: String,
+    onName: (String) -> Unit,
+    username: String,
+    onUsername: (String) -> Unit,
+    passphrase: String,
+    onPassphrase: (String) -> Unit,
+    onLoginMode: (Boolean) -> Unit,
+    authError: String,
+    onCheckUsername: (suspend (String) -> Boolean?)?
 ) {
-    val tokens = LocalPulseTokens.current
-    val p = tokens.palette
-    var showHardwareDetails by remember { mutableStateOf(false) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pulseSurfaceCard()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.Memory, contentDescription = null, tint = tokens.accentSecondary, modifier = Modifier.size(18.dp))
-                Column {
-                    Text(
-                        text = hw.resolvedMarketingName,
-                        color = p.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                    if (showHardwareDetails) {
-                        Text(
-                            text = AppStrings.tr(lang, "${hw.resolvedSocFamily} • ${hw.resolvedRegion} • codename: ${hw.deviceCodename.ifBlank { hw.model }}", "${hw.resolvedSocFamily} • ${hw.resolvedRegion} • κωδική ονομασία: ${hw.deviceCodename.ifBlank { hw.model }}"),
-                            color = p.textSecondary,
-                            fontSize = 11.sp
+    val look = chatLook()
+    val lang = state.appLanguage
+    val isLogin = account.isLogin
+    var showPassphrase by remember { mutableStateOf(false) }
+
+    if (isLogin) Heading(
+        tr(lang, "Welcome back", "Καλώς ήρθατε ξανά"),
+        tr(lang, "Log in to get your ID, contacts and keys back on this phone.", "Συνδεθείτε για να επιστρέψουν η ταυτότητα, οι επαφές και τα κλειδιά σας σε αυτό το κινητό.")
+    ) else Heading(
+        tr(lang, "What should people call you?", "Πώς να σας λένε οι άλλοι;"),
+        tr(lang, "This is the name others see next to your messages.", "Αυτό το όνομα βλέπουν οι άλλοι δίπλα στα μηνύματά σας.")
+    )
+    SegmentedControl(
+        listOf(tr(lang, "New here", "Νέος χρήστης"), tr(lang, "Log in", "Σύνδεση")), if (isLogin) 1 else 0, { onLoginMode(it == 1) },
+        Modifier.padding(bottom = 14.dp), segmentTag = { if (it == 1) "onboarding_mode_login" else "onboarding_mode_signup" }
+    )
+    Panel {
+        if (!isLogin) {
+            LookField(tr(lang, "Name", "Όνομα"), name, onName, Modifier.testTag("onboarding_callsign_input"))
+            Hairline(18.dp)
+        }
+        LookField(
+            if (isLogin) tr(lang, "Username", "Όνομα χρήστη") else tr(lang, "Username, optional", "Όνομα χρήστη, προαιρετικό"),
+            username, onUsername, Modifier.testTag("onboarding_username_input"), prefix = "@"
+        )
+        if (account.needsAuth) {
+            Hairline(18.dp)
+            LookField(
+                if (isLogin) tr(lang, "Passphrase or recovery key (PMRK-...)", "Φράση πρόσβασης ή κλειδί ανάκτησης (PMRK-...)")
+                else tr(lang, "Passphrase, 12 characters or more", "Φράση πρόσβασης, 12 χαρακτήρες ή περισσότεροι"),
+                passphrase, onPassphrase, Modifier.testTag("onboarding_username_secret_input"),
+                transformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboard = KeyboardOptions(keyboardType = KeyboardType.Password),
+                trailing = {
+                    IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                        Icon(
+                            if (showPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility, tint = look.muted,
+                            contentDescription = if (showPassphrase) tr(lang, "Hide passphrase", "Απόκρυψη φράσης πρόσβασης") else tr(lang, "Show passphrase", "Εμφάνιση φράσης πρόσβασης")
                         )
                     }
                 }
-            }
-            TextButton(onClick = { showHardwareDetails = !showHardwareDetails }) {
-                Text(
-                    text = if (showHardwareDetails) AppStrings.tr(lang, "Hide", "Απόκρυψη") else AppStrings.tr(lang, "Details", "Λεπτομέρειες"),
-                    color = tokens.accentPrimary,
-                    fontSize = 11.sp
-                )
-            }
-        }
-        Text(
-            text = AppStrings.tr(lang, "Radios: ${hw.activeHardwareSummary}", "Ραδιόφωνα: ${hw.activeHardwareSummary}"),
-            color = tokens.statusOnline,
-            fontFamily = tokens.labelFontFamily,
-            fontSize = 11.sp
-        )
-        Text(
-            text = if (hw.batteryBypassGuide.isIgnoringBatteryOptimizations) {
-                AppStrings.tr(lang, "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (Unrestricted / Bypass Active)", "Πολιτική παρασκηνίου κατασκευαστή: ${hw.batteryBypassGuide.backgroundKillerName} (Χωρίς περιορισμούς / παράκαμψη ενεργή)")
-            } else {
-                AppStrings.tr(lang, "OEM Background Policy: ${hw.batteryBypassGuide.backgroundKillerName} (${com.kostadinosk.pulsemesh.util.AppStrings.status(lang, hw.batteryBypassGuide.severityLabel)})", "Πολιτική παρασκηνίου κατασκευαστή: ${hw.batteryBypassGuide.backgroundKillerName} (${com.kostadinosk.pulsemesh.util.AppStrings.status(lang, hw.batteryBypassGuide.severityLabel)})")
-            },
-            color = if (hw.batteryBypassGuide.isIgnoringBatteryOptimizations) tokens.statusOnline else tokens.statusWarning,
-            fontSize = 11.sp
-        )
-        OutlinedButton(
-            onClick = onOpenBatterySettings,
-            shape = tokens.buttonShape,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("open_battery_bypass_settings_btn")
-        ) {
-            Text(
-                text = if (hw.batteryBypassGuide.isIgnoringBatteryOptimizations) {
-                    AppStrings.tr(lang, "Manage ${hw.batteryBypassGuide.oemName} Battery & Autostart Settings", "Ρυθμίσεις μπαταρίας και αυτόματης εκκίνησης ${hw.batteryBypassGuide.oemName}")
-                } else {
-                    AppStrings.tr(lang, "Open ${hw.batteryBypassGuide.oemName} Battery Bypass Settings", "Άνοιγμα ρυθμίσεων παράκαμψης μπαταρίας ${hw.batteryBypassGuide.oemName}")
-                },
-                fontSize = 11.sp
             )
+        }
+    }
+
+    @Composable
+    fun Note(text: String, color: androidx.compose.ui.graphics.Color = look.muted, modifier: Modifier = Modifier) =
+        Text(text, color = color, fontSize = 14.sp, lineHeight = 20.sp, modifier = modifier.padding(start = 6.dp, end = 6.dp, top = 10.dp))
+
+    val typed = account.username
+    val red = LocalPulseTokens.current.palette.red
+    if (!isLogin && typed.isEmpty()) Note(
+        tr(lang, "With a username, friends can find you from far away over the internet. You can add one later.", "Με όνομα χρήστη οι φίλοι σάς βρίσκουν από μακριά μέσω internet. Μπορείτε να το προσθέσετε αργότερα.")
+    )
+    if (!isLogin && onCheckUsername != null && typed.isNotEmpty() && !typed.equals(state.claimedUsername, ignoreCase = true)) {
+        // null = checking or unknown, true = free, false = taken
+        var isFree by remember(typed) { mutableStateOf<Boolean?>(null) }
+        var isChecked by remember(typed) { mutableStateOf(false) }
+        var others by remember(typed) { mutableStateOf<List<String>>(emptyList()) }
+        val problem = UsernameRules.problem(typed)
+        LaunchedEffect(typed) {
+            if (problem != null) return@LaunchedEffect
+            kotlinx.coroutines.delay(500)
+            isFree = onCheckUsername(typed)
+            isChecked = true
+            if (isFree == false) others = UsernameRules.suggestions(typed, 5).filter { onCheckUsername(it) == true }.take(3)
+        }
+        val shown = "@${typed.lowercase()}"
+        val (message, color) = when {
+            problem != null -> tr(lang, "Use at least 3 letters or numbers.", "Χρησιμοποιήστε τουλάχιστον 3 γράμματα ή αριθμούς.") to look.muted
+            !isChecked -> tr(lang, "Checking...", "Έλεγχος...") to look.muted
+            isFree == true -> tr(lang, "$shown is available.", "Το $shown είναι διαθέσιμο.") to look.ink
+            isFree == false -> tr(lang, "$shown is taken. Try one of these:", "Το $shown είναι πιασμένο. Δοκιμάστε:") to red
+            else -> tr(lang, "Cannot check right now (offline?). You can still try to claim it.", "Δεν γίνεται έλεγχος τώρα (εκτός δικτύου;). Μπορείτε να το δοκιμάσετε.") to look.muted
+        }
+        Note(message, color, Modifier.testTag("onboarding_username_status"))
+        if (isFree == false && others.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            others.forEach { other -> AssistChip({ onUsername(other) }, { Text("@$other", fontSize = 15.sp) }, Modifier.testTag("onboarding_username_suggestion")) }
+        }
+    }
+    if (account.needsAuth && typed.length >= 3 && !account.isSecretReady) Note(
+        if (isLogin) tr(lang, "Enter your passphrase or recovery key for @$typed.", "Γράψτε τη φράση πρόσβασης ή το κλειδί ανάκτησης για το @$typed.")
+        else tr(
+            lang, "The passphrase protects @$typed. Use at least 12 characters, not only digits. To go on without an account, clear the username.",
+            "Η φράση πρόσβασης προστατεύει το @$typed. Τουλάχιστον 12 χαρακτήρες, όχι μόνο αριθμοί. Για συνέχεια χωρίς λογαριασμό, σβήστε το όνομα χρήστη."
+        )
+    )
+    if (authError.isNotBlank()) Note(authError, red, Modifier.testTag("onboarding_auth_error"))
+}
+
+private fun Context.has(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+@Composable
+private fun ColumnScope.PermissionsPage(state: MeshUiState, onRequest: () -> Unit, next: () -> Unit) {
+    val context = LocalContext.current
+    val lang = state.appLanguage
+    val look = chatLook()
+    // Android tells nobody when a permission changes, so look again whenever this screen comes back.
+    var looks by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) looks++ }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    var askedAt by rememberSaveable { mutableIntStateOf(-1) }
+    val sdk = Build.VERSION.SDK_INT
+    val isOn = remember(looks, state.hasRequiredPermissions) {
+        buildMap {
+            if (sdk >= Build.VERSION_CODES.S) {
+                val radios = listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT) +
+                    if (sdk >= Build.VERSION_CODES.TIRAMISU) listOf(Manifest.permission.NEARBY_WIFI_DEVICES) else emptyList()
+                put("radios", radios.all(context::has))
+            }
+            put("location", context.has(Manifest.permission.ACCESS_FINE_LOCATION) || context.has(Manifest.permission.ACCESS_COARSE_LOCATION))
+            put("microphone", context.has(Manifest.permission.RECORD_AUDIO))
+            if (sdk >= Build.VERSION_CODES.TIRAMISU) put("notifications", context.has(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+
+    Heading(
+        tr(lang, "Let PulseMesh find phones near you", "Αφήστε το PulseMesh να βρει κινητά κοντά σας"),
+        tr(lang, "Android will ask you about each of these.", "Το Android θα σας ρωτήσει για το καθένα.")
+    )
+    Panel {
+        isOn["radios"]?.let {
+            PermissionRow(Icons.Outlined.Bluetooth, tr(lang, "Nearby devices", "Κοντινές συσκευές"), tr(lang, "Sends messages over Bluetooth and Wi-Fi", "Στέλνει μηνύματα με Bluetooth και Wi-Fi"), it, lang)
+            Hairline(59.dp)
+        }
+        PermissionRow(
+            Icons.Outlined.Place, tr(lang, "Location", "Τοποθεσία"),
+            if (sdk >= Build.VERSION_CODES.S) tr(lang, "Shows you on the map. Shared only if you choose, or with an SOS", "Σας δείχνει στον χάρτη. Κοινοποιείται μόνο αν το επιλέξετε ή με SOS")
+            else tr(lang, "Android needs it to find phones over Bluetooth. Also shows you on the map", "Το Android τη χρειάζεται για να βρει κινητά με Bluetooth. Σας δείχνει και στον χάρτη"),
+            isOn.getValue("location"), lang
+        )
+        Hairline(59.dp)
+        PermissionRow(Icons.Outlined.Mic, tr(lang, "Microphone", "Μικρόφωνο"), tr(lang, "For calls and voice messages", "Για κλήσεις και φωνητικά μηνύματα"), isOn.getValue("microphone"), lang)
+        isOn["notifications"]?.let {
+            Hairline(59.dp)
+            PermissionRow(Icons.Outlined.Notifications, tr(lang, "Notifications", "Ειδοποιήσεις"), tr(lang, "For new messages, calls and SOS", "Για νέα μηνύματα, κλήσεις και SOS"), it, lang)
+        }
+    }
+    state.hardwareReport?.let { hw ->
+        Spacer(Modifier.height(14.dp))
+        HardwareSummaryCard(lang, hw) { HardwareCapabilityDetector.launchOemBatterySettings(context, hw.batteryBypassGuide) }
+    }
+    BottomButtons {
+        if (isOn.values.all { it }) {
+            BigButton(tr(lang, "Continue", "Συνέχεια"), next, Modifier.fillMaxWidth().testTag("onboarding_next_btn"), main = true)
+        } else {
+            // Android stops asking after two refusals. Then only its settings page can turn them on.
+            if (askedAt in 0 until looks) BigButton(
+                tr(lang, "Open Android settings", "Άνοιγμα ρυθμίσεων Android"),
+                {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                },
+                Modifier.fillMaxWidth().testTag("onboarding_settings_btn"), main = true
+            ) else BigButton(
+                tr(lang, "Allow", "Επιτρέπω"),
+                {
+                    askedAt = looks
+                    onRequest()
+                },
+                Modifier.fillMaxWidth().testTag("onboarding_allow_btn"), main = true
+            )
+            LinkButton(tr(lang, "Not now", "Όχι τώρα"), next, Modifier.fillMaxWidth().testTag("onboarding_next_btn"))
         }
     }
 }
 
-@Preview(name = "Onboarding Track Chooser", showBackground = true)
 @Composable
-fun PreviewOnboardingChooser() {
-    PulseMeshTheme(themePreset = ThemePreset.PRACTICAL_TACTICAL, themeBrightness = ThemeBrightness.DARK) {
-        PulseOnboardingScreen(
-            state = MeshUiState(operatorCallsign = "Ranger-01"),
-            onUpdateCallsign = {},
-            onReserveUsername = { _, _ -> },
-            onRequestPermissions = {},
-            onDownloadMapRegion = { _, _, _, _ -> },
-            onSaveIceInfo = {},
-            onOpenQrScanner = {},
-            onFinish = {}
-        )
+private fun PermissionRow(icon: ImageVector, title: String, text: String, isOn: Boolean, lang: String) {
+    val look = chatLook()
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            stateDescription = if (isOn) tr(lang, "Allowed", "Επιτρέπεται") else tr(lang, "Not allowed yet", "Δεν επιτρέπεται ακόμα")
+        }.padding(horizontal = 18.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = look.accent, modifier = Modifier.size(23.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = look.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(text, color = look.muted, fontSize = 14.sp, lineHeight = 19.sp)
+        }
+        if (isOn) Icon(Icons.Outlined.Check, contentDescription = null, tint = look.online, modifier = Modifier.size(24.dp))
     }
+}
+
+/** Whether the phone lets PulseMesh run in the background. What the phone is made of is behind "Details". */
+@Composable
+fun HardwareSummaryCard(lang: String = "en", hw: HardwareCapabilityReport, onOpenBatterySettings: () -> Unit) {
+    val look = chatLook()
+    val isFree = hw.batteryBypassGuide.isIgnoringBatteryOptimizations
+    var showDetails by rememberSaveable { mutableStateOf(false) }
+    Panel {
+        PermissionRow(
+            Icons.Outlined.BatteryStd, tr(lang, "Run in the background", "Λειτουργία στο παρασκήνιο"),
+            if (isFree) tr(lang, "Messages arrive also when the app is closed", "Τα μηνύματα φτάνουν και με κλειστή την εφαρμογή")
+            else tr(lang, "This phone may stop PulseMesh to save battery. Then messages arrive late", "Το κινητό ίσως σταματά το PulseMesh για εξοικονόμηση μπαταρίας. Τότε τα μηνύματα αργούν"),
+            isFree, lang
+        )
+        if (showDetails) Text(
+            text = listOf(
+                hw.resolvedMarketingName, "${hw.resolvedSocFamily}, ${hw.resolvedRegion}, ${hw.deviceCodename.ifBlank { hw.model }}",
+                hw.activeHardwareSummary, hw.batteryBypassGuide.backgroundKillerName
+            ).filter { it.isNotBlank() }.joinToString("\n"),
+            color = look.muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 59.dp, end = 18.dp, bottom = 4.dp)
+        )
+        FlowButtons(
+            tr(lang, "Battery settings", "Ρυθμίσεις μπαταρίας"), onOpenBatterySettings,
+            if (showDetails) tr(lang, "Hide details", "Απόκρυψη") else tr(lang, "Details", "Λεπτομέρειες")
+        ) { showDetails = !showDetails }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FlowButtons(first: String, onFirst: () -> Unit, second: String, onSecond: () -> Unit) {
+    FlowRow(Modifier.padding(start = 47.dp, end = 8.dp, bottom = 4.dp)) {
+        LinkButton(first, onFirst, Modifier.testTag("open_battery_bypass_settings_btn"))
+        LinkButton(second, onSecond, Modifier.testTag("onboarding_details_btn"))
+    }
+}
+
+@Composable
+private fun OnboardingPreview(lang: String) = PulseMeshTheme {
+    PulseOnboardingScreen(MeshUiState(appLanguage = lang), {}, { _, _ -> }, {}, { _, _, _, _ -> }, {}, {}, {})
+}
+
+@Preview(name = "Welcome", showBackground = true)
+@Composable
+private fun PreviewWelcome() = OnboardingPreview("en")
+
+@Preview(name = "Welcome, Greek", showBackground = true)
+@Composable
+private fun PreviewWelcomeGreek() = OnboardingPreview("el")
+
+@Preview(name = "Language", showBackground = true)
+@Composable
+private fun PreviewLanguage() = PulseMeshTheme {
+    PulseOnboardingScreen(MeshUiState(), {}, { _, _ -> }, {}, { _, _, _, _ -> }, {}, {}, {}, onSelectLanguage = {})
 }

@@ -15,6 +15,8 @@ import com.kostadinosk.pulsemesh.model.PacketType
 import com.kostadinosk.pulsemesh.service.WireMeshPacket
 import com.kostadinosk.pulsemesh.util.DevicePreferences
 import com.kostadinosk.pulsemesh.viewmodel.KeyRotationResult
+import com.kostadinosk.pulsemesh.viewmodel.setNewPassphraseHere
+import com.kostadinosk.pulsemesh.viewmodel.resetForgottenPassphrase
 import com.kostadinosk.pulsemesh.viewmodel.MeshViewModel
 import com.kostadinosk.pulsemesh.viewmodel.reconcileRelayIdentity
 import com.kostadinosk.pulsemesh.viewmodel.restoreAccountSnapshotFromJsonImpl
@@ -633,6 +635,50 @@ class AccountKeyRotationTest : PeerIdentityTestBase() {
         val next = newViewModel()
         next.enter(isLogin = true, secret = "", recoveryKey = recoveryKey)
         assertEquals(key, next.prefs.ecPublicKey)
+    }
+
+    private fun answerOf(ask: ((Boolean, String) -> Unit) -> Unit): Pair<Boolean, String> {
+        var result: Pair<Boolean, String>? = null
+        ask { ok, msg -> result = ok to msg }
+        waitFor("answered") { result != null }
+        return result!!
+    }
+
+    @Test
+    fun `with the Recovery Key a new phone sets a new passphrase and the key stays`() {
+        val vm = signedUp()
+        val recoveryKey = vm.uiState.value.accountRecoveryKey
+        val key = vm.prefs.ecPublicKey
+        setUp()
+        val next = newViewModel()
+        next.toggleInternetEnabled(true)
+        next.setUsernameRelayUrl(DevicePreferences.testRelayUrl!!)
+        val before = relayKeyAndVaults()
+        assertEquals(false, answerOf { next.resetForgottenPassphrase("ann", recoveryKey, "short", it) }.first)
+        assertEquals("not logged in with a passphrase that cannot be set", "", next.prefs.claimedUsername)
+        assertEquals(false, answerOf { next.resetForgottenPassphrase("ann", TacticalE2eeManager.generateRecoveryKey(), "Better-Horse!9753", it) }.first)
+        assertEquals(before, relayKeyAndVaults())
+        val (ok, msg) = answerOf { next.resetForgottenPassphrase("ann", recoveryKey, "Better-Horse!9753", it) }
+        assertTrue(msg, ok)
+        assertEquals(key, next.prefs.ecPublicKey)
+        assertNotNull(opened("Better-Horse!9753"))
+        assertEquals(null, opened(passphrase))
+        assertNotNull(opened(TacticalE2eeManager.normalizeRecoveryKey(recoveryKey), relayRecord().getString("recoveryVault")))
+    }
+
+    @Test
+    fun `a phone that is logged in sets a new passphrase without the old one and gets a new Recovery Key`() {
+        val vm = signedUp()
+        val old = vm.uiState.value.accountRecoveryKey
+        val (ok, msg) = answerOf { vm.setNewPassphraseHere("Better-Horse!9753", it) }
+        assertTrue(msg, ok)
+        val fresh = vm.uiState.value.unsavedRecoveryKey
+        assertTrue("a new key is shown", fresh.startsWith("PMRK-") && fresh != old)
+        val vault = relayRecord().getString("recoveryVault")
+        assertNotNull(opened("Better-Horse!9753"))
+        assertNotNull(opened(TacticalE2eeManager.normalizeRecoveryKey(fresh), vault))
+        assertEquals("the old key ended", null, opened(TacticalE2eeManager.normalizeRecoveryKey(old), vault))
+        assertTrue("the relay can check the new key", puts.last().getString("recoveryVerifierHash").isNotBlank())
     }
 
     @Test
