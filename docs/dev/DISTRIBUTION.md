@@ -30,7 +30,8 @@ fdroid update --create-metadata
 Verify any sideloaded APK with `apksigner verify --print-certs app-full-release.apk`:
 
 ```text
-SHA-256: d50c0a5f22027b7e44f79f53f7775f38887e4b531de58a078d174aae0845e0f6
+SHA-256 (2.5.0 and later):    01c222644c9e243b42dcd3d2e2e3f8a5530a7ad9e7f5986fb40440bc295de8c6
+SHA-256 (2.4.9 and earlier):  d50c0a5f22027b7e44f79f53f7775f38887e4b531de58a078d174aae0845e0f6
 ```
 
 ## 3. Configurable Update Feed JSON (GitHub, Codeberg, or Custom HTTPS Server)
