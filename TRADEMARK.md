@@ -1,6 +1,6 @@
 # PulseMesh Trademark & Brand Reservation Notice (GPL-3.0 Section 7(e))
 
-Copyright (c) 2026 Konstantinos Kourtis (`@Kostadinosk`)
+Copyright (c) 2027 Konstantinos Kourtis (`@Kostadinosk`)
 
 While the PulseMesh Android source code in this repository is licensed to the public under the **GNU General Public License v3.0 (`GPL-3.0-only`)** (see [`LICENSE`](LICENSE)), **all trademarks, trade names, service marks, and visual branding are strictly reserved** pursuant to **Section 7(e) of the GNU GPLv3**.
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Konstantinos Kourtis
+// Copyright (c) 2027 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Manual live check: two throwaway accounts join one realtime room and must receive each other's

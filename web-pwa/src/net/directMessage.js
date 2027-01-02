@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Konstantinos Kourtis
+// Copyright (c) 2027 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
 /** Opens a direct message with the contact's key. A key that only comes attached counts only if it opens it. */

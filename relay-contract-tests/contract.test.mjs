@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Konstantinos Kourtis
+// Copyright (c) 2027 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Shared black-box /v1 HTTP contract + blind-relay test suite.

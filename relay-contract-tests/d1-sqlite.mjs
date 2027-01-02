@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Konstantinos Kourtis
+// Copyright (c) 2027 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Relay test harness: the real worker.js and the real schema.sql on an in-memory node:sqlite database.

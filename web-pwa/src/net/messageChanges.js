@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Konstantinos Kourtis
+// Copyright (c) 2027 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
 /** Edits, unsends, reactions (MSG_CHANGE) and receipt proofs, as Android does them (docs/PROTOCOL.md section 9). */

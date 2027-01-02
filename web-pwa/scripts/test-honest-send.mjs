@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Konstantinos Kourtis - SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (c) 2027 Konstantinos Kourtis - SPDX-License-Identifier: GPL-3.0-only */
 // Nothing is shown as sent that was not sent, and nothing meant to be encrypted leaves in the clear.
 // The handlers are run exactly as main.js has them, with the page around them stubbed.
 import assert from "node:assert/strict";

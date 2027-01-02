@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Konstantinos Kourtis - SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (c) 2027 Konstantinos Kourtis - SPDX-License-Identifier: GPL-3.0-only */
 // Layout checks in a real browser. Needs a globally installed Playwright and a fresh `npm run build`.
 // Usage: node scripts/test-layout.mjs [screenshot-dir]. Nothing outside 127.0.0.1 can be reached.
 import assert from "node:assert/strict";

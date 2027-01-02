@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Konstantinos Kourtis
+// Copyright (c) 2027 Konstantinos Kourtis
 // SPDX-License-Identifier: GPL-3.0-only
 
 package com.kostadinosk.pulsemesh.ui.screens
@@ -736,7 +736,7 @@ internal fun ColumnScope.SettingsRelayAudio(
 
         // About & GNU GPL-3.0 License Footer Notice
         Text(
-            text = "PulseMesh v${com.kostadinosk.pulsemesh.BuildConfig.VERSION_NAME} (${com.kostadinosk.pulsemesh.BuildConfig.FLAVOR_TIER}) • © 2026 Konstantinos Kourtis • GNU GPL-3.0",
+            text = "PulseMesh v${com.kostadinosk.pulsemesh.BuildConfig.VERSION_NAME} (${com.kostadinosk.pulsemesh.BuildConfig.FLAVOR_TIER}) • © 2027 Konstantinos Kourtis • GNU GPL-3.0",
             style = MaterialTheme.typography.labelSmall.copy(
                 color = p.textMuted,
                 fontFamily = FontFamily.Monospace,
